@@ -332,6 +332,13 @@ class KWI_TERMINAL_EXPORT Session : public QObject
     Q_PROPERTY(int progressPercent READ progressPercent NOTIFY progressChanged)
     Q_PROPERTY(QString programStatusIcon READ programStatusIcon NOTIFY programStatusChanged)
     Q_PROPERTY(QString programStatusDescription READ programStatusDescription NOTIFY programStatusChanged)
+    /*!
+     * \qmlproperty size Session::gridSize
+     * \readonly
+     * The size in columns and rows (as width and height respectively)
+     * of the terminal session.
+     */
+    Q_PROPERTY(QSize gridSize READ gridSize NOTIFY gridSizeChanged)
 
 public:
     enum class State {
@@ -436,6 +443,7 @@ public:
     [[nodiscard]] int progressPercent() const;
     [[nodiscard]] QString programStatusIcon() const;
     [[nodiscard]] QString programStatusDescription() const;
+    [[nodiscard]] QSize gridSize() const;
 
     /*!
      * \qmlmethod bool Session::sendInput(string text)
@@ -576,6 +584,7 @@ Q_SIGNALS:
      * Both strings come from terminal output and should be treated as plain text.
      */
     void notificationRequested(const QString &title, const QString &body);
+    void gridSizeChanged();
 
 private:
     friend class TerminalView;
