@@ -129,6 +129,7 @@ private Q_SLOTS:
     void splitLaunchOptions_data();
     void splitLaunchOptions();
     void missingSplitTargets();
+    void windowPopups();
     void splitPreservesDialogFocus();
 };
 
@@ -635,6 +636,53 @@ void WindowManagerTest::missingSplitTargets()
     QCOMPARE(remaining->state(), Session::State::Running);
 }
 
+void WindowManagerTest::windowPopups()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    auto *terminal = window->activeFocusItem();
+    const auto find = [window](const QString &name) {
+        return window->findChild<QObject *>(name);
+    };
+    QVERIFY(!find(QStringLiteral("applicationMenu")));
+    QVERIFY(!find(QStringLiteral("newTabPresetMenu")));
+    QVERIFY(!find(QStringLiteral("terminalContextMenu")));
+    QVERIFY(!find(QStringLiteral("chooserDialog")));
+
+    QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+    auto *menu = find(QStringLiteral("applicationMenu"));
+    QVERIFY(menu);
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    auto *button = find(QStringLiteral("applicationMenuButton"));
+    QVERIFY(button);
+    QVERIFY(QMetaObject::invokeMethod(button, "click"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QCOMPARE(window->findChildren<QObject *>(QStringLiteral("applicationMenu")).size(), 1);
+    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    QTRY_VERIFY(!menu->property("visible").toBool());
+
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, terminal->mapToScene(terminal->boundingRect().center()).toPoint());
+    auto *contextMenu = find(QStringLiteral("terminalContextMenu"));
+    QVERIFY(contextMenu);
+    QTRY_VERIFY(contextMenu->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(contextMenu, "close"));
+    QTRY_VERIFY(!contextMenu->property("visible").toBool());
+
+    QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *chooser = find(QStringLiteral("chooserDialog"));
+    QVERIFY(chooser);
+    QTRY_VERIFY(chooser->property("opened").toBool());
+    QVERIFY(!window->property("terminalActionsEnabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(chooser, "reject"));
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
+}
+
 // Splitting while a dialog is open keeps keyboard input in that dialog.
 void WindowManagerTest::splitPreservesDialogFocus()
 {
@@ -649,6 +697,7 @@ void WindowManagerTest::splitPreservesDialogFocus()
     auto *dialog = window->findChild<QObject *>(QStringLiteral("renameDialog"));
     QVERIFY(dialog);
     QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(!window->property("terminalActionsEnabled").toBool());
     QPointer<QQuickItem> focused{window->activeFocusItem()};
     QVERIFY(focused);
     QCOMPARE(fixture.manager.launch({.splitEdge = Qt::RightEdge, .targetId = target->id()}), window);

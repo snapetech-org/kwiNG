@@ -7,6 +7,7 @@ import QtQuick
 import QtQml.Models
 import QtQuick.Window
 import QtQuick.Controls as Controls
+import QtQuick.Templates as T
 import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import Qt.labs.platform as Platform
@@ -63,7 +64,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeDialog.visible && !pasteDialog.visible && !renameDialog.visible && !chooserDialog.visible && !saveDialog.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !saveDialog.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -93,6 +94,49 @@ Kirigami.ApplicationWindow {
                 else
                     root.showPassiveNotification(KI18n.i18nc("@info", "The terminal preset is no longer available."));
             }
+        }
+    }
+
+    component PopupLoader: Loader {
+        active: false
+
+        function load(): T.Popup {
+            active = true;
+            return item as T.Popup;
+        }
+    }
+
+    component DialogLoader: PopupLoader {
+        readonly property T.Dialog dialog: item as T.Dialog
+        readonly property bool showing: dialog?.visible ?? false
+
+        function reject(): void {
+            if (showing)
+                dialog.reject();
+        }
+    }
+
+    component MenuButton: Controls.ToolButton {
+        id: button
+
+        required property Component menuComponent
+        property Controls.Menu menu
+
+        focusPolicy: Qt.TabFocus
+        Kirigami.MnemonicData.enabled: false
+        display: Controls.AbstractButton.IconOnly
+        icon.width: Kirigami.Units.iconSizes.small
+        icon.height: Kirigami.Units.iconSizes.small
+        down: pressed || !!menu?.visible
+        onClicked: openMenu()
+
+        Controls.ToolTip.visible: (hovered || activeFocus) && !menu?.visible
+        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+        function openMenu(): void {
+            if (!menu)
+                menu = menuComponent.createObject(button) as Controls.Menu;
+            menu.open();
         }
     }
 
@@ -130,18 +174,20 @@ Kirigami.ApplicationWindow {
     }
 
     function showRename(tab: TerminalTab): void {
-        renameDialog.targetTab = tab;
-        renameField.text = tab ? tab.customTitle : "";
-        renameDialog.open();
+        const dialog = renameLoader.load() as RenameDialog;
+        dialog.targetTab = tab;
+        dialog.open();
     }
 
     function showChooser(links: bool): void {
+        const chooserDialog = chooserLoader.load() as ChooserDialog;
         chooserDialog.choosingLinks = links;
         chooserDialog.entries = links ? terminal.links() : root.sessionModel.entries();
         chooserDialog.open();
     }
 
     function chooseEntry(entry): void {
+        const chooserDialog = chooserLoader.dialog as ChooserDialog;
         chooserDialog.close();
 
         if (chooserDialog.choosingLinks) {
@@ -203,24 +249,18 @@ Kirigami.ApplicationWindow {
         }
 
         function onCurrentSessionChanged(): void {
-            if (pasteDialog.visible && pasteDialog.targetSession !== root.sessionModel.currentSession) {
+            const pasteDialog = pasteLoader.dialog as PasteDialog;
+            if (pasteDialog?.visible && pasteDialog.targetSession !== root.sessionModel.currentSession) {
                 pasteDialog.reject();
             }
         }
 
         function onCloseConfirmationRequested(requestId: double, scope: int, title: string): void {
-            if (pasteDialog.visible) {
-                pasteDialog.reject();
-            }
+            pasteLoader.reject();
+            renameLoader.reject();
+            chooserLoader.reject();
 
-            if (renameDialog.visible) {
-                renameDialog.reject();
-            }
-
-            if (chooserDialog.visible) {
-                chooserDialog.reject();
-            }
-
+            const closeDialog = closeLoader.load() as CloseDialog;
             closeDialog.requestId = requestId;
             closeDialog.scope = scope;
             closeDialog.sessionTitle = title;
@@ -228,7 +268,8 @@ Kirigami.ApplicationWindow {
         }
 
         function onCloseConfirmationCancelled(requestId: double): void {
-            if (closeDialog.requestId === requestId) {
+            const closeDialog = closeLoader.dialog as CloseDialog;
+            if (closeDialog?.requestId === requestId) {
                 closeDialog.requestId = 0;
                 closeDialog.close();
             }
@@ -755,7 +796,7 @@ Kirigami.ApplicationWindow {
             if (root.localMenuBarVisible)
                 traditionalFileMenu.open();
             else
-                applicationMenu.open();
+                menuButton.openMenu();
         }
     }
 
@@ -1233,30 +1274,17 @@ Kirigami.ApplicationWindow {
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
 
-                    Controls.ToolButton {
+                    MenuButton {
                         id: presetMenuButton
 
                         objectName: "newTabPresetButton"
-                        focusPolicy: Qt.TabFocus
                         visible: root.terminalPresets.names.length > 1
                         enabled: root.terminalActionsEnabled
                         text: KI18n.i18nc("@action:button", "New Tab with Preset")
                         icon.name: "arrow-down"
-                        icon.width: Kirigami.Units.iconSizes.small
-                        icon.height: Kirigami.Units.iconSizes.small
-                        display: Controls.AbstractButton.IconOnly
-                        Kirigami.MnemonicData.enabled: false
-
-                        down: pressed || presetMenu.visible
-                        onClicked: presetMenu.open()
-
                         Controls.ToolTip.text: text
-                        Controls.ToolTip.visible: (hovered || activeFocus) && !presetMenu.visible
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
-                        NewTabPresetMenu {
-                            id: presetMenu
-
+                        menuComponent: NewTabPresetMenu {
                             modal: true
                             dim: false
 
@@ -1273,29 +1301,16 @@ Kirigami.ApplicationWindow {
                         implicitHeight: root.tabsOnLeft ? 0 : sessionTabs.implicitHeight
                     }
 
-                    Controls.ToolButton {
+                    MenuButton {
                         id: menuButton
 
                         objectName: "applicationMenuButton"
                         visible: !root.localMenuBarVisible
-                        focusPolicy: Qt.TabFocus
-                        Kirigami.MnemonicData.enabled: false
                         icon.name: "application-menu"
                         text: KI18n.i18nc("@action:button", "Application Menu")
-                        display: Controls.AbstractButton.IconOnly
-                        icon.width: Kirigami.Units.iconSizes.small
-                        icon.height: Kirigami.Units.iconSizes.small
-
-                        down: pressed || applicationMenu.visible
-                        onClicked: applicationMenu.open()
-
                         Controls.ToolTip.text: menuAction.text + (menuAction.shortcut ? " (" + menuAction.shortcut + ")" : "")
-                        Controls.ToolTip.visible: (hovered || activeFocus) && !applicationMenu.visible
-                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
-                        Controls.Menu {
-                            id: applicationMenu
-
+                        menuComponent: Controls.Menu {
                             objectName: "applicationMenu"
 
                             Controls.MenuItem {
@@ -1549,6 +1564,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 onContextRequested: tab => {
+                    const tabMenu = tabMenuLoader.load() as TabMenu;
                     tabMenu.targetTab = tab;
                     tabMenu.popup();
                 }
@@ -1639,19 +1655,15 @@ Kirigami.ApplicationWindow {
                 onDragPaneRequested: (session, header, hotSpot) => paneDrag.start(session, header as PaneHeader, hotSpot)
 
                 onClosePaneRequested: session => root.sessionModel.closePane(session)
-                onPaneMenuRequested: position => paneMenu.popup(position.x, position.y)
+                onPaneMenuRequested: position => (paneMenuLoader.load() as Controls.Menu).popup(workspace, position.x, position.y)
                 onMultilinePasteRequested: (origin, text) => {
+                    const pasteDialog = pasteLoader.load() as PasteDialog;
                     pasteDialog.targetSession = origin;
                     pasteDialog.pasteContent = text;
                     pasteDialog.open();
                 }
 
-                onContextMenuRequested: (view, position) => {
-                    terminalMenu.linkUrl = view.hoveredLink;
-                    linkActions.refresh(terminalMenu.linkUrl, root.desktopIntegration);
-                    webShortcuts.refresh(view.selectedText);
-                    terminalMenu.popup(view, position.x, position.y);
-                }
+                onContextMenuRequested: (view, position) => (terminalMenuLoader.load() as TerminalMenu).showFor(view, position)
 
                 onLinkActivated: url => root.desktopIntegration.openUrl(url)
                 onTerminalChanged: {
@@ -1659,27 +1671,41 @@ Kirigami.ApplicationWindow {
                         root.focusTerminal();
                 }
 
-                Controls.Menu {
-                    id: paneMenu
+                PopupLoader {
+                    id: paneMenuLoader
 
-                    objectName: "paneMenu"
-                    onClosed: root.focusTerminal()
+                    sourceComponent: Controls.Menu {
+                        objectName: "paneMenu"
+                        onClosed: root.focusTerminal()
 
-                    Controls.MenuItem { action: paneActions.splitRight }
-                    Controls.MenuItem { action: paneActions.splitBelow }
-                    Controls.MenuItem { action: paneActions.splitAutomatically }
-                    Controls.MenuSeparator {}
-                    Controls.MenuItem { action: paneActions.moveToTab }
-                    Controls.MenuItem { action: paneActions.detach }
+                        Controls.MenuItem { action: paneActions.splitRight }
+                        Controls.MenuItem { action: paneActions.splitBelow }
+                        Controls.MenuItem { action: paneActions.splitAutomatically }
+                        Controls.MenuSeparator {}
+                        Controls.MenuItem { action: paneActions.moveToTab }
+                        Controls.MenuItem { action: paneActions.detach }
+                    }
                 }
 
-                Controls.Menu {
+                PopupLoader {
+                    id: terminalMenuLoader
+                    sourceComponent: TerminalMenu {}
+                }
+
+                component TerminalMenu: Controls.Menu {
                     id: terminalMenu
 
                     objectName: "terminalContextMenu"
                     modal: true
                     dim: false
                     property url linkUrl
+
+                    function showFor(view: TerminalComponents.TerminalView, position: point): void {
+                        linkUrl = view.hoveredLink;
+                        linkActions.refresh(linkUrl, root.desktopIntegration);
+                        webShortcuts.refresh(view.selectedText);
+                        popup(view, position.x, position.y);
+                    }
 
                     WebShortcutModel {
                         id: webShortcuts
@@ -1803,7 +1829,12 @@ Kirigami.ApplicationWindow {
     }
 
 
-    Kirigami.PromptDialog {
+    DialogLoader {
+        id: closeLoader
+        sourceComponent: CloseDialog {}
+    }
+
+    component CloseDialog: Kirigami.PromptDialog {
         id: closeDialog
 
         objectName: "closeConfirmation"
@@ -1880,7 +1911,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Kirigami.PromptDialog {
+    DialogLoader {
+        id: pasteLoader
+        sourceComponent: PasteDialog {}
+    }
+
+    component PasteDialog: Kirigami.PromptDialog {
         id: pasteDialog
 
         objectName: "pasteConfirmation"
@@ -1975,7 +2011,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Controls.Menu {
+    PopupLoader {
+        id: tabMenuLoader
+        sourceComponent: TabMenu {}
+    }
+
+    component TabMenu: Controls.Menu {
         id: tabMenu
 
         objectName: "tabContextMenu"
@@ -2041,7 +2082,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Kirigami.PromptDialog {
+    DialogLoader {
+        id: renameLoader
+        sourceComponent: RenameDialog {}
+    }
+
+    component RenameDialog: Kirigami.PromptDialog {
         id: renameDialog
 
         objectName: "renameDialog"
@@ -2085,6 +2131,7 @@ Kirigami.ApplicationWindow {
             }
         }
 
+        onAboutToShow: renameField.text = targetTab ? targetTab.customTitle : ""
         onOpened: {
             renameField.forceActiveFocus();
             renameField.selectAll();
@@ -2101,7 +2148,35 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    KirigamiDialogs.SearchDialog {
+    component ChooserDelegate: Controls.ItemDelegate {
+        id: chooserDelegate
+
+        required property bool choosingLinks
+        required property int index
+        required property var modelData
+
+        width: ListView.view.width
+        text: modelData.label
+        Accessible.description: chooserDelegate.choosingLinks ? (modelData.url?.toString() ?? "") : ""
+        highlighted: ListView.isCurrentItem
+
+        contentItem: KirigamiDelegates.TitleSubtitle {
+            title: chooserDelegate.text
+            subtitle: chooserDelegate.choosingLinks ? (chooserDelegate.modelData.url?.toString() ?? "") : ""
+            selected: chooserDelegate.highlighted || chooserDelegate.down
+            font: chooserDelegate.font
+            textFormat: Text.PlainText
+        }
+
+        onClicked: root.chooseEntry(modelData)
+    }
+
+    DialogLoader {
+        id: chooserLoader
+        sourceComponent: ChooserDialog {}
+    }
+
+    component ChooserDialog: KirigamiDialogs.SearchDialog {
         id: chooserDialog
 
         objectName: "chooserDialog"
@@ -2132,29 +2207,9 @@ Kirigami.ApplicationWindow {
             }
         }
 
-        component ChooserDelegate: Controls.ItemDelegate {
-            id: chooserDelegate
-
-            required property int index
-            required property var modelData
-
-            width: ListView.view.width
-            text: modelData.label
-            Accessible.description: chooserDialog.choosingLinks ? (modelData.url?.toString() ?? "") : ""
-            highlighted: ListView.isCurrentItem
-
-            contentItem: KirigamiDelegates.TitleSubtitle {
-                title: chooserDelegate.text
-                subtitle: chooserDialog.choosingLinks ? (chooserDelegate.modelData.url?.toString() ?? "") : ""
-                selected: chooserDelegate.highlighted || chooserDelegate.down
-                font: chooserDelegate.font
-                textFormat: Text.PlainText
-            }
-
-            onClicked: root.chooseEntry(modelData)
+        delegate: ChooserDelegate {
+            choosingLinks: chooserDialog.choosingLinks
         }
-
-        delegate: ChooserDelegate {}
 
         onAccepted: {
             if (currentItem)
