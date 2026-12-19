@@ -41,6 +41,11 @@
         <entry name="showMenuBar" key="ShowMenuBar" type="Bool">
             <default>false</default>
         </entry>
+        <entry name="padding" key="Padding" type="Int">
+            <default>1</default>
+            <min>SettingsConstraints::MinimumPadding</min>
+            <max>SettingsConstraints::MaximumPadding</max>
+        </entry>
         <entry name="tabBarPosition" key="TabBarPosition" type="Enum">
             <choices name="TabBarPosition">
                 <choice name="Top"/>

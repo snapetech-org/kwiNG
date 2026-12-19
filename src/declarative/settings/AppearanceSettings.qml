@@ -340,6 +340,28 @@ SettingsPage {
         }
 
         Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Layout")
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Padding (px):")
+                enabled: !root.appSettings.isPaddingImmutable
+
+                contentItem: Controls.SpinBox {
+                    objectName: "paddingSetting"
+                    editable: true
+                    from: 0
+                    to: 64
+                    value: root.appSettings.padding
+
+                    onValueModified: {
+                        root.appSettings.padding = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+        }
+
+        Forms.FormGroup {
             title: KI18n.i18nc("@title:group", "Scrollbar")
 
             Forms.FormEntry {
