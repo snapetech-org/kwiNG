@@ -160,6 +160,13 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      */
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
     /*!
+     * \qmlproperty real TerminalView::padding
+     * The logical margin in pixels around the terminal grid on all sides. The
+     * default is 1. Values are clamped to 0 through 64 and non-finite values
+     * are ignored.
+     */
+    Q_PROPERTY(qreal padding READ padding WRITE setPadding NOTIFY paddingChanged)
+    /*!
      * \qmlproperty string TerminalView::cursorStyle
      * The default cursor shape: \c block, \c beam or \c underline.
      * The default is \c block. Other values are ignored. The terminal process
@@ -323,6 +330,8 @@ public:
     [[nodiscard]] QColor backgroundColor() const;
     [[nodiscard]] qreal backgroundOpacity() const;
     void setBackgroundOpacity(qreal opacity);
+    [[nodiscard]] qreal padding() const;
+    void setPadding(qreal padding);
     [[nodiscard]] QString cursorStyle() const;
     void setCursorStyle(const QString &style);
     [[nodiscard]] bool cursorBlinking() const;
@@ -483,6 +492,7 @@ Q_SIGNALS:
     void appearanceChanged();
     void colorsChanged();
     void backgroundOpacityChanged();
+    void paddingChanged();
     void confirmMultilinePasteChanged();
     void copyOnSelectChanged();
     void requireCtrlForLinksChanged();
@@ -547,7 +557,8 @@ protected:
     void focusOutEvent(QFocusEvent *event) override;
 
 private:
-    static constexpr qreal Padding{1};
+    static constexpr qreal DefaultPadding{1};
+    static constexpr qreal MaximumPadding{64};
 
     void changeSession(Session *newSession);
     QPoint wheelSteps(QPoint pixelDelta, QPoint angleDelta, bool mouseReporting);
@@ -621,6 +632,7 @@ private:
     qreal m_zoom{0};
     qreal m_pointSize{0};
     qreal m_backgroundOpacity{1};
+    qreal m_padding{DefaultPadding};
 
     QPointF m_wheelAngleRemainder;
     QPointF m_wheelPixelRemainder;

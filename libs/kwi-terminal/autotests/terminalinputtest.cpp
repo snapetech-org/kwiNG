@@ -45,6 +45,7 @@
 #include <QWheelEvent>
 #include <QtMath>
 #include <QtQuickTest/quicktest.h>
+#include <limits>
 
 using namespace Kwi;
 
@@ -197,6 +198,7 @@ private Q_SLOTS:
     void shiftClickWithoutAnchor();
     void keyboardSelectionFollowsOutput();
     void keyboardSelectionDoesNotSendInput();
+    void paddingUpdatesLayoutAndClamps();
 };
 
 // Control, Alt, AltGr and Unicode key events deliver the expected bytes to the child.
@@ -1145,6 +1147,37 @@ void TerminalInputTest::keyboardSelectionDoesNotSendInput()
     QVERIFY(!fixture.view.keyboardSelectionMode());
     fixture.session.feed("\x1b[5n");
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+}
+
+// Padding shifts cell geometry, updates sizeForGrid, clamps out-of-range values, and ignores non-finite input.
+void TerminalInputTest::paddingUpdatesLayoutAndClamps()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    QCOMPARE(fixture.view.padding(), 1.0);
+    const QSizeF defaultSize{fixture.view.sizeForGrid(20, 10)};
+    const QPointF defaultOrigin{fixture.view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().topLeft()};
+    QCOMPARE(defaultOrigin.y(), 1.0);
+
+    QSignalSpy spy(&fixture.view, &TerminalView::paddingChanged);
+    fixture.view.setPadding(8.0);
+    QCOMPARE(fixture.view.padding(), 8.0);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(fixture.view.sizeForGrid(20, 10), defaultSize + QSizeF(14.0, 14.0));
+    QCOMPARE(fixture.view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().topLeft(), defaultOrigin + QPointF(7.0, 7.0));
+
+    fixture.view.setPadding(-5.0);
+    QCOMPARE(fixture.view.padding(), 0.0);
+    QCOMPARE(spy.count(), 2);
+
+    fixture.view.setPadding(200.0);
+    QCOMPARE(fixture.view.padding(), 64.0);
+    QCOMPARE(spy.count(), 3);
+
+    fixture.view.setPadding(std::numeric_limits<qreal>::quiet_NaN());
+    fixture.view.setPadding(std::numeric_limits<qreal>::infinity());
+    QCOMPARE(fixture.view.padding(), 64.0);
+    QCOMPARE(spy.count(), 3);
 }
 
 int main(int argc, char **argv)
