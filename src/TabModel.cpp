@@ -7,6 +7,8 @@
 #include "Session.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
+#include "containers/ContainerInfo.h"
+#include "containers/ContainerRegistry.h"
 #include "settings/LaunchSettings.h"
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
@@ -113,8 +115,13 @@ bool restorePane(TerminalTab &tab,
     return restorePane(tab, left, handles, sessions, first) && restorePane(tab, right, handles, sessions, second);
 }
 
-std::unique_ptr<TerminalSession>
-makeSession(TerminalSettings *settings, TerminalPresets *presets, const LaunchRequest &request, const QString &presetName, bool hold = false)
+std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
+                                             TerminalPresets *presets,
+                                             const LaunchRequest &request,
+                                             const QString &presetName,
+                                             ContainerRegistry *containers,
+                                             const QString &inheritedContainer = {},
+                                             bool hold = false)
 {
     auto session = std::make_unique<TerminalSession>(settings, presets);
 
@@ -123,7 +130,22 @@ makeSession(TerminalSettings *settings, TerminalPresets *presets, const LaunchRe
     }
 
     // Capture the launch before observers can change presets or move the session.
-    TerminalLaunch launch{resolveLaunch(session->launchSettings(), request)};
+    const auto launchSettings = session->launchSettings();
+    LaunchRequest effective = request;
+    // Explicit commands (including fresh shells during layout restore) bypass preset launch contexts.
+    if (!effective.command || effective.container.has_value()) {
+        const auto container = effective.container.value_or(launchSettings.inheritContainerContext && !inheritedContainer.isEmpty() ? inheritedContainer
+                                                                                                                                    : launchSettings.container);
+        if (!container.isEmpty()) {
+            const auto entry = containers->entryCommandForId(container);
+            if (entry.isEmpty()) {
+                return {};
+            }
+            effective.command = entry;
+            session->setLaunchContainerId(container);
+        }
+    }
+    TerminalLaunch launch{resolveLaunch(launchSettings, effective)};
     launch.environmentChanges.insert(QStringLiteral("KWI_SESSION_ID"), session->id().toString(QUuid::WithoutBraces));
 
     // Keep the atlas size set in main() from terminal sessions, unless a preset sets its own.
@@ -146,7 +168,9 @@ TabModel::TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject
     : QAbstractListModel{parent}
     , m_settings{settings}
     , m_presets{presets}
+    , m_containers{new ContainerRegistry(this)}
 {
+    connect(m_containers, &ContainerRegistry::containersChanged, this, &TabModel::availableContainersChanged);
     connect(this, &TabModel::currentSessionChanged, this, &TabModel::clearVisibleUnreadOutput);
 }
 
@@ -258,6 +282,27 @@ QVariantList TabModel::entries() const
     return result;
 }
 
+QVariantList TabModel::availableContainers() const
+{
+    return m_containers->menuEntries();
+}
+
+void TabModel::refreshContainers()
+{
+    m_containers->refresh();
+}
+
+bool TabModel::newTabInContainer(const QString &type, const QString &name)
+{
+    const auto id = containerId(type, name);
+    if (!isValidContainerId(id)) {
+        return false;
+    }
+    const auto *current = currentSession();
+    return launchTab({.contextDirectory = current ? current->workingDirectory() : QDir::currentPath(), .container = id},
+                     current ? current->currentPresetName() : m_presets->defaultPresetName());
+}
+
 void TabModel::newTab()
 {
     const auto *current = currentSession();
@@ -322,8 +367,11 @@ bool TabModel::restoreLayout()
             const auto path = leaf.value(QStringLiteral("directory")).toString();
             const auto directory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QDir::homePath();
             const auto preset = leaf.value(QStringLiteral("preset")).toString();
-            auto session =
-                makeSession(m_settings, m_presets, {.command = QStringList{}, .directory = directory}, m_presets->preset(preset) ? preset : QString{});
+            auto session = makeSession(m_settings,
+                                       m_presets,
+                                       {.command = QStringList{}, .directory = directory},
+                                       m_presets->preset(preset) ? preset : QString{},
+                                       m_containers);
             if (!session) {
                 return false;
             }
@@ -348,7 +396,8 @@ bool TabModel::restoreLayout()
 
 bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title)
 {
-    auto session = makeSession(m_settings, m_presets, request, presetName, hold);
+    auto session =
+        makeSession(m_settings, m_presets, request, presetName, m_containers, currentSession() ? currentSession()->launchContainerId() : QString{}, hold);
 
     if (!session) {
         return false;
@@ -458,7 +507,13 @@ bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchReq
         return false;
     }
 
-    auto session = makeSession(m_settings, m_presets, request, presetName.isEmpty() ? target->currentPresetName() : presetName, hold);
+    auto session = makeSession(m_settings,
+                               m_presets,
+                               request,
+                               presetName.isEmpty() ? target->currentPresetName() : presetName,
+                               m_containers,
+                               target->launchContainerId(),
+                               hold);
 
     if (!session || !tab->splitPane(target, session.get(), edge)) {
         return false;
@@ -489,7 +544,8 @@ void TabModel::newWindow()
     const auto *current = currentSession();
 
     Q_EMIT newWindowRequested(current ? current->currentPresetName() : m_presets->defaultPresetName(),
-                              current ? current->workingDirectory() : QDir::homePath());
+                              current ? current->workingDirectory() : QDir::homePath(),
+                              current && current->launchSettings().inheritContainerContext ? current->launchContainerId() : QString{});
 }
 
 void TabModel::closeApplication(bool force)

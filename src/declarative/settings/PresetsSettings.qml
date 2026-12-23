@@ -242,6 +242,25 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Container:")
+
+                contentItem: Controls.TextField {
+                    Layout.fillWidth: true
+                    text: root.editor.container
+                    placeholderText: KI18n.i18nc("@info:placeholder", "distrobox:my-container")
+                    onTextEdited: root.editor.container = text
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    text: KI18n.i18nc("@option:check", "Inherit the current container when opening a tab, pane or window")
+                    checked: root.editor.inheritContainerContext
+                    onToggled: root.editor.inheritContainerContext = checked
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Starting folder:")
 
                 contentItem: Controls.ComboBox {

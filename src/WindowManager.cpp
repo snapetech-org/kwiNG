@@ -532,12 +532,18 @@ WindowManager::WindowContext *WindowManager::createWindow()
         disconnect(session, nullptr, context, nullptr);
     });
 
-    connect(context->sessions, &TabModel::newWindowRequested, this, [this](const QString &presetName, const QString &contextDirectory) {
-        LaunchOptions options{};
-        options.presetName = presetName;
-        options.launch.contextDirectory = contextDirectory;
-        launch(options);
-    });
+    connect(context->sessions,
+            &TabModel::newWindowRequested,
+            this,
+            [this](const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer) {
+                LaunchOptions options{};
+                options.presetName = presetName;
+                options.launch.contextDirectory = contextDirectory;
+                if (!inheritedContainer.isEmpty()) {
+                    options.launch.container = inheritedContainer;
+                }
+                launch(options);
+            });
 
     connect(context->sessions, &TabModel::detachRequested, this, [this, context](TerminalTab *tab) {
         detach(context, tab);

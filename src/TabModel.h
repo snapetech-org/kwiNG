@@ -24,12 +24,14 @@ class TerminalPresets;
 class TerminalSession;
 class TerminalTab;
 class PaneNode;
+class ContainerRegistry;
 
 class TabModel final : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Tab models are provided by the application.")
+    Q_PROPERTY(QVariantList availableContainers READ availableContainers NOTIFY availableContainersChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
@@ -80,6 +82,9 @@ public:
 
     Q_INVOKABLE bool saveLayout() const;
     Q_INVOKABLE bool restoreLayout();
+    [[nodiscard]] QVariantList availableContainers() const;
+    Q_INVOKABLE void refreshContainers();
+    Q_INVOKABLE bool newTabInContainer(const QString &type, const QString &name);
     Q_INVOKABLE void newTab();
     Q_INVOKABLE bool newTabWithPreset(const QString &name);
     Q_INVOKABLE void newWindow();
@@ -105,7 +110,8 @@ Q_SIGNALS:
     void allClosed();
     void sessionAdded(Kwi::TerminalSession *session);
     void sessionRemoved(Kwi::TerminalSession *session);
-    void newWindowRequested(const QString &presetName, const QString &contextDirectory);
+    void availableContainersChanged();
+    void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
     void quitRequested(bool force);
     void detachRequested(Kwi::TerminalTab *tab);
 
@@ -129,6 +135,7 @@ private:
 
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
+    ContainerRegistry *m_containers;
     QList<TerminalTab *> m_tabs{};
     QList<TerminalTab *> m_activationHistory{};
     QList<QPointer<TerminalSession>> m_closing{};

@@ -206,6 +206,16 @@ void TerminalSession::setCustomTitle(const QString &newTitle)
     Q_EMIT titleChanged();
 }
 
+QString TerminalSession::launchContainerId() const
+{
+    return m_launchContainerId;
+}
+
+void TerminalSession::setLaunchContainerId(const QString &id)
+{
+    m_launchContainerId = id;
+}
+
 bool TerminalSession::attention() const
 {
     return m_attention;

@@ -46,6 +46,8 @@ public:
     [[nodiscard]] QString iconName() const;
     [[nodiscard]] QString customTitle() const;
     void setCustomTitle(const QString &newTitle);
+    [[nodiscard]] QString launchContainerId() const;
+    void setLaunchContainerId(const QString &id);
     [[nodiscard]] bool attention() const;
     void setAttention(bool newAttention);
     [[nodiscard]] bool hasUnreadOutput() const;
@@ -73,6 +75,7 @@ private:
     SessionTitleFormatter m_titleFormatter;
     QString m_customTitle;
     std::optional<QString> m_pendingTitle;
+    QString m_launchContainerId;
     bool m_attention{false};
     bool m_unreadOutput{false};
     bool m_holdOpen{false};

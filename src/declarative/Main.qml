@@ -143,6 +143,8 @@ Kirigami.ApplicationWindow {
     component NewTabPresetMenu: Controls.Menu {
         id: presetMenu
 
+        onAboutToShow: root.sessionModel.refreshContainers()
+
         title: KI18n.i18nc("@title:menu", "New Tab with Preset")
 
         Instantiator {
@@ -157,6 +159,30 @@ Kirigami.ApplicationWindow {
 
             onObjectAdded: (index, object) => presetMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => presetMenu.removeItem(object)
+        }
+
+        Instantiator {
+            model: root.sessionModel.availableContainers.length > 0 ? 1 : 0
+            delegate: Controls.Menu {
+                id: containerMenu
+
+                title: KI18n.i18nc("@title:menu", "New Tab in Container")
+
+                Instantiator {
+                    model: root.sessionModel.availableContainers
+                    delegate: Controls.MenuItem {
+                        required property var modelData
+                        text: modelData.label.replace(/&/g, "&&")
+                        icon.name: modelData.iconName ?? ""
+                        enabled: modelData.kind === "container"
+                        onTriggered: root.sessionModel.newTabInContainer(modelData.type, modelData.name)
+                    }
+                    onObjectAdded: (index, item) => containerMenu.insertItem(index, item)
+                    onObjectRemoved: (index, item) => containerMenu.removeItem(item)
+                }
+            }
+            onObjectAdded: (index, menu) => presetMenu.insertMenu(presetActions.actions.length, menu)
+            onObjectRemoved: (index, menu) => presetMenu.removeMenu(menu)
         }
 
         Controls.MenuSeparator {}
@@ -1287,7 +1313,7 @@ Kirigami.ApplicationWindow {
                         id: presetMenuButton
 
                         objectName: "newTabPresetButton"
-                        visible: root.terminalPresets.names.length > 1
+                        visible: root.terminalPresets.names.length > 1 || root.sessionModel.availableContainers.length > 0
                         enabled: root.terminalActionsEnabled
                         text: KI18n.i18nc("@action:button", "New Tab with Preset")
                         icon.name: "arrow-down"
