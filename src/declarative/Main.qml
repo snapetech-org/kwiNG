@@ -1901,7 +1901,7 @@ Kirigami.ApplicationWindow {
 
                 parent: root.tabsOnLeft ? sideTabRail : toolbarTabSlot
                 anchors.fill: parent
-                anchors.margins: root.tabsOnLeft ? Kirigami.Units.smallSpacing * 2 : 0
+                anchors.margins: root.tabsOnLeft ? Kirigami.Units.smallSpacing : 0
                 visible: root.tabBarVisible
                 vertical: root.tabsOnLeft
                 enabled: root.terminalActionsEnabled
@@ -1933,7 +1933,7 @@ Kirigami.ApplicationWindow {
                 id: sideTabRail
 
                 visible: root.tabsOnLeft && root.tabBarVisible
-                width: Kirigami.Units.gridUnit * 10
+                width: Kirigami.Units.gridUnit * 8
                 anchors.left: parent.left
                 anchors.top: terminalToolBar.bottom
                 anchors.bottom: parent.bottom

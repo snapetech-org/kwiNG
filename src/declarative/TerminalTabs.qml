@@ -27,7 +27,11 @@ GridLayout {
     readonly property real viewportExtent: vertical ? view.height : width
     readonly property real contentOffset: vertical ? view.contentY : view.contentX
     readonly property real contentExtent: vertical ? view.contentHeight : view.contentWidth
-    readonly property bool overflowing: vertical ? contentExtent > height : count * Kirigami.Units.gridUnit * 4 > width
+    readonly property real minimumTabWidth: Math.ceil(Kirigami.Units.gridUnit * 3.5)
+    readonly property real maximumTabWidth: Kirigami.Units.gridUnit * 9
+    readonly property real horizontalSpacing: Math.max(0, count - 1) * (view?.spacing ?? 0)
+    // Use the width before the scroll buttons appear so their visibility cannot change the threshold.
+    readonly property bool overflowing: vertical ? contentExtent > height : count * minimumTabWidth + horizontalSpacing + tabBar.leftPadding + tabBar.rightPadding > width
 
     // Clip the selected tab's frame opening to the scrolled viewport.
     readonly property real viewportStart: vertical ? tabBar.y + view.y : tabBar.x + view.x
@@ -210,7 +214,7 @@ GridLayout {
 
         Binding {
             when: root.vertical
-            root.view.spacing: Kirigami.Units.smallSpacing
+            root.view.spacing: Kirigami.Units.smallSpacing / 2
             root.view.highlightRangeMode: ListView.NoHighlightRange
         }
 
@@ -240,7 +244,29 @@ GridLayout {
             }
         }
 
-        readonly property real tabWidth: root.vertical ? availableWidth : Math.max(Kirigami.Units.gridUnit * 4, Math.min(Kirigami.Units.gridUnit * 14, width / Math.max(1, count)))
+        // Keep short tabs at their natural width and share any remaining space among the longer tabs.
+        readonly property real tabWidthLimit: {
+            if (root.vertical || count === 0)
+                return root.maximumTabWidth;
+
+            let remaining = availableWidth - root.horizontalSpacing;
+            if (remaining <= count * root.minimumTabWidth)
+                return root.minimumTabWidth;
+
+            const widths = [];
+            for (let i = 0; i < count; ++i)
+                widths.push(Math.max(root.minimumTabWidth, Math.min(root.maximumTabWidth, Math.ceil(itemAt(i)?.implicitWidth ?? root.minimumTabWidth))));
+            widths.sort((a, b) => a - b);
+
+            for (let i = 0; i < widths.length; ++i) {
+                const share = remaining / (widths.length - i);
+                if (share < widths[i])
+                    return Math.floor(share);
+                remaining -= widths[i];
+            }
+
+            return root.maximumTabWidth;
+        }
 
         function revealCurrent(): void {
             setCurrentIndex(root.sessions.currentIndex);
@@ -299,7 +325,7 @@ GridLayout {
             delegate: TerminalTabButton {
                 id: tabButton
 
-                width: root.vertical ? tabBar.availableWidth : tabBar.tabWidth
+                width: root.vertical ? tabBar.availableWidth : Math.max(root.minimumTabWidth, Math.min(tabBar.tabWidthLimit, Math.ceil(implicitWidth)))
                 // Reset the explicit height when leaving the horizontal toolbar.
                 // Restoring the old value keeps the height explicit in Qt's TabBar.
                 height: root.vertical ? undefined : tabBar.availableHeight

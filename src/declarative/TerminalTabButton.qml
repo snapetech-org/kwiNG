@@ -44,10 +44,10 @@ Controls.TabButton {
     // HACK: Union's QWidget style skips tab frames with empty native text.
     // Keep one space until it paints frames without native text or icons.
     text: " "
-    leftPadding: Kirigami.Units.smallSpacing * 2
+    leftPadding: Kirigami.Units.smallSpacing * 1.5
     rightPadding: leftPadding
-    topPadding: Kirigami.Units.smallSpacing
-    bottomPadding: Kirigami.Units.smallSpacing
+    topPadding: Kirigami.Units.smallSpacing / 2
+    bottomPadding: topPadding
     // HACK: Desktop's tab background uses anchors instead of control insets.
     background.opacity: sidebar ? 0 : 1
     background.anchors.topMargin: topInset
@@ -120,7 +120,7 @@ Controls.TabButton {
                 text: control.title
                 font: control.font
                 textFormat: Text.PlainText
-                elide: Text.ElideRight
+                elide: Text.ElideLeft
 
                 states: State {
                     when: control.tab?.hasUnreadOutput ?? false
@@ -166,7 +166,7 @@ Controls.TabButton {
     SessionProgress {
         id: progress
 
-        readonly property real frameMargin: 2
+        readonly property real frameMargin: 1
 
         objectName: "terminalTabProgress" + control.index
         y: control.Controls.TabBar.position === Controls.TabBar.Footer ? frameMargin : control.height - height - frameMargin
@@ -174,7 +174,7 @@ Controls.TabButton {
         anchors.right: parent.right
         anchors.leftMargin: control.leftPadding
         anchors.rightMargin: control.rightPadding
-        height: Kirigami.Units.smallSpacing
+        height: Math.max(2, Math.floor(Kirigami.Units.smallSpacing / 2))
         session: control.session
         Accessible.name: control.title
     }

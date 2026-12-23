@@ -47,6 +47,21 @@ TerminalView *view(WindowManager &manager, PaneNode *pane)
     return terminalPane ? terminalPane->property("terminal").value<TerminalView *>() : nullptr;
 }
 
+QQuickItem *findVisualItem(QQuickItem *item, const QString &name)
+{
+    if (item->objectName() == name) {
+        return item;
+    }
+
+    for (auto *child : item->childItems()) {
+        if (auto *match = findVisualItem(child, name)) {
+            return match;
+        }
+    }
+
+    return nullptr;
+}
+
 class Windows
 {
 public:
@@ -114,6 +129,7 @@ public:
 
 private Q_SLOTS:
     void movesPaneWithinTab();
+    void compactTabGeometry();
     void privatePaneAutomation();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
@@ -134,6 +150,43 @@ private Q_SLOTS:
     void traditionalMenuAutoHides();
     void splitPreservesDialogFocus();
 };
+
+void WindowManagerTest::compactTabGeometry()
+{
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Top);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    model->currentTab()->setCustomTitle(QStringLiteral("sh"));
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("project workspace: codex")));
+
+    const auto tab = [window](int index) {
+        return findVisualItem(window->contentItem(), QStringLiteral("terminalTab%1").arg(index));
+    };
+    QTRY_VERIFY(tab(0) && tab(1));
+    QTRY_VERIFY(tab(0)->width() < tab(1)->width());
+    QVERIFY(tab(0)->width() + tab(1)->width() < window->width() / 2.0);
+    QVERIFY(tab(0)->height() > 0);
+    const auto horizontalHeight = tab(0)->height();
+    const auto shortWidth = tab(0)->width();
+    const auto longWidth = tab(1)->width();
+
+    for (int i = 0; i < 5; ++i) {
+        QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("another long workspace name: codex")));
+    }
+    window->setWidth(500);
+    QTRY_VERIFY(tab(1)->width() < longWidth);
+    window->setWidth(1500);
+    QTRY_VERIFY(qFuzzyCompare(tab(1)->width(), longWidth));
+
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    QTRY_VERIFY(tab(0)->width() > shortWidth && qFuzzyCompare(tab(0)->width(), tab(1)->width()));
+    QVERIFY(tab(0)->height() > 0);
+    fixture.settings.setTabBarPosition(TerminalSettings::Bottom);
+    QTRY_VERIFY(qFuzzyCompare(tab(0)->width(), shortWidth) && tab(0)->width() < tab(1)->width());
+    QTRY_VERIFY(qAbs(tab(0)->height() - horizontalHeight) <= 1);
+}
 
 void WindowManagerTest::privatePaneAutomation()
 {

@@ -29,7 +29,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF
           cmake --build build --parallel 4
           ctest --test-dir build --output-on-failure --stop-on-failure \
-            -R '^(appstreamtest|clitest|containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest|windowmanager-privatePaneAutomation|workflowfeatures)$'
+            -R '^(appstreamtest|clitest|containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest|windowmanager-compactTabGeometry|windowmanager-privatePaneAutomation|workflowfeatures)$'
           desktop-file-validate build/data/io.github.snapetech_org.kwing.desktop
           appstreamcli validate --no-net build/data/io.github.snapetech_org.kwing.metainfo.xml
       - name: Stage and verify Linux packages

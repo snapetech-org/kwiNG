@@ -12,6 +12,10 @@
 
 - Advertise XDG terminal launch arguments and expose a local D-Bus API to list and focus panes by session ID.
 
+### Changed
+
+- Use compact tabs that fit their titles and preserve the trailing program name when space is tight.
+
 ### Packaging
 
 - Add native Debian and Ubuntu packaging for kwiNG and its Ghostty and Kirigami dependencies.
