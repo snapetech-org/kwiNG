@@ -39,6 +39,7 @@
             <choices name="TabBarPosition">
                 <choice name="Top"/>
                 <choice name="Bottom"/>
+                <choice name="Left"/>
             </choices>
             <default>Top</default>
         </entry>

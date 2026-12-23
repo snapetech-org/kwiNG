@@ -349,7 +349,7 @@ SettingsPage {
                 contentItem: Controls.ComboBox {
                     objectName: "tabBarPositionSetting"
                     enabled: !root.appSettings.isTabBarPositionImmutable
-                    model: [KI18n.i18nc("@item:inlistbox tab bar position", "Top"), KI18n.i18nc("@item:inlistbox tab bar position", "Bottom")]
+                    model: [KI18n.i18nc("@item:inlistbox tab bar position", "Top"), KI18n.i18nc("@item:inlistbox tab bar position", "Bottom"), KI18n.i18nc("@item:inlistbox tab bar position", "Left")]
                     currentIndex: root.appSettings.tabBarPosition
 
                     onActivated: index => {

@@ -19,6 +19,7 @@ Controls.TabButton {
     readonly property TerminalSession session: tab?.currentSession ?? null
     readonly property string title: tab?.title ?? ""
     readonly property string statusIcon: tab?.attention ? "notifications" : (session?.iconName ?? "")
+    property bool sidebar: false
     property real outerPadding: 0
     property bool showStatusIcons: true
     property bool draggable: false
@@ -46,6 +47,7 @@ Controls.TabButton {
     topPadding: Kirigami.Units.smallSpacing
     bottomPadding: Kirigami.Units.smallSpacing
     // HACK: Desktop's tab background uses anchors instead of control insets.
+    background.opacity: sidebar ? 0 : 1
     background.anchors.topMargin: topInset
     background.anchors.bottomMargin: bottomInset
     implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)
@@ -57,9 +59,33 @@ Controls.TabButton {
     Accessible.selected: checked
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
             control.navigationRequested(event.key);
             event.accepted = true;
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: control.sidebar
+        z: -1
+        radius: Kirigami.Units.smallSpacing
+        color: control.checked || control.hovered
+            ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.highlightColor, control.checked ? 0.20 : 0.12))
+            : Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.07))
+        border.color: control.visualFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.19)
+        border.width: 1
+
+        // Breeze marks the active document tab at its outer edge.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 2
+            width: 3
+            height: parent.height - 2 * Kirigami.Units.smallSpacing
+            radius: width / 2
+            color: Kirigami.Theme.highlightColor
+            visible: control.checked
         }
     }
 
@@ -77,10 +103,10 @@ Controls.TabButton {
 
             Kirigami.Icon {
                 objectName: "terminalTabIcon" + control.index
-                visible: control.showStatusIcons && control.statusIcon.length > 0
+                visible: control.sidebar || (control.showStatusIcons && control.statusIcon.length > 0)
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                source: control.statusIcon
+                source: control.showStatusIcons && control.statusIcon.length > 0 ? control.statusIcon : "utilities-terminal"
                 Kirigami.Theme.textColor: titleLabel.color
             }
 
@@ -118,6 +144,7 @@ Controls.TabButton {
 
                 Layout.alignment: Qt.AlignVCenter
                 selected: control.checked
+                icon.name: control.sidebar ? "window-close" : "tab-close-other"
                 // Match QTabBar by leaving keyboard access to the Close Tab action.
                 focusPolicy: Qt.NoFocus
 

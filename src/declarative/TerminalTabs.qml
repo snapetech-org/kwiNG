@@ -10,35 +10,43 @@ import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import org.kde.kwi
 
-RowLayout {
+GridLayout {
     id: root
 
     required property TabModel sessions
     property WindowManager dragController: null
     property int position: Controls.TabBar.Header
+    property bool vertical: false
     property real outerPadding: 0
     property bool showStatusIcons: true
     readonly property int count: tabBar.count
     readonly property int currentIndex: sessions.currentIndex
     readonly property ListView view: tabBar.contentItem as ListView
-    readonly property bool overflowing: count * Kirigami.Units.gridUnit * 4 > width
+    columns: vertical ? 1 : 3
+    rows: vertical ? 3 : 1
+    readonly property real viewportExtent: vertical ? view.height : width
+    readonly property real contentOffset: vertical ? view.contentY : view.contentX
+    readonly property real contentExtent: vertical ? view.contentHeight : view.contentWidth
+    readonly property bool overflowing: vertical ? contentExtent > height : count * Kirigami.Units.gridUnit * 4 > width
 
     // Clip the selected tab's frame opening to the scrolled viewport.
-    readonly property real viewportLeft: tabBar.x + view.x
-    readonly property real currentTabX: {
+    readonly property real viewportStart: vertical ? tabBar.y + view.y : tabBar.x + view.x
+    readonly property real currentTabPosition: {
         const current = tabBar.currentItem;
 
         if (!current)
             return 0;
 
-        return dragHelper.local && dragHelper.tab === current ? dragHelper.tabX : current.x - view.contentX;
+        return vertical
+            ? (dragHelper.local && dragHelper.tab === current ? dragHelper.tabY : current.y - view.contentY)
+            : (dragHelper.local && dragHelper.tab === current ? dragHelper.tabX : current.x - view.contentX);
     }
-    readonly property real selectedTabLeft: viewportLeft + Math.max(0, Math.min(view.width, currentTabX))
-    readonly property real selectedTabRight: viewportLeft + Math.max(0, Math.min(view.width, currentTabX + (tabBar.currentItem ? tabBar.currentItem.width : 0)))
+    readonly property real selectedTabStart: viewportStart + Math.max(0, Math.min(vertical ? view.height : view.width, currentTabPosition))
+    readonly property real selectedTabEnd: viewportStart + Math.max(0, Math.min(vertical ? view.height : view.width, currentTabPosition + (tabBar.currentItem ? (vertical ? tabBar.currentItem.height : tabBar.currentItem.width) : 0)))
 
     // originX remains the content's left edge in right-to-left layouts.
-    readonly property real occupiedLeft: view.originX - view.contentX
-    readonly property real occupiedRight: occupiedLeft + view.contentWidth
+    readonly property real occupiedStart: vertical ? view.originY - view.contentY : view.originX - view.contentX
+    readonly property real occupiedEnd: occupiedStart + contentExtent
 
     signal activated(int index)
     signal contextRequested(TerminalTab tab)
@@ -46,7 +54,15 @@ RowLayout {
     signal newTabRequested
 
     objectName: "terminalTabs"
-    spacing: 0
+    rowSpacing: 0
+    columnSpacing: 0
+
+    function scrollTabs(distance: real): void {
+        if (vertical)
+            view.contentY = Math.max(view.originY, Math.min(view.originY + Math.max(0, view.contentHeight - view.height), view.contentY + distance));
+        else
+            view.contentX = Math.max(view.originX, Math.min(view.originX + Math.max(0, view.contentWidth - view.width), view.contentX + distance));
+    }
 
     onEnabledChanged: {
         if (!enabled && dragHelper.local)
@@ -67,7 +83,8 @@ RowLayout {
         property point pointerPosition
         property bool exporting: false
         readonly property bool local: tab !== null && !exporting
-        readonly property real tabX: tab ? Math.max(0, Math.min(root.view.width - tab.width, pointerPosition.x - hotSpot.x)) : 0
+        readonly property real tabX: tab ? Math.max(0, Math.min(root.vertical ? root.view.height - tab.height : root.view.width - tab.width, root.vertical ? pointerPosition.y - hotSpot.y : pointerPosition.x - hotSpot.x)) : 0
+        readonly property real tabY: tabX
 
         onTabChanged: {
             if (!tab && token.length > 0 && !exporting)
@@ -118,9 +135,11 @@ RowLayout {
             pointerPosition = root.view.mapFromItem(null, scenePosition);
             const centerX = pointerPosition.x - hotSpot.x + tab.width / 2;
             const centerY = pointerPosition.y - hotSpot.y + tab.height / 2;
-            const margin = 2 * tab.height;
+            const inside = root.vertical
+                ? centerY >= 0 && centerY <= root.view.height && centerX >= -2 * tab.height && centerX <= root.view.width + 2 * tab.height
+                : centerX >= 0 && centerX <= root.view.width && centerY >= -2 * tab.height && centerY <= root.view.height + 2 * tab.height;
 
-            if (centerX >= 0 && centerX <= root.view.width && centerY >= -margin && centerY <= root.view.height + margin)
+            if (inside)
                 return;
 
             exporting = true;
@@ -144,20 +163,19 @@ RowLayout {
         onActivated: dragHelper.finish(Qt.IgnoreAction)
     }
 
-    function scrollTabs(distance: real): void {
-        view.contentX = Math.max(view.originX, Math.min(view.originX + Math.max(0, view.contentWidth - view.width), view.contentX + distance));
-    }
-
     Controls.ToolButton {
         objectName: "previousTabsButton"
+        Layout.row: 0
+        Layout.column: 0
         Kirigami.MnemonicData.enabled: false
         visible: root.overflowing
-        enabled: !root.view.atXBeginning
-        icon.name: "arrow-left"
-        text: KI18n.i18nc("@action:button", "Scroll Tabs Left")
+        enabled: root.vertical ? !root.view.atYBeginning : !root.view.atXBeginning
+        icon.name: root.vertical ? "arrow-up" : "arrow-left"
+        text: root.vertical ? KI18n.i18nc("@action:button", "Scroll Tabs Up") : KI18n.i18nc("@action:button", "Scroll Tabs Left")
         display: Controls.AbstractButton.IconOnly
+        Layout.fillWidth: root.vertical
 
-        onClicked: root.scrollTabs(-root.view.width / 2)
+        onClicked: root.scrollTabs(-root.viewportExtent / 2)
 
         Controls.ToolTip.text: text
         Controls.ToolTip.visible: hovered
@@ -168,14 +186,18 @@ RowLayout {
         id: tabBar
 
         objectName: "terminalTabBar"
+        Layout.row: root.vertical ? 1 : 0
+        Layout.column: root.vertical ? 0 : 1
         // The enclosing toolbar owns the surface behind tabs and buttons.
         background: null
         Layout.fillWidth: true
         Layout.fillHeight: true
         // Keep the outer inset from being rounded to a whole logical pixel.
-        Layout.preferredHeight: Math.ceil(implicitHeight - root.outerPadding) + root.outerPadding
-        Layout.topMargin: position === Controls.TabBar.Footer ? -root.outerPadding : 0
-        Layout.bottomMargin: position === Controls.TabBar.Header ? -root.outerPadding : 0
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: root.vertical ? 0 : implicitWidth
+        Layout.preferredHeight: root.vertical ? implicitHeight : Math.ceil(implicitHeight - root.outerPadding) + root.outerPadding
+        Layout.topMargin: !root.vertical && position === Controls.TabBar.Footer ? -root.outerPadding : 0
+        Layout.bottomMargin: !root.vertical && position === Controls.TabBar.Header ? -root.outerPadding : 0
         clip: true
         position: root.position
         currentIndex: root.sessions.currentIndex
@@ -183,6 +205,13 @@ RowLayout {
 
         Binding {
             root.view.snapMode: ListView.NoSnap
+            root.view.orientation: root.vertical ? ListView.Vertical : ListView.Horizontal
+        }
+
+        Binding {
+            when: root.vertical
+            root.view.spacing: Kirigami.Units.smallSpacing
+            root.view.highlightRangeMode: ListView.NoHighlightRange
         }
 
         // Guard the desktop style's height calculation while the Repeater is empty.
@@ -190,7 +219,9 @@ RowLayout {
 
         // Fill the toolbar height without making implicitHeight depend on actual height.
         implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, contentItem.implicitHeight + topPadding + bottomPadding)
-        contentHeight: availableHeight
+        // TabBar vertically centers buttons with an explicit height.
+        // Let it size the sidebar buttons uniformly so ListView owns their y positions.
+        contentHeight: root.vertical ? contentItem.implicitHeight : availableHeight
 
         // Use Qt's clip rounding for the outer margin.
         Item {
@@ -209,7 +240,7 @@ RowLayout {
             }
         }
 
-        readonly property real tabWidth: Math.max(Kirigami.Units.gridUnit * 4, Math.min(Kirigami.Units.gridUnit * 14, width / Math.max(1, count)))
+        readonly property real tabWidth: root.vertical ? availableWidth : Math.max(Kirigami.Units.gridUnit * 4, Math.min(Kirigami.Units.gridUnit * 14, width / Math.max(1, count)))
 
         function revealCurrent(): void {
             setCurrentIndex(root.sessions.currentIndex);
@@ -241,10 +272,10 @@ RowLayout {
 
         function navigateKey(key: int): bool {
             switch (key) {
-            case Qt.Key_Left:
+            case root.vertical ? Qt.Key_Up : Qt.Key_Left:
                 navigateTo(Math.max(0, root.currentIndex - 1));
                 break;
-            case Qt.Key_Right:
+            case root.vertical ? Qt.Key_Down : Qt.Key_Right:
                 navigateTo(Math.min(root.count - 1, root.currentIndex + 1));
                 break;
             case Qt.Key_Home:
@@ -268,12 +299,15 @@ RowLayout {
             delegate: TerminalTabButton {
                 id: tabButton
 
-                width: tabBar.tabWidth
-                height: tabBar.availableHeight
+                width: root.vertical ? tabBar.availableWidth : tabBar.tabWidth
+                // Reset the explicit height when leaving the horizontal toolbar.
+                // Restoring the old value keeps the height explicit in Qt's TabBar.
+                height: root.vertical ? undefined : tabBar.availableHeight
+                sidebar: root.vertical
                 outerPadding: root.outerPadding
                 // Keep the native background height exact at fractional scales.
-                topInset: root.position === Controls.TabBar.Header ? height - root.height : 0
-                bottomInset: root.position === Controls.TabBar.Footer ? root.outerPadding : 0
+                topInset: !root.vertical && root.position === Controls.TabBar.Header ? height - root.height : 0
+                bottomInset: !root.vertical && root.position === Controls.TabBar.Footer ? root.outerPadding : 0
                 showStatusIcons: root.showStatusIcons
                 checked: index === root.sessions.currentIndex
                 draggable: root.dragController !== null
@@ -282,7 +316,8 @@ RowLayout {
                 z: moving ? 1 : 0
 
                 transform: Translate {
-                    x: tabButton.moving ? dragHelper.tabX - tabButton.x + root.view.contentX : 0
+                    x: root.vertical ? 0 : (tabButton.moving ? dragHelper.tabX - tabButton.x + root.view.contentX : 0)
+                    y: root.vertical && tabButton.moving ? dragHelper.tabY - tabButton.y + root.view.contentY : 0
                 }
 
                 // Carry the toolbar surface behind the moving tab's styled background.
@@ -340,8 +375,8 @@ RowLayout {
 
             onWheel: event => {
                 accumulatedAngleDelta = Qt.point(accumulatedAngleDelta.x + event.angleDelta.x, accumulatedAngleDelta.y + event.angleDelta.y);
-                const direction = accumulatedAngleDelta.x >= 120 || accumulatedAngleDelta.y >= 120 ? -1
-                    : accumulatedAngleDelta.x <= -120 || accumulatedAngleDelta.y <= -120 ? 1 : 0;
+                const delta = root.vertical ? accumulatedAngleDelta.y : accumulatedAngleDelta.x !== 0 ? accumulatedAngleDelta.x : accumulatedAngleDelta.y;
+                const direction = delta >= 120 ? -1 : delta <= -120 ? 1 : 0;
 
                 if (direction !== 0) {
                     accumulatedAngleDelta = Qt.point(0, 0);
@@ -355,8 +390,8 @@ RowLayout {
 
         MouseArea {
             parent: root.view
-            width: Math.max(0, Math.min(root.view.width, root.occupiedLeft))
-            height: root.view.height
+            width: root.vertical ? root.view.width : Math.max(0, Math.min(root.view.width, root.occupiedStart))
+            height: root.vertical ? Math.max(0, Math.min(root.view.height, root.occupiedStart)) : root.view.height
             acceptedButtons: Qt.LeftButton
 
             onDoubleClicked: root.newTabRequested()
@@ -373,19 +408,22 @@ RowLayout {
             z: 2
             keys: ["application/x-kwi-terminal-tab", "application/x-kwi-terminal-pane"]
 
-            readonly property real pointerX: dragHelper.local ? dragHelper.pointerPosition.x : drag.x
+            readonly property real pointerX: root.vertical ? (dragHelper.local ? dragHelper.pointerPosition.y : drag.y) : (dragHelper.local ? dragHelper.pointerPosition.x : drag.x)
             readonly property bool reordering: containsDrag || dragHelper.local
             readonly property int insertionIndex: insertionAt(pointerX)
             readonly property TerminalTab hoveredTab: {
                 if (!containsDrag)
                     return null;
 
-                const x = drag.x + root.view.contentX;
+                const x = root.vertical ? drag.y + root.view.contentY : drag.x + root.view.contentX;
 
                 for (let index = 0; index < root.count; ++index) {
                     const button = tabBar.itemAt(index) as TerminalTabButton;
 
-                    if (button && x >= button.x && x < button.x + button.width)
+                    const start = button ? (root.vertical ? button.y : button.x) : 0;
+                    const extent = button ? (root.vertical ? button.height : button.width) : 0;
+
+                    if (button && x >= start && x < start + extent)
                         return button.tab;
                 }
 
@@ -402,9 +440,14 @@ RowLayout {
             function insertionAt(position: real): int {
                 for (let index = 0; index < root.count; ++index) {
                     const tab = tabBar.itemAt(index);
-                    const midpoint = tab.x + tab.width / 2 - root.view.contentX;
+                    if (!tab)
+                        continue;
 
-                    if (tabBar.mirrored ? position > midpoint : position < midpoint)
+                    const tabPosition = root.vertical ? tab.y : tab.x;
+                    const tabExtent = root.vertical ? tab.height : tab.width;
+                    const midpoint = tabPosition + tabExtent / 2 - root.contentOffset;
+
+                    if (root.vertical ? position < midpoint : (tabBar.mirrored ? position > midpoint : position < midpoint))
                         return index;
                 }
 
@@ -419,10 +462,13 @@ RowLayout {
 
                 const trailing = insertionIndex === root.count;
 
-                return tab.x - root.view.contentX + ((trailing !== tabBar.mirrored) ? tab.width : 0);
+                const tabPosition = root.vertical ? tab.y : tab.x;
+                const tabExtent = root.vertical ? tab.height : tab.width;
+
+                return tabPosition - root.contentOffset + ((trailing !== (!root.vertical && tabBar.mirrored)) ? tabExtent : 0);
             }
 
-            readonly property int scrollDirection: !reordering || !root.overflowing ? 0 : pointerX < Kirigami.Units.gridUnit ? -1 : pointerX > width - Kirigami.Units.gridUnit ? 1 : 0
+            readonly property int scrollDirection: !reordering || !root.overflowing ? 0 : pointerX < Kirigami.Units.gridUnit ? -1 : pointerX > (root.vertical ? height : width) - Kirigami.Units.gridUnit ? 1 : 0
 
             onEntered: event => {
                 const token = event.getDataAsString(event.formats.includes("application/x-kwi-terminal-pane") ? "application/x-kwi-terminal-pane" : "application/x-kwi-terminal-tab");
@@ -434,17 +480,19 @@ RowLayout {
 
                 const token = event.getDataAsString(event.formats.includes("application/x-kwi-terminal-pane") ? "application/x-kwi-terminal-pane" : "application/x-kwi-terminal-tab");
 
-                if (root.dragController !== null && root.dragController.dropTab(token, root.sessions, insertionAt(event.x)))
+                if (root.dragController !== null && root.dragController.dropTab(token, root.sessions, insertionAt(root.vertical ? event.y : event.x)))
                     event.accept(Qt.MoveAction);
             }
 
             Rectangle {
                 objectName: "terminalTabDropIndicator"
                 visible: tabDrop.reordering
-                x: Math.max(0, Math.min(tabDrop.width - width, tabDrop.insertionX - width / 2))
-                y: Kirigami.Units.smallSpacing
-                width: Kirigami.Units.smallSpacing / 2
-                height: Math.max(0, parent.height - 2 * y)
+                readonly property real inset: Kirigami.Units.smallSpacing
+                readonly property real thickness: inset / 2
+                x: root.vertical ? inset : Math.max(0, Math.min(tabDrop.width - thickness, tabDrop.insertionX - thickness / 2))
+                y: root.vertical ? Math.max(0, Math.min(tabDrop.height - thickness, tabDrop.insertionX - thickness / 2)) : inset
+                width: root.vertical ? Math.max(0, tabDrop.width - 2 * inset) : thickness
+                height: root.vertical ? thickness : Math.max(0, tabDrop.height - 2 * inset)
                 color: Kirigami.Theme.highlightColor
             }
 
@@ -472,9 +520,10 @@ RowLayout {
 
         MouseArea {
             parent: root.view
-            x: Math.max(0, Math.min(root.view.width, root.occupiedRight))
-            width: root.view.width - x
-            height: root.view.height
+            x: root.vertical ? 0 : Math.max(0, Math.min(root.view.width, root.occupiedEnd))
+            y: root.vertical ? Math.max(0, Math.min(root.view.height, root.occupiedEnd)) : 0
+            width: root.vertical ? root.view.width : root.view.width - x
+            height: root.vertical ? root.view.height - y : root.view.height
             acceptedButtons: Qt.LeftButton
 
             onDoubleClicked: root.newTabRequested()
@@ -483,14 +532,17 @@ RowLayout {
 
     Controls.ToolButton {
         objectName: "nextTabsButton"
+        Layout.row: root.vertical ? 2 : 0
+        Layout.column: root.vertical ? 0 : 2
         Kirigami.MnemonicData.enabled: false
         visible: root.overflowing
-        enabled: !root.view.atXEnd
-        icon.name: "arrow-right"
-        text: KI18n.i18nc("@action:button", "Scroll Tabs Right")
+        enabled: root.vertical ? !root.view.atYEnd : !root.view.atXEnd
+        icon.name: root.vertical ? "arrow-down" : "arrow-right"
+        text: root.vertical ? KI18n.i18nc("@action:button", "Scroll Tabs Down") : KI18n.i18nc("@action:button", "Scroll Tabs Right")
         display: Controls.AbstractButton.IconOnly
+        Layout.fillWidth: root.vertical
 
-        onClicked: root.scrollTabs(root.view.width / 2)
+        onClicked: root.scrollTabs(root.viewportExtent / 2)
 
         Controls.ToolTip.text: text
         Controls.ToolTip.visible: hovered
