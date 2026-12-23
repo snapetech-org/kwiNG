@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: kwing
+title: kwiNG
+base: core24
+version: '0.3.80'
+summary: KDE terminal with horizontal sidebar tabs and the Chocula theme
+description: |
+  kwiNG is SnapeTech's fork of KDE Kwi. It adds a left-side tab sidebar,
+  a traditional menu bar, layout restore, and program status badges.
+grade: devel
+confinement: strict
+website: https://github.com/snapetech-org/kwiNG
+source-code: https://github.com/snapetech-org/kwiNG
+issues: https://github.com/snapetech-org/kwiNG/issues
+icon: gui/kwing.svg
+
+apps:
+  kwing:
+    command: AppRun
+    desktop: usr/share/applications/io.github.snapetech_org.kwing.desktop
+    plugs: [desktop, desktop-legacy, home, network, network-bind, opengl, wayland, x11]
+
+parts:
+  kwing:
+    plugin: dump
+    source: appdir

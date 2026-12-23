@@ -10,7 +10,7 @@ import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: root

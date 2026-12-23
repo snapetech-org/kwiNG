@@ -162,7 +162,7 @@ void ApplicationTest::desktopWallpaperFallback()
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.resize(64, 64);
     view.setInitialProperties({{QStringLiteral("fallbackColor"), QColor(53, 107, 169, 32)}, {QStringLiteral("blur"), false}});
-    view.loadFromModule(QStringLiteral("org.kde.kwi"), QStringLiteral("WallpaperBackground"));
+    view.loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("WallpaperBackground"));
     QCOMPARE(view.status(), QQuickView::Ready);
     view.show();
     QVERIFY(QTest::qWaitForWindowExposed(&view));
@@ -191,7 +191,7 @@ void ApplicationTest::desktopWallpaperReuse()
     image.fill(Qt::red);
     QVERIFY(image.save(path));
 
-    QQmlComponent component{&engine, QUrl{QStringLiteral("qrc:/qt/qml/org/kde/kwi/PlasmaWallpaperImage.qml")}};
+    QQmlComponent component{&engine, QUrl{QStringLiteral("qrc:/qt/qml/io/github/snapetech_org/kwing/PlasmaWallpaperImage.qml")}};
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     const QVariantMap wallpaper{{QStringLiteral("source"), QUrl::fromLocalFile(path).toString()}, {QStringLiteral("blur"), false}};
     const QVariantMap properties{{QStringLiteral("wallpaper"), wallpaper},

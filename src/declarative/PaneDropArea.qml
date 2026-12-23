@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import org.kde.kirigami as Kirigami
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 DropArea {
     id: root

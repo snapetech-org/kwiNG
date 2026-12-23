@@ -6,7 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQml
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.actioncollection as AC
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 QtObject {
     id: root
@@ -23,7 +23,7 @@ QtObject {
 
     readonly property Kirigami.Action splitRight: Kirigami.Action {
         objectName: "splitRightAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "split_right"
         enabled: root.enabled && root.currentTab
 
@@ -35,7 +35,7 @@ QtObject {
 
     readonly property Kirigami.Action splitBelow: Kirigami.Action {
         objectName: "splitDownAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "split_below"
         enabled: root.enabled && root.currentTab
 
@@ -47,7 +47,7 @@ QtObject {
 
     readonly property Kirigami.Action splitAutomatically: Kirigami.Action {
         objectName: "splitAutomaticallyAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "split_automatically"
         enabled: root.enabled && root.currentTab && root.currentPane
 
@@ -59,7 +59,7 @@ QtObject {
 
     readonly property Kirigami.Action close: Kirigami.Action {
         objectName: "closePaneAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "close_pane"
         enabled: root.enabled && root.currentTab
 
@@ -68,7 +68,7 @@ QtObject {
 
     readonly property Kirigami.Action maximize: Kirigami.Action {
         objectName: "maximizePaneAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "maximize_pane"
         enabled: root.multiplePanesEnabled
         checkable: true
@@ -82,7 +82,7 @@ QtObject {
 
     readonly property Kirigami.Action equalize: Kirigami.Action {
         objectName: "equalizePanesAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "equalize_panes"
         enabled: root.multiplePanesEnabled
 
@@ -94,7 +94,7 @@ QtObject {
 
     readonly property Kirigami.Action detach: Kirigami.Action {
         objectName: "detachPaneAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "detach_pane"
         enabled: root.multiplePanesEnabled
 
@@ -106,7 +106,7 @@ QtObject {
 
     readonly property Kirigami.Action moveToTab: Kirigami.Action {
         objectName: "movePaneToTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "pane_to_tab"
         enabled: root.multiplePanesEnabled
 
@@ -118,7 +118,7 @@ QtObject {
 
     readonly property Kirigami.Action next: Kirigami.Action {
         objectName: "nextPaneAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "next_pane"
         enabled: root.multiplePanesEnabled
 
@@ -130,7 +130,7 @@ QtObject {
 
     readonly property Kirigami.Action previous: Kirigami.Action {
         objectName: "previousPaneAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "previous_pane"
         enabled: root.multiplePanesEnabled
 
@@ -142,7 +142,7 @@ QtObject {
 
     readonly property Kirigami.Action focusLeft: Kirigami.Action {
         objectName: "focusPaneLeftAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "focus_pane_left"
         enabled: root.multiplePanesEnabled
 
@@ -154,7 +154,7 @@ QtObject {
 
     readonly property Kirigami.Action focusRight: Kirigami.Action {
         objectName: "focusPaneRightAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "focus_pane_right"
         enabled: root.multiplePanesEnabled
 
@@ -166,7 +166,7 @@ QtObject {
 
     readonly property Kirigami.Action focusUp: Kirigami.Action {
         objectName: "focusPaneUpAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "focus_pane_up"
         enabled: root.multiplePanesEnabled
 
@@ -178,7 +178,7 @@ QtObject {
 
     readonly property Kirigami.Action focusDown: Kirigami.Action {
         objectName: "focusPaneDownAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "focus_pane_down"
         enabled: root.multiplePanesEnabled
 
@@ -190,7 +190,7 @@ QtObject {
 
     readonly property Kirigami.Action resizeLeft: Kirigami.Action {
         objectName: "resizePaneLeftAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "resize_pane_left"
         enabled: root.multiplePanesEnabled
 
@@ -202,7 +202,7 @@ QtObject {
 
     readonly property Kirigami.Action resizeRight: Kirigami.Action {
         objectName: "resizePaneRightAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "resize_pane_right"
         enabled: root.multiplePanesEnabled
 
@@ -214,7 +214,7 @@ QtObject {
 
     readonly property Kirigami.Action resizeUp: Kirigami.Action {
         objectName: "resizePaneUpAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "resize_pane_up"
         enabled: root.multiplePanesEnabled
 
@@ -226,7 +226,7 @@ QtObject {
 
     readonly property Kirigami.Action resizeDown: Kirigami.Action {
         objectName: "resizePaneDownAction"
-        AC.ActionCollection.collection: "org.kde.kwi.panes"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "resize_pane_down"
         enabled: root.multiplePanesEnabled
 

@@ -33,7 +33,7 @@ private Q_SLOTS:
 
 void TerminalSettingsTest::init()
 {
-    const auto config = KSharedConfig::openConfig(QStringLiteral("kwiterminalrc"), KConfig::NoGlobals);
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     const auto groups = config->groupList();
 
     for (const QString &group : groups) {
@@ -63,7 +63,7 @@ void TerminalSettingsTest::visualBellPersists()
         QVERIFY(settings.save());
     }
 
-    const KConfig file{QStringLiteral("kwiterminalrc"), KConfig::NoGlobals};
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
     QCOMPARE(file.group(QStringLiteral("Behavior")).readEntry("VisualBell", true), false);
 
     TerminalSettings reopened;

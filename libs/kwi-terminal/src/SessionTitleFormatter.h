@@ -22,7 +22,7 @@ class Session;
 
 /*!
  * \qmltype SessionTitleFormatter
- * \inqmlmodule org.kde.kwi.terminal
+ * \inqmlmodule io.github.snapetech_org.kwing.terminal
  * \inherits QtObject
  * \brief Formats a session title from process information.
  *

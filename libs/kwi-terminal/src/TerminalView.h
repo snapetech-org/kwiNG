@@ -39,7 +39,7 @@ struct TerminalColors;
 
 /*!
  * \qmltype TerminalView
- * \inqmlmodule org.kde.kwi.terminal
+ * \inqmlmodule io.github.snapetech_org.kwing.terminal
  * \inherits Item
  * \brief Displays a session and handles terminal input.
  *

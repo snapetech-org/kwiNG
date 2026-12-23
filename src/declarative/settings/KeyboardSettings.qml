@@ -6,7 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.actioncollection as AC
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 Kirigami.Page {
     id: root

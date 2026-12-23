@@ -5,8 +5,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQml.Models
-import org.kde.kwi
-import org.kde.kwi.terminal as TerminalComponents
+import io.github.snapetech_org.kwing
+import io.github.snapetech_org.kwing.terminal as TerminalComponents
 
 FocusScope {
     id: root

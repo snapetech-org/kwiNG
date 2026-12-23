@@ -53,7 +53,7 @@ TerminalWidget::TerminalWidget(QWidget *parent)
         }
     });
 
-    loadFromModule(QStringLiteral("org.kde.kwi"), QStringLiteral("EmbeddedTerminal"));
+    loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("EmbeddedTerminal"));
 
     if (status() != QQuickWidget::Ready || !rootObject()) {
         if (m_loadError.isEmpty()) {

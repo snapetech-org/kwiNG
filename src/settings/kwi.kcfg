@@ -39,7 +39,7 @@
             <default>false</default>
         </entry>
         <entry name="showMenuBar" key="ShowMenuBar" type="Bool">
-            <default>false</default>
+            <default>true</default>
         </entry>
         <entry name="padding" key="Padding" type="Int">
             <default>1</default>
@@ -52,7 +52,7 @@
                 <choice name="Bottom"/>
                 <choice name="Left"/>
             </choices>
-            <default>Top</default>
+            <default>Left</default>
         </entry>
         <entry name="autoHideTabBar" key="AutoHideTabBar" type="Bool">
             <default>false</default>

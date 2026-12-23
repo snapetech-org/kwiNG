@@ -32,7 +32,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, TerminalSettings *settings, Term
     , m_presetEditor{new PresetEditor(presets, this)}
 {
     setObjectName(QStringLiteral("kwiTerminalSettingsDialog"));
-    setWindowTitle(i18nc("@title:window", "Configure Kwi Terminal"));
+    setWindowTitle(i18nc("@title:window", "Configure kwiNG Terminal"));
     setAttribute(Qt::WA_DeleteOnClose);
     setFaceType(KPageDialog::List);
     setStandardButtons(QDialogButtonBox::NoButton);
@@ -49,7 +49,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, TerminalSettings *settings, Term
         view->setFocusPolicy(Qt::StrongFocus);
         KLocalization::setupLocalizedContext(view->engine());
         view->setInitialProperties(properties);
-        view->loadFromModule(QStringLiteral("org.kde.kwi"), type);
+        view->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), type);
         auto *page = addPage(view, title);
         page->setIcon(QIcon::fromTheme(icon));
 

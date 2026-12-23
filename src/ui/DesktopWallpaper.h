@@ -67,7 +67,7 @@ class DesktopWallpaper : public QQuickItem, protected QDBusContext
 {
     Q_OBJECT
     QML_ELEMENT
-    Q_CLASSINFO("D-Bus Interface", "org.kde.kwi.Wallpaper")
+    Q_CLASSINFO("D-Bus Interface", "io.github.snapetech_org.kwing.Wallpaper")
     Q_PROPERTY(Kwi::WallpaperCatalog *catalog READ catalog CONSTANT)
     Q_PROPERTY(bool positioned READ positioned NOTIFY positionedChanged)
     Q_PROPERTY(QPointF origin READ origin NOTIFY originChanged)

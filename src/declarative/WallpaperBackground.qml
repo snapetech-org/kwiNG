@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Effects
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 DesktopWallpaper {
     id: root

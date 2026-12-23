@@ -38,7 +38,7 @@ private Q_SLOTS:
 
 void TerminalPresetsTest::init()
 {
-    const auto config = KSharedConfig::openConfig(QStringLiteral("kwiterminalrc"), KConfig::NoGlobals);
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     const auto groups = config->groupList();
 
     for (const QString &group : groups) {

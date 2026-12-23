@@ -1,0 +1,22 @@
+Source: kwing
+Section: kde
+Priority: optional
+Maintainer: SnapeTech <snapetech@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cmake (>= 3.28), extra-cmake-modules,
+ qt6-base-dev (>= 6.11), qt6-declarative-dev (>= 6.11),
+ libkf6colorscheme-dev, libkf6config-dev (>= 6.29), libkf6coreaddons-dev,
+ libkf6dbusaddons-dev, libkf6guiaddons-dev, libkf6i18n-dev, libkf6kio-dev,
+ libkf6notifications-dev, libkf6pty-dev, libkf6windowsystem-dev,
+ kirigami-addons-dev, kirigami-app-components-dev, kirigami-dev,
+ libghostty-vt-dev (>= 1.1.0), libx11-dev, ncurses-bin
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/snapetech-org/kwiNG
+
+Package: kwing
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Conflicts: kwi
+Description: KDE terminal fork with a left sidebar and Chocula colors
+ kwiNG adds horizontal sidebar tabs, a traditional menu, layout restore,
+ and a dark Chocula theme to KDE Kwi.

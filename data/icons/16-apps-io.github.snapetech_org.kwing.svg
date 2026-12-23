@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: 2026 Kwi contributors -->
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="16" height="16" viewBox="0 0 16 16">
     <defs>
@@ -23,4 +24,11 @@
     <path id="underscore-shadow" d="M 12 10 L 12 11 L 9 11 L 10.6875 12.6875 L 11 12.5 L 13.5 14.099609 C 13.833333 14.299609 14 14.200781 14 13.800781 L 14 12 L 12 10 z" fill="url(#underscore-shade)"/>
     <path d="m5 5-1 1 2 2-2 2 1 1 3-3Zm4 5v1h3v-1Z" fill="#dce1e1"/>
     <path d="M8 1.5C4.686 1.5 2 4.41 2 8v1C2 5.41 4.686 2.5 8 2.5S14 5.41 14 9V8C14 4.41 11.314 1.5 8 1.5Z" fill="#ffffff" opacity=".3"/>
+    <g transform="translate(12.6667 3.33333) scale(0.333333)">
+        <circle r="9" fill="#352825" stroke="#f6cc91" stroke-width="1.2"/>
+        <g fill="none" stroke="#fff2dc" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round">
+            <path d="M-5.2 2.8v-5.6l4.1 5.6v-5.6"/>
+            <path d="M5.1-1.55c-.35-.8-1-1.3-2-1.3-1.45 0-2.25 1.2-2.25 2.85s.8 2.85 2.25 2.85c1.35 0 2.1-.85 2.1-2.1H3.5"/>
+        </g>
+    </g>
 </svg>

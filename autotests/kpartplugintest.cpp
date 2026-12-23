@@ -260,7 +260,7 @@ int main(int argc, char **argv)
     qputenv("BASH_ENV", "");
     QApplication application{argc, argv};
     application.setApplicationName(QStringLiteral("kwi-plugin-test-host"));
-    application.setDesktopFileName(QStringLiteral("org.kde.kwi-plugin-test-host"));
+    application.setDesktopFileName(QStringLiteral("io.github.snapetech_org.kwing-plugin-test-host"));
     KLocalizedString::setApplicationDomain("kwi-plugin-test-host");
     KwiPartPluginTest test;
 

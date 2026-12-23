@@ -1,9 +1,9 @@
 {
-    "id": "org.kde.kwi",
+    "id": "io.github.snapetech_org.kwing",
     "runtime": "org.kde.Platform",
     "runtime-version": "6.11",
     "sdk": "org.kde.Sdk",
-    "command": "kwi",
+    "command": "kwing",
     "tags": [
         "nightly"
     ],
@@ -123,7 +123,7 @@
                 }
             ],
             "post-install": [
-                "install -Dm644 ../LICENSES/* -t /app/share/licenses/org.kde.kwi/kdbusaddons"
+                "install -Dm644 ../LICENSES/* -t /app/share/licenses/io.github.snapetech_org.kwing/kdbusaddons"
             ]
         },
         {
@@ -142,7 +142,7 @@
                 }
             ],
             "post-install": [
-                "install -Dm644 ../LICENSES/* -t /app/share/licenses/org.kde.kwi/kirigami"
+                "install -Dm644 ../LICENSES/* -t /app/share/licenses/io.github.snapetech_org.kwing/kirigami"
             ]
         },
         {
@@ -160,7 +160,7 @@
                 }
             ],
             "post-install": [
-                "install -Dm644 ../LICENSES/* -t /app/share/licenses/org.kde.kwi/kirigami-app-components"
+                "install -Dm644 ../LICENSES/* -t /app/share/licenses/io.github.snapetech_org.kwing/kirigami-app-components"
             ],
             "builddir": true
         },
@@ -181,7 +181,7 @@
                 }
             ],
             "post-install": [
-                "install -Dm644 ../LICENSES/* -t /app/share/licenses/org.kde.kwi/union"
+                "install -Dm644 ../LICENSES/* -t /app/share/licenses/io.github.snapetech_org.kwing/union"
             ]
         },
         {
@@ -206,7 +206,7 @@
                 "-DBUILD_TESTING=OFF"
             ],
             "post-install": [
-                "install -Dm644 LICENSES/* -t /app/share/licenses/org.kde.kwi/kwi",
+                "install -Dm644 LICENSES/* -t /app/share/licenses/io.github.snapetech_org.kwing/kwi",
                 "install -Dm644 data/packaging/flatpak/.flatpak-fontconfig.conf /app/etc/fonts/local.conf"
             ]
         }

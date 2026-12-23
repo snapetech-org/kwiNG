@@ -10,6 +10,9 @@
 #include "settings/TerminalSettings.h"
 
 #include <KAboutData>
+#include <KColorSchemeManager>
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <KDBusService>
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
@@ -133,11 +136,16 @@ int main(int argc, char **argv)
     QCoreApplication::setOrganizationDomain(QStringLiteral(KWI_ORGANIZATION_DOMAIN));
     QGuiApplication::setDesktopFileName(QStringLiteral(KWI_APP_ID));
 
+    const KConfigGroup appearance{KSharedConfig::openConfig(), QStringLiteral("UiSettings")};
+    if (!appearance.hasKey("ColorScheme")) {
+        KColorSchemeManager::instance()->activateSchemeId(QStringLiteral("Chocula"));
+    }
+
     Kwi::DesktopIntegration::initializeApplicationIcon();
     KLocalizedString::setApplicationDomain("kwi");
 
     KAboutData about{QStringLiteral(KWI_EXECUTABLE),
-                     i18n("Kwi"),
+                     QStringLiteral(KWI_DISPLAY_NAME),
                      QStringLiteral(KWI_VERSION_STRING),
                      i18n("A modern and fast terminal"),
                      KAboutLicense::GPL_V2,
@@ -146,8 +154,10 @@ int main(int argc, char **argv)
     about.addLicenseTextFile(QStringLiteral(":/kwi/licenses/LicenseRef-KDE-Accepted-GPL.txt"));
     about.addComponent(i18n("Ghostty"), {}, QStringLiteral(KWI_GHOSTTY_VERSION), QStringLiteral("https://ghostty.org"), KAboutLicense::MIT);
     about.setTranslator(i18nc("NAME OF TRANSLATORS", "Your names"), i18nc("EMAIL OF TRANSLATORS", "Your emails"));
-    about.setHomepage(QStringLiteral("https://apps.kde.org/kwi/"));
-    about.setBugAddress({});
+    about.setOrganizationDomain(QByteArrayLiteral(KWI_ORGANIZATION_DOMAIN));
+    about.setDesktopFileName(QStringLiteral(KWI_APP_ID));
+    about.setHomepage(QStringLiteral("https://github.com/snapetech-org/kwiNG"));
+    about.setBugAddress(QByteArrayLiteral("https://github.com/snapetech-org/kwiNG/issues"));
     KAboutData::setApplicationData(about);
 
     QCommandLineParser parser{};

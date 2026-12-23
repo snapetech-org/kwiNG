@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Linux
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses             appstream desktop-file-utils
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF
+          cmake --build build --parallel 4
+          ctest --test-dir build --output-on-failure --stop-on-failure             -R '^(containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest)$'
+          desktop-file-validate build/data/io.github.snapetech_org.kwing.desktop
+          appstreamcli validate --no-net build/data/io.github.snapetech_org.kwing.metainfo.xml
+      - name: Stage the native install
+        run: |
+          export DESTDIR="$RUNNER_TEMP/kwing-stage"
+          cmake --install build --strip
+          tar -C "$DESTDIR" -czf "$RUNNER_TEMP/kwing-arch-x86_64.tar.gz" usr
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kwing-arch-x86_64
+          path: ${{ runner.temp }}/kwing-arch-x86_64.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kwing-arch-x86_64
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum kwing-arch-x86_64.tar.gz > SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag             --draft --generate-notes kwing-arch-x86_64.tar.gz SHA256SUMS

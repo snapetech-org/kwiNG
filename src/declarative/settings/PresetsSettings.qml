@@ -10,7 +10,7 @@ import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.forms as Forms
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 SettingsPage {
     id: root
@@ -560,7 +560,7 @@ SettingsPage {
         id: importDialog
 
         title: KI18n.i18nc("@title:window", "Import Terminal Preset")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Kwi Launch Presets (*.preset)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG Launch Presets (*.preset)")]
 
         onAccepted: root.terminalPresets.importPreset(selectedFile)
     }

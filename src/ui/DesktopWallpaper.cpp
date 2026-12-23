@@ -250,7 +250,7 @@ DesktopWallpaper::DesktopWallpaper(QQuickItem *parent)
         return;
     }
 
-    m_path = QStringLiteral("/org/kde/kwi/wallpaper/w") + QUuid::createUuid().toString(QUuid::Id128);
+    m_path = QStringLiteral("/io/github/snapetech_org/kwing/wallpaper/w") + QUuid::createUuid().toString(QUuid::Id128);
     if (!bus.registerObject(m_path, this, QDBusConnection::ExportScriptableSlots)) {
         m_path.clear();
         return;

@@ -3,8 +3,8 @@
 
 import QtQuick
 import org.kde.ki18n
-import org.kde.kwi
-import org.kde.kwi.terminal as TerminalComponents
+import io.github.snapetech_org.kwing
+import io.github.snapetech_org.kwing.terminal as TerminalComponents
 
 TerminalComponents.Terminal {
     id: root

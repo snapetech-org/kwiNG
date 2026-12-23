@@ -56,7 +56,7 @@ bool isFixedWidthFamily(const QString &family)
 }
 
 TerminalSettings::TerminalSettings(QObject *parent)
-    : TerminalPreferences{KSharedConfig::openConfig(QStringLiteral("kwiterminalrc"), KConfig::NoGlobals), parent}
+    : TerminalPreferences{KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals), parent}
 {
     qGuiApp->installEventFilter(this);
     connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, &TerminalSettings::invalidateFixedWidthFonts);

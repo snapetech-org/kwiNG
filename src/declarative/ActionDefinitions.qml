@@ -15,7 +15,7 @@ AC.ActionCollectionManager {
     ]
 
     AC.ActionCollection {
-        name: "org.kde.kwi.tabs"
+        name: "io.github.snapetech_org.kwing.tabs"
         text: KI18n.i18nc("@title:group", "Windows and Tabs")
 
         AC.ActionData { name: "new_window"; text: KI18n.i18nc("@action", "New Window"); icon.name: "window-new"; defaultShortcut: "Ctrl+Shift+N" }
@@ -49,14 +49,14 @@ AC.ActionCollectionManager {
         required property string presetId
         required property string label
 
-        name: "org.kde.kwi.presets." + presetId
+        name: "io.github.snapetech_org.kwing.presets." + presetId
         text: KI18n.i18nc("@title:group", "Presets")
 
         AC.ActionData { name: "new_tab_with_preset"; text: preset.label.replace(/&/g, "&&"); icon.name: "utilities-terminal" }
     }
 
     AC.ActionCollection {
-        name: "org.kde.kwi.panes"
+        name: "io.github.snapetech_org.kwing.panes"
         text: KI18n.i18nc("@title:group", "Panes")
 
         AC.ActionData { name: "split_right"; text: KI18n.i18nc("@action", "Split Right"); icon.name: "view-split-left-right"; defaultShortcut: "Ctrl+(" }
@@ -80,7 +80,7 @@ AC.ActionCollectionManager {
     }
 
     AC.ActionCollection {
-        name: "org.kde.kwi.terminal"
+        name: "io.github.snapetech_org.kwing.terminal"
         text: KI18n.i18nc("@title:group", "Terminal")
 
         AC.ActionData { name: "copy"; text: KI18n.i18nc("@action", "Copy"); icon.name: "edit-copy"; defaultShortcut: "Ctrl+Shift+C" }

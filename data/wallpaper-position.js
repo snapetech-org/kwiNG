@@ -14,11 +14,11 @@ function sendViewport(window, includeLayout) {
     view.x = x;
     view.y = y;
     const viewport = includeLayout ? {x, y, screens: layout.screens, activity: layout.activity} : {x, y};
-    callDBus("org.kde.kwi", view.path, "org.kde.kwi.Wallpaper", "SetViewport", JSON.stringify(viewport));
+    callDBus("io.github.snapetech_org.kwing", view.path, "io.github.snapetech_org.kwing.Wallpaper", "SetViewport", JSON.stringify(viewport));
 }
 
 function watchWindow(window) {
-    if (window.resourceClass !== "org.kde.kwi")
+    if (window.resourceClass !== "io.github.snapetech_org.kwing")
         return;
 
     const moved = () => sendViewport(window, false);

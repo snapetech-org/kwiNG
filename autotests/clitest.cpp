@@ -102,7 +102,7 @@ void CliTest::init()
     launch.writeEntry("Command", QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-i")});
     launch.writeEntry("Environment", QStringList{QStringLiteral("ENV="), QStringLiteral("BASH_ENV=")});
     QVERIFY(preset.sync());
-    KConfig settings{m_directory->filePath(QStringLiteral("CONFIG/kwiterminalrc")), KConfig::SimpleConfig};
+    KConfig settings{m_directory->filePath(QStringLiteral("CONFIG/kwingterminalrc")), KConfig::SimpleConfig};
     KConfigGroup{&settings, QStringLiteral("Presets")}.writeEntry("DefaultPreset", QUrl::fromLocalFile(presetFile).toString());
     QVERIFY(settings.sync());
 
@@ -270,7 +270,7 @@ void CliTest::splitWithoutInstance()
 // Forwarded split requests to an existing instance preserve their target, arguments and caller directory.
 void CliTest::forwardsSplitRequests()
 {
-    KConfig settings{m_directory->filePath(QStringLiteral("CONFIG/kwiterminalrc")), KConfig::SimpleConfig};
+    KConfig settings{m_directory->filePath(QStringLiteral("CONFIG/kwingterminalrc")), KConfig::SimpleConfig};
     KConfigGroup{&settings, QStringLiteral("Behavior")}.writeEntry("OpenNewInstancesInTabs", true);
     QVERIFY(settings.sync());
     const QString targetOutput{m_directory->filePath(QStringLiteral("target-id"))};

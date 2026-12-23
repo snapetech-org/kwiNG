@@ -4,7 +4,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 FocusScope {
     id: root

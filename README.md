@@ -1,52 +1,44 @@
 <!--
-SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
+SPDX-FileCopyrightText: 2026 Kwi contributors
+SPDX-FileCopyrightText: 2026 SnapeTech contributors
 SPDX-License-Identifier: CC0-1.0
 -->
-# <img src="logo.png" width="32"/> Kwi
+# <img src="logo.png" width="42" alt="" /> kwiNG
 
-Kwi is a modern and fast terminal for KDE Plasma and other desktops.
+kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities/kwi), a Linux terminal based on libghostty-vt, Qt Quick and KDE Frameworks.
 
-Kwi also provides modern and fast terminal components for embedding to KDE/Qt developers.
+![kwiNG with Chocula, the traditional menu and horizontal labels in the left sidebar](docs/kwing.png)
 
-It is built on libghostty-vt and KDE Frameworks such as KPty and Kirigami.
+## What kwiNG adds
 
-The project includes:
+- A left sidebar with horizontal tab labels and Screen-aware title formatting.
+- A traditional menu bar, with Kwi’s application menu available as an alternative.
+- Chocula for the window and a terminal palette that follows the window colors by default.
+- Save and restore tabs and pane layouts as fresh shells.
+- OSC 7501 program status badges for compatible applications.
+- Preset-based Toolbox, Distrobox and Kapsule contexts.
+- Configurable selection colors and padding, visual bell preferences, a touch key bar, automatic scrollbar hiding, a resize hint, wallpaper support and lazy menu creation.
 
-* The Kwi main application.
-* A public QML module API for embedding into Qt Quick/Kirigami-based apps.
-* A KPart plugin for embedding into QWidget-based apps.
+See the [change and provenance notes](docs/changes.md) for upstream patches and version history.
 
-The Kwi application and KPart use the QML module.
+## Install or build
 
+Tagged downloads will appear in [kwiNG Releases](https://github.com/snapetech-org/kwiNG/releases). See the [distribution status](docs/distribution.md) for native package recipes and store readiness.
 
-## Get in touch
+To build from source, install CMake 3.28+, Qt 6.11+, KDE Frameworks 6.29+, Kirigami Addons 1.11+, Kirigami App Components 1.1+, and libghostty-vt 1.1.0+. Install ncurses `tic` to include the optional terminfo entry.
 
-Join [#kwi:kde.org](https://matrix.to/#/#kwi:kde.org) on Matrix for user and developer chat.
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_KPART=OFF
+cmake --build build
+cmake --install build
+```
 
+The launcher is `kwing`. Set **kwiNG** as your terminal in Plasma’s Default Applications settings. The fork uses its own app ID and configuration files.
 
-## Dependencies:
+## Project links
 
-- CMake 3.28+
-- Qt 6.11+
-- KDE Frameworks 6.29+
-- Kirigami Addons 1.11+ (application or KPart)
-- Kirigami App Components 1.1+ (application only)
-- libghostty-vt 1.1.0+ (either CMake or PkgConfig)
+- [Report a kwiNG issue](https://github.com/snapetech-org/kwiNG/issues)
+- [kwiNG source and changes](https://github.com/snapetech-org/kwiNG)
+- [KDE Kwi upstream](https://invent.kde.org/utilities/kwi)
 
-
-## Latest Release
-
-<a href='https://flathub.org/apps/details/org.kde.kwi'><img width='190px' alt='Download on Flathub' src='https://flathub.org/assets/badges/flathub-badge-i-en.png'/></a>
-
-
-## Nightly Packages
-
-* [Install Kwi Nightly](https://cdn.kde.org/flatpak/kwi-nightly/org.kde.kwi.flatpakref) (Flatpak package)
-* [Add Kwi Nightly repository](https://cdn.kde.org/flatpak/kwi-nightly/kwi-nightly.flatpakrepo) (Flatpak repository)
-
-
-## Licenses
-
-Kwi's libraries are licensed under LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL.
-
-The Kwi application is licensed under GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL.
+kwiNG preserves the upstream licenses and contributor attribution. The application uses the GPL licensing choices in [LICENSES](LICENSES), and the terminal library uses the upstream LGPL licensing choices.

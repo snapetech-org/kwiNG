@@ -10,10 +10,10 @@ generate_export_header(kwi-terminal
 set_source_files_properties(declarative/Terminal.qml PROPERTIES QT_RESOURCE_ALIAS Terminal.qml)
 ecm_add_qml_module(kwi-terminal
     GENERATE_PLUGIN_SOURCE
-    URI org.kde.kwi.terminal
+    URI io.github.snapetech_org.kwing.terminal
     VERSION 1.0
     RESOURCE_PREFIX "/qt/qml"
-    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/org/kde/kwi/terminal"
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/io/github/snapetech_org/kwing/terminal"
     CLASS_NAME KwiTerminalModulePlugin
     DEPENDENCIES QtQuick
     IMPORTS QtQuick.Controls org.kde.kirigami org.kde.ki18n

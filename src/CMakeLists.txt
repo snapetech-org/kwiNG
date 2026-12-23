@@ -98,10 +98,10 @@ foreach(qml_file IN LISTS kwi_qml_files)
 endforeach()
 
 qt_add_qml_module(kwi-ui
-    URI org.kde.kwi
+    URI io.github.snapetech_org.kwing
     OUTPUT_TARGETS kwi_ui_generated_targets
     RESOURCE_PREFIX "/qt/qml"
-    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/org/kde/kwi"
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/io/github/snapetech_org/kwing"
     CLASS_NAME KwiTerminalPlugin
     QML_FILES ${kwi_qml_files}
     RESOURCES ${kwi_ui_resources}
@@ -123,8 +123,9 @@ target_include_directories(kwi-ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE s
 if(BUILD_APP)
     target_link_libraries(kwi-ui PRIVATE KF6::KirigamiActionCollection)
     qt_add_executable(kwi main.cpp)
+    set_target_properties(kwi PROPERTIES OUTPUT_NAME "${KWI_EXECUTABLE}")
     target_link_libraries(kwi PRIVATE kwi-ui Qt6::Widgets KirigamiApp KF6::CoreAddons
-        KF6::DBusAddons KF6::I18nQml KF6::Kirigami KF6::WindowSystem)
+        KF6::ColorScheme KF6::DBusAddons KF6::I18nQml KF6::Kirigami KF6::WindowSystem)
     target_include_directories(kwi PRIVATE "${PROJECT_BINARY_DIR}")
     install(TARGETS kwi ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 endif()

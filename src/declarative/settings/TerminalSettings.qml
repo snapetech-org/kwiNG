@@ -9,7 +9,7 @@ import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.forms as Forms
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 SettingsPage {
     id: root

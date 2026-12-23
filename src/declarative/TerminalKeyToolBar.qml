@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Controls as Controls
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
-import org.kde.kwi.terminal as TerminalComponents
+import io.github.snapetech_org.kwing.terminal as TerminalComponents
 
 Controls.ToolBar {
     id: root

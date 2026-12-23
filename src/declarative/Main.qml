@@ -18,8 +18,8 @@ import org.kde.kirigami.dialogs as KirigamiDialogs
 import org.kde.kirigami.actioncollection as AC
 import org.kde.kirigami.delegates as KirigamiDelegates
 import org.kde.kirigamiaddons.settings as Settings
-import org.kde.kwi
-import org.kde.kwi.terminal as TerminalComponents
+import io.github.snapetech_org.kwing
+import io.github.snapetech_org.kwing.terminal as TerminalComponents
 
 Kirigami.ApplicationWindow {
     id: root
@@ -84,7 +84,7 @@ Kirigami.ApplicationWindow {
             required property var modelData
 
             objectName: "launchPreset_" + modelData.name
-            AC.ActionCollection.collection: "org.kde.kwi.presets." + modelData.id
+            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
             AC.ActionCollection.action: "new_tab_with_preset"
             enabled: root.terminalActionsEnabled
 
@@ -306,7 +306,7 @@ Kirigami.ApplicationWindow {
         id: newWindowAction
 
         objectName: "newWindowAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "new_window"
         enabled: root.terminalActionsEnabled
 
@@ -317,7 +317,7 @@ Kirigami.ApplicationWindow {
         id: newTabAction
 
         objectName: "newTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "new_tab"
         enabled: root.terminalActionsEnabled
 
@@ -331,7 +331,7 @@ Kirigami.ApplicationWindow {
         id: closeTabAction
 
         objectName: "closeTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "close_tab"
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 0
 
@@ -353,7 +353,7 @@ Kirigami.ApplicationWindow {
         id: renameTabAction
 
         objectName: "renameTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "rename_tab"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -364,7 +364,7 @@ Kirigami.ApplicationWindow {
         id: nextTabAction
 
         objectName: "nextTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "next_tab"
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
@@ -375,7 +375,7 @@ Kirigami.ApplicationWindow {
         id: previousTabAction
 
         objectName: "previousTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "previous_tab"
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
@@ -386,7 +386,7 @@ Kirigami.ApplicationWindow {
         id: lastUsedTabAction
 
         objectName: "lastUsedTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "last_used_tab"
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
@@ -400,7 +400,7 @@ Kirigami.ApplicationWindow {
         id: lastUsedTabReverseAction
 
         objectName: "lastUsedTabReverseAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "last_used_tab_reverse"
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
@@ -414,7 +414,7 @@ Kirigami.ApplicationWindow {
         id: moveTabLeftAction
 
         objectName: "moveTabLeftAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "move_tab_left"
         enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex > 0
 
@@ -425,7 +425,7 @@ Kirigami.ApplicationWindow {
         id: moveTabRightAction
 
         objectName: "moveTabRightAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "move_tab_right"
         enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex < root.sessionModel.count - 1
 
@@ -436,7 +436,7 @@ Kirigami.ApplicationWindow {
         id: detachTabAction
 
         objectName: "detachTabAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "detach_tab"
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
@@ -447,7 +447,7 @@ Kirigami.ApplicationWindow {
         id: searchTabsAction
 
         objectName: "searchTabsAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "search_tabs"
         enabled: root.terminalActionsEnabled
 
@@ -458,7 +458,7 @@ Kirigami.ApplicationWindow {
         id: copyAction
 
         objectName: "copyAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "copy"
         enabled: root.terminalActionsEnabled && root.terminal.hasSelection
 
@@ -469,7 +469,7 @@ Kirigami.ApplicationWindow {
         id: pasteAction
 
         objectName: "pasteAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste"
         enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly
 
@@ -480,7 +480,7 @@ Kirigami.ApplicationWindow {
         id: pasteSelectionAction
 
         objectName: "pasteSelectionAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_selection"
         enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly
 
@@ -491,7 +491,7 @@ Kirigami.ApplicationWindow {
         id: selectAllAction
 
         objectName: "selectAllAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "select_all"
         enabled: root.terminalActionsEnabled
 
@@ -502,7 +502,7 @@ Kirigami.ApplicationWindow {
         id: selectionModeAction
 
         objectName: "selectionModeAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "selection_mode"
         enabled: root.terminalActionsEnabled
         checkable: true
@@ -518,7 +518,7 @@ Kirigami.ApplicationWindow {
         id: saveOutputAction
 
         objectName: "saveOutputAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "save_output"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -532,7 +532,7 @@ Kirigami.ApplicationWindow {
         id: clearHistoryAction
 
         objectName: "clearHistoryAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "clear_history"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -543,7 +543,7 @@ Kirigami.ApplicationWindow {
         id: resetTerminalAction
 
         objectName: "resetTerminalAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "reset_terminal"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -554,7 +554,7 @@ Kirigami.ApplicationWindow {
         id: findAction
 
         objectName: "findAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "find"
         enabled: root.terminalActionsEnabled
 
@@ -565,7 +565,7 @@ Kirigami.ApplicationWindow {
         id: findNextAction
 
         objectName: "findNextAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_next"
         enabled: root.terminalActionsEnabled && root.findVisible && findBar.text.length > 0
 
@@ -576,7 +576,7 @@ Kirigami.ApplicationWindow {
         id: findPreviousAction
 
         objectName: "findPreviousAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_prev"
         enabled: root.terminalActionsEnabled && root.findVisible && findBar.text.length > 0
 
@@ -587,7 +587,7 @@ Kirigami.ApplicationWindow {
         id: scrollLineUpAction
 
         objectName: "scrollLineUpAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "scroll_line_up"
         enabled: root.historyScrollActionsEnabled
 
@@ -598,7 +598,7 @@ Kirigami.ApplicationWindow {
         id: scrollLineDownAction
 
         objectName: "scrollLineDownAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "scroll_line_down"
         enabled: root.historyScrollActionsEnabled
 
@@ -609,7 +609,7 @@ Kirigami.ApplicationWindow {
         id: scrollPageUpAction
 
         objectName: "scrollPageUpAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "scroll_page_up"
         enabled: root.historyScrollActionsEnabled
 
@@ -620,7 +620,7 @@ Kirigami.ApplicationWindow {
         id: scrollPageDownAction
 
         objectName: "scrollPageDownAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "scroll_page_down"
         enabled: root.historyScrollActionsEnabled
 
@@ -631,7 +631,7 @@ Kirigami.ApplicationWindow {
         id: previousPromptAction
 
         objectName: "previousPromptAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "previous_prompt"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -642,7 +642,7 @@ Kirigami.ApplicationWindow {
         id: nextPromptAction
 
         objectName: "nextPromptAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "next_prompt"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -653,7 +653,7 @@ Kirigami.ApplicationWindow {
         id: copyCommandOutputAction
 
         objectName: "copyCommandOutputAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "copy_command_output"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -667,7 +667,7 @@ Kirigami.ApplicationWindow {
         id: openDirectoryAction
 
         objectName: "openDirectoryAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "open_directory"
         enabled: root.terminalActionsEnabled && root.currentSession
 
@@ -678,7 +678,7 @@ Kirigami.ApplicationWindow {
         id: openLinkChooserAction
 
         objectName: "openLinkChooserAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "open_link_chooser"
         enabled: root.terminalActionsEnabled
 
@@ -689,7 +689,7 @@ Kirigami.ApplicationWindow {
         id: readOnlyAction
 
         objectName: "readOnlyAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "read_only"
         enabled: root.terminalActionsEnabled && root.currentSession
         checkable: true
@@ -702,7 +702,7 @@ Kirigami.ApplicationWindow {
         id: monitorActivityAction
 
         objectName: "monitorActivityAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "monitor_activity"
         enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active
         checkable: true
@@ -715,7 +715,7 @@ Kirigami.ApplicationWindow {
         id: monitorSilenceAction
 
         objectName: "monitorSilenceAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "monitor_silence"
         enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active
         checkable: true
@@ -728,7 +728,7 @@ Kirigami.ApplicationWindow {
         id: fullscreenAction
 
         objectName: "fullscreenAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "fullscreen"
         enabled: root.terminalActionsEnabled
         checkable: true
@@ -741,7 +741,7 @@ Kirigami.ApplicationWindow {
         id: zoomInAction
 
         objectName: "zoomInAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "view_zoom_in"
         enabled: root.terminalActionsEnabled
 
@@ -752,7 +752,7 @@ Kirigami.ApplicationWindow {
         id: zoomOutAction
 
         objectName: "zoomOutAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "view_zoom_out"
         enabled: root.terminalActionsEnabled
 
@@ -763,7 +763,7 @@ Kirigami.ApplicationWindow {
         id: resetZoomAction
 
         objectName: "resetZoomAction"
-        AC.ActionCollection.collection: "org.kde.kwi.terminal"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "reset_zoom"
         enabled: root.terminalActionsEnabled
 
@@ -774,7 +774,7 @@ Kirigami.ApplicationWindow {
         id: autoHideTabBarAction
 
         objectName: "autoHideTabBarAction"
-        AC.ActionCollection.collection: "org.kde.kwi.tabs"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "auto_hide_tab_bar"
         enabled: root.terminalActionsEnabled && !root.appSettings.isAutoHideTabBarImmutable
         checkable: true
@@ -1131,7 +1131,7 @@ Kirigami.ApplicationWindow {
         delegate: Kirigami.Action {
             required property int index
 
-            AC.ActionCollection.collection: "org.kde.kwi.tabs"
+            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
             AC.ActionCollection.action: "tab_" + (index + 1)
             enabled: root.terminalActionsEnabled && root.sessionModel.count > 1 && index < root.sessionModel.count
 
@@ -1152,7 +1152,7 @@ Kirigami.ApplicationWindow {
                 moduleId: "appearance"
                 text: KI18n.i18nc("@title", "Appearance")
                 icon.name: "preferences-desktop-theme-global"
-                page: () => Qt.createComponent("org.kde.kwi", "AppearanceSettings")
+                page: () => Qt.createComponent("io.github.snapetech_org.kwing", "AppearanceSettings")
                 initialProperties: () => ({
                     appSettings: root.appSettings,
                     terminalPalettes: root.terminalPalettes,
@@ -1166,7 +1166,7 @@ Kirigami.ApplicationWindow {
                 moduleId: "behavior"
                 text: KI18n.i18nc("@title", "Behavior")
                 icon.name: "preferences-system"
-                page: () => Qt.createComponent("org.kde.kwi", "BehaviorSettings")
+                page: () => Qt.createComponent("io.github.snapetech_org.kwing", "BehaviorSettings")
                 initialProperties: () => ({ appSettings: root.appSettings })
             },
 
@@ -1174,7 +1174,7 @@ Kirigami.ApplicationWindow {
                 moduleId: "terminal"
                 text: KI18n.i18nc("@title", "Terminal")
                 icon.name: "utilities-terminal"
-                page: () => Qt.createComponent("org.kde.kwi", "TerminalSettings")
+                page: () => Qt.createComponent("io.github.snapetech_org.kwing", "TerminalSettings")
                 initialProperties: () => ({ appSettings: root.appSettings })
             },
 
@@ -1182,7 +1182,7 @@ Kirigami.ApplicationWindow {
                 moduleId: "presets"
                 text: KI18n.i18nc("@title", "Presets")
                 icon.name: "view-list-details"
-                page: () => Qt.createComponent("org.kde.kwi", "PresetsSettings")
+                page: () => Qt.createComponent("io.github.snapetech_org.kwing", "PresetsSettings")
                 initialProperties: () => ({ appSettings: root.appSettings, terminalPresets: root.terminalPresets, editor: root.presetEditor })
             },
 
@@ -1190,7 +1190,7 @@ Kirigami.ApplicationWindow {
                 moduleId: "keyboard"
                 text: KI18n.i18nc("@title", "Keyboard")
                 icon.name: "input-keyboard"
-                page: () => Qt.createComponent("org.kde.kwi", "KeyboardSettings")
+                page: () => Qt.createComponent("io.github.snapetech_org.kwing", "KeyboardSettings")
                 initialProperties: () => ({ windowManager: root.windowManager })
             }
         ]
@@ -1884,7 +1884,7 @@ Kirigami.ApplicationWindow {
         maximumWidth: Math.min(preferredWidth, absoluteMaximumWidth)
         closePolicy: Controls.Popup.CloseOnEscape
         dialogType: Kirigami.PromptDialog.Warning
-        title: scope === TabModel.Application ? KI18n.i18nc("@title:window", "Quit Kwi?") : scope === TabModel.Window ? KI18n.i18nc("@title:window", "Close All Terminals?") : scope === TabModel.Tab ? KI18n.i18nc("@title:window", "Close Tab?") : KI18n.i18nc("@title:window", "Close Pane?")
+        title: scope === TabModel.Application ? KI18n.i18nc("@title:window", "Quit kwiNG?") : scope === TabModel.Window ? KI18n.i18nc("@title:window", "Close All Terminals?") : scope === TabModel.Tab ? KI18n.i18nc("@title:window", "Close Tab?") : KI18n.i18nc("@title:window", "Close Pane?")
         footer: PromptDialogFooter {
             id: closeDialogFooter
 
@@ -1892,7 +1892,7 @@ Kirigami.ApplicationWindow {
             onRejected: closeDialog.reject()
 
             action: Kirigami.Action {
-                text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@action:button", "Quit Kwi") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@action:button", "Close All Terminals") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@action:button", "Close Tab") : KI18n.i18nc("@action:button", "Close Pane")
+                text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@action:button", "Quit kwiNG") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@action:button", "Close All Terminals") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@action:button", "Close Tab") : KI18n.i18nc("@action:button", "Close Pane")
                 icon.name: "window-close"
 
                 onTriggered: closeDialog.accept()

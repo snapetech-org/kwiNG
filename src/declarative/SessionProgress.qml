@@ -8,7 +8,7 @@ import QtQuick
 import QtQuick.Templates as T
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
-import org.kde.kwi.terminal as Terminal
+import io.github.snapetech_org.kwing.terminal as Terminal
 
 T.ProgressBar {
     id: root

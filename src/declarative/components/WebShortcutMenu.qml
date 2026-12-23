@@ -6,7 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQml.Models
 import QtQuick.Controls as Controls
 import org.kde.ki18n
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 Controls.Menu {
     id: root

@@ -35,7 +35,7 @@ struct TerminalLaunch;
 
 /*!
  * \qmltype Session
- * \inqmlmodule org.kde.kwi.terminal
+ * \inqmlmodule io.github.snapetech_org.kwing.terminal
  * \inherits QtObject
  * \brief Owns a terminal process and its contents.
  *

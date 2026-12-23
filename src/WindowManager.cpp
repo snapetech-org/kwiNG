@@ -107,7 +107,7 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_engine{std::make_unique<QQmlApplicationEngine>()}
 {
     KLocalization::setupLocalizedContext(m_engine.get());
-    m_engine->loadFromModule(QStringLiteral("org.kde.kwi"), QStringLiteral("ActionDefinitions"));
+    m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
 
     if (m_engine->rootObjects().isEmpty()) {
         qFatal("Could not initialize application actions.");
@@ -134,7 +134,7 @@ void WindowManager::updatePresetActions()
 {
     // Use the preset ID in the collection name so saved shortcuts survive a rename.
     // Reuse the action because Kirigami tracks unsaved edits by ActionData pointer.
-    QQmlComponent component{m_engine.get(), QStringLiteral("org.kde.kwi"), QStringLiteral("ActionDefinitions.PresetAction")};
+    QQmlComponent component{m_engine.get(), QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions.PresetAction")};
     const auto entries = m_presets->entries();
     QHash<QString, QObject *> actions;
     bool changed{false};
@@ -187,7 +187,7 @@ QQuickItem *WindowManager::paneContent(PaneNode *pane)
     }
 
     QQmlComponent component{m_engine.get()};
-    component.loadFromModule(QStringLiteral("org.kde.kwi"), QStringLiteral("PaneContent"));
+    component.loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("PaneContent"));
     auto *object = component.createWithInitialProperties({
         {QStringLiteral("pane"), QVariant::fromValue(pane)},
         {QStringLiteral("session"), QVariant::fromValue(pane->session())},
@@ -459,7 +459,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
 {
     auto *context = new WindowContext{m_settings, m_presets, this};
     QQmlComponent component{m_engine.get()};
-    component.loadFromModule(QStringLiteral("org.kde.kwi"), QStringLiteral("Main"));
+    component.loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("Main"));
     auto *root = component.createWithInitialProperties({
         {QStringLiteral("appSettings"), QVariant::fromValue(m_settings)},
         {QStringLiteral("terminalPresets"), QVariant::fromValue(m_presets)},
@@ -647,7 +647,7 @@ void WindowManager::updateProgress()
     }
 
     auto message =
-        QDBusMessage::createSignal(QStringLiteral("/org/kde/kwi/UnityLauncher"), QStringLiteral("com.canonical.Unity.LauncherEntry"), QStringLiteral("Update"));
+        QDBusMessage::createSignal(QStringLiteral("/io/github/snapetech_org/kwing/UnityLauncher"), QStringLiteral("com.canonical.Unity.LauncherEntry"), QStringLiteral("Update"));
     message.setArguments({launcherId, properties});
     QDBusConnection::sessionBus().send(message);
 }

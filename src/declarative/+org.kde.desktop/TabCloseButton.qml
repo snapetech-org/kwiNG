@@ -3,7 +3,7 @@
 
 import QtQuick
 import QtQuick.Templates as T
-import org.kde.kwi
+import io.github.snapetech_org.kwing
 
 T.ToolButton {
     id: control

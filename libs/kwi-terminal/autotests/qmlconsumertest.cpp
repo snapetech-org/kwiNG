@@ -38,7 +38,7 @@
 
 namespace
 {
-constexpr auto Module = "org.kde.kwi.terminal";
+constexpr auto Module = "io.github.snapetech_org.kwing.terminal";
 
 QByteArray readFile(const QString &path)
 {
@@ -241,7 +241,7 @@ void ConsumerTest::declarativeLaunchAndBindings()
     QQmlComponent component{m_engine.get()};
     component.setData(R"QML(
 import QtQuick
-import org.kde.kwi.terminal
+import io.github.snapetech_org.kwing.terminal
 Item {
     id: host
     width: 640

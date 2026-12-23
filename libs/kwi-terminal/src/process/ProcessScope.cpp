@@ -57,7 +57,7 @@ QString unitName()
 }
 
 #ifdef Q_OS_LINUX
-Q_STATIC_LOGGING_CATEGORY(scopeLog, "org.kde.kwi.terminal.scope", QtWarningMsg)
+Q_STATIC_LOGGING_CATEGORY(scopeLog, "io.github.snapetech_org.kwing.terminal.scope", QtWarningMsg)
 
 constexpr int scopeTimeoutMs = 5000;
 

@@ -21,3 +21,9 @@ path = "data/icons/*.png"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Kwi contributors"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["packaging/arch/.SRCINFO", "packaging/deb/debian/control", "packaging/deb/debian/rules", "packaging/deb/debian/changelog", "packaging/deb/debian/source/format"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 SnapeTech contributors"
+SPDX-License-Identifier = "CC0-1.0"

@@ -4,7 +4,7 @@ SPDX-License-Identifier: CC0-1.0
 -->
 # kwi-terminal
 
-This library provides the `org.kde.kwi.terminal` QML module for embedding a Kwi terminal into
+This library provides the `io.github.snapetech_org.kwing.terminal` QML module for embedding a Kwi terminal into
 a Qt Quick/Kirigami application.
 
 

@@ -5,11 +5,11 @@ import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
-import org.kde.kwi.terminal
+import io.github.snapetech_org.kwing.terminal
 
 /*!
     \qmltype Terminal
-    \inqmlmodule org.kde.kwi.terminal
+    \inqmlmodule io.github.snapetech_org.kwing.terminal
     \inherits FocusScope
     \brief A terminal view with a scrollbar and visual feedback.
 
