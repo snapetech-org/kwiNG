@@ -26,6 +26,22 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
     connect(settings, &TerminalSettings::titleFormatChanged, this, &TerminalSession::updateTitleFormat);
     connect(settings, &TerminalSettings::remoteTitleFormatChanged, this, &TerminalSession::updateTitleFormat);
+    const auto updateScreenTitleMode = [this] {
+        using Mode = SessionTitleFormatter::ScreenTitleMode;
+        switch (m_settings->screenTitleMode()) {
+        case TerminalSettings::PreferScreenSession:
+            m_titleFormatter.setScreenTitleMode(Mode::PreferSession);
+            break;
+        case TerminalSettings::ShowScreenAndApplication:
+            m_titleFormatter.setScreenTitleMode(Mode::ShowBoth);
+            break;
+        default:
+            m_titleFormatter.setScreenTitleMode(Mode::FollowApplication);
+            break;
+        }
+    };
+    connect(settings, &TerminalSettings::screenTitleModeChanged, this, updateScreenTitleMode);
+    updateScreenTitleMode();
     connect(presets, &TerminalPresets::changed, this, &TerminalSession::refreshPreset);
     connect(this, &Session::sshInfoChanged, this, &TerminalSession::updateTitleFormat);
     connect(this, &Session::exitStatusChanged, this, &TerminalSession::iconNameChanged);

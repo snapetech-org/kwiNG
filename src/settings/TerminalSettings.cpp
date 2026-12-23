@@ -81,6 +81,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::silenceSecondsChanged,
                                 &TerminalPreferences::titleFormatChanged,
                                 &TerminalPreferences::remoteTitleFormatChanged,
+                                &TerminalPreferences::screenTitleModeChanged,
                                 &TerminalPreferences::windowTitleFromApplicationChanged,
                                 &TerminalPreferences::cursorStyleChanged,
                                 &TerminalPreferences::cursorBlinkingChanged,

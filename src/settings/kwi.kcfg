@@ -72,6 +72,14 @@
         <entry name="remoteTitleFormat" key="RemoteTitleFormat" type="String">
             <default code="true">DefaultRemoteTitleFormat.toString()</default>
         </entry>
+        <entry name="screenTitleMode" key="ScreenTitleMode" type="Enum">
+            <choices>
+                <choice name="FollowApplication"/>
+                <choice name="PreferScreenSession"/>
+                <choice name="ShowScreenAndApplication"/>
+            </choices>
+            <default>FollowApplication</default>
+        </entry>
         <entry name="windowTitleFromApplication" key="WindowTitleFromApplication" type="Bool">
             <default>false</default>
         </entry>

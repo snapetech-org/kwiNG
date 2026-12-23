@@ -85,7 +85,14 @@ class KWI_TERMINAL_EXPORT SessionTitleFormatter : public QObject
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
 
 public:
+    enum class ScreenTitleMode {
+        FollowApplication,
+        PreferSession,
+        ShowBoth,
+    };
+
     explicit SessionTitleFormatter(QObject *parent = nullptr);
+    void setScreenTitleMode(ScreenTitleMode mode);
 
     [[nodiscard]] Session *session() const;
     void setSession(Session *newSession);
@@ -104,7 +111,12 @@ Q_SIGNALS:
 private:
     void update();
 
+    [[nodiscard]] QString displayApplicationTitle();
+
     QPointer<Session> m_session;
+    ScreenTitleMode m_screenTitleMode{ScreenTitleMode::FollowApplication};
+    qint64 m_screenProcessId{-1};
+    QString m_screenTitle;
     std::optional<QString> m_formatOverride;
     QString m_format;
     QString m_text;

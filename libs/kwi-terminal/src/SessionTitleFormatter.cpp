@@ -70,6 +70,8 @@ void SessionTitleFormatter::setSession(Session *newSession)
     }
 
     m_session = newSession;
+    m_screenProcessId = -1;
+    m_screenTitle.clear();
 
     if (newSession) {
         connect(newSession, &QObject::destroyed, this, [this] {
@@ -125,10 +127,54 @@ QString SessionTitleFormatter::errorString() const
     return m_error;
 }
 
+void SessionTitleFormatter::setScreenTitleMode(ScreenTitleMode mode)
+{
+    if (m_screenTitleMode != mode) {
+        m_screenTitleMode = mode;
+        update();
+    }
+}
+
+QString SessionTitleFormatter::displayApplicationTitle()
+{
+    const QString title{m_session->applicationTitle()};
+    // Some distributions install Screen under a versioned executable name.
+    const QString program{m_session->foregroundCommandName()};
+    const bool isScreen{program.compare(QLatin1String("screen"), Qt::CaseInsensitive) == 0
+                        || (program.startsWith(QLatin1String("screen-"), Qt::CaseInsensitive) && program.size() > 7 && program.at(7).isDigit())};
+    const qint64 processId{isScreen ? m_session->foregroundCommandId() : -1};
+
+    if (processId != m_screenProcessId) {
+        m_screenProcessId = processId;
+        m_screenTitle.clear();
+    }
+
+    // GNU Screen can export its session name via hardstatus string "Screen: %S".
+    constexpr QLatin1StringView prefix{"Screen: "};
+    if (processId > 0 && title.startsWith(prefix) && title.size() > prefix.size()) {
+        m_screenTitle = title;
+    }
+
+    if (m_screenTitle.isEmpty() || m_screenTitleMode == ScreenTitleMode::FollowApplication) {
+        return title;
+    }
+
+    if (m_screenTitleMode == ScreenTitleMode::PreferSession || title == m_screenTitle || title.isEmpty()
+        || title.compare(QLatin1String("screen"), Qt::CaseInsensitive) == 0) {
+        return m_screenTitle;
+    }
+
+    return m_screenTitle + QStringLiteral(" — ") + title;
+}
+
 void SessionTitleFormatter::update()
 {
     const QString effectiveFormat{m_formatOverride.value_or((m_session && m_session->hasSshInfo() ? DefaultRemoteTitleFormat : DefaultTitleFormat).toString())};
-    auto result = formatTitle(effectiveFormat, m_session ? titleContext(*m_session) : TitleContext{});
+    TitleContext context{m_session ? titleContext(*m_session) : TitleContext{}};
+    if (m_session) {
+        context.title = displayApplicationTitle();
+    }
+    auto result = formatTitle(effectiveFormat, context);
 
     if (!m_session || !result.error.isEmpty()) {
         result.text.clear();

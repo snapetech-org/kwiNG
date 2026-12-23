@@ -277,6 +277,27 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Local GNU Screen tabs:")
+                subtitle: KI18n.i18nc("@info", "Screen must export its session as “Screen: name”. This setting changes what {title} shows.")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "screenTitleModeSetting"
+                    enabled: !root.appSettings.isScreenTitleModeImmutable
+                    model: [
+                        KI18n.i18nc("@item:inlistbox", "Follow application title"),
+                        KI18n.i18nc("@item:inlistbox", "Keep Screen session name"),
+                        KI18n.i18nc("@item:inlistbox", "Show Screen session and application")
+                    ]
+                    currentIndex: root.appSettings.screenTitleMode
+
+                    onActivated: index => {
+                        root.appSettings.screenTitleMode = index;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "windowTitleFromApplication"
                     text: KI18n.i18nc("@option:check", "Use application title for the window")
