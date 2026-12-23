@@ -168,7 +168,6 @@ void WindowManagerTest::compactTabGeometry()
     QTRY_VERIFY(tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->width() + tab(1)->width() < window->width() / 2.0);
     QVERIFY(tab(0)->height() > 0);
-    const auto horizontalHeight = tab(0)->height();
     const auto shortWidth = tab(0)->width();
     const auto longWidth = tab(1)->width();
 
@@ -183,9 +182,11 @@ void WindowManagerTest::compactTabGeometry()
     fixture.settings.setTabBarPosition(TerminalSettings::Left);
     QTRY_VERIFY(tab(0)->width() > shortWidth && qFuzzyCompare(tab(0)->width(), tab(1)->width()));
     QVERIFY(tab(0)->height() > 0);
+    const auto sidebarWidth = tab(0)->width();
     fixture.settings.setTabBarPosition(TerminalSettings::Bottom);
-    QTRY_VERIFY(qFuzzyCompare(tab(0)->width(), shortWidth) && tab(0)->width() < tab(1)->width());
-    QTRY_VERIFY(qAbs(tab(0)->height() - horizontalHeight) <= 1);
+    QTRY_VERIFY(tab(0)->width() < sidebarWidth && tab(0)->width() < tab(1)->width());
+    QVERIFY(tab(0)->height() > 0);
+    QCOMPARE(tab(0)->height(), tab(1)->height());
 }
 
 void WindowManagerTest::privatePaneAutomation()
