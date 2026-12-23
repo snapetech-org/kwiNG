@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.ki18n
+import org.kde.kirigami as Kirigami
+import io.github.snapetech_org.kwing
+
+Controls.Dialog {
+    id: dialog
+
+    required property TerminalSession session
+    property TerminalSession targetSession: null
+    property var records: []
+    property string message: ""
+    property bool confirmingDelete: false
+    readonly property string selectedId: listBox.currentIndex >= 0 ? records[listBox.currentIndex]?.id ?? "" : ""
+
+    objectName: "recordingDialog"
+    title: KI18n.i18nc("@title:window", "Terminal Recordings")
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 43)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 34)
+    standardButtons: Controls.Dialog.Close
+
+    RecordingPlayback { id: player }
+
+    function refresh(): void {
+        player.clear();
+        records = player.entries();
+        listBox.currentIndex = -1;
+        confirmingDelete = false;
+    }
+
+    function timeLabel(ms: real): string {
+        const seconds = Math.max(0, Math.floor(ms / 1000));
+        const minutes = Math.floor(seconds / 60);
+        return String(minutes) + ":" + String(seconds % 60).padStart(2, "0");
+    }
+
+    onAboutToShow: {
+        targetSession = session;
+        message = "";
+        refresh();
+    }
+    onClosed: {
+        player.clear();
+        records = [];
+        targetSession = null;
+    }
+
+    contentItem: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
+
+        Controls.Label {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            text: dialog.targetSession ? KI18n.i18nc("@info", "Target pane: %1", dialog.targetSession.title) : KI18n.i18nc("@info", "No live recording target.")
+            elide: Text.ElideRight
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Record incoming output only from now on. Echoed commands, passwords, or tokens can appear in output. Recordings stay locally on this machine, and a private pane cannot record. Recording stops after 8 MiB, a storage limit, or when the pane exits.")
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Start Recording")
+                icon.name: "media-record"
+                enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
+                onClicked: dialog.targetSession.startRecording()
+            }
+            Controls.Button {
+                text: dialog.targetSession?.recordingPaused ? KI18n.i18nc("@action:button", "Resume") : KI18n.i18nc("@action:button", "Pause")
+                icon.name: dialog.targetSession?.recordingPaused ? "media-playback-start" : "media-playback-pause"
+                enabled: dialog.targetSession?.recording ?? false
+                onClicked: dialog.targetSession.pauseRecording(!dialog.targetSession.recordingPaused)
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Stop and Save")
+                icon.name: "media-playback-stop"
+                enabled: dialog.targetSession?.recording ?? false
+                onClicked: {
+                    dialog.targetSession.stopRecording();
+                    dialog.refresh();
+                }
+            }
+            Item { Layout.fillWidth: true }
+        }
+
+        Controls.Label {
+            visible: text.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: dialog.targetSession?.recordingStatus ?? ""
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Read-only replay (plain terminal text; no process, links or clipboard effects). Resuming after a pause resets the replay screen.")
+            wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: listBox
+                Layout.fillWidth: true
+                model: dialog.records.map(record => record.started + " · " + Math.ceil(record.size / 1024) + " KiB")
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved recording…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Saved recordings")
+                onActivated: {
+                    dialog.confirmingDelete = false;
+                    dialog.message = "";
+                    player.load(dialog.selectedId);
+                }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Refresh")
+                onClicked: dialog.refresh()
+            }
+            Controls.Button {
+                text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion") : KI18n.i18nc("@action:button", "Delete")
+                enabled: dialog.selectedId.length > 0
+                onClicked: {
+                    if (!dialog.confirmingDelete) {
+                        dialog.confirmingDelete = true;
+                        return;
+                    }
+                    const id = dialog.selectedId;
+                    player.clear();
+                    const ok = player.remove(id);
+                    dialog.refresh();
+                    dialog.message = ok ? KI18n.i18nc("@info", "Recording deleted.") : KI18n.i18nc("@info", "Could not delete the recording.");
+                }
+            }
+        }
+
+        Controls.ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Controls.TextArea {
+                id: replayText
+                objectName: "recordingPlaybackText"
+                readOnly: true
+                text: player.text
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.NoWrap
+                selectByMouse: true
+                font.family: "monospace"
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Read-only recording output")
+                onTextChanged: cursorPosition = length
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Button {
+                text: player.playing ? KI18n.i18nc("@action:button", "Pause Replay") : KI18n.i18nc("@action:button", "Play")
+                icon.name: player.playing ? "media-playback-pause" : "media-playback-start"
+                enabled: player.loaded && !player.busy
+                onClicked: player.setPlaying(!player.playing)
+            }
+            Controls.Slider {
+                id: timeline
+                Layout.fillWidth: true
+                from: 0
+                to: Math.max(1, player.duration)
+                value: player.position
+                enabled: player.loaded
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Recording position")
+                onMoved: if (!pressed) player.seek(Math.round(value))
+                onPressedChanged: {
+                    if (pressed) player.setPlaying(false);
+                    else if (player.loaded) player.seek(Math.round(value));
+                }
+            }
+            Controls.Label { text: dialog.timeLabel(player.position) + " / " + dialog.timeLabel(player.duration) }
+            Controls.BusyIndicator { running: player.busy; visible: running; Layout.preferredWidth: Kirigami.Units.gridUnit * 2; Layout.preferredHeight: Kirigami.Units.gridUnit * 2 }
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: player.error.length > 0 ? player.error : dialog.message
+        }
+    }
+}

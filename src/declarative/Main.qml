@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -274,7 +274,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 aboutAction, reportBugAction, applicationQuitAction]]
@@ -543,6 +543,22 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "search_panes"
         enabled: root.terminalActionsEnabled
         onTriggered: root.showPanePicker()
+    }
+
+    Kirigami.Action {
+        id: recordingsAction
+        objectName: "recordingsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "recordings"
+        enabled: root.terminalActionsEnabled
+        onTriggered: recordingDialog.open()
+    }
+
+    RecordingDialog {
+        id: recordingDialog
+        parent: Controls.Overlay.overlay
+        session: root.currentSession
+        onClosed: root.focusTerminal()
     }
 
     Kirigami.Action {
@@ -1260,6 +1276,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: autoHideTabBarAction }
             Controls.MenuSeparator {}
             Controls.MenuItem { action: saveOutputAction }
+            Controls.MenuItem { action: recordingsAction }
             Controls.MenuItem { action: clearHistoryAction }
             Controls.MenuItem { action: resetTerminalAction }
         }
@@ -1377,7 +1394,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenu {
                     title: KI18n.i18nc("@title:menu", "Output")
-                    actions: [saveOutputAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction]
+                    actions: [saveOutputAction, recordingsAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction]
                 }
 
                 Platform.MenuSeparator {}
@@ -1799,6 +1816,7 @@ Kirigami.ApplicationWindow {
                                 Controls.MenuItem {
                                     action: saveOutputAction
                                 }
+                                Controls.MenuItem { action: recordingsAction }
 
                                 Controls.MenuItem {
                                     action: clearHistoryAction
@@ -1959,6 +1977,25 @@ Kirigami.ApplicationWindow {
                 anchors.right: parent.right
                 anchors.top: root.toolBarVisible && root.appSettings.tabBarPosition !== AppSettings.Bottom ? terminalToolBar.bottom : parent.top
                 spacing: 0
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: root.currentSession?.recording ?? false
+                    type: Kirigami.MessageType.Warning
+                    text: root.currentSession?.recordingPaused
+                        ? KI18n.i18nc("@info", "Recording paused")
+                        : KI18n.i18nc("@info", "Recording incoming output")
+                    actions: [
+                        Kirigami.Action {
+                            text: root.currentSession?.recordingPaused ? KI18n.i18nc("@action", "Resume") : KI18n.i18nc("@action", "Pause")
+                            onTriggered: if (root.currentSession) root.currentSession.pauseRecording(!root.currentSession.recordingPaused)
+                        },
+                        Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Stop and Save")
+                            onTriggered: if (root.currentSession) root.currentSession.stopRecording()
+                        }
+                    ]
+                }
 
                 TerminalSearchBar {
                     id: findBar

@@ -1,0 +1,114 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+
+#pragma once
+
+#include <QByteArray>
+#include <QElapsedTimer>
+#include <QObject>
+#include <QSize>
+#include <QString>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
+#include <QtQmlIntegration/qqmlintegration.h>
+#include <memory>
+
+class QSaveFile;
+namespace GhosttyQt { class Terminal; }
+
+namespace Kwi
+{
+namespace RecordingStore
+{
+constexpr qint64 MaxFileBytes = 8 * 1024 * 1024;
+constexpr qint64 MaxTotalBytes = 128 * 1024 * 1024;
+constexpr int MaxEvents = 50000;
+constexpr qint64 MaxDuration = 24 * 60 * 60 * 1000;
+struct Event {
+    qint64 time{};
+    QByteArray output;
+    QSize grid;
+    bool reset{};
+};
+struct Recording {
+    QSize initialGrid;
+    QVector<Event> events;
+    qint64 duration{};
+};
+
+[[nodiscard]] QVariantList entries();
+[[nodiscard]] bool remove(const QString &id);
+[[nodiscard]] bool read(const QString &id, Recording &recording);
+
+class Writer final
+{
+public:
+    Writer();
+    ~Writer();
+    [[nodiscard]] bool start(QSize grid);
+    [[nodiscard]] bool append(const QByteArray &bytes);
+    [[nodiscard]] bool resize(QSize grid);
+    [[nodiscard]] bool resume(QSize grid);
+    [[nodiscard]] bool finish();
+    [[nodiscard]] const QString &id() const { return m_id; }
+private:
+    bool event(const QVariantMap &fields);
+    std::unique_ptr<QSaveFile> m_file;
+    QElapsedTimer m_clock;
+    QString m_id;
+    qint64 m_written{};
+    qint64 m_limit{};
+    int m_events{};
+    bool m_failed{};
+    bool m_reserved{};
+};
+}
+
+class RecordingPlayback final : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString text READ text NOTIFY changed)
+    Q_PROPERTY(qint64 duration READ duration NOTIFY changed)
+    Q_PROPERTY(qint64 position READ position NOTIFY changed)
+    Q_PROPERTY(bool playing READ playing NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    explicit RecordingPlayback(QObject *parent = nullptr);
+    ~RecordingPlayback() override;
+    [[nodiscard]] QString text() const { return m_text; }
+    [[nodiscard]] qint64 duration() const { return m_recording.duration; }
+    [[nodiscard]] qint64 position() const { return m_position; }
+    [[nodiscard]] bool playing() const { return m_playing; }
+    [[nodiscard]] bool busy() const { return m_busy; }
+    [[nodiscard]] bool loaded() const { return m_terminal != nullptr; }
+    [[nodiscard]] QString error() const { return m_error; }
+    Q_INVOKABLE QVariantList entries() const;
+    Q_INVOKABLE bool remove(const QString &id);
+    Q_INVOKABLE bool load(const QString &id);
+    Q_INVOKABLE void seek(qint64 target);
+    Q_INVOKABLE void setPlaying(bool enabled);
+    Q_INVOKABLE void clear();
+Q_SIGNALS:
+    void changed();
+private:
+    void tick();
+    bool resetRenderer();
+    RecordingStore::Recording m_recording;
+    std::unique_ptr<GhosttyQt::Terminal> m_terminal;
+    QTimer m_timer;
+    QElapsedTimer m_clock;
+    QString m_text;
+    QString m_error;
+    qsizetype m_cursor{};
+    qint64 m_position{};
+    qint64 m_target{};
+    qint64 m_playStart{};
+    bool m_playing{};
+    bool m_busy{};
+};
+}

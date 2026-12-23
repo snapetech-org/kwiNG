@@ -4,6 +4,7 @@
 #include "Session.h"
 #include "TabModel.h"
 #include "WorkflowStore.h"
+#include "RecordingStore.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -45,6 +46,7 @@ private Q_SLOTS:
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
+    void recordingPrivacyAndReplay();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -113,6 +115,53 @@ void TabModelTest::closesAsynchronously()
 }
 
 // A held tab retains its child's exit status and output until the user closes it.
+void TabModelTest::recordingPrivacyAndReplay()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    const auto before = RecordingStore::entries().size();
+    session->setPrivatePane(true);
+    QVERIFY(!session->startRecording());
+    session->setPrivatePane(false);
+    QVERIFY(session->startRecording());
+    QVERIFY(session->recording());
+    session->feed("BEFORE_PAUSE\r\n");
+    session->pauseRecording(true);
+    QVERIFY(session->recordingPaused());
+    session->feed("NOT_RECORDED\r\n");
+    session->pauseRecording(false);
+    session->feed("AFTER_RESUME\r\n");
+    session->setPrivatePane(true);
+    QVERIFY(!session->recording());
+    QVERIFY(!session->startRecording());
+    const auto files = RecordingStore::entries();
+    QCOMPARE(files.size(), before + 1);
+    const auto id = files.first().toMap().value(QStringLiteral("id")).toString();
+    RecordingStore::Recording data;
+    QVERIFY(RecordingStore::read(id, data));
+    QByteArray bytes;
+    for (const auto &event : data.events) {
+        bytes += event.output;
+    }
+    QVERIFY(bytes.contains("BEFORE_PAUSE"));
+    QVERIFY(bytes.contains("AFTER_RESUME"));
+    QVERIFY(!bytes.contains("NOT_RECORDED"));
+    QVERIFY(!RecordingStore::read(QStringLiteral("../invalid"), data));
+    RecordingPlayback player;
+    QVERIFY(player.load(id));
+    player.seek(player.duration());
+    QTRY_VERIFY(!player.busy());
+    QVERIFY(player.text().contains(QStringLiteral("AFTER_RESUME")));
+    QVERIFY(!player.text().contains(QStringLiteral("NOT_RECORDED")));
+    player.clear();
+    QVERIFY(RecordingStore::remove(id));
+}
+
 void TabModelTest::groupInputPreflight()
 {
     TerminalSettings settings;

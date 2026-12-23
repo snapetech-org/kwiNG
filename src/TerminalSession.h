@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "RecordingStore.h"
 #include "settings/LaunchSettings.h"
 #include "settings/TerminalPresets.h"
 
@@ -34,9 +35,19 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool privatePane READ privatePane WRITE setPrivatePane NOTIFY privatePaneChanged)
     Q_PROPERTY(bool activityOnce READ activityOnce WRITE setActivityOnce NOTIFY onceChanged)
     Q_PROPERTY(bool silenceOnce READ silenceOnce WRITE setSilenceOnce NOTIFY onceChanged)
+    Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
+    Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
+    Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
 
 public:
     explicit TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent = nullptr);
+    ~TerminalSession() override;
+    [[nodiscard]] bool recording() const { return m_recording != nullptr; }
+    [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
+    [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
+    Q_INVOKABLE bool startRecording();
+    Q_INVOKABLE void pauseRecording(bool pause);
+    Q_INVOKABLE void stopRecording();
 
     [[nodiscard]] QUuid id() const;
     [[nodiscard]] TerminalSettings *settings() const;
@@ -72,12 +83,14 @@ Q_SIGNALS:
     void currentPresetChanged();
     void privatePaneChanged();
     void onceChanged();
+    void recordingChanged();
 
 private:
     void refreshPreset();
     void updatePreset(TerminalPreset preset);
     void updateTitleFormat();
     void finishPendingTitle();
+    void finishRecording(bool limited);
 
     const QUuid m_id{QUuid::createUuid()};
     TerminalSettings *m_settings;
@@ -93,5 +106,8 @@ private:
     bool m_privatePane{false};
     bool m_activityOnce{false};
     bool m_silenceOnce{false};
+    std::unique_ptr<RecordingStore::Writer> m_recording;
+    bool m_recordingPaused{false};
+    QString m_recordingStatus;
 };
 }

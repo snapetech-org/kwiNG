@@ -4,6 +4,7 @@
 #include "TerminalSession.h"
 #include "settings/TerminalSettings.h"
 
+#include <KLocalizedString>
 #include <utility>
 
 namespace Kwi
@@ -81,8 +82,84 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
 
+    connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
+        if (m_recording && !m_recordingPaused && !m_recording->append(bytes)) {
+            finishRecording(true);
+        }
+    });
+    connect(this, &Session::gridSizeChanged, this, [this] {
+        if (m_recording && !m_recordingPaused && !m_recording->resize(gridSize())) {
+            finishRecording(true);
+        }
+    });
+    connect(this, &Session::stateChanged, this, [this] {
+        if (state() != State::Running && m_recording) {
+            finishRecording(false);
+        }
+    });
+
     updateTitleFormat();
     m_titleFormatter.setSession(this);
+}
+
+TerminalSession::~TerminalSession()
+{
+    if (m_recording) {
+        (void)m_recording->finish();
+    }
+}
+
+bool TerminalSession::startRecording()
+{
+    if (m_recording || privatePane() || state() != State::Running) {
+        return false;
+    }
+    auto writer = std::make_unique<RecordingStore::Writer>();
+    if (!writer->start(gridSize())) {
+        m_recordingStatus = i18n("Recording unavailable: check local storage and recording limits.");
+        Q_EMIT recordingChanged();
+        return false;
+    }
+    m_recording = std::move(writer);
+    m_recordingPaused = false;
+    m_recordingStatus = i18n("Recording incoming terminal output.");
+    Q_EMIT recordingChanged();
+    Q_EMIT iconNameChanged();
+    return true;
+}
+
+void TerminalSession::pauseRecording(bool pause)
+{
+    if (!m_recording || m_recordingPaused == pause) {
+        return;
+    }
+    if (!pause && !m_recording->resume(gridSize())) {
+        finishRecording(true);
+        return;
+    }
+    m_recordingPaused = pause;
+    m_recordingStatus = pause ? i18n("Recording paused; new output is not captured.") : i18n("Recording incoming terminal output.");
+    Q_EMIT recordingChanged();
+    Q_EMIT iconNameChanged();
+}
+
+void TerminalSession::finishRecording(bool limited)
+{
+    if (!m_recording) {
+        return;
+    }
+    const bool saved = m_recording->finish();
+    m_recording.reset();
+    m_recordingPaused = false;
+    m_recordingStatus = saved ? (limited ? i18n("Recording stopped at its limit; captured output saved.") : i18n("Recording saved locally."))
+                              : i18n("Recording could not be saved.");
+    Q_EMIT recordingChanged();
+    Q_EMIT iconNameChanged();
+}
+
+void TerminalSession::stopRecording()
+{
+    finishRecording(false);
 }
 
 QUuid TerminalSession::id() const
@@ -184,6 +261,10 @@ QString TerminalSession::iconName() const
         return QStringLiteral("media-playback-pause");
     }
 
+    if (m_recording) {
+        return m_recordingPaused ? QStringLiteral("media-playback-pause") : QStringLiteral("media-record");
+    }
+
     if (m_privatePane) {
         return QStringLiteral("security-high");
     }
@@ -279,6 +360,9 @@ bool TerminalSession::privatePane() const
 void TerminalSession::setPrivatePane(bool enabled)
 {
     if (m_privatePane != enabled) {
+        if (enabled && m_recording) {
+            finishRecording(false);
+        }
         m_privatePane = enabled;
         Q_EMIT privatePaneChanged();
         Q_EMIT iconNameChanged();

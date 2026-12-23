@@ -1,0 +1,377 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+
+#include "RecordingStore.h"
+
+#include <KLocalizedString>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QUuid>
+#include <Terminal.h>
+
+namespace Kwi::RecordingStore
+{
+namespace
+{
+// All recording writers belong to GUI-thread sessions. Reserve capacity for
+// in-flight QSaveFiles as well as finalized recordings.
+qint64 reservedBytes{};
+int activeWriters{};
+
+QString directory()
+{
+    const auto root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return root.isEmpty() ? QString{} : QDir(root).filePath(QStringLiteral("recordings"));
+}
+
+QString path(const QString &id)
+{
+    const QUuid uuid(id);
+    const auto dir = directory();
+    if (dir.isEmpty() || uuid.isNull() || uuid.toString(QUuid::WithoutBraces) != id) {
+        return {};
+    }
+    return QDir(dir).filePath(id + QStringLiteral(".jsonl"));
+}
+
+bool validGrid(QSize grid)
+{
+    return grid.width() >= 2 && grid.width() <= 1000 && grid.height() >= 1 && grid.height() <= 500;
+}
+
+QSize parseGrid(const QJsonObject &obj)
+{
+    return {obj.value(QStringLiteral("columns")).toInt(), obj.value(QStringLiteral("rows")).toInt()};
+}
+
+QFileInfoList files()
+{
+    const auto dir = directory();
+    if (dir.isEmpty() || QFileInfo(dir).isSymLink()) {
+        return {};
+    }
+    return QDir(dir).entryInfoList({QStringLiteral("*.jsonl")}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+}
+
+QJsonObject lineObject(QFile &file)
+{
+    const auto line = file.readLine(128 * 1024);
+    if (!line.endsWith('\n')) {
+        return {};
+    }
+    const auto doc = QJsonDocument::fromJson(line);
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+}
+
+QVariantList entries()
+{
+    QVariantList result;
+    for (const auto &info : files()) {
+        if (result.size() >= 64 || info.size() > MaxFileBytes || path(info.completeBaseName()) != info.absoluteFilePath()) {
+            continue;
+        }
+        QFile file(info.absoluteFilePath());
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const auto header = lineObject(file);
+        if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(parseGrid(header))) {
+            continue;
+        }
+        result.append(QVariantMap{{QStringLiteral("id"), info.completeBaseName()},
+                                  {QStringLiteral("started"), header.value(QStringLiteral("started")).toString()},
+                                  {QStringLiteral("size"), info.size()}});
+    }
+    return result;
+}
+
+bool remove(const QString &id)
+{
+    const auto name = path(id);
+    return !name.isEmpty() && !QFileInfo(directory()).isSymLink() && !QFileInfo(name).isSymLink() && QFile::remove(name);
+}
+
+bool read(const QString &id, Recording &recording)
+{
+    const auto name = path(id);
+    QFile file(name);
+    if (name.isEmpty() || QFileInfo(directory()).isSymLink() || QFileInfo(name).isSymLink()
+        || !file.open(QIODevice::ReadOnly) || file.size() > MaxFileBytes) {
+        return false;
+    }
+    const auto header = lineObject(file);
+    Recording next;
+    next.initialGrid = parseGrid(header);
+    if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(next.initialGrid)) {
+        return false;
+    }
+    while (!file.atEnd()) {
+        const auto item = lineObject(file);
+        const auto time = item.value(QStringLiteral("t")).toInteger(-1);
+        if (time < next.duration || time > MaxDuration || next.events.size() >= MaxEvents) {
+            return false;
+        }
+        Event event;
+        event.time = time;
+        if (item.value(QStringLiteral("b")).isString()) {
+            const auto decoded = QByteArray::fromBase64Encoding(item.value(QStringLiteral("b")).toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+            if (!decoded || decoded.decoded.isEmpty() || decoded.decoded.size() > 65536) {
+                return false;
+            }
+            event.output = decoded.decoded;
+        } else {
+            event.grid = parseGrid(item);
+            event.reset = item.value(QStringLiteral("reset")).toBool();
+            if (!validGrid(event.grid)) {
+                return false;
+            }
+        }
+        next.events.append(std::move(event));
+        next.duration = time;
+    }
+    recording = std::move(next);
+    return true;
+}
+
+Writer::Writer() = default;
+Writer::~Writer() { (void)finish(); }
+
+bool Writer::start(QSize grid)
+{
+    const auto dir = directory();
+    if (m_file || !validGrid(grid) || dir.isEmpty() || QFileInfo(dir).isSymLink() || !QDir().mkpath(dir)) {
+        return false;
+    }
+    const auto existing = files();
+    qint64 used = reservedBytes;
+    for (const auto &info : existing) {
+        used += info.size();
+        if (used >= MaxTotalBytes) {
+            return false;
+        }
+    }
+    if (existing.size() + activeWriters >= 64 || MaxTotalBytes - used < 4096) {
+        return false;
+    }
+    m_limit = qMin(MaxFileBytes, MaxTotalBytes - used);
+    m_id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_file = std::make_unique<QSaveFile>(path(m_id));
+    if (!m_file->open(QIODevice::WriteOnly) || !m_file->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+        m_file.reset();
+        return false;
+    }
+    const QByteArray header = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                                  {QStringLiteral("started"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+                                                  {QStringLiteral("columns"), grid.width()},
+                                                  {QStringLiteral("rows"), grid.height()}}).toJson(QJsonDocument::Compact) + '\n';
+    m_written = m_file->write(header);
+    if (m_written != header.size()) {
+        m_file.reset();
+        return false;
+    }
+    m_events = 0;
+    m_failed = false;
+    m_reserved = true;
+    reservedBytes += m_limit;
+    ++activeWriters;
+    m_clock.start();
+    return true;
+}
+
+bool Writer::event(const QVariantMap &fields)
+{
+    if (!m_file || m_failed || m_clock.elapsed() > MaxDuration || m_events >= MaxEvents) {
+        return false;
+    }
+    auto data = fields;
+    data.insert(QStringLiteral("t"), m_clock.elapsed());
+    const QByteArray line = QJsonDocument(QJsonObject::fromVariantMap(data)).toJson(QJsonDocument::Compact) + '\n';
+    if (m_written + line.size() > m_limit) {
+        return false;
+    }
+    if (m_file->write(line) != line.size()) {
+        m_failed = true;
+        return false;
+    }
+    m_written += line.size();
+    ++m_events;
+    return true;
+}
+
+bool Writer::append(const QByteArray &bytes)
+{
+    for (qsizetype offset = 0; offset < bytes.size(); offset += 65536) {
+        if (!event({{QStringLiteral("b"), QString::fromLatin1(bytes.mid(offset, 65536).toBase64())}})) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Writer::resize(QSize grid)
+{
+    return validGrid(grid) && event({{QStringLiteral("columns"), grid.width()}, {QStringLiteral("rows"), grid.height()}});
+}
+
+bool Writer::resume(QSize grid)
+{
+    return validGrid(grid) && event({{QStringLiteral("columns"), grid.width()}, {QStringLiteral("rows"), grid.height()}, {QStringLiteral("reset"), true}});
+}
+
+bool Writer::finish()
+{
+    if (!m_file) {
+        return false;
+    }
+    const bool ok = !m_failed && m_file->commit();
+    m_file.reset();
+    if (m_reserved) {
+        reservedBytes -= m_limit;
+        --activeWriters;
+        m_reserved = false;
+    }
+    return ok;
+}
+}
+
+namespace Kwi
+{
+RecordingPlayback::RecordingPlayback(QObject *parent) : QObject(parent)
+{
+    m_timer.setInterval(40);
+    connect(&m_timer, &QTimer::timeout, this, &RecordingPlayback::tick);
+}
+RecordingPlayback::~RecordingPlayback() = default;
+
+QVariantList RecordingPlayback::entries() const { return RecordingStore::entries(); }
+bool RecordingPlayback::remove(const QString &id) { return RecordingStore::remove(id); }
+
+bool RecordingPlayback::load(const QString &id)
+{
+    clear();
+    if (!RecordingStore::read(id, m_recording) || !resetRenderer()) {
+        m_error = i18n("This recording could not be opened.");
+        Q_EMIT changed();
+        return false;
+    }
+    Q_EMIT changed();
+    return true;
+}
+
+bool RecordingPlayback::resetRenderer()
+{
+    const auto grid = m_recording.initialGrid;
+    m_terminal = std::make_unique<GhosttyQt::Terminal>(grid.width(), grid.height(), 256);
+    // No PTY, reply handlers, clipboard handler, notification handler, or link
+    // dispatch is connected to this separate terminal. Only text is displayed.
+    if (!m_terminal->isValid()) {
+        m_terminal.reset();
+        return false;
+    }
+    m_cursor = 0;
+    m_position = 0;
+    m_text.clear();
+    return true;
+}
+
+void RecordingPlayback::clear()
+{
+    m_timer.stop();
+    m_recording = {};
+    m_terminal.reset();
+    m_cursor = 0;
+    m_position = 0;
+    m_target = 0;
+    m_playing = false;
+    m_busy = false;
+    m_text.clear();
+    m_error.clear();
+    Q_EMIT changed();
+}
+
+void RecordingPlayback::seek(qint64 target)
+{
+    if (!loaded()) {
+        return;
+    }
+    m_playing = false;
+    m_target = qBound<qint64>(0, target, duration());
+    if (m_target < m_position && !resetRenderer()) {
+        clear();
+        return;
+    }
+    m_busy = true;
+    m_timer.start();
+    Q_EMIT changed();
+}
+
+void RecordingPlayback::setPlaying(bool enabled)
+{
+    if (!loaded() || m_busy) {
+        return;
+    }
+    if (enabled && position() >= duration()) {
+        if (!resetRenderer()) {
+            return;
+        }
+        m_target = 0;
+    }
+    m_playing = enabled;
+    if (enabled) {
+        m_playStart = position();
+        m_clock.start();
+        m_timer.start();
+    } else {
+        m_timer.stop();
+    }
+    Q_EMIT changed();
+}
+
+void RecordingPlayback::tick()
+{
+    if (!loaded()) {
+        m_timer.stop();
+        return;
+    }
+    if (m_playing) {
+        m_target = qMin(duration(), m_playStart + m_clock.elapsed());
+    }
+    QElapsedTimer budget;
+    budget.start();
+    // Process a bounded number of events per frame, allowing seek to yield.
+    int steps = 0;
+    while (m_cursor < m_recording.events.size() && m_recording.events.at(m_cursor).time <= m_target
+           && steps++ < 32 && budget.elapsed() < 12) {
+        const auto &event = m_recording.events.at(m_cursor++);
+        if (event.reset) {
+            m_terminal->reset();
+        }
+        const bool valid = event.output.isEmpty() ? m_terminal->resize(event.grid.width(), event.grid.height()) : m_terminal->feed(event.output);
+        if (!valid) {
+            clear();
+            m_error = i18n("The recording contains output that could not be replayed.");
+            Q_EMIT changed();
+            return;
+        }
+        m_position = event.time;
+    }
+    const bool caughtUp = m_cursor == m_recording.events.size() || m_recording.events.at(m_cursor).time > m_target;
+    if (caughtUp) {
+        m_position = m_target;
+        m_busy = false;
+        if (!m_playing || m_position >= duration()) {
+            m_playing = false;
+            m_timer.stop();
+        }
+    }
+    m_text = m_terminal->historyText();
+    Q_EMIT changed();
+}
+}

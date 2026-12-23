@@ -558,6 +558,8 @@ Q_SIGNALS:
      * emit this signal.
      */
     void outputReceived();
+    // Output bytes only; never emitted for input sent to the PTY. May include echoed input.
+    void outputChunkReceived(const QByteArray &bytes);
     /*!
      * \qmlsignal Session::activityDetected()
      * Emitted when output arrives while monitorActivity is enabled. During

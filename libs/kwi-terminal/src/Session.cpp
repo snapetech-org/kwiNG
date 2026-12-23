@@ -704,6 +704,9 @@ bool Session::send(const QByteArray &bytes)
 void Session::feed(const QByteArray &bytes)
 {
     const bool wasAlternateScreen{alternateScreen()};
+    if (!bytes.isEmpty()) {
+        Q_EMIT outputChunkReceived(bytes);
+    }
 
     if (m_terminal && !m_terminal->feed(bytes)) {
         reportError(i18nd("kwi-terminal", "The terminal could not process output."));
