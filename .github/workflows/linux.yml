@@ -18,27 +18,57 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses qqc2-desktop-style             appstream desktop-file-utils
+          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules \
+            qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
+            kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
+            kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
+            qqc2-desktop-style appstream desktop-file-utils
       - uses: actions/checkout@v4
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF
           cmake --build build --parallel 4
-          ctest --test-dir build --output-on-failure --stop-on-failure             -R '^(containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest)$'
+          ctest --test-dir build --output-on-failure --stop-on-failure \
+            -R '^(appstreamtest|containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest)$'
           desktop-file-validate build/data/io.github.snapetech_org.kwing.desktop
           appstreamcli validate --no-net build/data/io.github.snapetech_org.kwing.metainfo.xml
-      - name: Stage the native install
+      - name: Stage and verify Linux packages
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          export DESTDIR="$RUNNER_TEMP/kwing-stage"
-          cmake --install build --strip
-          tar -C "$DESTDIR" -czf "$RUNNER_TEMP/kwing-arch-x86_64.tar.gz" usr
+          set -euo pipefail
+          version=$(sed -nE 's/^project\(kwi VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)
+          test -n "$version"
+          if [[ "$REF_TYPE" == tag && "$REF_NAME" != "v$version" ]]; then
+            echo "Tag $REF_NAME does not match $version" >&2
+            exit 1
+          fi
+          stage="$RUNNER_TEMP/kwing-stage"
+          output="$RUNNER_TEMP/kwing-artifacts"
+          DESTDIR="$stage" cmake --install build --strip
+          install -Dm644 LICENSES/LicenseRef-KDE-Accepted-GPL.txt \
+            "$stage/usr/share/licenses/kwing/LicenseRef-KDE-Accepted-GPL.txt"
+          mkdir -m 755 "$output"
+          tar -C "$stage" -czf "$output/kwing-arch-x86_64.tar.gz" usr
+          useradd --create-home kwing-packager
+          chown kwing-packager "$output"
+          runuser -u kwing-packager -- packaging/arch/package-stage "$stage" "$output" "$version"
+          pkg="$output/kwing-$version-1-x86_64.pkg.tar.zst"
+          pacman -Qip "$pkg"
+          pacman -Qlp "$pkg" >"$RUNNER_TEMP/kwing-package-files.txt"
+          grep -Fx 'kwing /usr/bin/kwing' "$RUNNER_TEMP/kwing-package-files.txt"
+          grep -Fx 'kwing /usr/share/applications/io.github.snapetech_org.kwing.desktop' "$RUNNER_TEMP/kwing-package-files.txt"
+          pacman -U --noconfirm "$pkg"
+          QT_QPA_PLATFORM=offscreen kwing --version
       - uses: actions/upload-artifact@v4
         with:
           name: kwing-arch-x86_64
-          path: ${{ runner.temp }}/kwing-arch-x86_64.tar.gz
+          path: ${{ runner.temp }}/kwing-artifacts/
+          if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'snapetech-org/kwiNG'
     needs: linux
     runs-on: ubuntu-latest
     permissions:
@@ -47,10 +77,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kwing-arch-x86_64
-      - name: Create draft release
+      - name: Create preview release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum kwing-arch-x86_64.tar.gz > SHA256SUMS
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag             --draft --generate-notes kwing-arch-x86_64.tar.gz SHA256SUMS
+          set -euo pipefail
+          package="kwing-${TAG#v}-1-x86_64.pkg.tar.zst"
+          sha256sum kwing-arch-x86_64.tar.gz "$package" > SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --prerelease --title "kwiNG ${TAG#v} preview" \
+            --notes "Arch Linux x86_64 preview. Install the .pkg.tar.zst with pacman -U. See the distribution guide for additional channels." \
+            kwing-arch-x86_64.tar.gz "$package" SHA256SUMS

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+export KWING_STAGE
+KWING_STAGE=$(realpath -- "$1")
+output=$(realpath -- "$2")
+version=$3
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+test -x "$KWING_STAGE/usr/bin/kwing"
+test -f "$KWING_STAGE/usr/share/applications/io.github.snapetech_org.kwing.desktop"
+
+work=$(mktemp -d)
+trap 'rm -r -- "$work"' EXIT
+cp "$repo/packaging/arch/PKGBUILD" "$work/PKGBUILD"
+cat >>"$work/PKGBUILD" <<EOF
+pkgname=kwing
+pkgver=$version
+provides=()
+options=('!debug')
+conflicts=('kwing-git' 'kwi' 'kwi-git')
+source=()
+sha256sums=()
+unset -f pkgver build
+EOF
+cat >>"$work/PKGBUILD" <<'EOF'
+package() {
+    cp -a "$KWING_STAGE/usr" "$pkgdir/"
+}
+EOF
+cd "$work"
+PKGDEST="$output" makepkg --nodeps --noconfirm

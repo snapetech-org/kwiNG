@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Flatpak bundles
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+      fail-fast: false
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Name the Flatpak branch
+        id: channel
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [[ "$REF_TYPE" == tag ]]; then
+            python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+
+          manifest = Path(".flatpak-manifest.json")
+          data = json.loads(manifest.read_text())
+          data.pop("tags", None)
+          data.pop("desktop-file-name-suffix", None)
+          manifest.write_text(json.dumps(data, indent=4) + "\n")
+          PYTHON
+            echo 'name=stable' >> "$GITHUB_OUTPUT"
+          else
+            echo 'name=nightly' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: .flatpak-manifest.json
+          arch: ${{ matrix.arch }}
+          branch: ${{ steps.channel.outputs.name }}
+          bundle: kwing-${{ matrix.arch }}.flatpak
+          artifact-name: kwing-flatpak-${{ matrix.arch }}

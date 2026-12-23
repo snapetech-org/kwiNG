@@ -6,11 +6,19 @@ Release:        1%{?dist}
 Summary:        Kwi terminal fork with sidebar tabs and Chocula
 License:        GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 URL:            https://github.com/snapetech-org/kwiNG
-Source0:        %{url}/archive/refs/tags/v%{version}/kwiNG-%{version}.tar.gz
+Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/kwiNG-%{version}.tar.gz
 BuildRequires:  cmake >= 3.28
 BuildRequires:  gcc-c++
 BuildRequires:  extra-cmake-modules
 BuildRequires:  ncurses
+BuildRequires:  gettext
+BuildRequires:  qt6qml(org.kde.desktop)
+BuildRequires:  qt6qml(org.kde.kitemmodels)
+BuildRequires:  qt6qml(Qt.labs.platform)
+BuildRequires:  qt6qml(QtQuick.Dialogs)
+BuildRequires:  cmake(Qt6GuiPrivate)
+BuildRequires:  cmake(Qt6ShaderTools)
+BuildRequires:  cmake(Qt6Svg)
 BuildRequires:  cmake(Qt6Quick) >= 6.11
 BuildRequires:  cmake(Qt6DBus)
 BuildRequires:  kf6-qqc2-desktop-style
@@ -27,8 +35,19 @@ BuildRequires:  cmake(KF6KirigamiAppComponents)
 BuildRequires:  cmake(KF6Notifications)
 BuildRequires:  cmake(KF6Pty)
 BuildRequires:  cmake(KF6WindowSystem)
-BuildRequires:  pkgconfig(libghostty-vt) >= 1.1.0
+BuildRequires:  cmake(ghostty-vt) >= 1.1.0
 BuildRequires:  pkgconfig(x11)
+Requires:       hicolor-icon-theme
+Requires:       libghostty-vt%{?_isa} >= 1.1.0
+Requires:       qt6qml(org.kde.coreaddons)
+Requires:       qt6qml(org.kde.desktop)
+Requires:       qt6qml(org.kde.ki18n)
+Requires:       qt6qml(org.kde.kirigami.actioncollection)
+Requires:       qt6qml(org.kde.kirigamiaddons.settings)
+Requires:       qt6qml(org.kde.kitemmodels)
+Requires:       qt6qml(org.kde.notification)
+Requires:       qt6qml(Qt.labs.platform)
+Requires:       qt6qml(QtQuick.Dialogs)
 Conflicts:      kwi
 
 %description

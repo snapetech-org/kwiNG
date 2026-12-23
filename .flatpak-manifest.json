@@ -101,7 +101,8 @@
             "sources": [
                 {
                     "type": "git",
-                    "url": "https://invent.kde.org/frameworks/extra-cmake-modules.git"
+                    "url": "https://invent.kde.org/frameworks/extra-cmake-modules.git",
+                    "commit": "5e732414679bf7c0ce0fc2b6be62b8791d5895db"
                 }
             ],
             "cleanup": [
@@ -119,7 +120,8 @@
             "sources": [
                 {
                     "type": "git",
-                    "url": "https://invent.kde.org/frameworks/kdbusaddons.git"
+                    "url": "https://invent.kde.org/frameworks/kdbusaddons.git",
+                    "commit": "514ee21178e11998448abe2b7b655e5628bc456a"
                 }
             ],
             "post-install": [
@@ -138,7 +140,8 @@
             "sources": [
                 {
                     "type": "git",
-                    "url": "https://invent.kde.org/frameworks/kirigami.git"
+                    "url": "https://invent.kde.org/frameworks/kirigami.git",
+                    "commit": "39c8afacd9baaf3c211904ba21f252c493e784d6"
                 }
             ],
             "post-install": [
@@ -156,7 +159,8 @@
             "sources": [
                 {
                     "type": "git",
-                    "url": "https://invent.kde.org/libraries/kirigami-app-components.git"
+                    "url": "https://invent.kde.org/libraries/kirigami-app-components.git",
+                    "commit": "0e49a92d4785829da2cfb76e555ac3a449c9256e"
                 }
             ],
             "post-install": [
@@ -177,7 +181,8 @@
             "sources": [
                 {
                     "type": "git",
-                    "url": "https://invent.kde.org/plasma/union.git"
+                    "url": "https://invent.kde.org/plasma/union.git",
+                    "commit": "9ee2541004200eed7c21401e822ae56827d0b84d"
                 }
             ],
             "post-install": [
@@ -202,6 +207,8 @@
                 }
             ],
             "config-opts": [
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+                "-DKDE_INSTALL_LIBDIR=lib",
                 "-DBUILD_KPART=OFF",
                 "-DBUILD_TESTING=OFF"
             ],
