@@ -130,6 +130,7 @@ private Q_SLOTS:
     void splitLaunchOptions();
     void missingSplitTargets();
     void windowPopups();
+    void traditionalMenuAutoHides();
     void splitPreservesDialogFocus();
 };
 
@@ -639,6 +640,7 @@ void WindowManagerTest::missingSplitTargets()
 void WindowManagerTest::windowPopups()
 {
     Windows fixture;
+    fixture.settings.setShowMenuBar(false);
     auto *window = fixture.open();
     QVERIFY(window);
     window->requestActivate();
@@ -681,6 +683,65 @@ void WindowManagerTest::windowPopups()
     QVERIFY(!window->property("terminalActionsEnabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(chooser, "reject"));
     QTRY_COMPARE(window->activeFocusItem(), terminal);
+}
+
+void WindowManagerTest::traditionalMenuAutoHides()
+{
+    Windows fixture;
+    fixture.settings.setShowMenuBar(true);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    auto *terminal = window->activeFocusItem();
+    const auto menuBar = [window] {
+        return window->findChild<QQuickItem *>(QStringLiteral("traditionalMenuBar"));
+    };
+
+    QVERIFY(!menuBar());
+    QTest::keyClick(window, Qt::Key_F, Qt::AltModifier);
+    QCoreApplication::processEvents();
+    QVERIFY(!menuBar());
+    QCOMPARE(window->activeFocusItem(), terminal);
+
+    QTest::keyClick(window, Qt::Key_Alt);
+    QTRY_VERIFY(menuBar() && menuBar()->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Alt);
+    QTRY_VERIFY(!menuBar());
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
+
+    QTest::keyClick(window, Qt::Key_Alt);
+    QTRY_VERIFY(menuBar() && menuBar()->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menuBar());
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
+
+    QTest::keyClick(window, Qt::Key_Alt);
+    QTRY_VERIFY(menuBar());
+    const auto *bar = menuBar();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, bar->mapToScene(QPointF{20, bar->height() / 2}).toPoint());
+    QTRY_VERIFY(bar->property("fileMenu").value<QObject *>()->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menuBar());
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
+
+    QTest::keyClick(window, Qt::Key_Alt);
+    QTRY_VERIFY(menuBar());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, terminal->mapToScene(terminal->boundingRect().center()).toPoint());
+    QTRY_VERIFY(!menuBar());
+
+    QTest::keyClick(window, Qt::Key_Alt);
+    QTRY_VERIFY(menuBar());
+    QTest::keyClick(window, Qt::Key_F);
+    QTRY_VERIFY(menuBar() && menuBar()->property("fileMenu").value<QObject *>()->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menuBar());
+
+    QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+    QTRY_VERIFY(menuBar() && menuBar()->property("fileMenu").value<QObject *>()->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menuBar());
 }
 
 // Splitting while a dialog is open keeps keyboard input in that dialog.

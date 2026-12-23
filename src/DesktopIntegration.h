@@ -57,6 +57,7 @@ public:
 Q_SIGNALS:
     void errorChanged();
     void windowBlockedChanged();
+    void bareAltReleased();
     void sessionActivationRequested(Kwi::TerminalSession *session);
 
 private:
@@ -77,5 +78,6 @@ private:
     QString m_error{};
     bool m_sessionFocused;
     bool m_windowBlocked{false};
+    bool m_bareAltPressed{false};
 };
 }

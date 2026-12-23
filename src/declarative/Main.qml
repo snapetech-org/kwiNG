@@ -68,7 +68,40 @@ Kirigami.ApplicationWindow {
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
-    readonly property bool localMenuBarVisible: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar
+    readonly property bool useLocalMenuBar: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar
+    property bool menuBarRevealed: false
+    property Item menuReturnFocus: null
+
+    onActiveChanged: {
+        if (!active && menuBarRevealed)
+            dismissTraditionalMenu();
+    }
+    onUseLocalMenuBarChanged: {
+        if (!useLocalMenuBar && menuBarRevealed)
+            dismissTraditionalMenu();
+    }
+
+    Connections {
+        target: root.desktopIntegration
+
+        function onBareAltReleased(): void {
+            // Finish delivering Alt to the current focus item before moving focus.
+            Qt.callLater(root.toggleTraditionalMenu);
+        }
+    }
+
+    TapHandler {
+        parent: root.contentItem
+        acceptedButtons: Qt.AllButtons
+        enabled: root.menuBarRevealed
+
+        onTapped: point => {
+            const position = traditionalMenuLoader.mapFromItem(parent, point.position);
+            if (!traditionalMenuLoader.contains(position))
+                Qt.callLater(root.dismissTraditionalMenuIfClosed);
+        }
+    }
+
     readonly property bool toolBarVisible: root.tabBarVisible || root.tabsOnLeft
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
@@ -819,7 +852,8 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled
 
         onTriggered: {
-            if (root.localMenuBarVisible) {
+            if (root.useLocalMenuBar) {
+                root.revealTraditionalMenu();
                 const menuBar = traditionalMenuLoader.item as TraditionalMenuBar;
                 menuBar?.fileMenu.open();
             } else {
@@ -906,21 +940,78 @@ Kirigami.ApplicationWindow {
         standardButtons: Controls.Dialog.Ok
     }
 
+    function revealTraditionalMenu(): void {
+        if (!menuBarRevealed) {
+            menuReturnFocus = activeFocusItem;
+            menuBarRevealed = true;
+        }
+    }
+
+    function toggleTraditionalMenu(): void {
+        if (!active || !useLocalMenuBar || !terminalActionsEnabled)
+            return;
+
+        if (menuBarRevealed)
+            dismissTraditionalMenu();
+        else
+            revealTraditionalMenu();
+    }
+
+    function dismissTraditionalMenu(): void {
+        const menuBar = traditionalMenuLoader.item as TraditionalMenuBar;
+        const previousFocus = menuReturnFocus;
+        if (!active || !activeFocusItem || menuBar?.activeFocus) {
+            if (previousFocus && previousFocus.visible && previousFocus.enabled)
+                previousFocus.forceActiveFocus();
+            else
+                focusTerminal();
+        }
+        menuBarRevealed = false;
+        menuReturnFocus = null;
+    }
+
+    function dismissTraditionalMenuIfClosed(): void {
+        const menuBar = traditionalMenuLoader.item as TraditionalMenuBar;
+        if (menuBar && !menuBar.menus.some(menu => menu.visible))
+            dismissTraditionalMenu();
+    }
+
+    function dismissTraditionalMenuIfFocusLeft(): void {
+        const menuBar = traditionalMenuLoader.item as TraditionalMenuBar;
+        if (menuBar && !menuBar.activeFocus)
+            dismissTraditionalMenuIfClosed();
+    }
+
     menuBar: Loader {
         id: traditionalMenuLoader
-        active: root.localMenuBarVisible
+        active: root.useLocalMenuBar && root.menuBarRevealed
         visible: active
         sourceComponent: TraditionalMenuBar {}
+        onLoaded: {
+            const menuBar = item as TraditionalMenuBar;
+            menuBar?.itemAt(0)?.forceActiveFocus(Qt.MenuBarFocusReason);
+        }
+    }
+
+    component TraditionalMenu: Controls.Menu {
+        onClosed: Qt.callLater(root.dismissTraditionalMenuIfClosed)
     }
 
     component TraditionalMenuBar: Controls.MenuBar {
+
         objectName: "traditionalMenuBar"
         readonly property alias fileMenu: traditionalFileMenu
 
-        Controls.Menu {
+        Keys.onEscapePressed: root.dismissTraditionalMenu()
+        onActiveFocusChanged: {
+            if (!activeFocus && root.menuBarRevealed)
+                Qt.callLater(root.dismissTraditionalMenuIfFocusLeft);
+        }
+
+        TraditionalMenu {
             id: traditionalFileMenu
 
-            title: KI18n.i18nc("@title:menu", "File")
+            title: KI18n.i18nc("@title:menu", "&File")
 
             Controls.MenuItem { action: newWindowAction }
             Controls.MenuItem { action: newTabAction }
@@ -940,8 +1031,8 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: applicationQuitAction }
         }
 
-        Controls.Menu {
-            title: KI18n.i18nc("@title:menu", "Edit")
+        TraditionalMenu {
+            title: KI18n.i18nc("@title:menu", "&Edit")
 
             Controls.MenuItem { action: copyAction }
             Controls.MenuItem { action: pasteAction }
@@ -955,8 +1046,8 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: findPreviousAction }
         }
 
-        Controls.Menu {
-            title: KI18n.i18nc("@title:menu", "View")
+        TraditionalMenu {
+            title: KI18n.i18nc("@title:menu", "&View")
 
             Controls.MenuItem { action: zoomInAction }
             Controls.MenuItem { action: zoomOutAction }
@@ -969,8 +1060,8 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: resetTerminalAction }
         }
 
-        Controls.Menu {
-            title: KI18n.i18nc("@title:menu", "Tabs")
+        TraditionalMenu {
+            title: KI18n.i18nc("@title:menu", "&Tabs")
 
             Controls.MenuItem { action: renameTabAction }
             Controls.MenuItem { action: nextTabAction }
@@ -984,8 +1075,8 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: closeTabAction }
         }
 
-        Controls.Menu {
-            title: KI18n.i18nc("@title:menu", "Panes")
+        TraditionalMenu {
+            title: KI18n.i18nc("@title:menu", "&Panes")
 
             Controls.MenuItem { action: paneActions.splitRight }
             Controls.MenuItem { action: paneActions.splitBelow }
@@ -998,15 +1089,15 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: paneActions.close }
         }
 
-        Controls.Menu {
-            title: KI18n.i18nc("@title:menu", "Settings")
+        TraditionalMenu {
+            title: KI18n.i18nc("@title:menu", "&Settings")
 
             Controls.MenuItem { action: settingsAction }
             Controls.MenuItem { action: notificationsAction }
         }
 
-        Controls.Menu {
-            title: KI18n.i18nc("@title:menu", "Help")
+        TraditionalMenu {
+            title: KI18n.i18nc("@title:menu", "&Help")
 
             Controls.MenuItem { action: aboutAction }
             Controls.MenuItem { action: aboutKdeAction }
@@ -1340,7 +1431,7 @@ Kirigami.ApplicationWindow {
                         id: menuButton
 
                         objectName: "applicationMenuButton"
-                        visible: !root.localMenuBarVisible
+                        visible: !root.useLocalMenuBar
                         icon.name: "application-menu"
                         text: KI18n.i18nc("@action:button", "Application Menu")
                         Controls.ToolTip.text: menuAction.text + (menuAction.shortcut ? " (" + menuAction.shortcut + ")" : "")

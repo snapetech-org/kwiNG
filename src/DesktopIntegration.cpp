@@ -17,10 +17,12 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QUrl>
 #include <QWindow>
+#include <utility>
 
 namespace Kwi
 {
@@ -99,6 +101,7 @@ void DesktopIntegration::setWindow(QWindow *newWindow)
     }
 
     m_window = newWindow;
+    m_bareAltPressed = false;
     if (m_windowBlocked) {
         m_windowBlocked = false;
         Q_EMIT windowBlockedChanged();
@@ -122,9 +125,41 @@ bool DesktopIntegration::windowBlocked() const
 
 bool DesktopIntegration::eventFilter(QObject *object, QEvent *event)
 {
-    if (object == m_window && (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowUnblocked)) {
+    if (object != m_window) {
+        return QObject::eventFilter(object, event);
+    }
+
+    switch (event->type()) {
+    case QEvent::WindowBlocked:
+    case QEvent::WindowUnblocked:
         m_windowBlocked = event->type() == QEvent::WindowBlocked;
+        m_bareAltPressed = false;
         Q_EMIT windowBlockedChanged();
+        break;
+    case QEvent::FocusOut:
+    case QEvent::WindowDeactivate:
+    case QEvent::MouseButtonPress:
+    case QEvent::TouchBegin:
+        m_bareAltPressed = false;
+        break;
+    case QEvent::ShortcutOverride:
+    case QEvent::KeyPress: {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        const bool bareAlt = key->key() == Qt::Key_Alt && !(key->modifiers() & ~Qt::AltModifier);
+        if (!bareAlt || (event->type() == QEvent::KeyPress && !key->isAutoRepeat())) {
+            m_bareAltPressed = bareAlt;
+        }
+        break;
+    }
+    case QEvent::KeyRelease: {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Alt && !key->isAutoRepeat() && std::exchange(m_bareAltPressed, false)) {
+            Q_EMIT bareAltReleased();
+        }
+        break;
+    }
+    default:
+        break;
     }
 
     return QObject::eventFilter(object, event);

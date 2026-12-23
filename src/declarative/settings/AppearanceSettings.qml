@@ -402,7 +402,7 @@ SettingsPage {
             Forms.FormEntry {
                 visible: !Kirigami.Settings.hasPlatformMenuBar
                 contentItem: Controls.CheckBox {
-                    text: KI18n.i18nc("@option:check", "Show traditional menu bar")
+                    text: KI18n.i18nc("@option:check", "Show traditional menu bar with Alt")
                     enabled: !root.appSettings.isShowMenuBarImmutable
                     checked: root.appSettings.showMenuBar
 
