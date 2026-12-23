@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses             appstream desktop-file-utils
+          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses qqc2-desktop-style             appstream desktop-file-utils
       - uses: actions/checkout@v4
       - name: Build and test
         run: |

@@ -10,7 +10,7 @@ The package channel audit follows [slskdN](https://github.com/snapetech-org/slsk
 | --- | --- |
 | GitHub Releases | The Linux workflow builds and tests on a GitHub-hosted Arch container. A `v*` tag stages a draft release with the native archive and checksum for review. |
 | AUR | Source recipe under [packaging/arch](../packaging/arch). Publish the PKGBUILD and generated `.SRCINFO` to AUR after an end-to-end package build. |
-| Debian and Ubuntu / PPA | [Debian source packaging](../packaging/deb) is staged. The build suite needs Qt 6.11+, KF 6.29+, Kirigami App Components 1.1+ and libghostty-vt 1.1+. Validate the exact suite before PPA upload. |
+| Debian and Ubuntu / PPA | [Debian source packaging](../packaging/deb) is staged and the [Launchpad PPA](https://launchpad.net/~keefshape/+archive/ubuntu/kwing) is registered. The build suite needs Qt 6.11+, KF 6.29+, Kirigami App Components 1.1+ and libghostty-vt 1.1+. Validate the exact suite before PPA upload. |
 | Fedora COPR | [RPM spec](../packaging/rpm/kwing.spec) is staged. Check the target Fedora chroot’s dependency versions before source RPM submission. |
 | Snap Store | `kwing` is registered; [Snap recipe](../packaging/snap/snap/snapcraft.yaml) is staged. Bundle and run a core24-compatible Qt/KDE AppDir before any revision is uploaded. |
 | AppImage | [AppRun](../packaging/appimage/AppRun) is staged. Build against the oldest supported glibc baseline and bundle Qt, KDE and Ghostty; validate relocatability on a clean host. |
