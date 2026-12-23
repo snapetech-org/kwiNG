@@ -66,7 +66,7 @@ private:
 };
 }
 
-class RecordingPlayback final : public QObject
+class RecordingPlayback : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
