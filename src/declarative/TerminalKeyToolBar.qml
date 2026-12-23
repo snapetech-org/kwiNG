@@ -25,6 +25,7 @@ Controls.ToolBar {
 
             Row {
                 id: keys
+                spacing: Kirigami.Units.smallSpacing
 
                 Repeater {
                     model: [
@@ -46,7 +47,7 @@ Controls.ToolBar {
                         text: modelData.label
                         autoRepeat: modelData.repeat ?? false
                         focusPolicy: Qt.TabFocus
-                        implicitWidth: Math.max(implicitContentWidth + leftPadding + rightPadding, 2 * Kirigami.Units.gridUnit)
+                        implicitWidth: Math.max(implicitContentWidth + 2 * Kirigami.Units.smallSpacing, 2 * Kirigami.Units.gridUnit)
                         implicitHeight: 2 * Kirigami.Units.gridUnit
                         onClicked: root.terminal?.sendKey(modelData.key, modelData.modifiers ?? Qt.NoModifier, modelData.text ?? "")
                     }
