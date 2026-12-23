@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+"""Generate the store manifest for an immutable kwiNG release commit."""
+import argparse
+import json
+import re
+from pathlib import Path
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("commit", help="full Git commit ID of the validated release")
+args = parser.parse_args()
+if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+    parser.error("provide a full lowercase Git commit ID")
+
+root = Path(__file__).resolve().parents[2]
+manifest = json.loads((root / ".flatpak-manifest.json").read_text())
+manifest.pop("tags", None)
+manifest.pop("desktop-file-name-suffix", None)
+manifest["modules"][-1]["sources"] = [{
+    "type": "git",
+    "url": "https://github.com/snapetech-org/kwiNG.git",
+    "commit": args.commit,
+}]
+print(json.dumps(manifest, indent=4))

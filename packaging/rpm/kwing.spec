@@ -13,6 +13,7 @@ BuildRequires:  extra-cmake-modules
 BuildRequires:  ncurses
 BuildRequires:  cmake(Qt6Quick) >= 6.11
 BuildRequires:  cmake(Qt6DBus)
+BuildRequires:  kf6-qqc2-desktop-style
 BuildRequires:  cmake(KF6Config) >= 6.29
 BuildRequires:  cmake(KF6ColorScheme)
 BuildRequires:  cmake(KF6CoreAddons)
@@ -26,7 +27,7 @@ BuildRequires:  cmake(KF6KirigamiAppComponents)
 BuildRequires:  cmake(KF6Notifications)
 BuildRequires:  cmake(KF6Pty)
 BuildRequires:  cmake(KF6WindowSystem)
-BuildRequires:  pkgconfig(ghostty-vt) >= 1.1.0
+BuildRequires:  pkgconfig(libghostty-vt) >= 1.1.0
 BuildRequires:  pkgconfig(x11)
 Conflicts:      kwi
 
@@ -53,14 +54,11 @@ cat kwi-terminal.lang >> kwi.lang
 %{_bindir}/kwing
 %{_libdir}/libkwi-terminal.so*
 %{_libdir}/qt6/qml/io/github/snapetech_org/kwing
-%{_libdir}/cmake/KwiTerminal*
-%{_libdir}/pkgconfig/*kwi*
-%{_includedir}/*kwi*
 %{_datadir}/applications/io.github.snapetech_org.kwing.desktop
 %{_datadir}/metainfo/io.github.snapetech_org.kwing.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/io.github.snapetech_org.kwing.*
 %{_datadir}/color-schemes/Chocula.colors
 %{_datadir}/knotifications6/kwi.notifyrc
-%{_datadir}/kconfig.kcfg/kwi.kcfg
+%{_datadir}/config.kcfg/kwi.kcfg
 %{_datadir}/kwi
 %{_datadir}/terminfo/*/*

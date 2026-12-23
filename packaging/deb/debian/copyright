@@ -1,0 +1,37 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: kwiNG
+Source: https://github.com/snapetech-org/kwiNG
+
+Files: src/*
+Copyright: KDE Kwi contributors and SnapeTech contributors
+License: GPL-2.0-only or GPL-3.0-only or KDE-Accepted-GPL
+
+Files: libs/*
+Copyright: KDE Kwi and libghostty-vt contributors
+License: LGPL-2.1-only or LGPL-3.0-only or KDE-Accepted-LGPL
+Comment: Individual files identify their SPDX licenses and credited authors.
+
+Files: docs/* packaging/deb/*
+Copyright: SnapeTech contributors
+License: CC0-1.0
+
+License: GPL-2.0-only
+ On Debian, see /usr/share/common-licenses/GPL-2.
+
+License: GPL-3.0-only
+ On Debian, see /usr/share/common-licenses/GPL-3.
+
+License: LGPL-2.1-only
+ On Debian, see /usr/share/common-licenses/LGPL-2.1.
+
+License: LGPL-3.0-only
+ On Debian, see /usr/share/common-licenses/LGPL-3.
+
+License: KDE-Accepted-GPL
+ See LICENSES/LicenseRef-KDE-Accepted-GPL.txt in the source.
+
+License: KDE-Accepted-LGPL
+ See LICENSES/LicenseRef-KDE-Accepted-LGPL.txt in the source.
+
+License: CC0-1.0
+ See LICENSES/CC0-1.0.txt in the source.

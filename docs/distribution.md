@@ -9,12 +9,12 @@ The package channel audit follows [slskdN](https://github.com/snapetech-org/slsk
 | Channel | kwiNG status |
 | --- | --- |
 | GitHub Releases | The Linux workflow builds and tests on a GitHub-hosted Arch container. A `v*` tag stages a draft release with the native archive and checksum for review. |
-| AUR | Source recipe under [packaging/arch](../packaging/arch). Publish the PKGBUILD and generated `.SRCINFO` to AUR after an end-to-end package build. |
+| AUR | [kwing-git](https://aur.archlinux.org/packages/kwing-git) is published from the tested [source recipe](../packaging/arch). |
 | Debian and Ubuntu / PPA | [Debian source packaging](../packaging/deb) is staged and the [Launchpad PPA](https://launchpad.net/~keefshape/+archive/ubuntu/kwing) is registered. The build suite needs Qt 6.11+, KF 6.29+, Kirigami App Components 1.1+ and libghostty-vt 1.1+. Validate the exact suite before PPA upload. |
-| Fedora COPR | [RPM spec](../packaging/rpm/kwing.spec) is staged. Check the target Fedora chroot’s dependency versions before source RPM submission. |
+| Fedora COPR | [RPM spec](../packaging/rpm/kwing.spec) is staged. Project creation is pending after an expired API credential and a Fedora sign-in gateway timeout. Check the chroot’s dependencies before a source RPM submission. |
 | Snap Store | `kwing` is registered; [Snap recipe](../packaging/snap/snap/snapcraft.yaml) is staged. Bundle and run a core24-compatible Qt/KDE AppDir before any revision is uploaded. |
 | AppImage | [AppRun](../packaging/appimage/AppRun) is staged. Build against the oldest supported glibc baseline and bundle Qt, KDE and Ghostty; validate relocatability on a clean host. |
-| Flathub | The [KDE SDK manifest](../.flatpak-manifest.json) uses kwiNG’s app ID and launcher. Submit the tested manifest and screenshots to Flathub for review. |
+| Flathub | The [KDE SDK manifest](../.flatpak-manifest.json) uses kwiNG’s app ID and launcher. Use [render-manifest](../packaging/flatpak/render-manifest) to pin a validated release commit before Flathub review. |
 | Homebrew / macOS, WinGet and Chocolatey / Windows | Require independently tested ports and native artifacts. The Linux build includes Linux-specific terminal and desktop integration. |
 | GHCR, Docker Hub, Helm, Cloudron, Unraid, StartOS, Co-op Cloud, Synology, TrueNAS, YunoHost, Proxmox and server catalogs | These lanes in the reference repositories distribute headless services. kwiNG currently ships a desktop executable. |
 | Browser extension, Android and iOS stores | These lanes cover SeerrNG’s companion apps. They require a separate product or port. |

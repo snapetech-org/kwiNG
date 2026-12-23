@@ -20,6 +20,7 @@ pkgbase = kwing-git
 	depends = kirigami
 	depends = kirigami-addons
 	depends = kirigami-app-components
+	depends = kitemmodels
 	depends = knotifications
 	depends = kpty
 	depends = kwindowsystem

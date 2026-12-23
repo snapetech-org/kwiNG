@@ -64,7 +64,7 @@
   <summary xml:lang="zh-CN">一款现代化且响应快速的终端应用</summary>
   <summary xml:lang="zh-TW">現代且高效能的終端機</summary>
   <description>
-    <p>Kwi is a modern and fast terminal that integrates well with KDE Plasma and other free desktops.</p>
+    <p>kwiNG is SnapeTech’s fork of KDE Kwi for Plasma and other Linux desktops. Open tabs in a horizontal-label sidebar, save pane layouts, and use the Chocula theme by default.</p>
     <p xml:lang="ar">كوي هو محاكي طرفية عصري وسريع، يتكامل بشكل جيد مع بيئة كيدي بلازما وغيرها من بيئات سطح المكتب الحرة.</p>
     <p xml:lang="ca">El Kwi és un terminal modern i ràpid que s'integra bé amb el Plasma de KDE i altres escriptoris lliures.</p>
     <p xml:lang="ca-valencia">Kwi és un terminal modern i ràpid que s'integra bé amb Plasma de KDE i altres escriptoris lliures.</p>

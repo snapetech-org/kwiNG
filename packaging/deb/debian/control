@@ -7,7 +7,7 @@ Build-Depends: debhelper-compat (= 13), cmake (>= 3.28), extra-cmake-modules,
  libkf6colorscheme-dev, libkf6config-dev (>= 6.29), libkf6coreaddons-dev,
  libkf6dbusaddons-dev, libkf6guiaddons-dev, libkf6i18n-dev, libkf6kio-dev,
  libkf6notifications-dev, libkf6pty-dev, libkf6windowsystem-dev,
- kirigami-addons-dev, kirigami-app-components-dev, kirigami-dev,
+ kirigami-addons-dev, kirigami-app-components-dev, kirigami-dev, qml6-module-org-kde-desktop,
  libghostty-vt-dev (>= 1.1.0), libx11-dev, ncurses-bin
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
