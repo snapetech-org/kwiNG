@@ -3,6 +3,7 @@
 #include "PaneNode.h"
 #include "Session.h"
 #include "TabModel.h"
+#include "WorkflowStore.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -40,6 +41,7 @@ private Q_SLOTS:
     void closesAsynchronously();
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
+    void workflowStoreAndDraftPolicy();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -108,6 +110,42 @@ void TabModelTest::closesAsynchronously()
 }
 
 // A held tab retains its child's exit status and output until the user closes it.
+void TabModelTest::workflowStoreAndDraftPolicy()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    const auto draft = QStringLiteral("printf '%s' hello");
+    QVERIFY(model.saveSnippet(QStringLiteral("Display text"), draft));
+    QCOMPARE(model.snippets().size(), 1);
+    QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
+    QVERIFY(!model.saveSnippet(QStringLiteral("Hidden"), QString(QChar(0x202e)) + draft));
+    QVERIFY(!model.validDraft(QString(QChar(0x1b)) + draft));
+    QVERIFY(model.validDraft(QStringLiteral("line one\nline two")));
+    QVERIFY(model.removeSnippet(QStringLiteral("Display text")));
+    QVERIFY(model.snippets().isEmpty());
+    QVERIFY(model.saveSshHost(QStringLiteral("Development"), QStringLiteral("alice@dev.example.org")));
+    QCOMPARE(model.sshHosts().size(), 1);
+    QVERIFY(!model.saveSshHost(QStringLiteral("Bad"), QStringLiteral("-oProxyCommand=example")));
+    QVERIFY(!model.connectSsh(QStringLiteral("alice@host;echo")));
+    QVERIFY(!model.connectSsh(QStringLiteral("-F")));
+    QVERIFY(!model.connectSsh(QStringLiteral("user:password@host")));
+    QVERIFY(model.removeSshHost(QStringLiteral("Development")));
+    QVERIFY(model.sshHosts().isEmpty());
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
+    const auto paneId = model.currentPaneId();
+    QVERIFY(!model.pasteDraft(QStringLiteral("stale"), draft));
+    QVERIFY(!model.pasteDraft(paneId, QString(QChar(0x1b))));
+    model.currentSession()->setReadOnly(true);
+    QVERIFY(!model.pasteDraft(paneId, draft));
+    model.currentSession()->setReadOnly(false);
+    QVERIFY(model.pasteDraft(paneId, draft));
+    // The explicit paste must not append Enter and execute the command.
+    QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
 void TabModelTest::paneLookupUsesStableIdentity()
 {
     TerminalSettings settings;

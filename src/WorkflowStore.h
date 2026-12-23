@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+
+#pragma once
+
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+namespace Kwi::WorkflowStore
+{
+// Store only user-authored text and explicit SSH destinations. No credentials,
+// input history or automatically captured terminal output enter this store.
+enum class Kind { Snippets, Hosts };
+constexpr qsizetype MaxText = 16384;
+[[nodiscard]] QVariantList entries(Kind kind);
+[[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
+[[nodiscard]] bool remove(Kind kind, const QString &name);
+[[nodiscard]] bool validName(const QString &name);
+[[nodiscard]] bool validText(const QString &text);
+[[nodiscard]] bool validDestination(const QString &destination);
+[[nodiscard]] QStringList sshAliases();
+}

@@ -9,6 +9,7 @@
 #include <QList>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <optional>
@@ -69,6 +70,18 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList entries() const;
     [[nodiscard]] Q_INVOKABLE QVariantList paneEntries() const;
     Q_INVOKABLE bool activatePaneId(const QString &id);
+    [[nodiscard]] Q_INVOKABLE QVariantList snippets() const;
+    Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text);
+    Q_INVOKABLE bool removeSnippet(const QString &name);
+    [[nodiscard]] Q_INVOKABLE QVariantList sshHosts() const;
+    [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;
+    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);
+    Q_INVOKABLE bool removeSshHost(const QString &name);
+    Q_INVOKABLE bool connectSsh(const QString &destination);
+    [[nodiscard]] Q_INVOKABLE bool validDraft(const QString &text) const;
+    Q_INVOKABLE bool copyDraft(const QString &text) const;
+    Q_INVOKABLE bool pasteDraft(const QString &paneId, const QString &text);
+    [[nodiscard]] Q_INVOKABLE QString currentPaneId() const;
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
     bool launchTab(const LaunchRequest &request, const QString &presetName = {}, bool hold = false, const QString &title = {});

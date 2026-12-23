@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -274,7 +274,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 aboutAction, reportBugAction, applicationQuitAction]]
@@ -543,6 +543,38 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "search_panes"
         enabled: root.terminalActionsEnabled
         onTriggered: root.showPanePicker()
+    }
+
+    Kirigami.Action {
+        id: draftAction
+        objectName: "draftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "command_draft"
+        enabled: root.terminalActionsEnabled && !!root.currentSession
+        onTriggered: draftDialog.open()
+    }
+
+    Kirigami.Action {
+        id: sshAction
+        objectName: "sshAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "ssh_connections"
+        enabled: root.terminalActionsEnabled
+        onTriggered: sshDialog.open()
+    }
+
+    CommandDraft {
+        id: draftDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
+    }
+
+    SshConnections {
+        id: sshDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
     }
 
     Kirigami.Action {
@@ -1069,6 +1101,7 @@ Kirigami.ApplicationWindow {
 
             Controls.MenuItem { action: newWindowAction }
             Controls.MenuItem { action: newTabAction }
+            Controls.MenuItem { action: sshAction }
             NewTabPresetMenu {}
             Controls.MenuSeparator {}
             Controls.MenuItem {
@@ -1090,6 +1123,7 @@ Kirigami.ApplicationWindow {
 
             Controls.MenuItem { action: copyAction }
             Controls.MenuItem { action: pasteAction }
+            Controls.MenuItem { action: draftAction }
             Controls.MenuItem { action: pasteSelectionAction }
             Controls.MenuItem { action: selectAllAction }
             Controls.MenuItem { action: selectionModeAction }
@@ -1172,6 +1206,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenuItem { action: newWindowAction }
                 NativeMenuItem { action: newTabAction }
+                NativeMenuItem { action: sshAction }
 
                 Platform.Menu {
                     id: nativePresetsMenu
@@ -1210,7 +1245,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, pasteSelectionAction, selectAllAction, selectionModeAction, readOnlyAction, menuSeparator, findAction, findNextAction, findPreviousAction]
+                actions: [copyAction, pasteAction, draftAction, pasteSelectionAction, selectAllAction, selectionModeAction, readOnlyAction, menuSeparator, findAction, findNextAction, findPreviousAction]
             }
 
             Platform.Menu {
@@ -1501,6 +1536,8 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: actionPickerAction }
                             Controls.MenuItem { action: searchPanesAction }
                             Controls.MenuItem { action: sessionDetailsAction }
+                            Controls.MenuItem { action: draftAction }
+                            Controls.MenuItem { action: sshAction }
                             Controls.MenuSeparator {}
 
                             Controls.MenuItem {

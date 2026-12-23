@@ -4,6 +4,7 @@
 add_library(kwi-core STATIC
     TerminalSession.cpp
     TabModel.cpp
+    WorkflowStore.cpp WorkflowStore.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -60,6 +61,8 @@ if(BUILD_APP)
     list(APPEND kwi_qml_files
         declarative/ActionDefinitions.qml
         declarative/Main.qml
+        declarative/CommandDraft.qml
+        declarative/SshConnections.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml

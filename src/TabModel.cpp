@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TabModel.h"
+#include "WorkflowStore.h"
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
@@ -14,6 +15,7 @@
 #include "settings/TerminalSettings.h"
 
 #include <QDir>
+#include <QClipboard>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -309,6 +311,85 @@ bool TabModel::activatePaneId(const QString &id)
         }
     }
     return false;
+}
+
+QVariantList TabModel::snippets() const
+{
+    return WorkflowStore::entries(WorkflowStore::Kind::Snippets);
+}
+
+bool TabModel::saveSnippet(const QString &name, const QString &text)
+{
+    return WorkflowStore::save(WorkflowStore::Kind::Snippets, name, text);
+}
+
+bool TabModel::removeSnippet(const QString &name)
+{
+    return WorkflowStore::remove(WorkflowStore::Kind::Snippets, name);
+}
+
+QVariantList TabModel::sshHosts() const
+{
+    return WorkflowStore::entries(WorkflowStore::Kind::Hosts);
+}
+
+QStringList TabModel::sshAliases() const
+{
+    return WorkflowStore::sshAliases();
+}
+
+bool TabModel::saveSshHost(const QString &name, const QString &destination)
+{
+    return WorkflowStore::save(WorkflowStore::Kind::Hosts, name, destination);
+}
+
+bool TabModel::removeSshHost(const QString &name)
+{
+    return WorkflowStore::remove(WorkflowStore::Kind::Hosts, name);
+}
+
+bool TabModel::connectSsh(const QString &destination)
+{
+    const auto executable = QStandardPaths::findExecutable(QStringLiteral("ssh"));
+    if (executable.isEmpty() || !WorkflowStore::validDestination(destination)) {
+        return false;
+    }
+    // OpenSSH owns host-key confirmation, authentication, config and routing.
+    // Never construct a shell command or relax host verification.
+    return launchTab({.command = QStringList{executable, destination}, .directory = QDir::homePath()},
+                     {}, true);
+}
+
+bool TabModel::validDraft(const QString &text) const
+{
+    return WorkflowStore::validText(text);
+}
+
+bool TabModel::copyDraft(const QString &text) const
+{
+    if (validDraft(text) && QGuiApplication::clipboard()) {
+        QGuiApplication::clipboard()->setText(text);
+        return true;
+    }
+    return false;
+}
+
+QString TabModel::currentPaneId() const
+{
+    const auto *session = currentSession();
+    return session ? session->id().toString(QUuid::WithoutBraces) : QString{};
+}
+
+bool TabModel::pasteDraft(const QString &paneId, const QString &text)
+{
+    auto *session = currentSession();
+    if (!session || paneId != currentPaneId() || session->state() != Session::State::Running
+        || session->isReadOnly() || session->alternateScreen() || !validDraft(text) || text.isEmpty()) {
+        return false;
+    }
+    // The draft dialog explicitly reviews all text and the pinned target.
+    // No newline is appended and the existing bracketed paste path is used.
+    return session->pasteApprovedText(text);
 }
 
 QVariantList TabModel::availableContainers() const
