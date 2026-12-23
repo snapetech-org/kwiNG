@@ -14,12 +14,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
-#include <QGuiApplication>
 #include <QTimer>
 #include <QUuid>
 #include <algorithm>
@@ -286,9 +286,8 @@ bool TabModel::saveLayout() const
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("tree"), tree}});
     }
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
-                                                 {QStringLiteral("active"), m_currentIndex},
-                                                 {QStringLiteral("tabs"), tabs}}).toJson(QJsonDocument::Compact);
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
+                           .toJson(QJsonDocument::Compact);
     const auto path = layoutPath();
     if (bytes.size() > MaxLayoutBytes || !QDir().mkpath(QFileInfo(path).absolutePath())) {
         return false;
@@ -323,10 +322,8 @@ bool TabModel::restoreLayout()
             const auto path = leaf.value(QStringLiteral("directory")).toString();
             const auto directory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QDir::homePath();
             const auto preset = leaf.value(QStringLiteral("preset")).toString();
-            auto session = makeSession(m_settings,
-                                       m_presets,
-                                       {.command = QStringList{}, .directory = directory},
-                                       m_presets->preset(preset) ? preset : QString{});
+            auto session =
+                makeSession(m_settings, m_presets, {.command = QStringList{}, .directory = directory}, m_presets->preset(preset) ? preset : QString{});
             if (!session) {
                 return false;
             }

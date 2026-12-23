@@ -89,7 +89,14 @@ struct Progress {
 };
 
 struct ProgramStatus {
-    enum class State { Idle, Done, Working, Error, Blocked, Clear };
+    enum class State {
+        Idle,
+        Done,
+        Working,
+        Error,
+        Blocked,
+        Clear
+    };
 
     State state{State::Idle};
     QString id;

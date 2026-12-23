@@ -1149,7 +1149,9 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
             return;
         }
         auto message = notificationText(report->message, 256);
-        message.removeIf([](QChar c) { return c.category() == QChar::Other_Format; });
+        message.removeIf([](QChar c) {
+            return c.category() == QChar::Other_Format;
+        });
         Q_EMIT static_cast<Private *>(data)->q->programStatusReported({state, string(report->id), message});
     });
 #endif
