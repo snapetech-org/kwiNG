@@ -338,6 +338,22 @@ SettingsPage {
                     }
                 }
             }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "autoHideScrollBarSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Hide when no scrollback buffer")
+                    enabled: root.appSettings.showScrollBar
+                    checked: root.appSettings.autoHideScrollBar
+
+                    onToggled: {
+                        root.appSettings.autoHideScrollBar = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
         }
 
         Forms.FormGroup {

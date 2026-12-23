@@ -44,6 +44,13 @@ FocusScope {
     property bool showScrollBar: true
 
     /*!
+        \qmlproperty bool Terminal::autoHideScrollBar
+        Whether to hide the scrollbar when the scrollback buffer is empty.
+        The default is true.
+    */
+    property bool autoHideScrollBar: true
+
+    /*!
         \qmlmethod size Terminal::sizeForGrid(int columns, int rows)
         Returns the size from \l {TerminalView::sizeForGrid()}{view.sizeForGrid()}
         for \a columns and \a rows, including the scrollbar width when shown.
@@ -144,7 +151,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: scrollbar
-        visible: root.showScrollBar
+        visible: root.showScrollBar && (!root.autoHideScrollBar || terminal.scrollPosition > 0)
         color: scrollbar.Kirigami.Theme.backgroundColor
         Accessible.ignored: true
     }
@@ -156,7 +163,7 @@ FocusScope {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.right: parent.right
-        width: root.showScrollBar ? implicitWidth : 0
+        width: root.showScrollBar && (!root.autoHideScrollBar || terminal.scrollPosition > 0) ? implicitWidth : 0
         orientation: Qt.Vertical
 
         Kirigami.Theme.inherit: false

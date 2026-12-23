@@ -58,6 +58,10 @@
         <entry name="showScrollBar" key="ShowScrollBar" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="autoHideScrollBar" key="AutoHideScrollBar" type="Bool">
+            <default>true</default>
+        </entry>
+
     </group>
     <group name="Terminal">
         <entry name="scrollbackLines" key="ScrollbackLines" type="Int">
