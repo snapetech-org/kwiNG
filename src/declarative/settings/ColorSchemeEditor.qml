@@ -23,8 +23,10 @@ Controls.Dialog {
     property var originalScheme
     property bool creatingCopy: false
     property color foregroundColor: "white"
+    property color selectionForegroundColor
     property color boldForegroundColor
     property color backgroundColor: "black"
+    property color selectionBackgroundColor
     property color cursorColor
     property color cursorTextColor
     property var ansi: []
@@ -78,7 +80,7 @@ Controls.Dialog {
         required property string colorName
         required property color normalColor
         required property color customColor
-        readonly property bool inherited: !customColor.valid
+        readonly property bool inherited: !customColor.valid || (customColor == normalColor)
 
         signal accepted(color color)
 
@@ -170,8 +172,10 @@ Controls.Dialog {
         creatingCopy = createCopy;
         nameField.text = root.terminalPalettes.editingName(id, createCopy);
         foregroundColor = scheme.foreground;
-        boldForegroundColor = scheme.boldForeground;
-        backgroundColor = scheme.background;
+	boldForegroundColor = scheme.boldForeground;
+        selectionForegroundColor = scheme.selectionForeground;
+	backgroundColor = scheme.background;
+        selectionBackgroundColor = scheme.selectionBackground;
         cursorColor = scheme.cursor;
         cursorTextColor = scheme.cursorText;
         ansi = scheme.ansi;
@@ -205,7 +209,7 @@ Controls.Dialog {
 
     function save(): void {
         const copy = creatingCopy || !originalScheme.editable;
-        if (root.terminalPalettes.saveScheme(originalScheme.id, nameField.text, foregroundColor, backgroundColor, ansi, boldForegroundColor, copy, faintColors, cursorColor, cursorTextColor))
+        if (root.terminalPalettes.saveScheme(originalScheme.id, nameField.text, foregroundColor, backgroundColor, selectionForegroundColor, selectionBackgroundColor, ansi, boldForegroundColor, copy, faintColors, cursorColor, cursorTextColor))
             accept();
     }
 
@@ -383,7 +387,17 @@ Controls.Dialog {
                     group: "Foreground"
                     colorName: KI18n.i18nc("@label:color", "Faint Text")
                     normalColor: root.foregroundColor
-                }
+	        }
+
+		OptionalColorControl {
+	            Kirigami.FormData.label: KI18n.i18nc("@label:color", "Selection Text:")
+                    colorId: "SelectionForeground"
+		    colorName: KI18n.i18nc("@label:color", "Selection Text")
+		    normalColor: root.palette.highlightedText
+                    customColor: root.selectionForegroundColor
+
+                    onAccepted: color => root.selectionForegroundColor = color.valid ? color : root.palette.highlightedText
+		}
 
                 PaletteColorButton {
                     objectName: "schemeBackgroundButton"
@@ -394,7 +408,17 @@ Controls.Dialog {
                     Accessible.name: KI18n.i18nc("@label:color", "Background")
 
                     onAccepted: color => root.backgroundColor = color
-                }
+	        }
+
+	        OptionalColorControl {
+	            Kirigami.FormData.label: KI18n.i18nc("@label:color", "Selection Background:")
+                    colorId: "SelectionBackground"
+		    colorName: KI18n.i18nc("@label:color", "Selection Background")
+		    normalColor: root.palette.highlight
+                    customColor: root.selectionBackgroundColor
+
+                    onAccepted: color => root.selectionBackgroundColor = color.valid ? color : root.palette.highlight
+		}
 
                 FaintColorControl {
                     Kirigami.FormData.label: KI18n.i18nc("@label:color", "Faint background:")

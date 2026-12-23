@@ -239,6 +239,25 @@ std::optional<TerminalPalette> loadTerminalPaletteFile(const QString &path, cons
         return std::nullopt;
     }
 
+    const auto readSelectionColor = [&config](const QString &name, QColor &color) {
+        const auto group = config.group(name);
+        QColor config_color = group.readEntry("Color", QColor{});
+
+        if (!config_color.isValid()) {
+            return !group.hasKey("Color");
+        }
+
+        color = config_color;
+        color.setAlpha(255);
+
+        return true;
+    };
+
+    if (!readSelectionColor(QStringLiteral("SelectionForeground"), result.selectionForeground)
+        || !readSelectionColor(QStringLiteral("SelectionBackground"), result.selectionBackground)) {
+        return std::nullopt;
+    }
+
     for (int index{0}; index < 16; ++index) {
         const QString group{QStringLiteral("Color%1%2").arg(index % 8).arg(index >= 8 ? QStringLiteral("Intense") : QString{})};
         const KConfigGroup colorGroup{&config, group};

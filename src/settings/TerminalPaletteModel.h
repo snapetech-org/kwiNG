@@ -46,6 +46,8 @@ public:
                                 const QString &name,
                                 const QColor &foreground,
                                 const QColor &background,
+                                const QColor &selectionForeground,
+                                const QColor &selectionBackground,
                                 const QVariantList &ansi,
                                 const QColor &boldForeground = {},
                                 bool createCopy = false,

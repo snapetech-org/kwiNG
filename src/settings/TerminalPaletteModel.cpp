@@ -278,7 +278,9 @@ QVariantMap TerminalPaletteModel::schemeData(const QString &id) const
             {QStringLiteral("editable"), entry.value(QStringLiteral("editable"))},
             {QStringLiteral("foreground"), palette->colors.foreground},
             {QStringLiteral("boldForeground"), palette->colors.boldForeground},
+            {QStringLiteral("selectionForeground"), palette->colors.selectionForeground},
             {QStringLiteral("background"), palette->colors.background},
+            {QStringLiteral("selectionBackground"), palette->colors.selectionBackground},
             {QStringLiteral("cursor"), palette->colors.cursor},
             {QStringLiteral("cursorText"), palette->colors.cursorText},
             {QStringLiteral("ansi"), ansi},
@@ -321,6 +323,8 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
                                       const QString &name,
                                       const QColor &foreground,
                                       const QColor &background,
+                                      const QColor &selectionForeground,
+                                      const QColor &selectionBackground,
                                       const QVariantList &ansi,
                                       const QColor &boldForeground,
                                       bool createCopy,
@@ -335,7 +339,7 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
         return false;
     }
 
-    QList<QColor> colors{foreground, background};
+    QList<QColor> colors{foreground, background, selectionForeground, selectionBackground};
     colors.reserve(colors.size() + ansi.size() + faintColors.size());
 
     for (const auto &value : ansi) {
@@ -399,6 +403,8 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
     KConfigGroup(&config, QStringLiteral("General")).writeEntry("Description", trimmedName);
     KConfigGroup(&config, QStringLiteral("Foreground")).writeEntry("Color", foreground);
     KConfigGroup(&config, QStringLiteral("Background")).writeEntry("Color", background);
+    KConfigGroup(&config, QStringLiteral("SelectionForeground")).writeEntry("Color", selectionForeground);
+    KConfigGroup(&config, QStringLiteral("SelectionBackground")).writeEntry("Color", selectionBackground);
 
     const auto writeOptionalColor = [&config](const QString &groupName, const QColor &color) {
         auto group = config.group(groupName);
@@ -419,7 +425,7 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
 
     for (int index{0}; index < 16; ++index) {
         KConfigGroup(&config, QStringLiteral("Color%1%2").arg(index % 8).arg(index >= 8 ? QStringLiteral("Intense") : QString{}))
-            .writeEntry("Color", colors[index + 2]);
+            .writeEntry("Color", colors[index + 4]);
     }
 
     if (!config.sync()) {

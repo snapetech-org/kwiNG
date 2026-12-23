@@ -24,7 +24,7 @@ public:
 
 private Q_SLOTS:
     void loadsKonsoleColors();
-    void loadsCursorColors();
+    void loadsCursorAndSelectionColors();
 };
 
 // Color schemes load correctly without a GUI application.
@@ -47,7 +47,7 @@ void TerminalColorsTest::loadsKonsoleColors()
 }
 
 // Cursor colors are optional and unset when the scheme has no cursor groups.
-void TerminalColorsTest::loadsCursorColors()
+void TerminalColorsTest::loadsCursorAndSelectionColors()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -60,15 +60,23 @@ void TerminalColorsTest::loadsCursorColors()
     };
     const QByteArray base{"[Foreground]\nColor=17,34,51\n[Background]\nColor=0,0,0\n"};
 
-    const auto withCursor = load(QStringLiteral("cursor.colorscheme"), base + "[Cursor]\nColor=255,136,0\n[CursorText]\nColor=0,17,34\n");
-    QVERIFY(withCursor);
-    QCOMPARE(withCursor->colors.cursor, QColor(255, 136, 0));
-    QCOMPARE(withCursor->colors.cursorText, QColor(0, 17, 34));
+    const auto withCursorAndSelection =
+        load(QStringLiteral("cursor.colorscheme"),
+             base + "[Cursor]\nColor=255,136,0\n[CursorText]\nColor=0,17,34\n[SelectionForeground]\nColor=28,27,25\n[SelectionBackground]\nColor=252,232,195");
+    QVERIFY(withCursorAndSelection);
+    QCOMPARE(withCursorAndSelection->colors.cursor, QColor(255, 136, 0));
+    QCOMPARE(withCursorAndSelection->colors.cursorText, QColor(0, 17, 34));
+    QCOMPARE(withCursorAndSelection->colors.selectionForeground, QColor(28, 27, 25));
+    QCOMPARE(withCursorAndSelection->colors.selectionBackground, QColor(252, 232, 195));
 
-    const auto withoutCursor = load(QStringLiteral("plain.colorscheme"), base);
-    QVERIFY(withoutCursor);
-    QVERIFY(!withoutCursor->colors.cursor.isValid());
-    QVERIFY(!withoutCursor->colors.cursorText.isValid());
+    const auto withoutCursorAndSelection = load(QStringLiteral("plain.colorscheme"), base);
+    QVERIFY(withoutCursorAndSelection);
+    QVERIFY(!withoutCursorAndSelection->colors.cursor.isValid());
+    QVERIFY(!withoutCursorAndSelection->colors.cursorText.isValid());
+
+    const auto blankPalette = QPalette{};
+    QCOMPARE(withoutCursorAndSelection->colors.selectionForeground, blankPalette.color(QPalette::Active, QPalette::HighlightedText));
+    QCOMPARE(withoutCursorAndSelection->colors.selectionBackground, blankPalette.color(QPalette::Active, QPalette::Highlight));
 }
 
 QTEST_GUILESS_MAIN(TerminalColorsTest)
