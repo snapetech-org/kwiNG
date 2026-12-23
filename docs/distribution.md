@@ -14,7 +14,7 @@ channels below follow [slskdN](https://github.com/snapetech-org/slskdN),
 
 | Channel | kwiNG status |
 | --- | --- |
-| GitHub Releases | A `v*` tag builds a versioned Arch x86_64 package, checks its contents, installs it in the CI container, and publishes a preview with the package, native archive, and SHA-256 checksums. See [v0.3.80](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). |
+| GitHub Releases | A `v*` tag builds a versioned Arch x86_64 package, checks its contents, installs it in the CI container, and publishes a release with the package, native archive, and SHA-256 checksums. See [v0.3.80](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). |
 | Arch / AUR | [kwing-git](https://aur.archlinux.org/packages/kwing-git) follows `main`, and [kwing-bin](https://aur.archlinux.org/packages/kwing-bin) follows the tagged binary releases. The versioned `kwing` package is distributed from [GitHub Releases](https://github.com/snapetech-org/kwiNG/releases). The [binary AUR recipe generator](../packaging/arch/render-bin-recipe) uses the release archive and its SHA-256 checksum. These package variants conflict so pacman can switch between them. |
 | Fedora / COPR | The [Fedora workflow](../.github/workflows/rpm.yml) builds and smoke-tests Rawhide RPMs for x86_64 and aarch64. Download those RPMs and the source RPM from the [preview release](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). The source RPM is the COPR input. Project creation requires a renewed Fedora COPR credential. |
 | Flatpak / Flathub | The [Flatpak workflow](../.github/workflows/flatpak.yml) builds x86_64 and aarch64 artifacts, with a nightly branch from `main` and a stable branch from tags. Both architectures are available as direct bundles in the [preview release](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). A Flathub listing requires a human-authored manifest and human submission under [Flathub’s policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). |
@@ -25,6 +25,16 @@ channels below follow [slskdN](https://github.com/snapetech-org/slskdN),
 Container registries and server catalogs in the Snapetech projects target
 headless services. Windows, macOS, and mobile stores require separate ports
 and tested artifacts.
+
+## Tagged releases
+
+Move the changes from `Unreleased` in [CHANGELOG.md](../CHANGELOG.md) into a
+dated section for the new version, update the CMake version, and push the
+matching `vMAJOR.MINOR.PATCH` tag. The Linux workflow installs and checks the
+Arch package before publishing the GitHub release. It reads the matching
+changelog section for the release notes and then announces the verified
+release to `#kwing` and `#changelog`. Delivery receipts are release assets, so
+rerunning a successful announcement skips both messages.
 
 ## Preparing a package
 

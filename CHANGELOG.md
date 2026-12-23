@@ -1,0 +1,22 @@
+# Changelog
+
+## Unreleased
+
+### Packaging
+
+- Add native Debian and Ubuntu packaging for kwiNG and its Ghostty and Kirigami dependencies.
+- Generate tagged GitHub release notes from the changelog and post verified releases to both Discord channels.
+
+## [0.3.80](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80) - 2026-12-23
+
+### Added
+
+- Add a left tab sidebar with horizontal labels and a configurable Screen-aware title format.
+- Add a traditional menu bar that appears when Alt is tapped. Keep the application menu available as an alternative.
+- Save and restore tab and pane layouts, launching fresh shells.
+- Add Chocula as the default window theme and use a terminal palette that follows it.
+- Add preset-based Toolbox, Distrobox, and Kapsule contexts and OSC 7501 program status badges.
+
+### Packaging
+
+- Publish the first preview with Arch packages, Fedora Rawhide RPMs, and direct Flatpak bundles.

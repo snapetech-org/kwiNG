@@ -77,7 +77,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kwing-arch-x86_64
-      - name: Create preview release
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create tagged release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -85,7 +88,18 @@ jobs:
           set -euo pipefail
           package="kwing-${TAG#v}-1-x86_64.pkg.tar.zst"
           sha256sum kwing-arch-x86_64.tar.gz "$package" > SHA256SUMS
+          python3 scripts/release-notes.py "$TAG" > release-notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --prerelease --title "kwiNG ${TAG#v} preview" \
-            --notes "Arch Linux x86_64 preview. Install the .pkg.tar.zst with pacman -U. See the distribution guide for additional channels." \
+            --title "kwiNG ${TAG#v}" --notes-file release-notes.md \
             kwing-arch-x86_64.tar.gz "$package" SHA256SUMS
+
+  announce:
+    needs: release
+    uses: ./.github/workflows/discord-release.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      DISCORD_KWING_WEBHOOK: ${{ secrets.DISCORD_KWING_WEBHOOK }}
+      DISCORD_CHANGELOG_WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}

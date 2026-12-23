@@ -3,6 +3,7 @@
 *.user
 /build*/
 /*.md
+!/CHANGELOG.md
 !/README.md
 /.clang-format
 /compile_commands.json

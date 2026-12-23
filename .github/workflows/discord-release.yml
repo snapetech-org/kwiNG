@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Discord release announcement
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      DISCORD_KWING_WEBHOOK:
+        required: true
+      DISCORD_CHANGELOG_WEBHOOK:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        required: true
+        type: string
+      verify_only:
+        description: Verify both webhooks without posting
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kwing-discord-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  announce:
+    if: github.repository == 'snapetech-org/kwiNG' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Announce the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+          DISCORD_KWING_WEBHOOK: ${{ secrets.DISCORD_KWING_WEBHOOK }}
+          DISCORD_CHANGELOG_WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+        run: python3 scripts/announce-release.py
