@@ -14,13 +14,13 @@ channels below follow [slskdN](https://github.com/snapetech-org/slskdN),
 
 | Channel | kwiNG status |
 | --- | --- |
-| GitHub Releases | A `v*` tag builds and tests native Arch, Debian, and Ubuntu packages before publishing the release and SHA-256 checksums. See [v0.3.80](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). |
+| GitHub Releases | A `v*` tag builds and tests native Arch, Debian, and Ubuntu packages and the AppImage before publishing the release and SHA-256 checksums. See [v0.3.80](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). |
 | Arch / AUR | [kwing-git](https://aur.archlinux.org/packages/kwing-git) follows `main`, and [kwing-bin](https://aur.archlinux.org/packages/kwing-bin) follows the tagged binary releases. The versioned `kwing` package is distributed from [GitHub Releases](https://github.com/snapetech-org/kwiNG/releases). The [binary AUR recipe generator](../packaging/arch/render-bin-recipe) uses the release archive and its SHA-256 checksum. These package variants conflict so pacman can switch between them. |
 | Fedora / COPR | The [Fedora workflow](../.github/workflows/rpm.yml) builds and smoke-tests Rawhide RPMs for x86_64 and aarch64. Download those RPMs and the source RPM from the [preview release](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). The source RPM is the COPR input. Project creation requires a renewed Fedora COPR credential. |
 | Flatpak / Flathub | The [Flatpak workflow](../.github/workflows/flatpak.yml) builds x86_64 and aarch64 artifacts, with a nightly branch from `main` and a stable branch from tags. Both architectures are available as direct bundles in the [preview release](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.80). A Flathub listing requires a human-authored manifest and human submission under [Flathub’s policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). |
 | Debian and Ubuntu / PPA | The [Debian workflow](../.github/workflows/deb.yml) creates amd64 bundles for Debian forky and Ubuntu 26.10 (stonking). Each includes the Ghostty and Kirigami packages required at runtime. The [Launchpad PPA](https://launchpad.net/~keefshape/+archive/ubuntu/kwing) targets Ubuntu 26.10. Ubuntu 26.04 has an older Qt and KDE Frameworks stack. |
 | Snap Store | `kwing` is registered. The [Snap recipe](../packaging/snap/snap/snapcraft.yaml) needs a tested core24 AppDir, a Snap Store upload credential, and [classic confinement approval](https://documentation.ubuntu.com/security/security-features/privilege-restriction/snap-confinement/) to launch the host shell and its commands. |
-| AppImage | [AppRun](../packaging/appimage/AppRun) is staged. A portable build needs Qt, KDE, and Ghostty dependencies bundled against a verified glibc baseline. |
+| AppImage | The [AppImage recipe](../packaging/appimage/) bundles Qt, KDE Frameworks, and Ghostty for x86_64 desktop hosts running glibc 2.43 or newer. CI tests the image in Debian forky and Ubuntu 26.10. |
 
 Container registries and server catalogs in the Snapetech projects target
 headless services. Windows, macOS, and mobile stores require separate ports

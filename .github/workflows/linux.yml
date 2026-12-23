@@ -73,9 +73,15 @@ jobs:
     with:
       tag: ${{ github.ref_name }}
 
+  appimage:
+    needs: deb
+    uses: ./.github/workflows/appimage.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'snapetech-org/kwiNG'
-    needs: [linux, deb]
+    needs: [linux, deb, appimage]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,6 +93,9 @@ jobs:
         with:
           pattern: kwing-*-amd64
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: kwing-appimage-x86_64
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -97,7 +106,8 @@ jobs:
         run: |
           set -euo pipefail
           package="kwing-${TAG#v}-1-x86_64.pkg.tar.zst"
-          assets=(kwing-arch-x86_64.tar.gz "$package" kwing-debian-forky-amd64.tar.gz kwing-ubuntu-stonking-amd64.tar.gz)
+          appimage="kwiNG-${TAG#v}-linux-x86_64-glibc2.43.AppImage"
+          assets=(kwing-arch-x86_64.tar.gz "$package" kwing-debian-forky-amd64.tar.gz kwing-ubuntu-stonking-amd64.tar.gz "$appimage")
           sha256sum "${assets[@]}" > SHA256SUMS
           python3 scripts/release-notes.py "$TAG" > release-notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \

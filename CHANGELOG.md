@@ -20,3 +20,4 @@
 ### Packaging
 
 - Publish the first preview with Arch packages, Fedora Rawhide RPMs, and direct Flatpak bundles.
+- Publish amd64 packages for Debian forky and Ubuntu 26.10, alongside an x86_64 AppImage for glibc 2.43 or newer.

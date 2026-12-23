@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: AppImage
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      use_artifact:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag with a Debian forky bundle
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.use_artifact
+        with:
+          name: kwing-debian-forky-amd64
+          path: ${{ runner.temp }}
+      - name: Download the published Debian bundle
+        if: ${{ !inputs.use_artifact }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern kwing-debian-forky-amd64.tar.gz --dir "$RUNNER_TEMP"
+      - name: Stage and pack the AppImage
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir "$RUNNER_TEMP/packages" "$RUNNER_TEMP/appimage"
+          tar -C "$RUNNER_TEMP/packages" -xf "$RUNNER_TEMP/kwing-debian-forky-amd64.tar.gz"
+          docker run --rm \
+            -v "$PWD/packaging/appimage:/recipe:ro" \
+            -v "$RUNNER_TEMP/packages:/packages:ro" \
+            -v "$RUNNER_TEMP/appimage:/out" \
+            debian:forky /recipe/stage-debian /packages /out/kwiNG.AppDir
+          packaging/appimage/make-image "$RUNNER_TEMP/appimage/kwiNG.AppDir" \
+            "$RUNNER_TEMP/appimage/kwiNG-${TAG#v}-linux-x86_64-glibc2.43.AppImage"
+      - name: Start a terminal on both desktop baselines
+        run: |
+          set -euo pipefail
+          filename="kwiNG-${TAG#v}-linux-x86_64-glibc2.43.AppImage"
+          for image in debian:forky ubuntu:stonking; do
+            docker run --rm \
+              -v "$PWD/packaging/appimage/smoke-image:/smoke-image:ro" \
+              -v "$RUNNER_TEMP/appimage/$filename:/kwing.AppImage:ro" \
+              "$image" /smoke-image /kwing.AppImage
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kwing-appimage-x86_64
+          path: ${{ runner.temp }}/appimage/*.AppImage
+          if-no-files-found: error

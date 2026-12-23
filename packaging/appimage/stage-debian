@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+# Run in a fresh Debian forky container with the verified amd64 release bundle.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+recipe=$(dirname -- "$(realpath -- "$0")")
+packages=$(realpath -- "$1")
+stage=$(realpath -m -- "$2")
+test "$(dpkg --print-architecture)" = amd64
+test -d "$packages"
+mkdir -- "$stage"
+(cd "$packages" && sha256sum -c SHA256SUMS)
+
+scratch=$(mktemp -d)
+trap 'rm -r -- "$scratch"' EXIT
+dpkg-query -W -f '${binary:Package}\n' | sort > "$scratch/base"
+apt-get update -qq
+apt-get install -y --no-install-recommends "$packages/"*.deb qt6-wayland
+dpkg-query -W -f '${binary:Package}\n' | sort > "$scratch/runtime"
+
+copy_package() {
+    local file
+    while IFS= read -r file; do
+        case "$file" in
+            /usr/lib/x86_64-linux-gnu/libLLVM*|/usr/lib/x86_64-linux-gnu/libVkLayer*) continue ;;
+            /usr/lib/*|/usr/libexec/*|/usr/share/*|/usr/bin/kwing) ;;
+            *) continue ;;
+        esac
+        if [[ -f "$file" || -L "$file" ]]; then
+            cp -a --parents -- "$file" "$stage"
+        fi
+    done < <(dpkg-query -L "$1")
+}
+
+while IFS= read -r package; do
+    case "$package" in
+        libgl1-mesa-dri*|mesa-*|libglx-mesa*|libegl-mesa*|libgbm*|libdrm*) continue ;;
+    esac
+    copy_package "$package"
+done < <(comm -13 "$scratch/base" "$scratch/runtime")
+
+# These libraries can already be present in the Debian container. Bundle them
+# because equivalent desktop hosts may omit them or use different symbol versions.
+for package in libssl3t64 libhogweed6t64 libnettle8t64 libpcre2-8-0; do
+    copy_package "$package"
+done
+
+apt-get install -y --no-install-recommends patchelf python3-minimal
+python3 "$recipe/relocate.py" "$stage"
+
+cat > "$stage/usr/bin/qt.conf" <<'EOF'
+[Paths]
+Prefix = ..
+Libraries = lib/x86_64-linux-gnu
+Plugins = lib/x86_64-linux-gnu/qt6/plugins
+QmlImports = lib/x86_64-linux-gnu/qt6/qml
+Translations = share/qt6/translations
+EOF
+
+install -m755 "$recipe/AppRun" "$stage/AppRun"
+app_id=io.github.snapetech_org.kwing
+ln -s "usr/share/applications/$app_id.desktop" "$stage/$app_id.desktop"
+ln -s "usr/share/icons/hicolor/scalable/apps/$app_id.svg" "$stage/$app_id.svg"
+ln -s "$app_id.svg" "$stage/.DirIcon"
