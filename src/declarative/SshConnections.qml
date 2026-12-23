@@ -17,12 +17,16 @@ Controls.Dialog {
     property var records: []
     property string message: ""
     property bool deleting: false
+    readonly property string mode: modeBox.currentValue ?? "ssh"
+    readonly property bool providerAvailable: sessionModel.remoteProviderAvailable(mode)
+    readonly property bool tunnel: mode === "forward" || mode === "socks"
 
     objectName: "sshConnections"
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 33)
-    title: KI18n.i18nc("@title:window", "SSH Connections")
+    title: KI18n.i18nc("@title:window", "Connections and Tunnels")
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 33)
 
     function refresh(): void {
         records = sessionModel.sshHosts();
@@ -41,6 +45,10 @@ Controls.Dialog {
         destination.clear();
         message = "";
         deleting = false;
+        modeBox.currentIndex = 0;
+        localPort.value = 8080;
+        targetHost.text = "localhost";
+        targetPort.value = 80;
     }
     onOpened: destination.forceActiveFocus()
     onClosed: {
@@ -51,13 +59,45 @@ Controls.Dialog {
         deleting = false;
     }
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
+    contentItem: Controls.ScrollView {
+        id: connectionScroll
+        contentWidth: availableWidth
+        ColumnLayout {
+        width: connectionScroll.availableWidth
+        spacing: Kirigami.Units.smallSpacing
 
         Controls.Label {
             Layout.fillWidth: true
             text: KI18n.i18nc("@info", "Open a new tab using the system's SSH client. Host checks, authentication, ports and jump hosts use your OpenSSH configuration. No password is stored here.")
             wrapMode: Text.WordWrap
+        }
+
+        Controls.ComboBox {
+            id: modeBox
+            Layout.fillWidth: true
+            textRole: "label"
+            valueRole: "value"
+            model: [
+                {label: KI18n.i18nc("@item", "SSH terminal (ssh)"), value: "ssh"},
+                {label: KI18n.i18nc("@item", "SFTP file-transfer console (sftp)"), value: "sftp"},
+                {label: KI18n.i18nc("@item", "Roaming shell (mosh)"), value: "mosh"},
+                {label: KI18n.i18nc("@item", "Local port forwarding (ssh)"), value: "forward"},
+                {label: KI18n.i18nc("@item", "Local SOCKS proxy (ssh)"), value: "socks"}
+            ]
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Connection type")
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            visible: !dialog.providerAvailable || dialog.tunnel || dialog.mode === "mosh" || dialog.mode === "sftp"
+            text: !dialog.providerAvailable
+                ? KI18n.i18nc("@info", "Install the selected provider on this machine before connecting.")
+                : dialog.tunnel
+                    ? KI18n.i18nc("@info", "Listens only on 127.0.0.1. Keep the tunnel tab open; close it to stop forwarding.")
+                    : dialog.mode === "mosh"
+                        ? KI18n.i18nc("@info", "Mosh must also be available on the remote host and permitted by its network.")
+                        : KI18n.i18nc("@info", "Use the interactive SFTP console to list, upload or download files.")
         }
 
         Controls.ComboBox {
@@ -100,6 +140,41 @@ Controls.Dialog {
             maximumLength: 255
             Accessible.name: KI18n.i18nc("@info:accessibility", "SSH destination")
         }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.tunnel
+            Controls.Label { text: KI18n.i18nc("@label:spinbox", "Local port") }
+            Controls.SpinBox {
+                id: localPort
+                from: 1
+                to: 65535
+                value: 8080
+                editable: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Loopback listening port")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.mode === "forward"
+            Controls.Label { text: KI18n.i18nc("@label:textbox", "Remote target") }
+            Controls.TextField {
+                id: targetHost
+                Layout.fillWidth: true
+                text: "localhost"
+                maximumLength: 255
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Host reached from the SSH server")
+            }
+            Controls.SpinBox {
+                id: targetPort
+                from: 1
+                to: 65535
+                value: 80
+                editable: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Remote target port")
+            }
+        }
+
         Controls.Label {
             text: KI18n.i18nc("@label:textbox", "Saved name (optional)")
         }
@@ -146,6 +221,7 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
         }
+        }
     }
 
     footer: Controls.DialogButtonBox {
@@ -157,12 +233,12 @@ Controls.Dialog {
             objectName: "connectSshButton"
             text: KI18n.i18nc("@action:button", "Connect in New Tab")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: destination.text.trim().length > 0
+            enabled: dialog.providerAvailable && destination.text.trim().length > 0
             onClicked: {
-                if (dialog.sessionModel.connectSsh(destination.text.trim())) {
+                if (dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value)) {
                     dialog.close();
                 } else {
-                    dialog.message = KI18n.i18nc("@info", "Could not launch SSH. Check that OpenSSH is installed and the destination is a literal alias or user@host.");
+                    dialog.message = KI18n.i18nc("@info", "Could not launch the selected provider. Check the destination, port settings, and installed client.");
                 }
             }
         }

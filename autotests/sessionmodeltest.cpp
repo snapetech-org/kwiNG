@@ -222,6 +222,17 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.connectSsh(QStringLiteral("alice@host;echo")));
     QVERIFY(!model.connectSsh(QStringLiteral("-F")));
     QVERIFY(!model.connectSsh(QStringLiteral("user:password@host")));
+    const auto tunnel = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("alice@dev.example.org"), 8080,
+                                                     QStringLiteral("localhost"), 80);
+    QVERIFY(tunnel.contains(QStringLiteral("127.0.0.1:8080:localhost:80")));
+    QVERIFY(tunnel.contains(QStringLiteral("ExitOnForwardFailure=yes")));
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("host"), 0, QStringLiteral("localhost"), 80).isEmpty());
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("host"), 8080, QStringLiteral("user@host"), 80).isEmpty());
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("user@2001:db8::1"), 0, {}, 0).last(),
+             QStringLiteral("user@[2001:db8::1]"));
+    QVERIFY(WorkflowStore::muxCommand(QStringLiteral("-bad"), false).isEmpty());
+    QCOMPARE(WorkflowStore::muxCommand(QStringLiteral("work"), false).last(), QStringLiteral("=work"));
+    QVERIFY(WorkflowStore::serialCommand(QStringLiteral("/dev/null"), 115200).isEmpty());
     QVERIFY(model.removeSshHost(QStringLiteral("Development")));
     QVERIFY(model.sshHosts().isEmpty());
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));

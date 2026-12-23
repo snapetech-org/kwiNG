@@ -79,6 +79,12 @@ public:
     Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);
     Q_INVOKABLE bool removeSshHost(const QString &name);
     Q_INVOKABLE bool connectSsh(const QString &destination);
+    [[nodiscard]] Q_INVOKABLE bool remoteProviderAvailable(const QString &mode) const;
+    Q_INVOKABLE bool connectRemote(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort);
+    [[nodiscard]] Q_INVOKABLE bool consoleProviderAvailable(const QString &mode) const;
+    [[nodiscard]] Q_INVOKABLE QStringList serialDevices() const;
+    Q_INVOKABLE bool openMux(const QString &name, bool create);
+    Q_INVOKABLE bool openSerial(const QString &device, int baud);
     [[nodiscard]] Q_INVOKABLE bool validDraft(const QString &text) const;
     Q_INVOKABLE bool copyDraft(const QString &text) const;
     Q_INVOKABLE bool pasteDraft(const QString &paneId, const QString &text);
@@ -148,6 +154,7 @@ private:
         QPointer<TerminalTab> tab{};
     };
 
+    bool launchProvider(QStringList command, const QString &title);
     void eraseTab(TerminalTab *tab);
     void removeTab(TerminalTab *tab);
     void removeSession(TerminalSession *session);

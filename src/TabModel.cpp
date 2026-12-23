@@ -474,16 +474,58 @@ bool TabModel::removeSshHost(const QString &name)
     return WorkflowStore::remove(WorkflowStore::Kind::Hosts, name);
 }
 
-bool TabModel::connectSsh(const QString &destination)
+bool TabModel::launchProvider(QStringList command, const QString &title)
 {
-    const auto executable = QStandardPaths::findExecutable(QStringLiteral("ssh"));
-    if (executable.isEmpty() || !WorkflowStore::validDestination(destination)) {
+    if (command.isEmpty()) {
         return false;
     }
-    // OpenSSH owns host-key confirmation, authentication, config and routing.
-    // Never construct a shell command or relax host verification.
-    return launchTab({.command = QStringList{executable, destination}, .directory = QDir::homePath()},
-                     {}, true);
+    const auto executable = QStandardPaths::findExecutable(command.constFirst());
+    if (executable.isEmpty()) {
+        return false;
+    }
+    command[0] = executable;
+    // The installed provider owns transport and authentication. Commands and
+    // arguments are separate, and no shell expands the user-supplied operand.
+    return launchTab({.command = command, .directory = QDir::homePath()}, {}, true, title);
+}
+
+bool TabModel::connectSsh(const QString &destination)
+{
+    return connectRemote(QStringLiteral("ssh"), destination, 0, {}, 0);
+}
+
+bool TabModel::remoteProviderAvailable(const QString &mode) const
+{
+    const auto program = WorkflowStore::remoteProgram(mode);
+    return !program.isEmpty() && !QStandardPaths::findExecutable(program).isEmpty();
+}
+
+bool TabModel::connectRemote(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort)
+{
+    return launchProvider(WorkflowStore::remoteCommand(mode, destination, localPort, targetHost, targetPort),
+                          mode == QLatin1String("forward") ? i18nc("@title", "SSH local tunnel")
+                          : mode == QLatin1String("socks") ? i18nc("@title", "SSH SOCKS proxy") : QString{});
+}
+
+bool TabModel::consoleProviderAvailable(const QString &mode) const
+{
+    const auto program = mode == QLatin1String("tmux") ? QStringLiteral("tmux") : mode == QLatin1String("serial") ? QStringLiteral("picocom") : QString{};
+    return !program.isEmpty() && !QStandardPaths::findExecutable(program).isEmpty();
+}
+
+QStringList TabModel::serialDevices() const
+{
+    return WorkflowStore::serialDevices();
+}
+
+bool TabModel::openMux(const QString &name, bool create)
+{
+    return launchProvider(WorkflowStore::muxCommand(name, create), i18nc("@title", "tmux: %1", name));
+}
+
+bool TabModel::openSerial(const QString &device, int baud)
+{
+    return launchProvider(WorkflowStore::serialCommand(device, baud), i18nc("@title", "Serial console"));
 }
 
 bool TabModel::validDraft(const QString &text) const

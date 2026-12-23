@@ -33,7 +33,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "detach_tab"; text: KI18n.i18nc("@action", "Detach Tab"); icon.name: "window-new" }
         AC.ActionData { name: "action_picker"; text: KI18n.i18nc("@action", "Find an Action…"); icon.name: "edit-find"; defaultShortcut: "Ctrl+Shift+P" }
         AC.ActionData { name: "workspaces"; text: KI18n.i18nc("@action", "Workspaces…"); icon.name: "document-open" }
-        AC.ActionData { name: "ssh_connections"; text: KI18n.i18nc("@action", "SSH Connections…"); icon.name: "network-connect" }
+        AC.ActionData { name: "ssh_connections"; text: KI18n.i18nc("@action", "Connections and Tunnels…"); icon.name: "network-connect" }
+        AC.ActionData { name: "console_tools"; text: KI18n.i18nc("@action", "Console Tools…"); icon.name: "utilities-terminal" }
         AC.ActionData { name: "search_panes"; text: KI18n.i18nc("@action", "Find a Pane…"); icon.name: "view-grid" }
         AC.ActionData { name: "search_tabs"; text: KI18n.i18nc("@action", "Search Tabs…"); icon.name: "tab-search"; defaultShortcut: "Ctrl+Shift+O" }
         AC.ActionData { name: "tab_1"; text: KI18n.i18nc("@action", "Switch to Tab %1", 1); icon.name: "tab"; defaultShortcut: "Alt+1" }

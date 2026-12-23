@@ -14,6 +14,9 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <optional>
+#ifdef Q_OS_LINUX
+#include <sys/stat.h>
+#endif
 
 namespace Kwi::WorkflowStore
 {
@@ -146,6 +149,113 @@ bool remove(Kind kind, const QString &name)
     }
     records->remove(name);
     return write(kind, *records);
+}
+
+QString remoteProgram(const QString &mode)
+{
+    if (mode == QLatin1String("ssh") || mode == QLatin1String("forward") || mode == QLatin1String("socks")) {
+        return QStringLiteral("ssh");
+    }
+    if (mode == QLatin1String("sftp")) {
+        return QStringLiteral("sftp");
+    }
+    if (mode == QLatin1String("mosh")) {
+        return QStringLiteral("mosh");
+    }
+    return {};
+}
+
+QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort)
+{
+    const auto program = remoteProgram(mode);
+    if (program.isEmpty() || !validDestination(destination)) {
+        return {};
+    }
+    QStringList command{program};
+    const auto portValid = [](int value) { return value >= 1 && value <= 65535; };
+    if (mode == QLatin1String("forward") || mode == QLatin1String("socks")) {
+        if (!portValid(localPort)) {
+            return {};
+        }
+        command.append({QStringLiteral("-N"), QStringLiteral("-T"), QStringLiteral("-o"), QStringLiteral("ExitOnForwardFailure=yes")});
+        const QString listen = QStringLiteral("127.0.0.1:") + QString::number(localPort);
+        if (mode == QLatin1String("forward")) {
+            if (!portValid(targetPort) || !validDestination(targetHost) || targetHost.contains(QLatin1Char('@'))) {
+                return {};
+            }
+            const QString host = targetHost.contains(QLatin1Char(':')) ? QStringLiteral("[") + targetHost + QStringLiteral("]") : targetHost;
+            command.append({QStringLiteral("-L"), listen + QLatin1Char(':') + host + QLatin1Char(':') + QString::number(targetPort)});
+        } else {
+            command.append({QStringLiteral("-D"), listen});
+        }
+    }
+    // sftp requires brackets around an IPv6 literal because a colon denotes
+    // its remote path separator. The user and host are still one operand.
+    if (mode == QLatin1String("sftp") && destination.contains(QLatin1Char(':'))) {
+        const auto at = destination.indexOf(QLatin1Char('@'));
+        command.append(destination.left(at + 1) + QLatin1Char('[') + destination.mid(at + 1) + QLatin1Char(']'));
+    } else {
+        command.append(destination);
+    }
+    return command;
+}
+
+QStringList muxCommand(const QString &name, bool create)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}\\z"));
+    if (!pattern.match(name).hasMatch()) {
+        return {};
+    }
+    return create ? QStringList{QStringLiteral("tmux"), QStringLiteral("new-session"), QStringLiteral("-A"), QStringLiteral("-s"), name}
+                  : QStringList{QStringLiteral("tmux"), QStringLiteral("attach-session"), QStringLiteral("-t"), QStringLiteral("=") + name};
+}
+
+namespace
+{
+QString serialTarget(const QString &device)
+{
+#ifdef Q_OS_LINUX
+    const QString path = QFileInfo(device).canonicalFilePath();
+    static const QRegularExpression pattern(QStringLiteral("\\A/dev/(?:ttyUSB|ttyACM|ttyS|ttyAMA|ttyXRUSB|rfcomm)[0-9]+\\z"));
+    if (!device.startsWith(QStringLiteral("/dev/")) || !pattern.match(path).hasMatch()) {
+        return {};
+    }
+    struct stat info{};
+    if (::stat(QFile::encodeName(path).constData(), &info) == 0 && S_ISCHR(info.st_mode)) {
+        return path;
+    }
+#else
+    Q_UNUSED(device);
+#endif
+    return {};
+}
+}
+
+QStringList serialDevices()
+{
+    QStringList result;
+    for (const auto &entry : QDir(QStringLiteral("/dev/serial/by-id")).entryInfoList(QDir::Files | QDir::System | QDir::NoDotAndDotDot)) {
+        if (!serialTarget(entry.absoluteFilePath()).isEmpty()) {
+            result.append(entry.absoluteFilePath());
+        }
+    }
+    for (const auto &entry : QDir(QStringLiteral("/dev")).entryInfoList({QStringLiteral("ttyUSB*"), QStringLiteral("ttyACM*"),
+                                                                        QStringLiteral("ttyS*"), QStringLiteral("ttyAMA*"), QStringLiteral("rfcomm*")},
+                                                                       QDir::System | QDir::Files)) {
+        if (!serialTarget(entry.absoluteFilePath()).isEmpty() && !result.contains(entry.absoluteFilePath())) {
+            result.append(entry.absoluteFilePath());
+        }
+    }
+    return result;
+}
+
+QStringList serialCommand(const QString &device, int baud)
+{
+    const auto path = serialTarget(device);
+    if (path.isEmpty() || baud < 50 || baud > 4000000 || !QFileInfo(path).isReadable() || !QFileInfo(path).isWritable()) {
+        return {};
+    }
+    return {QStringLiteral("picocom"), QStringLiteral("--baud"), QString::number(baud), path};
 }
 
 QStringList sshAliases()

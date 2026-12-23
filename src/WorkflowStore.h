@@ -21,4 +21,10 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validText(const QString &text);
 [[nodiscard]] bool validDestination(const QString &destination);
 [[nodiscard]] QStringList sshAliases();
+[[nodiscard]] QString remoteProgram(const QString &mode);
+[[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
+                                        const QString &targetHost, int targetPort);
+[[nodiscard]] QStringList muxCommand(const QString &name, bool create);
+[[nodiscard]] QStringList serialDevices();
+[[nodiscard]] QStringList serialCommand(const QString &device, int baud);
 }
