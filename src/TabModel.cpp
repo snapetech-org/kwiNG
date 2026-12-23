@@ -14,6 +14,8 @@
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 
+#include <KLocalizedString>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QClipboard>
 #include <QFile>
@@ -41,12 +43,51 @@ constexpr qsizetype MaxLayoutTabs = 128;
 constexpr int MaxLayoutPanes = 256;
 constexpr int MaxLayoutDepth = 32;
 
-QString layoutPath()
+QString layoutPath(const QString &name = {})
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/terminal-layout.json");
+    const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dir.isEmpty()) {
+        return {};
+    }
+    if (name.isEmpty()) {
+        return QDir(dir).filePath(QStringLiteral("terminal-layout.json"));
+    }
+    if (!WorkflowStore::validName(name)) {
+        return {};
+    }
+    // A user-visible name is data, never a filesystem path.
+    const auto hash = QString::fromLatin1(QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex());
+    return QDir(dir).filePath(QStringLiteral("workspace-") + hash + QStringLiteral(".json"));
 }
 
-QJsonObject exportPane(PaneNode *node, int depth, int &panes)
+QByteArray readLayout(const QString &name)
+{
+    const auto path = layoutPath(name);
+    QFile file(path);
+    if (path.isEmpty() || QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > MaxLayoutBytes) {
+        return {};
+    }
+    const auto bytes = file.read(MaxLayoutBytes + 1);
+    return bytes.size() <= MaxLayoutBytes ? bytes : QByteArray{};
+}
+
+QString revisionOf(const QByteArray &bytes)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
+bool validDirectory(const QString &directory)
+{
+    return QDir::isAbsolutePath(directory) && QFileInfo(directory).isDir();
+}
+
+std::optional<TerminalPreset> layoutPreset(const QJsonObject &leaf, TerminalPresets *presets)
+{
+    const auto id = leaf.value(QStringLiteral("presetId")).toString();
+    return id.isEmpty() ? presets->preset(leaf.value(QStringLiteral("preset")).toString()) : presets->presetById(id);
+}
+
+QJsonObject exportPane(PaneNode *node, TerminalPresets *presets, int depth, int &panes)
 {
     if (!node || depth > MaxLayoutDepth) {
         return {};
@@ -55,10 +96,18 @@ QJsonObject exportPane(PaneNode *node, int depth, int &panes)
         if (++panes > MaxLayoutPanes) {
             return {};
         }
-        return {{QStringLiteral("directory"), session->workingDirectory()}, {QStringLiteral("preset"), session->currentPresetName()}};
+        const auto preset = presets->preset(session->currentPresetName());
+        const auto directory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+        return {{QStringLiteral("directory"), directory},
+                {QStringLiteral("preset"), session->currentPresetName()},
+                {QStringLiteral("presetId"), preset ? preset->id : QString{}},
+                {QStringLiteral("title"), session->customTitle()},
+                {QStringLiteral("readOnly"), session->isReadOnly()},
+                {QStringLiteral("context"), session->hasSshInfo() ? QStringLiteral("ssh") : !session->launchContainerId().isEmpty()
+                    ? QStringLiteral("container") : QStringLiteral("local")}};
     }
-    const auto first = exportPane(node->first(), depth + 1, panes);
-    const auto second = exportPane(node->second(), depth + 1, panes);
+    const auto first = exportPane(node->first(), presets, depth + 1, panes);
+    const auto second = exportPane(node->second(), presets, depth + 1, panes);
     if (first.isEmpty() || second.isEmpty()) {
         return {};
     }
@@ -74,7 +123,7 @@ bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, 
         return false;
     }
     if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
-        if (remaining-- <= 0) {
+        if (node.contains(QStringLiteral("first")) || node.contains(QStringLiteral("second")) || remaining-- <= 0) {
             return false;
         }
         leaves.append(node);
@@ -86,6 +135,56 @@ bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, 
     }
     return decodePane(node.value(QStringLiteral("first")).toObject(), leaves, depth + 1, remaining)
         && decodePane(node.value(QStringLiteral("second")).toObject(), leaves, depth + 1, remaining);
+}
+
+QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalPresets *presets)
+{
+    const auto failure = [] {
+        return QVariantMap{{QStringLiteral("valid"), false}};
+    };
+    const auto layout = QJsonDocument::fromJson(bytes).object();
+    const auto entries = layout.value(QStringLiteral("tabs")).toArray();
+    if (bytes.isEmpty() || layout.value(QStringLiteral("version")).toInt() != 1 || entries.isEmpty()
+        || entries.size() > MaxLayoutTabs || (!name.isEmpty() && layout.value(QStringLiteral("name")).toString() != name)) {
+        return failure();
+    }
+
+    int remaining = MaxLayoutPanes;
+    int tabNumber = 0;
+    bool needsReplacement = false;
+    QVariantList rows;
+    for (const auto &value : entries) {
+        ++tabNumber;
+        QList<QJsonObject> leaves;
+        if (!decodePane(value.toObject().value(QStringLiteral("tree")).toObject(), leaves, 0, remaining)) {
+            return failure();
+        }
+        int paneNumber = 0;
+        for (const auto &leaf : leaves) {
+            ++paneNumber;
+            const auto directory = leaf.value(QStringLiteral("directory")).toString();
+            const auto preset = layoutPreset(leaf, presets);
+            const auto context = leaf.value(QStringLiteral("context")).toString();
+            QStringList issues;
+            if (!validDirectory(directory)) {
+                issues.append(i18nc("@info", "Missing directory: use Home"));
+            }
+            if (!preset) {
+                issues.append(i18nc("@info", "Missing preset: use default preset"));
+            }
+            if (context == QLatin1String("ssh") || context == QLatin1String("container")) {
+                issues.append(i18nc("@info", "Former remote or container pane: open local shell"));
+            }
+            needsReplacement |= !issues.isEmpty();
+            const auto title = i18nc("@info", "Tab %1, pane %2", tabNumber, paneNumber);
+            const auto description = i18nc("@info", "%1 · %2", directory, preset ? preset->name : leaf.value(QStringLiteral("preset")).toString());
+            rows.append(QVariantMap{{QStringLiteral("title"), title},
+                                    {QStringLiteral("description"), description},
+                                    {QStringLiteral("issue"), issues.join(QStringLiteral(" · "))}});
+        }
+    }
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("revision"), revisionOf(bytes)}, {QStringLiteral("needsReplacement"), needsReplacement},
+            {QStringLiteral("panes"), rows}, {QStringLiteral("tabs"), entries.size()}};
 }
 
 int rightLeafOffset(const QJsonObject &node)
@@ -290,9 +389,11 @@ QVariantList TabModel::paneEntries() const
     for (const auto *tab : m_tabs) {
         for (const auto *session : tab->sessions()) {
             const auto host = session->hasSshInfo() ? session->sshHostName() : session->localHostName();
+            const QString label = tab->title() + QStringLiteral(" / ") + session->title();
+            const QString context = host + QStringLiteral(" · ") + session->workingDirectory();
             result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
-                                      {QStringLiteral("label"), tab->title() + QStringLiteral(" / ") + session->title()},
-                                      {QStringLiteral("context"), host + QStringLiteral(" · ") + session->workingDirectory()}});
+                                      {QStringLiteral("label"), label},
+                                      {QStringLiteral("context"), context}});
         }
     }
     return result;
@@ -427,13 +528,62 @@ bool TabModel::newTabWithPreset(const QString &name)
 
 bool TabModel::saveLayout() const
 {
+    return saveWorkspace({});
+}
+
+QVariantList TabModel::workspaceEntries() const
+{
+    QVariantList result;
+    if (!readLayout({}).isEmpty()) {
+        result.append(QVariantMap{{QStringLiteral("name"), QString{}}, {QStringLiteral("label"), i18nc("@item", "Last saved layout")}});
+    }
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (directory.isEmpty()) {
+        return result;
+    }
+    const QDir dir(directory);
+    const auto files = dir.entryInfoList({QStringLiteral("workspace-*.json")}, QDir::Files | QDir::NoSymLinks, QDir::Name);
+    for (const auto &file : files) {
+        QFile handle(file.absoluteFilePath());
+        if (!handle.open(QIODevice::ReadOnly) || handle.size() > MaxLayoutBytes) {
+            continue;
+        }
+        const auto bytes = handle.read(MaxLayoutBytes + 1);
+        const auto layout = QJsonDocument::fromJson(bytes).object();
+        const auto name = layout.value(QStringLiteral("name")).toString();
+        if (!name.isEmpty() && WorkflowStore::validName(name) && QFileInfo(layoutPath(name)).absoluteFilePath() == file.absoluteFilePath()) {
+            result.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("label"), name}});
+            if (result.size() >= MaxLayoutTabs) {
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+QVariantMap TabModel::reviewWorkspace(const QString &name) const
+{
+    return reviewLayout(readLayout(name), name, m_presets);
+}
+
+bool TabModel::removeWorkspace(const QString &name, const QString &revision) const
+{
+    if (name.isEmpty() || revision.isEmpty()) {
+        return false;
+    }
+    const auto bytes = readLayout(name);
+    return !bytes.isEmpty() && revisionOf(bytes) == revision && QFile::remove(layoutPath(name));
+}
+
+bool TabModel::saveWorkspace(const QString &name) const
+{
     if (m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
         return false;
     }
     QJsonArray tabs;
     int panes = 0;
     for (const auto *tab : m_tabs) {
-        const auto tree = exportPane(tab->root(), 0, panes);
+        const auto tree = exportPane(tab->root(), m_presets, 0, panes);
         if (tree.isEmpty()) {
             return false;
         }
@@ -441,27 +591,35 @@ bool TabModel::saveLayout() const
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("tree"), tree}});
     }
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name}, {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
                            .toJson(QJsonDocument::Compact);
-    const auto path = layoutPath();
-    if (bytes.size() > MaxLayoutBytes || !QDir().mkpath(QFileInfo(path).absolutePath())) {
+    const auto path = layoutPath(name);
+    if (path.isEmpty() || QFileInfo(path).isSymLink() || bytes.size() > MaxLayoutBytes
+        || (!name.isEmpty() && !QFileInfo::exists(path) && workspaceEntries().size() >= MaxLayoutTabs)
+        || !QDir().mkpath(QFileInfo(path).absolutePath())) {
         return false;
     }
     QSaveFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
 }
 
 bool TabModel::restoreLayout()
 {
-    QFile file(layoutPath());
-    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxLayoutBytes) {
+    const auto review = reviewWorkspace({});
+    return restoreWorkspace({}, review.value(QStringLiteral("revision")).toString(), false);
+}
+
+bool TabModel::restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement)
+{
+    const auto bytes = readLayout(name);
+    const auto review = reviewLayout(bytes, name, m_presets);
+    if (revision.isEmpty() || revisionOf(bytes) != revision || !review.value(QStringLiteral("valid")).toBool()
+        || (review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) {
         return false;
     }
-    const auto layout = QJsonDocument::fromJson(file.read(MaxLayoutBytes + 1)).object();
+    const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto entries = layout.value(QStringLiteral("tabs")).toArray();
-    if (layout.value(QStringLiteral("version")).toInt() != 1 || entries.isEmpty() || entries.size() > MaxLayoutTabs) {
-        return false;
-    }
     int remaining = MaxLayoutPanes;
     std::vector<std::unique_ptr<TerminalTab>> tabs;
     for (const auto &value : entries) {
@@ -475,16 +633,22 @@ bool TabModel::restoreLayout()
         QList<TerminalSession *> handles;
         for (const auto &leaf : leaves) {
             const auto path = leaf.value(QStringLiteral("directory")).toString();
-            const auto directory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QDir::homePath();
-            const auto preset = leaf.value(QStringLiteral("preset")).toString();
+            const bool directoryExists = validDirectory(path);
+            const auto directory = directoryExists ? path : QDir::homePath();
+            const auto preset = layoutPreset(leaf, m_presets);
+            if ((!directoryExists || !preset) && !allowReplacement) {
+                return false;
+            }
             auto session = makeSession(m_settings,
                                        m_presets,
                                        {.command = QStringList{}, .directory = directory},
-                                       m_presets->preset(preset) ? preset : QString{},
+                                       preset ? preset->name : QString{},
                                        m_containers);
             if (!session) {
                 return false;
             }
+            session->setCustomTitle(leaf.value(QStringLiteral("title")).toString());
+            session->setReadOnly(leaf.value(QStringLiteral("readOnly")).toBool());
             handles.append(session.get());
             owners.push_back(std::move(session));
         }

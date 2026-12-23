@@ -42,6 +42,7 @@ private Q_SLOTS:
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
     void workflowStoreAndDraftPolicy();
+    void workspaceReviewAndRestore();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -110,6 +111,41 @@ void TabModelTest::closesAsynchronously()
 }
 
 // A held tab retains its child's exit status and output until the user closes it.
+void TabModelTest::workspaceReviewAndRestore()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
+    QTRY_COMPARE(model.currentSession()->workingDirectory(), directory.path());
+    const auto name = QStringLiteral("../Named workspace");
+    model.currentSession()->setReadOnly(true);
+    QVERIFY(model.saveWorkspace(name));
+    const auto review = model.reviewWorkspace(name);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!review.value(QStringLiteral("needsReplacement")).toBool());
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(!revision.isEmpty());
+    QCOMPARE(model.workspaceEntries().size(), 1);
+    QVERIFY(!model.restoreWorkspace(name, QStringLiteral("outdated"), true));
+    QCOMPARE(model.count(), 1);
+
+    // Missing directories are never silently substituted by a strict restore.
+    QVERIFY(directory.remove());
+    QVERIFY(model.reviewWorkspace(name).value(QStringLiteral("needsReplacement")).toBool());
+    QVERIFY(!model.restoreWorkspace(name, revision, false));
+    QCOMPARE(model.count(), 1);
+    QVERIFY(model.restoreWorkspace(name, revision, true));
+    QCOMPARE(model.count(), 2);
+    QVERIFY(model.currentSession()->isReadOnly());
+    QVERIFY(model.removeWorkspace(name, revision));
+    QVERIFY(!model.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
+}
+
 void TabModelTest::workflowStoreAndDraftPolicy()
 {
     TerminalSettings settings;

@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -261,7 +261,7 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, newTabAction, closeTabAction,
-                renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, moveTabLeftAction,
+                renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
@@ -552,6 +552,22 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "command_draft"
         enabled: root.terminalActionsEnabled && !!root.currentSession
         onTriggered: draftDialog.open()
+    }
+
+    Kirigami.Action {
+        id: workspacesAction
+        objectName: "workspacesAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "workspaces"
+        enabled: root.terminalActionsEnabled
+        onTriggered: workspacesDialog.openWorkspace("")
+    }
+
+    WorkspacesDialog {
+        id: workspacesDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
     }
 
     Kirigami.Action {
@@ -1015,8 +1031,7 @@ Kirigami.ApplicationWindow {
     }
 
     function restoreTerminalLayout(): void {
-        if (!root.sessionModel.restoreLayout())
-            layoutError.open();
+        workspacesDialog.openWorkspace("");
     }
 
     Kirigami.PromptDialog {
@@ -1102,6 +1117,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: newWindowAction }
             Controls.MenuItem { action: newTabAction }
             Controls.MenuItem { action: sshAction }
+            Controls.MenuItem { action: workspacesAction }
             NewTabPresetMenu {}
             Controls.MenuSeparator {}
             Controls.MenuItem {
@@ -1207,6 +1223,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: newWindowAction }
                 NativeMenuItem { action: newTabAction }
                 NativeMenuItem { action: sshAction }
+                NativeMenuItem { action: workspacesAction }
 
                 Platform.Menu {
                     id: nativePresetsMenu
@@ -1538,6 +1555,7 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: sessionDetailsAction }
                             Controls.MenuItem { action: draftAction }
                             Controls.MenuItem { action: sshAction }
+                            Controls.MenuItem { action: workspacesAction }
                             Controls.MenuSeparator {}
 
                             Controls.MenuItem {

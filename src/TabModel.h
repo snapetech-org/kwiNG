@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <optional>
 
@@ -97,6 +98,11 @@ public:
 
     Q_INVOKABLE bool saveLayout() const;
     Q_INVOKABLE bool restoreLayout();
+    [[nodiscard]] Q_INVOKABLE QVariantList workspaceEntries() const;
+    Q_INVOKABLE bool saveWorkspace(const QString &name) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspace(const QString &name) const;
+    Q_INVOKABLE bool restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement);
+    Q_INVOKABLE bool removeWorkspace(const QString &name, const QString &revision) const;
     [[nodiscard]] QVariantList availableContainers() const;
     Q_INVOKABLE void refreshContainers();
     Q_INVOKABLE bool newTabInContainer(const QString &type, const QString &name);
