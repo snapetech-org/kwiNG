@@ -146,6 +146,7 @@ Controls.TabButton {
 
                 Layout.alignment: Qt.AlignVCenter
                 selected: control.checked
+                opacity: control.checked || control.hovered || hovered ? 1 : 0
                 icon.name: control.sidebar ? "window-close" : "tab-close-other"
                 // Match QTabBar by leaving keyboard access to the Close Tab action.
                 focusPolicy: Qt.NoFocus

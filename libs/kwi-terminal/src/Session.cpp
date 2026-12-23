@@ -395,6 +395,12 @@ void Session::finish(int code, QProcess::ExitStatus status)
     refreshSessionMetadata();
 
     Q_EMIT progressChanged();
+    if (m_programStatuses.removeIf([](const auto &status) {
+            using State = GhosttyQt::ProgramStatus::State;
+            return status.state != State::Done && status.state != State::Error;
+        })) {
+        Q_EMIT programStatusChanged();
+    }
 
     setState(result);
 

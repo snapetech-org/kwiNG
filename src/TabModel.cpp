@@ -323,7 +323,10 @@ bool TabModel::restoreLayout()
             const auto path = leaf.value(QStringLiteral("directory")).toString();
             const auto directory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QDir::homePath();
             const auto preset = leaf.value(QStringLiteral("preset")).toString();
-            auto session = makeSession(m_settings, m_presets, {.directory = directory}, m_presets->preset(preset) ? preset : QString{});
+            auto session = makeSession(m_settings,
+                                       m_presets,
+                                       {.command = QStringList{}, .directory = directory},
+                                       m_presets->preset(preset) ? preset : QString{});
             if (!session) {
                 return false;
             }
