@@ -39,6 +39,7 @@ private Q_SLOTS:
     void initTestCase();
     void closesAsynchronously();
     void holdsExitedSession();
+    void paneLookupUsesStableIdentity();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -107,6 +108,25 @@ void TabModelTest::closesAsynchronously()
 }
 
 // A held tab retains its child's exit status and output until the user closes it.
+void TabModelTest::paneLookupUsesStableIdentity()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *first = model.currentSession();
+    const auto id = first->id().toString(QUuid::WithoutBraces);
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    QVERIFY(model.currentSession() != first);
+    QCOMPARE(model.paneEntries().size(), 2);
+    model.moveTab(0, 1);
+    QVERIFY(model.activatePaneId(id));
+    QCOMPARE(model.currentSession(), first);
+    QVERIFY(!model.activatePaneId(QStringLiteral("invalid")));
+    QCOMPARE(model.currentSession(), first);
+}
+
 void TabModelTest::holdsExitedSession()
 {
     TerminalSettings settings;

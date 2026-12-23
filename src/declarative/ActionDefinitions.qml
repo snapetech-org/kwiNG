@@ -31,6 +31,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "move_tab_left"; text: KI18n.i18nc("@action", "Move Tab Left"); icon.name: "go-previous"; defaultShortcut: "Ctrl+Alt+Left" }
         AC.ActionData { name: "move_tab_right"; text: KI18n.i18nc("@action", "Move Tab Right"); icon.name: "go-next"; defaultShortcut: "Ctrl+Alt+Right" }
         AC.ActionData { name: "detach_tab"; text: KI18n.i18nc("@action", "Detach Tab"); icon.name: "window-new" }
+        AC.ActionData { name: "action_picker"; text: KI18n.i18nc("@action", "Find an Action…"); icon.name: "edit-find"; defaultShortcut: "Ctrl+Shift+P" }
+        AC.ActionData { name: "search_panes"; text: KI18n.i18nc("@action", "Find a Pane…"); icon.name: "view-grid" }
         AC.ActionData { name: "search_tabs"; text: KI18n.i18nc("@action", "Search Tabs…"); icon.name: "tab-search"; defaultShortcut: "Ctrl+Shift+O" }
         AC.ActionData { name: "tab_1"; text: KI18n.i18nc("@action", "Switch to Tab %1", 1); icon.name: "tab"; defaultShortcut: "Alt+1" }
         AC.ActionData { name: "tab_2"; text: KI18n.i18nc("@action", "Switch to Tab %1", 2); icon.name: "tab"; defaultShortcut: "Alt+2" }
@@ -106,6 +108,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "copy_command_output"; text: KI18n.i18nc("@action", "Copy Last Command Output"); icon.name: "edit-copy" }
         AC.ActionData { name: "open_directory"; text: KI18n.i18nc("@action", "Open Current Directory"); icon.name: "folder-open" }
         AC.ActionData { name: "open_link_chooser"; text: KI18n.i18nc("@action", "Open Link…"); icon.name: "insert-link" }
+        AC.ActionData { name: "session_details"; text: KI18n.i18nc("@action", "Session Details…"); icon.name: "document-properties" }
         AC.ActionData { name: "read_only"; text: KI18n.i18nc("@action", "Read-Only Terminal"); icon.name: "object-locked" }
         AC.ActionData { name: "monitor_activity"; text: KI18n.i18nc("@action", "Monitor for Activity"); icon.name: "notifications" }
         AC.ActionData { name: "monitor_silence"; text: KI18n.i18nc("@action", "Monitor for Silence"); icon.name: "notifications" }

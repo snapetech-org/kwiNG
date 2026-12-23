@@ -67,6 +67,8 @@ public:
     [[nodiscard]] Q_INVOKABLE int indexOf(Kwi::TerminalSession *session) const;
     Q_INVOKABLE void activateSession(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantList entries() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList paneEntries() const;
+    Q_INVOKABLE bool activatePaneId(const QString &id);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
     bool launchTab(const LaunchRequest &request, const QString &presetName = {}, bool hold = false, const QString &title = {});

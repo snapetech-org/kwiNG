@@ -282,6 +282,35 @@ QVariantList TabModel::entries() const
     return result;
 }
 
+QVariantList TabModel::paneEntries() const
+{
+    QVariantList result;
+    for (const auto *tab : m_tabs) {
+        for (const auto *session : tab->sessions()) {
+            const auto host = session->hasSshInfo() ? session->sshHostName() : session->localHostName();
+            result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
+                                      {QStringLiteral("label"), tab->title() + QStringLiteral(" / ") + session->title()},
+                                      {QStringLiteral("context"), host + QStringLiteral(" · ") + session->workingDirectory()}});
+        }
+    }
+    return result;
+}
+
+bool TabModel::activatePaneId(const QString &id)
+{
+    const QUuid uuid(id);
+    if (uuid.isNull()) {
+        return false;
+    }
+    for (const auto &session : sessionSnapshot()) {
+        if (session && session->id() == uuid) {
+            activateSession(session);
+            return true;
+        }
+    }
+    return false;
+}
+
 QVariantList TabModel::availableContainers() const
 {
     return m_containers->menuEntries();

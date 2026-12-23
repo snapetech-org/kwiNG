@@ -85,6 +85,7 @@ public:
 private Q_SLOTS:
     void keyboardTabsAndSearch();
     void keyboardPanes();
+    void actionPicker();
     void closePaneButton_data();
     void closePaneButton();
     void detachPreservesSession();
@@ -207,6 +208,36 @@ void ApplicationTest::desktopWallpaperReuse()
 }
 
 // Keyboard shortcuts open, switch and close tabs and return focus from search to the terminal.
+void ApplicationTest::actionPicker()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    QTRY_VERIFY(sessions->currentSession()->isActive());
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QPointer<TerminalSession> first{sessions->currentSession()};
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
+    typeText(window, "new tab");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(sessions->count(), 2);
+    QTRY_VERIFY(sessions->currentSession() != first);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    typeText(window, "no such action");
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QCOMPARE(sessions->count(), 2);
+}
+
 void ApplicationTest::keyboardTabsAndSearch()
 {
     ApplicationFixture fixture;

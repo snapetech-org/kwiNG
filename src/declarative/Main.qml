@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -255,6 +255,45 @@ Kirigami.ApplicationWindow {
         } else {
             root.sessionModel.currentIndex = root.sessionModel.indexOfTab(entry.tab);
         }
+    }
+
+    function showActionPicker(): void {
+        const dialog = actionPickerLoader.load() as ActionPicker;
+        const groups = [
+            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, newTabAction, closeTabAction,
+                renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, moveTabLeftAction,
+                moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
+                autoHideTabBarAction]],
+            [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
+                paneActions.splitAutomatically, paneActions.close, paneActions.maximize, paneActions.equalize,
+                paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
+                paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
+                paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown]],
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
+                selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
+                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
+                clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
+                copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
+                monitorSilenceAction, sessionDetailsAction]],
+            [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
+            [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
+                aboutAction, reportBugAction, applicationQuitAction]]
+        ];
+        dialog.entries = groups.flatMap(group => group[1].filter(action => action.visible).map(action => ({
+            action: action,
+            label: action.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
+            description: [group[0], action.shortcut ? String(action.shortcut) : "",
+                action.checkable && action.checked ? KI18n.i18nc("@info:status", "On") : "",
+                !action.enabled ? KI18n.i18nc("@info:status", "Unavailable in this context") : ""].filter(value => value).join(" · "),
+            available: action.enabled
+        })));
+        dialog.open();
+    }
+
+    function showPanePicker(): void {
+        const dialog = panePickerLoader.load() as PanePicker;
+        dialog.entries = root.sessionModel.paneEntries();
+        dialog.open();
     }
 
     function initialWindowSize(): size {
@@ -486,6 +525,33 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled
 
         onTriggered: root.showChooser(false)
+    }
+
+    Kirigami.Action {
+        id: actionPickerAction
+        objectName: "actionPickerAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "action_picker"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.showActionPicker()
+    }
+
+    Kirigami.Action {
+        id: searchPanesAction
+        objectName: "searchPanesAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "search_panes"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.showPanePicker()
+    }
+
+    Kirigami.Action {
+        id: sessionDetailsAction
+        objectName: "sessionDetailsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "session_details"
+        enabled: root.terminalActionsEnabled && !!root.currentSession
+        onTriggered: detailsDialog.open()
     }
 
     Kirigami.Action {
@@ -1056,6 +1122,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: previousTabAction }
             Controls.MenuItem { action: lastUsedTabAction }
             Controls.MenuItem { action: searchTabsAction }
+            Controls.MenuItem { action: searchPanesAction }
             Controls.MenuSeparator {}
             Controls.MenuItem { action: moveTabLeftAction }
             Controls.MenuItem { action: moveTabRightAction }
@@ -1087,6 +1154,8 @@ Kirigami.ApplicationWindow {
         TraditionalMenu {
             title: KI18n.i18nc("@title:menu", "&Help")
 
+            Controls.MenuItem { action: actionPickerAction }
+            Controls.MenuItem { action: sessionDetailsAction }
             Controls.MenuItem { action: aboutAction }
             Controls.MenuItem { action: reportBugAction }
         }
@@ -1149,7 +1218,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenu {
                     title: KI18n.i18nc("@title:menu", "Tabs")
-                    actions: [renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, searchTabsAction, menuSeparator, moveTabLeftAction, moveTabRightAction, detachTabAction, closeTabAction]
+                    actions: [renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, searchTabsAction, searchPanesAction, menuSeparator, moveTabLeftAction, moveTabRightAction, detachTabAction, closeTabAction]
                 }
 
                 NativeMenu {
@@ -1190,6 +1259,8 @@ Kirigami.ApplicationWindow {
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Help")
 
+                NativeMenuItem { action: actionPickerAction }
+                NativeMenuItem { action: sessionDetailsAction }
                 NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
                 NativeMenuItem { action: reportBugAction }
             }
@@ -1426,6 +1497,11 @@ Kirigami.ApplicationWindow {
 
                         menuComponent: Controls.Menu {
                             objectName: "applicationMenu"
+
+                            Controls.MenuItem { action: actionPickerAction }
+                            Controls.MenuItem { action: searchPanesAction }
+                            Controls.MenuItem { action: sessionDetailsAction }
+                            Controls.MenuSeparator {}
 
                             Controls.MenuItem {
                                 text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
@@ -2283,6 +2359,148 @@ Kirigami.ApplicationWindow {
         }
 
         onClicked: root.chooseEntry(modelData)
+    }
+
+    // Build the picker from the same actions as the menus. Never dispatch a command string.
+    DialogLoader {
+        id: actionPickerLoader
+        sourceComponent: ActionPicker {}
+    }
+
+    component ActionPicker: KirigamiDialogs.SearchDialog {
+        id: picker
+        objectName: "actionPicker"
+        property var entries: []
+        property var pendingAction: null
+        parent: Controls.Overlay.overlay
+        height: Math.min(Kirigami.Units.gridUnit * 24, parent.height - topMargin - bottomMargin)
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action or shortcut…")
+        emptyText: KI18n.i18nc("@info", "No matching actions.")
+        model: entries.filter(entry => text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
+            (entry.label + " " + entry.description).toLocaleLowerCase().includes(word)))
+
+        function choose(entry): void {
+            if (entry.available) {
+                pendingAction = entry.action;
+                close();
+            }
+        }
+
+        delegate: Controls.ItemDelegate {
+            id: actionResult
+            required property var modelData
+            width: ListView.view.width
+            text: modelData.label
+            enabled: modelData.available
+            highlighted: ListView.isCurrentItem
+            Accessible.description: modelData.description
+            contentItem: KirigamiDelegates.TitleSubtitle {
+                title: actionResult.text
+                subtitle: actionResult.modelData.description
+                selected: actionResult.highlighted || actionResult.down
+                textFormat: Text.PlainText
+            }
+            onClicked: picker.choose(modelData)
+        }
+
+        onAccepted: if (currentItem) choose(currentItem.modelData)
+        onClosed: {
+            const action = pendingAction;
+            pendingAction = null;
+            entries = [];
+            root.focusTerminal();
+            // Recheck the actual action after the modal shortcut guard is released.
+            Qt.callLater(() => {
+                if (action && action.enabled && root.terminalActionsEnabled)
+                    action.trigger();
+            });
+        }
+    }
+
+    DialogLoader {
+        id: panePickerLoader
+        sourceComponent: PanePicker {}
+    }
+
+    component PanePicker: KirigamiDialogs.SearchDialog {
+        id: picker
+        objectName: "panePicker"
+        property var entries: []
+        parent: Controls.Overlay.overlay
+        height: Math.min(Kirigami.Units.gridUnit * 22, parent.height - topMargin - bottomMargin)
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find a pane by title, host or directory…")
+        emptyText: KI18n.i18nc("@info", "No matching panes.")
+        model: entries.filter(entry => text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
+            (entry.label + " " + entry.context).toLocaleLowerCase().includes(word)))
+
+        function choose(entry): void {
+            close();
+            root.sessionModel.activatePaneId(entry.id);
+        }
+
+        delegate: Controls.ItemDelegate {
+            id: paneResult
+            required property var modelData
+            width: ListView.view.width
+            text: modelData.label
+            Accessible.description: modelData.context
+            highlighted: ListView.isCurrentItem
+            contentItem: KirigamiDelegates.TitleSubtitle {
+                title: paneResult.text
+                subtitle: paneResult.modelData.context
+                selected: paneResult.highlighted || paneResult.down
+                textFormat: Text.PlainText
+            }
+            onClicked: picker.choose(modelData)
+        }
+        onAccepted: if (currentItem) choose(currentItem.modelData)
+        onClosed: {
+            entries = [];
+            root.focusTerminal();
+        }
+    }
+
+    Controls.Dialog {
+        id: detailsDialog
+        objectName: "sessionDetails"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: KI18n.i18nc("@title:window", "Session Details")
+        standardButtons: Controls.Dialog.Close
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 22)
+        onOpened: root.currentSession?.refreshProcessInfo()
+        onClosed: root.focusTerminal()
+        Controls.ScrollView {
+            anchors.fill: parent
+            Controls.TextArea {
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
+                textFormat: TextEdit.PlainText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Session details")
+                text: {
+                    const session = root.currentSession;
+                    if (!session)
+                        return KI18n.i18nc("@info", "Session closed.");
+                    return [
+                        KI18n.i18nc("@info", "Title: %1", session.title),
+                        KI18n.i18nc("@info", "Preset: %1", session.currentPresetName),
+                        KI18n.i18nc("@info", "Local account: %1", session.localUserName + "@" + session.localHostName),
+                        KI18n.i18nc("@info", "SSH process: %1", session.hasSshInfo ? session.sshUserName + "@" + session.sshHostName + ":" + session.sshPort : KI18n.i18nc("@info", "Not detected")),
+                        KI18n.i18nc("@info", "Reported directory: %1", session.workingDirectory),
+                        KI18n.i18nc("@info", "Program: %1", session.launchedProgramName),
+                        KI18n.i18nc("@info", "Foreground process: %1", session.foregroundCommandName),
+                        KI18n.i18nc("@info", "Local process ID: %1", session.processId),
+                        KI18n.i18nc("@info", "Grid: %1 × %2", session.gridSize.width, session.gridSize.height),
+                        KI18n.i18nc("@info", "Scrollback limit: %1 lines", session.scrollbackLines),
+                        KI18n.i18nc("@info", "Input: %1", session.readOnly ? KI18n.i18nc("@info", "Read-only") : KI18n.i18nc("@info", "Enabled")),
+                        KI18n.i18nc("@info", "SSH metadata describes the local client process, not verified remote identity.")
+                    ].join("\n");
+                }
+            }
+        }
     }
 
     DialogLoader {
