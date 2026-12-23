@@ -78,6 +78,8 @@ public:
     Q_INVOKABLE void movePaneToTab(Kwi::TerminalSession *session);
     Q_INVOKABLE void closePane(Kwi::TerminalSession *session);
 
+    Q_INVOKABLE bool saveLayout() const;
+    Q_INVOKABLE bool restoreLayout();
     Q_INVOKABLE void newTab();
     Q_INVOKABLE bool newTabWithPreset(const QString &name);
     Q_INVOKABLE void newWindow();

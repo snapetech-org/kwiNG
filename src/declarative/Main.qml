@@ -820,6 +820,23 @@ Kirigami.ApplicationWindow {
         separator: true
     }
 
+    function saveTerminalLayout(): void {
+        if (!root.sessionModel.saveLayout())
+            layoutError.open();
+    }
+
+    function restoreTerminalLayout(): void {
+        if (!root.sessionModel.restoreLayout())
+            layoutError.open();
+    }
+
+    Kirigami.PromptDialog {
+        id: layoutError
+        title: KI18n.i18nc("@title:window", "Terminal Layout")
+        subtitle: KI18n.i18nc("@info", "The terminal layout could not be saved or restored. Save a layout before trying to restore it.")
+        standardButtons: Controls.Dialog.Ok
+    }
+
     menuBar: Controls.MenuBar {
         objectName: "traditionalMenuBar"
         visible: root.localMenuBarVisible
@@ -832,6 +849,16 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: newWindowAction }
             Controls.MenuItem { action: newTabAction }
             NewTabPresetMenu {}
+            Controls.MenuSeparator {}
+            Controls.MenuItem {
+                text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
+                enabled: root.sessionModel.count > 0
+                onTriggered: root.saveTerminalLayout()
+            }
+            Controls.MenuItem {
+                text: KI18n.i18nc("@action:inmenu", "Restore Terminal Layout")
+                onTriggered: root.restoreTerminalLayout()
+            }
             Controls.MenuSeparator {}
             Controls.MenuItem { action: closeTabAction }
             Controls.MenuItem { action: applicationQuitAction }
@@ -1270,6 +1297,19 @@ Kirigami.ApplicationWindow {
                             id: applicationMenu
 
                             objectName: "applicationMenu"
+
+                            Controls.MenuItem {
+                                text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
+                                enabled: root.sessionModel.count > 0
+                                onTriggered: root.saveTerminalLayout()
+                            }
+
+                            Controls.MenuItem {
+                                text: KI18n.i18nc("@action:inmenu", "Restore Terminal Layout")
+                                onTriggered: root.restoreTerminalLayout()
+                            }
+
+                            Controls.MenuSeparator {}
                             y: root.appSettings.tabBarPosition === AppSettings.Bottom ? -height : menuButton.height
 
                             modal: true

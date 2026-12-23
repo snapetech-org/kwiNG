@@ -12,6 +12,13 @@
 #include "settings/TerminalSettings.h"
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QGuiApplication>
 #include <QTimer>
 #include <QUuid>
@@ -19,11 +26,93 @@
 #include <iterator>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace Kwi
 {
 namespace
 {
+constexpr qsizetype MaxLayoutBytes = 256 * 1024;
+constexpr qsizetype MaxLayoutTabs = 128;
+constexpr int MaxLayoutPanes = 256;
+constexpr int MaxLayoutDepth = 32;
+
+QString layoutPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/terminal-layout.json");
+}
+
+QJsonObject exportPane(PaneNode *node, int depth, int &panes)
+{
+    if (!node || depth > MaxLayoutDepth) {
+        return {};
+    }
+    if (auto *session = node->session()) {
+        if (++panes > MaxLayoutPanes) {
+            return {};
+        }
+        return {{QStringLiteral("directory"), session->workingDirectory()}, {QStringLiteral("preset"), session->currentPresetName()}};
+    }
+    const auto first = exportPane(node->first(), depth + 1, panes);
+    const auto second = exportPane(node->second(), depth + 1, panes);
+    if (first.isEmpty() || second.isEmpty()) {
+        return {};
+    }
+    return {{QStringLiteral("first"), first},
+            {QStringLiteral("second"), second},
+            {QStringLiteral("orientation"), node->orientation() == Qt::Horizontal ? QStringLiteral("horizontal") : QStringLiteral("vertical")},
+            {QStringLiteral("ratio"), node->ratio()}};
+}
+
+bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, int &remaining)
+{
+    if (node.isEmpty() || depth > MaxLayoutDepth) {
+        return false;
+    }
+    if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
+        if (remaining-- <= 0) {
+            return false;
+        }
+        leaves.append(node);
+        return true;
+    }
+    const auto orientation = node.value(QStringLiteral("orientation")).toString();
+    if (orientation != QLatin1String("horizontal") && orientation != QLatin1String("vertical")) {
+        return false;
+    }
+    return decodePane(node.value(QStringLiteral("first")).toObject(), leaves, depth + 1, remaining)
+        && decodePane(node.value(QStringLiteral("second")).toObject(), leaves, depth + 1, remaining);
+}
+
+int rightLeafOffset(const QJsonObject &node)
+{
+    if (node.contains(QStringLiteral("directory"))) {
+        return 1;
+    }
+    return rightLeafOffset(node.value(QStringLiteral("first")).toObject()) + rightLeafOffset(node.value(QStringLiteral("second")).toObject());
+}
+
+bool restorePane(TerminalTab &tab,
+                 const QJsonObject &node,
+                 const QList<TerminalSession *> &handles,
+                 std::vector<std::unique_ptr<TerminalSession>> &sessions,
+                 int first)
+{
+    if (node.contains(QStringLiteral("directory"))) {
+        return true;
+    }
+    const auto left = node.value(QStringLiteral("first")).toObject();
+    const auto right = node.value(QStringLiteral("second")).toObject();
+    const int second = first + rightLeafOffset(left);
+    const auto side = node.value(QStringLiteral("orientation")).toString() == QLatin1String("horizontal") ? Qt::RightEdge : Qt::BottomEdge;
+    if (!tab.splitPane(handles.at(first), handles.at(second), side)) {
+        return false;
+    }
+    sessions.at(second).release();
+    tab.paneForSession(handles.at(second))->parentNode()->setRatio(node.value(QStringLiteral("ratio")).toDouble(0.5));
+    return restorePane(tab, left, handles, sessions, first) && restorePane(tab, right, handles, sessions, second);
+}
+
 std::unique_ptr<TerminalSession>
 makeSession(TerminalSettings *settings, TerminalPresets *presets, const LaunchRequest &request, const QString &presetName, bool hold = false)
 {
@@ -179,6 +268,82 @@ void TabModel::newTab()
 bool TabModel::newTabWithPreset(const QString &name)
 {
     return launchTab({.contextDirectory = currentSession() ? currentSession()->workingDirectory() : QDir::currentPath()}, name);
+}
+
+bool TabModel::saveLayout() const
+{
+    if (m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
+        return false;
+    }
+    QJsonArray tabs;
+    int panes = 0;
+    for (const auto *tab : m_tabs) {
+        const auto tree = exportPane(tab->root(), 0, panes);
+        if (tree.isEmpty()) {
+            return false;
+        }
+        tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
+                                {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
+                                {QStringLiteral("tree"), tree}});
+    }
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                                 {QStringLiteral("active"), m_currentIndex},
+                                                 {QStringLiteral("tabs"), tabs}}).toJson(QJsonDocument::Compact);
+    const auto path = layoutPath();
+    if (bytes.size() > MaxLayoutBytes || !QDir().mkpath(QFileInfo(path).absolutePath())) {
+        return false;
+    }
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+}
+
+bool TabModel::restoreLayout()
+{
+    QFile file(layoutPath());
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxLayoutBytes) {
+        return false;
+    }
+    const auto layout = QJsonDocument::fromJson(file.read(MaxLayoutBytes + 1)).object();
+    const auto entries = layout.value(QStringLiteral("tabs")).toArray();
+    if (layout.value(QStringLiteral("version")).toInt() != 1 || entries.isEmpty() || entries.size() > MaxLayoutTabs) {
+        return false;
+    }
+    int remaining = MaxLayoutPanes;
+    std::vector<std::unique_ptr<TerminalTab>> tabs;
+    for (const auto &value : entries) {
+        const auto entry = value.toObject();
+        const auto tree = entry.value(QStringLiteral("tree")).toObject();
+        QList<QJsonObject> leaves;
+        if (!decodePane(tree, leaves, 0, remaining)) {
+            return false;
+        }
+        std::vector<std::unique_ptr<TerminalSession>> owners;
+        QList<TerminalSession *> handles;
+        for (const auto &leaf : leaves) {
+            const auto path = leaf.value(QStringLiteral("directory")).toString();
+            const auto directory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QDir::homePath();
+            const auto preset = leaf.value(QStringLiteral("preset")).toString();
+            auto session = makeSession(m_settings, m_presets, {.directory = directory}, m_presets->preset(preset) ? preset : QString{});
+            if (!session) {
+                return false;
+            }
+            handles.append(session.get());
+            owners.push_back(std::move(session));
+        }
+        auto tab = std::make_unique<TerminalTab>(owners.front().release());
+        if (!restorePane(*tab, tree, handles, owners, 0)) {
+            return false;
+        }
+        tab->setCustomTitle(entry.value(QStringLiteral("title")).toString());
+        tab->setCurrentSession(handles.value(entry.value(QStringLiteral("active")).toInt(), handles.constFirst()));
+        tabs.push_back(std::move(tab));
+    }
+    const int firstNewTab = count();
+    for (auto &tab : tabs) {
+        adoptTab(tab.release(), count());
+    }
+    setCurrentIndex(firstNewTab + qBound(0, layout.value(QStringLiteral("active")).toInt(), static_cast<int>(tabs.size()) - 1));
+    return true;
 }
 
 bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title)
