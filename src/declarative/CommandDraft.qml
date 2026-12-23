@@ -19,10 +19,40 @@ Controls.Dialog {
     property string targetLabel: ""
     property string message: ""
     property bool deleting: false
+    property bool filling: false
+    property bool literalBraces: false
+    property var parameterValues: []
+    property bool rawAccepted: false
+    property bool revealSecret: false
     readonly property bool validDraft: sessionModel.validDraft(editor.text)
-    readonly property bool unresolved: /\{\{[a-zA-Z_][a-zA-Z0-9_]*\}\}/.test(editor.text)
-    readonly property bool canPaste: validDraft && !unresolved && editor.text.length > 0
+    readonly property var templateInfo: sessionModel.templateInfo(editor.text)
+    readonly property bool unresolved: !literalBraces && (!templateInfo.valid || templateInfo.parameters.length > 0)
+    readonly property var expansion: filling ? sessionModel.expandTemplate(editor.text, parameterValues, rawAccepted) : ({valid: false, text: ""})
+    readonly property bool reviewed: filling && expansion.valid && (!templateInfo.hasSecret || revealSecret)
+    readonly property string finalText: filling ? (reviewed ? expansion.text : "") : editor.text
+    readonly property bool canPaste: validDraft && (filling ? reviewed : !unresolved) && finalText.length > 0
         && targetId.length > 0 && sessionModel.currentPaneId() === targetId
+
+    function resetParameters(): void {
+        filling = false;
+        parameterValues = [];
+        rawAccepted = false;
+        revealSecret = false;
+    }
+
+    function beginParameters(): void {
+        parameterValues = templateInfo.parameters.map(() => "");
+        rawAccepted = false;
+        revealSecret = false;
+        filling = true;
+        message = "";
+    }
+
+    function setParameter(index: int, value: string): void {
+        const next = parameterValues.slice();
+        next[index] = value;
+        parameterValues = next;
+    }
 
     objectName: "commandDraft"
     modal: true
@@ -49,6 +79,8 @@ Controls.Dialog {
         snippetName.text = "";
         message = "";
         deleting = false;
+        literalBraces = false;
+        resetParameters();
     }
     onOpened: editor.forceActiveFocus()
     onClosed: {
@@ -58,6 +90,8 @@ Controls.Dialog {
         targetLabel = "";
         records = [];
         deleting = false;
+        literalBraces = false;
+        resetParameters();
     }
 
     contentItem: ColumnLayout {
@@ -73,6 +107,7 @@ Controls.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: !dialog.filling
             Controls.ComboBox {
                 id: snippetBox
                 Layout.fillWidth: true
@@ -104,6 +139,7 @@ Controls.Dialog {
         }
 
         Controls.ScrollView {
+            visible: !dialog.filling
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
@@ -116,22 +152,123 @@ Controls.Dialog {
                 selectByMouse: true
                 font.family: "monospace"
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Command draft")
-                onTextChanged: dialog.deleting = false
+                onTextChanged: {
+                    dialog.deleting = false;
+                    dialog.resetParameters();
+                }
             }
         }
 
         Controls.Label {
+            visible: !dialog.filling
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: !dialog.validDraft
                 ? KI18n.i18nc("@info", "The draft is too long or contains hidden control characters. Remove them before copying or pasting.")
                 : dialog.unresolved
-                    ? KI18n.i18nc("@info", "Replace the {{name}} placeholders before pasting. You can save the template with placeholders.")
+                    ? (dialog.templateInfo.valid
+                        ? KI18n.i18nc("@info", "Fill parameters before pasting. Use {{name}} or {{name:arg}} for a POSIX argument, :int for digits, :secret for a masked field, :raw for literal shell text.")
+                        : KI18n.i18nc("@info", "Invalid or conflicting placeholder types, or too many parameters (maximum 16). If braces are literal, choose that option."))
                     : KI18n.i18nc("@info", "Nothing is run automatically. Pasting text with newlines may execute commands in some programs. Use Copy Only for password prompts or full-screen applications.")
             textFormat: Text.PlainText
         }
 
         RowLayout {
+            visible: !dialog.filling && (dialog.unresolved || dialog.literalBraces)
+            Layout.fillWidth: true
+            Controls.CheckBox {
+                text: KI18n.i18nc("@option:check", "Treat braces literally")
+                checked: dialog.literalBraces
+                onToggled: dialog.literalBraces = checked
+            }
+            Item { Layout.fillWidth: true }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Fill Parameters…")
+                enabled: !dialog.literalBraces && dialog.templateInfo.valid && dialog.templateInfo.parameters.length > 0
+                onClicked: dialog.beginParameters()
+            }
+        }
+
+        Controls.ScrollView {
+            visible: dialog.filling
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: parent.width
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Place quoted arguments in unquoted argument positions in POSIX shells. Quoting is not validation of the command, its options, or another shell. Values are never saved to snippets.")
+                }
+                Repeater {
+                    model: dialog.filling ? dialog.templateInfo.parameters : []
+                    delegate: ColumnLayout {
+                        id: parameter
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            text: parameter.modelData.name + " · " + parameter.modelData.type
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                        }
+                        Controls.TextField {
+                            Layout.fillWidth: true
+                            maximumLength: 4096
+                            Accessible.name: parameter.modelData.name
+                            echoMode: parameter.modelData.type === "secret" ? TextInput.Password : TextInput.Normal
+                            text: dialog.parameterValues[parameter.index] ?? ""
+                            inputMethodHints: parameter.modelData.type === "secret" ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
+                            onTextEdited: dialog.setParameter(parameter.index, text)
+                        }
+                    }
+                }
+                Controls.CheckBox {
+                    visible: dialog.templateInfo.hasRaw
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Accept raw shell syntax (not quoted)")
+                    checked: dialog.rawAccepted
+                    onToggled: dialog.rawAccepted = checked
+                }
+                Controls.CheckBox {
+                    visible: dialog.templateInfo.hasSecret
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Reveal complete draft for review")
+                    checked: dialog.revealSecret
+                    onToggled: dialog.revealSecret = checked
+                }
+                Controls.Label {
+                    visible: dialog.templateInfo.hasSecret
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "The shell may echo or save secrets in history. Use the program's password prompt instead when possible.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: dialog.reviewed ? KI18n.i18nc("@label", "Review exact text to paste (no Enter appended)")
+                        : KI18n.i18nc("@info", "Complete all fields with valid values and acknowledge any raw or secret values.")
+                }
+                Controls.TextArea {
+                    Layout.fillWidth: true
+                    visible: dialog.reviewed
+                    readOnly: true
+                    text: dialog.finalText
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    font.family: "monospace"
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Expanded command, read only")
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Back to Template")
+                    onClicked: dialog.resetParameters()
+                }
+            }
+        }
+
+        RowLayout {
+            visible: !dialog.filling
             Layout.fillWidth: true
             Controls.TextField {
                 id: snippetName
@@ -182,11 +319,11 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
         }
         Controls.Button {
-            text: KI18n.i18nc("@action:button", "Copy Only")
+            text: dialog.unresolved && !dialog.filling ? KI18n.i18nc("@action:button", "Copy Template") : KI18n.i18nc("@action:button", "Copy Only")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: dialog.validDraft && editor.text.length > 0
+            enabled: dialog.validDraft && dialog.finalText.length > 0 && (!dialog.filling || (dialog.reviewed && !dialog.templateInfo.hasSecret))
             onClicked: {
-                dialog.message = dialog.sessionModel.copyDraft(editor.text) ? KI18n.i18nc("@info", "Copied to clipboard.") : KI18n.i18nc("@info", "Clipboard unavailable.");
+                dialog.message = dialog.sessionModel.copyDraft(dialog.finalText) ? KI18n.i18nc("@info", "Copied to clipboard.") : KI18n.i18nc("@info", "Clipboard unavailable.");
             }
         }
         Controls.Button {
@@ -195,7 +332,7 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.canPaste
             onClicked: {
-                if (dialog.sessionModel.pasteDraft(dialog.targetId, editor.text)) {
+                if (dialog.sessionModel.pasteDraft(dialog.targetId, dialog.finalText)) {
                     dialog.close();
                 } else {
                     dialog.message = KI18n.i18nc("@info", "The target changed, is read-only, or is not ready for input. Nothing was pasted.");

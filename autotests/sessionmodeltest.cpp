@@ -304,6 +304,20 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.saveSnippet(QStringLiteral("Hidden"), QString(QChar(0x202e)) + draft));
     QVERIFY(!model.validDraft(QString(QChar(0x1b)) + draft));
     QVERIFY(model.validDraft(QStringLiteral("line one\nline two")));
+    const auto templ = QStringLiteral("printf '%s' {{file}} {{count:int}} {{file:arg}}");
+    const auto params = model.templateInfo(templ);
+    QVERIFY(params.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(params.value(QStringLiteral("parameters")).toList().size(), 2);
+    const auto result = model.expandTemplate(templ, {QStringLiteral("a'b;$(echo x)"), QStringLiteral("42")}, false);
+    QVERIFY(result.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(result.value(QStringLiteral("text")).toString(), QStringLiteral("printf '%s' 'a'\\''b;$(echo x)' 42 'a'\\''b;$(echo x)'"));
+    QVERIFY(!model.expandTemplate(templ, {QStringLiteral("x"), QStringLiteral("12;echo")}, false).value(QStringLiteral("valid")).toBool());
+    QVERIFY(!model.templateInfo(QStringLiteral("{{file}} {{file:int}}")).value(QStringLiteral("valid")).toBool());
+    QVERIFY(!model.expandTemplate(QStringLiteral("{{raw:raw}}"), {QStringLiteral("&& echo")}, false).value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.expandTemplate(QStringLiteral("{{raw:raw}}"), {QStringLiteral("&& echo")}, true).value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.templateInfo(QStringLiteral("{{token:secret}}")).value(QStringLiteral("hasSecret")).toBool());
+    QVERIFY(!model.expandTemplate(QStringLiteral("{{token:secret}}"), {QStringLiteral("a\nb")}, false).value(QStringLiteral("valid")).toBool());
+
     QVERIFY(model.removeSnippet(QStringLiteral("Display text")));
     QVERIFY(model.snippets().isEmpty());
     QVERIFY(model.saveSshHost(QStringLiteral("Development"), QStringLiteral("alice@dev.example.org")));

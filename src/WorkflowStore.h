@@ -19,6 +19,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool remove(Kind kind, const QString &name);
 [[nodiscard]] bool validName(const QString &name);
 [[nodiscard]] bool validText(const QString &text);
+// Inspect and expand explicit {{name[:arg|int|secret|raw]}} parameters.
+[[nodiscard]] QVariantMap templateInfo(const QString &text);
+[[nodiscard]] QVariantMap expandTemplate(const QString &text, const QStringList &values, bool rawAccepted);
 [[nodiscard]] bool validDestination(const QString &destination);
 [[nodiscard]] QStringList sshAliases();
 [[nodiscard]] QString remoteProgram(const QString &mode);

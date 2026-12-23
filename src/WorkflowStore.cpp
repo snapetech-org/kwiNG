@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -107,6 +108,112 @@ bool validName(const QString &name)
 {
     return !name.isEmpty() && name.size() <= 100 && name == name.trimmed()
         && validText(name) && !name.contains(QLatin1Char('\n')) && !name.contains(QLatin1Char('\t'));
+}
+
+namespace
+{
+const QRegularExpression &templatePattern()
+{
+    static const QRegularExpression pattern(QStringLiteral(R"(\{\{([a-zA-Z_][a-zA-Z0-9_]{0,31})(?::(arg|int|secret|raw))?\}\})"));
+    return pattern;
+}
+
+QVariantMap invalidTemplate()
+{
+    return {{QStringLiteral("valid"), false}, {QStringLiteral("parameters"), QVariantList{}},
+            {QStringLiteral("hasRaw"), false}, {QStringLiteral("hasSecret"), false}};
+}
+}
+
+QVariantMap templateInfo(const QString &text)
+{
+    if (!validText(text)) {
+        return invalidTemplate();
+    }
+    QVariantList parameters;
+    QHash<QString, QString> types;
+    bool raw = false;
+    bool secret = false;
+    qsizetype last = 0;
+    auto matches = templatePattern().globalMatch(text);
+    while (matches.hasNext()) {
+        const auto m = matches.next();
+        if (text.mid(last, m.capturedStart() - last).contains(QStringLiteral("{{"))) {
+            return invalidTemplate();
+        }
+        const auto name = m.captured(1);
+        const QString type = m.captured(2).isEmpty() ? QStringLiteral("arg") : m.captured(2);
+        if (types.contains(name)) {
+            if (types.value(name) != type) {
+                return invalidTemplate();
+            }
+        } else {
+            if (parameters.size() >= 16) {
+                return invalidTemplate();
+            }
+            types.insert(name, type);
+            parameters.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("type"), type}});
+        }
+        last = m.capturedEnd();
+        raw |= type == QLatin1String("raw");
+        secret |= type == QLatin1String("secret");
+    }
+    if (text.mid(last).contains(QStringLiteral("{{"))) {
+        return invalidTemplate();
+    }
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("parameters"), parameters},
+            {QStringLiteral("hasRaw"), raw}, {QStringLiteral("hasSecret"), secret}};
+}
+
+QVariantMap expandTemplate(const QString &text, const QStringList &values, bool rawAccepted)
+{
+    const auto invalid = QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("text"), QString{}}};
+    const auto info = templateInfo(text);
+    const auto params = info.value(QStringLiteral("parameters")).toList();
+    if (!info.value(QStringLiteral("valid")).toBool() || values.size() != params.size()
+        || (info.value(QStringLiteral("hasRaw")).toBool() && !rawAccepted)) {
+        return invalid;
+    }
+    QHash<QString, QString> replacements;
+    static const QRegularExpression integer(QStringLiteral(R"(\A-?[0-9]{1,19}\z)"));
+    for (qsizetype i = 0; i < params.size(); ++i) {
+        const auto parameter = params.at(i).toMap();
+        const auto name = parameter.value(QStringLiteral("name")).toString();
+        const auto type = parameter.value(QStringLiteral("type")).toString();
+        QString value = values.at(i);
+        if (value.isEmpty() || value.size() > 4096 || !validText(value) || value.contains(QLatin1Char('\n')) || value.contains(QLatin1Char('\t'))) {
+            return invalid;
+        }
+        if (type == QLatin1String("int")) {
+            if (!integer.match(value).hasMatch()) {
+                return invalid;
+            }
+        } else if (type != QLatin1String("raw")) {
+            // POSIX single-quoted word, intended for an unquoted argument position.
+            // This is not a shell parser or protection in another syntactic context.
+            value.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+            value.prepend(QLatin1Char('\''));
+            value.append(QLatin1Char('\''));
+        }
+        replacements.insert(name, value);
+    }
+    QString result;
+    qsizetype last = 0;
+    auto matches = templatePattern().globalMatch(text);
+    while (matches.hasNext()) {
+        const auto m = matches.next();
+        result.append(text.mid(last, m.capturedStart() - last));
+        result.append(replacements.value(m.captured(1)));
+        if (result.size() > MaxText) {
+            return invalid;
+        }
+        last = m.capturedEnd();
+    }
+    result.append(text.mid(last));
+    if (!validText(result)) {
+        return invalid;
+    }
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("text"), result}};
 }
 
 bool validDestination(const QString &destination)

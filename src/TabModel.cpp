@@ -533,6 +533,16 @@ bool TabModel::validDraft(const QString &text) const
     return WorkflowStore::validText(text);
 }
 
+QVariantMap TabModel::templateInfo(const QString &text) const
+{
+    return WorkflowStore::templateInfo(text);
+}
+
+QVariantMap TabModel::expandTemplate(const QString &text, const QStringList &values, bool rawAccepted) const
+{
+    return WorkflowStore::expandTemplate(text, values, rawAccepted);
+}
+
 bool TabModel::copyDraft(const QString &text) const
 {
     if (validDraft(text) && QGuiApplication::clipboard()) {
