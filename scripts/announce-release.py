@@ -14,6 +14,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
+USER_AGENT = "DiscordBot (https://github.com/snapetech-org/kwiNG, 1.0)"
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -33,7 +36,7 @@ def post(webhook, payload):
     request = Request(
         webhook + "?wait=true",
         data=json.dumps(payload, ensure_ascii=False).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "kwiNG release workflow"},
+        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
         method="POST",
     )
     try:
@@ -94,8 +97,11 @@ def main():
             webhook = os.environ.get(secret, "")
             validate_webhook(webhook)
             try:
-                with build_opener(NoRedirect).open(webhook, timeout=15) as response:
+                request = Request(webhook, headers={"User-Agent": USER_AGENT})
+                with build_opener(NoRedirect).open(request, timeout=15) as response:
                     destination = json.load(response)
+            except HTTPError as exc:
+                raise RuntimeError(f"{route}: Discord verification returned HTTP {exc.code}") from None
             except (URLError, TimeoutError, ValueError):
                 raise RuntimeError(f"{route}: could not verify the Discord webhook") from None
             channel = destination.get("channel_id")
@@ -104,7 +110,7 @@ def main():
             channels.add(channel)
             print(f"{route}: verified")
         return 0
-    if release["draft"] or release["prerelease"] or not release["body"].strip():
+    if release["draft"] or release["prerelease"] or not (release.get("body") or "").strip():
         raise ValueError("Expected a published stable release with notes")
     scratch = Path(os.environ["RUNNER_TEMP"])
     failed = False
