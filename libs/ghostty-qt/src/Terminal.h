@@ -19,6 +19,7 @@
 #include <QVector>
 #include <Qt>
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -200,6 +201,7 @@ public:
     bool selectAll();
     [[nodiscard]] std::unique_ptr<Search> createSearch();
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();
+    [[nodiscard]] std::unique_ptr<HistoryReader> createRecentHistoryReader(uint32_t maxRows);
 
     [[nodiscard]] QString selectionText() const;
     [[nodiscard]] QString historyText() const;

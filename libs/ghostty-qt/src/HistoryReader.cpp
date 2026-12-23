@@ -49,7 +49,7 @@ HistoryReader::~HistoryReader()
     ghostty_tracked_grid_ref_free(d->end);
 }
 
-bool HistoryReader::Private::initialize()
+bool HistoryReader::Private::initialize(uint32_t maxRows)
 {
     GhosttyTerminalScrollbar scrollbar{};
     const GhosttyTerminalData keys[] = {GHOSTTY_TERMINAL_DATA_COLS, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, GHOSTTY_TERMINAL_DATA_SCROLLBAR};
@@ -58,9 +58,14 @@ bool HistoryReader::Private::initialize()
         resized = true;
     });
 
-    return ghostty_terminal_get_multi(terminal, std::size(keys), keys, values, nullptr) == GHOSTTY_SUCCESS && columns > 0 && scrollbar.total > 0
-        && scrollbar.total <= std::numeric_limits<uint32_t>::max() && ghostty_terminal_grid_ref_track(terminal, point(0, 0), &next) == GHOSTTY_SUCCESS
-        && ghostty_terminal_grid_ref_track(terminal, point(columns - 1, uint32_t(scrollbar.total - 1)), &end) == GHOSTTY_SUCCESS;
+    if (ghostty_terminal_get_multi(terminal, std::size(keys), keys, values, nullptr) != GHOSTTY_SUCCESS || columns == 0
+        || scrollbar.total == 0 || scrollbar.total > std::numeric_limits<uint32_t>::max()) {
+        return false;
+    }
+    const auto total = uint32_t(scrollbar.total);
+    const auto start = maxRows && total > maxRows ? total - maxRows : 0u;
+    return ghostty_terminal_grid_ref_track(terminal, point(0, start), &next) == GHOSTTY_SUCCESS
+        && ghostty_terminal_grid_ref_track(terminal, point(columns - 1, total - 1), &end) == GHOSTTY_SUCCESS;
 }
 
 void HistoryReader::Private::drain(QByteArray &output)

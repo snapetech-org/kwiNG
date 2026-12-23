@@ -64,6 +64,7 @@ if(BUILD_APP)
         declarative/CommandDraft.qml
         declarative/SshConnections.qml
         declarative/WorkspacesDialog.qml
+        declarative/PaneHistorySearch.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml

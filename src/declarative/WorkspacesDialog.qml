@@ -87,6 +87,10 @@ Controls.Dialog {
                 enabled: saveName.text.trim().length > 0 && dialog.sessionModel.count > 0
                 onClicked: {
                     const name = saveName.text.trim();
+                    if (dialog.sessionModel.hasPrivatePanes()) {
+                        dialog.message = KI18n.i18nc("@info", "Private panes are not saved in workspaces. Close or unmark them first.");
+                        return;
+                    }
                     const ok = dialog.sessionModel.saveWorkspace(name);
                     dialog.message = ok ? KI18n.i18nc("@info", "Workspace saved.") : KI18n.i18nc("@info", "Could not save the workspace.");
                     if (ok)

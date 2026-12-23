@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -274,7 +274,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 aboutAction, reportBugAction, applicationQuitAction]]
@@ -543,6 +543,71 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "search_panes"
         enabled: root.terminalActionsEnabled
         onTriggered: root.showPanePicker()
+    }
+
+    Kirigami.Action {
+        id: paneHistoryAction
+        objectName: "paneHistoryAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "pane_history_search"
+        enabled: root.terminalActionsEnabled
+        onTriggered: {
+            paneHistoryDialog.initialQuery = "";
+            paneHistoryDialog.open();
+        }
+    }
+
+    Kirigami.Action {
+        id: privatePaneAction
+        objectName: "privatePaneAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "private_pane"
+        enabled: root.terminalActionsEnabled && !!root.currentSession
+        checkable: true
+        checked: root.currentSession?.privatePane ?? false
+        onTriggered: {
+            root.currentSession.privatePane = !root.currentSession.privatePane;
+            if (root.currentSession.privatePane)
+                root.showPassiveNotification(KI18n.i18nc("@info", "This pane is excluded from workspace output search and layout saves."));
+        }
+    }
+
+    Kirigami.Action {
+        id: activityOnceAction
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "activity_once"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && root.currentSession.active && !root.currentSession.finished
+        checkable: true
+        checked: root.currentSession?.activityOnce ?? false
+        onTriggered: root.currentSession.activityOnce = !root.currentSession.activityOnce
+    }
+
+    Kirigami.Action {
+        id: silenceOnceAction
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "silence_once"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && root.currentSession.active && !root.currentSession.finished
+        checkable: true
+        checked: root.currentSession?.silenceOnce ?? false
+        onTriggered: root.currentSession.silenceOnce = !root.currentSession.silenceOnce
+    }
+
+    PaneHistorySearch {
+        id: paneHistoryDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
+        onPaneChosen: (paneId, query) => {
+            if (root.sessionModel.activatePaneId(paneId)) {
+                Qt.callLater(() => {
+                    if (workspace.activeContent && root.sessionModel.currentPaneId() === paneId) {
+                        workspace.activeContent.searchText = query;
+                        root.showFind();
+                        root.search(true);
+                    }
+                });
+            }
+        }
     }
 
     Kirigami.Action {
@@ -1140,12 +1205,14 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: copyAction }
             Controls.MenuItem { action: pasteAction }
             Controls.MenuItem { action: draftAction }
+            Controls.MenuItem { action: privatePaneAction }
             Controls.MenuItem { action: pasteSelectionAction }
             Controls.MenuItem { action: selectAllAction }
             Controls.MenuItem { action: selectionModeAction }
             Controls.MenuItem { action: readOnlyAction }
             Controls.MenuSeparator {}
             Controls.MenuItem { action: findAction }
+            Controls.MenuItem { action: paneHistoryAction }
             Controls.MenuItem { action: findNextAction }
             Controls.MenuItem { action: findPreviousAction }
         }
@@ -1262,7 +1329,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, draftAction, pasteSelectionAction, selectAllAction, selectionModeAction, readOnlyAction, menuSeparator, findAction, findNextAction, findPreviousAction]
+                actions: [copyAction, pasteAction, draftAction, privatePaneAction, pasteSelectionAction, selectAllAction, selectionModeAction, readOnlyAction, menuSeparator, findAction, paneHistoryAction, findNextAction, findPreviousAction]
             }
 
             Platform.Menu {
@@ -1275,7 +1342,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenu {
                     title: KI18n.i18nc("@title:menu", "Output")
-                    actions: [saveOutputAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction]
+                    actions: [saveOutputAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction]
                 }
 
                 Platform.MenuSeparator {}
@@ -1556,6 +1623,8 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: draftAction }
                             Controls.MenuItem { action: sshAction }
                             Controls.MenuItem { action: workspacesAction }
+                            Controls.MenuItem { action: privatePaneAction }
+                            Controls.MenuItem { action: paneHistoryAction }
                             Controls.MenuSeparator {}
 
                             Controls.MenuItem {
@@ -1732,6 +1801,8 @@ Kirigami.ApplicationWindow {
                                 Controls.MenuItem {
                                     action: monitorSilenceAction
                                 }
+                                Controls.MenuItem { action: activityOnceAction }
+                                Controls.MenuItem { action: silenceOnceAction }
                             }
 
                             Controls.Menu {
@@ -1863,6 +1934,11 @@ Kirigami.ApplicationWindow {
                     onQueryEdited: query => {
                         if (workspace.activeContent)
                             workspace.activeContent.searchText = query;
+                    }
+                    allowWorkspaceSearch: true
+                    onWorkspaceSearchRequested: {
+                        paneHistoryDialog.initialQuery = text;
+                        paneHistoryDialog.open();
                     }
                     onCloseRequested: root.hideFind()
                 }

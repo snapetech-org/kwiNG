@@ -31,6 +31,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
+    Q_PROPERTY(bool privatePane READ privatePane WRITE setPrivatePane NOTIFY privatePaneChanged)
+    Q_PROPERTY(bool activityOnce READ activityOnce WRITE setActivityOnce NOTIFY onceChanged)
+    Q_PROPERTY(bool silenceOnce READ silenceOnce WRITE setSilenceOnce NOTIFY onceChanged)
 
 public:
     explicit TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent = nullptr);
@@ -54,6 +57,12 @@ public:
     void setUnreadOutput(bool unread);
     [[nodiscard]] bool holdOpen() const;
     void setHoldOpen(bool hold);
+    [[nodiscard]] bool privatePane() const;
+    void setPrivatePane(bool enabled);
+    [[nodiscard]] bool activityOnce() const;
+    void setActivityOnce(bool enabled);
+    [[nodiscard]] bool silenceOnce() const;
+    void setSilenceOnce(bool enabled);
 
 Q_SIGNALS:
     void titleChanged();
@@ -61,6 +70,8 @@ Q_SIGNALS:
     void attentionChanged();
     void unreadOutputChanged();
     void currentPresetChanged();
+    void privatePaneChanged();
+    void onceChanged();
 
 private:
     void refreshPreset();
@@ -79,5 +90,8 @@ private:
     bool m_attention{false};
     bool m_unreadOutput{false};
     bool m_holdOpen{false};
+    bool m_privatePane{false};
+    bool m_activityOnce{false};
+    bool m_silenceOnce{false};
 };
 }

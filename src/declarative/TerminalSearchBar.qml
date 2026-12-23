@@ -15,6 +15,8 @@ Controls.ToolBar {
 
     required property TerminalView terminal
     property bool tabBarAtTop: false
+    property bool allowWorkspaceSearch: false
+    signal workspaceSearchRequested()
     property alias text: findField.text
 
     signal closeRequested()
@@ -176,6 +178,18 @@ Controls.ToolBar {
 
             onClicked: root.search(false)
 
+            Controls.ToolTip.text: text
+            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        Controls.ToolButton {
+            visible: root.allowWorkspaceSearch
+            icon.name: "view-grid"
+            Kirigami.MnemonicData.enabled: false
+            text: KI18n.i18nc("@action:button", "Find Across Panes")
+            display: Controls.AbstractButton.IconOnly
+            onClicked: root.workspaceSearchRequested()
             Controls.ToolTip.text: text
             Controls.ToolTip.visible: hovered
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay

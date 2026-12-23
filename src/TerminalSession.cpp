@@ -48,6 +48,25 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     connect(this, &Session::progressChanged, this, &TerminalSession::iconNameChanged);
     connect(this, &Session::readOnlyChanged, this, &TerminalSession::iconNameChanged);
     connect(this, &Session::monitoringChanged, this, &TerminalSession::iconNameChanged);
+    connect(this, &Session::monitoringChanged, this, [this] {
+        if ((m_activityOnce && !monitorActivity()) || (m_silenceOnce && !monitorSilence())) {
+            m_activityOnce &= monitorActivity();
+            m_silenceOnce &= monitorSilence();
+            Q_EMIT onceChanged();
+        }
+    });
+    connect(this, &Session::activityDetected, this, [this] {
+        if (m_activityOnce) {
+            setActivityOnce(false);
+            setAttention(true);
+        }
+    });
+    connect(this, &Session::silenceDetected, this, [this] {
+        if (m_silenceOnce) {
+            setSilenceOnce(false);
+            setAttention(true);
+        }
+    });
     connect(this, &TerminalSession::attentionChanged, this, &TerminalSession::iconNameChanged);
     connect(&m_titleFormatter, &SessionTitleFormatter::textChanged, this, [this] {
         if (m_customTitle.isEmpty() && (!m_pendingTitle || hasApplicationTitle())) {
@@ -165,6 +184,10 @@ QString TerminalSession::iconName() const
         return QStringLiteral("media-playback-pause");
     }
 
+    if (m_privatePane) {
+        return QStringLiteral("security-high");
+    }
+
     if (isReadOnly()) {
         return QStringLiteral("object-locked");
     }
@@ -246,6 +269,50 @@ void TerminalSession::setUnreadOutput(bool unread)
     m_unreadOutput = unread;
 
     Q_EMIT unreadOutputChanged();
+}
+
+bool TerminalSession::privatePane() const
+{
+    return m_privatePane;
+}
+
+void TerminalSession::setPrivatePane(bool enabled)
+{
+    if (m_privatePane != enabled) {
+        m_privatePane = enabled;
+        Q_EMIT privatePaneChanged();
+        Q_EMIT iconNameChanged();
+    }
+}
+
+bool TerminalSession::activityOnce() const
+{
+    return m_activityOnce;
+}
+
+void TerminalSession::setActivityOnce(bool enabled)
+{
+    enabled &= state() == State::Running;
+    if (m_activityOnce != enabled) {
+        m_activityOnce = enabled;
+        setMonitorActivity(enabled);
+        Q_EMIT onceChanged();
+    }
+}
+
+bool TerminalSession::silenceOnce() const
+{
+    return m_silenceOnce;
+}
+
+void TerminalSession::setSilenceOnce(bool enabled)
+{
+    enabled &= state() == State::Running;
+    if (m_silenceOnce != enabled) {
+        m_silenceOnce = enabled;
+        setMonitorSilence(enabled);
+        Q_EMIT onceChanged();
+    }
 }
 
 bool TerminalSession::holdOpen() const

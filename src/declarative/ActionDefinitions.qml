@@ -110,6 +110,10 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "copy_command_output"; text: KI18n.i18nc("@action", "Copy Last Command Output"); icon.name: "edit-copy" }
         AC.ActionData { name: "open_directory"; text: KI18n.i18nc("@action", "Open Current Directory"); icon.name: "folder-open" }
         AC.ActionData { name: "open_link_chooser"; text: KI18n.i18nc("@action", "Open Link…"); icon.name: "insert-link" }
+        AC.ActionData { name: "pane_history_search"; text: KI18n.i18nc("@action", "Find Across Panes…"); icon.name: "edit-find" }
+        AC.ActionData { name: "private_pane"; text: KI18n.i18nc("@action", "Private Workspace Pane"); icon.name: "security-high" }
+        AC.ActionData { name: "activity_once"; text: KI18n.i18nc("@action", "Monitor Next Activity"); icon.name: "notifications" }
+        AC.ActionData { name: "silence_once"; text: KI18n.i18nc("@action", "Monitor Next Period of Silence"); icon.name: "notifications" }
         AC.ActionData { name: "command_draft"; text: KI18n.i18nc("@action", "Draft Command…"); icon.name: "document-edit" }
         AC.ActionData { name: "session_details"; text: KI18n.i18nc("@action", "Session Details…"); icon.name: "document-properties" }
         AC.ActionData { name: "read_only"; text: KI18n.i18nc("@action", "Read-Only Terminal"); icon.name: "object-locked" }

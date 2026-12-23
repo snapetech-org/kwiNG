@@ -480,6 +480,7 @@ public:
      * large histories.
      */
     [[nodiscard]] Q_INVOKABLE QString historyText() const;
+    [[nodiscard]] QString recentHistorySample(bool &complete);
     /*!
      * \qmlmethod void Session::scrollPrompt(int delta)
      * Scrolls by \a delta shell prompts. Negative values move to earlier prompts,

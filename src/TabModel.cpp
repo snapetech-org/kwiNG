@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QClipboard>
 #include <QFile>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -493,6 +494,71 @@ bool TabModel::pasteDraft(const QString &paneId, const QString &text)
     return session->pasteApprovedText(text);
 }
 
+bool TabModel::hasPrivatePanes() const
+{
+    const auto sessions = sessionSnapshot();
+    return std::ranges::any_of(sessions, [](const auto &entry) { return entry && entry->privatePane(); });
+}
+
+QVariantMap TabModel::searchPaneHistory(const QString &query, bool matchCase, bool wholeWord)
+{
+    if (query.isEmpty() || query.size() > 256 || query.contains(QLatin1Char('\n')) || !WorkflowStore::validText(query)) {
+        return {{QStringLiteral("valid"), false}};
+    }
+    const auto sessions = sessionSnapshot();
+    const auto sensitivity = matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    const auto word = [](QChar ch) { return ch.isLetterOrNumber() || ch == QLatin1Char('_'); };
+    QVariantList hits;
+    int searched = 0;
+    int excluded = 0;
+    bool limited = false;
+    QElapsedTimer timer;
+    timer.start();
+    for (const auto &session : sessions) {
+        if (!session || session->privatePane() || session->alternateScreen()) {
+            ++excluded;
+            continue;
+        }
+        if (searched >= 16 || timer.elapsed() > 200) {
+            limited = true;
+            break;
+        }
+        ++searched;
+        bool complete = false;
+        const auto sample = session->recentHistorySample(complete);
+        limited |= !complete;
+        qsizetype cursor = 0;
+        qsizetype first = -1;
+        int count = 0;
+        int checks = 0;
+        while (count < 500 && checks++ < 131072) {
+            const auto match = sample.indexOf(query, cursor, sensitivity);
+            if (match < 0) {
+                break;
+            }
+            const auto end = match + query.size();
+            cursor = end;
+            if (wholeWord && ((match > 0 && word(sample.at(match - 1))) || (end < sample.size() && word(sample.at(end))))) {
+                continue;
+            }
+            if (first < 0) {
+                first = match;
+            }
+            ++count;
+        }
+        if (count) {
+            const auto begin = qMax(qsizetype(0), first - 60);
+            const auto preview = sample.mid(begin, qMin(qsizetype(240), sample.size() - begin)).simplified();
+            hits.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
+                                    {QStringLiteral("label"), session->title()},
+                                    {QStringLiteral("preview"), preview},
+                                    {QStringLiteral("count"), count}});
+        }
+    }
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("hits"), hits}, {QStringLiteral("searched"), searched},
+            {QStringLiteral("excluded"), excluded}, {QStringLiteral("limited"), limited}};
+}
+
 QVariantList TabModel::availableContainers() const
 {
     return m_containers->menuEntries();
@@ -577,7 +643,7 @@ bool TabModel::removeWorkspace(const QString &name, const QString &revision) con
 
 bool TabModel::saveWorkspace(const QString &name) const
 {
-    if (m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
+    if (hasPrivatePanes() || m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
         return false;
     }
     QJsonArray tabs;

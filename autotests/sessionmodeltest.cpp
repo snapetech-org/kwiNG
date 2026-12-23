@@ -43,6 +43,7 @@ private Q_SLOTS:
     void paneLookupUsesStableIdentity();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
+    void crossPaneSearchAndOneShotWatch();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -111,6 +112,39 @@ void TabModelTest::closesAsynchronously()
 }
 
 // A held tab retains its child's exit status and output until the user closes it.
+void TabModelTest::crossPaneSearchAndOneShotWatch()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    session->setActivityOnce(true);
+    QVERIFY(session->activityOnce());
+    QVERIFY(session->sendInput(QStringLiteral("printf '%s%s\\n' 'WORKFLOW_' 'MATCH'\n")));
+    QTRY_VERIFY(session->historyText().contains(QStringLiteral("WORKFLOW_MATCH")));
+    QTRY_VERIFY(!session->activityOnce());
+    QVERIFY(!session->monitorActivity());
+
+    const auto review = model.searchPaneHistory(QStringLiteral("WORKFLOW_MATCH"), true, true);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("hits")).toList().size(), 1);
+    const auto match = review.value(QStringLiteral("hits")).toList().first().toMap();
+    QCOMPARE(match.value(QStringLiteral("id")).toString(), model.currentPaneId());
+    QVERIFY(match.value(QStringLiteral("count")).toInt() >= 1);
+
+    session->setPrivatePane(true);
+    QVERIFY(model.hasPrivatePanes());
+    const auto privateReview = model.searchPaneHistory(QStringLiteral("WORKFLOW_MATCH"), true, false);
+    QCOMPARE(privateReview.value(QStringLiteral("excluded")).toInt(), 1);
+    QVERIFY(privateReview.value(QStringLiteral("hits")).toList().isEmpty());
+    QVERIFY(!model.saveWorkspace(QStringLiteral("Must not save")));
+    session->setPrivatePane(false);
+    QVERIFY(!model.hasPrivatePanes());
+}
+
 void TabModelTest::workspaceReviewAndRestore()
 {
     TerminalSettings settings;

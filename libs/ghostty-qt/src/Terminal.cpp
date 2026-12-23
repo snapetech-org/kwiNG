@@ -1924,12 +1924,17 @@ QString Terminal::historyText() const
 
 std::unique_ptr<HistoryReader> Terminal::createHistoryReader()
 {
+    return createRecentHistoryReader(0);
+}
+
+std::unique_ptr<HistoryReader> Terminal::createRecentHistoryReader(uint32_t maxRows)
+{
     d->assertThread();
     auto reader = std::unique_ptr<HistoryReader>{new HistoryReader};
     reader->d->owner = this;
     reader->d->terminal = d->terminal;
 
-    if (!reader->d->initialize()) {
+    if (!reader->d->initialize(maxRows)) {
         return {};
     }
 

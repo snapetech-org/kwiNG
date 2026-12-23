@@ -30,7 +30,7 @@ public:
     qsizetype outputOffset{0};
     bool finished{false};
 
-    bool initialize();
+    bool initialize(uint32_t maxRows);
     void drain(QByteArray &output);
     [[nodiscard]] bool formatRow(GhosttyFormatter formatter, GhosttyGridRef reference);
     [[nodiscard]] bool drained() const;

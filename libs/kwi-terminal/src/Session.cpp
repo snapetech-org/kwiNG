@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
 
 #include "Session.h"
+#include <HistoryReader.h>
 #include "ProcessLaunch.h"
 #include "process/SshMetadataResolver_p.h"
 #include <KLocalizedString>
@@ -1002,6 +1003,35 @@ QString Session::historyText() const
     }
 
     return m_terminal->historyText();
+}
+
+QString Session::recentHistorySample(bool &complete)
+{
+    complete = false;
+    if (!m_terminal || alternateScreen()) {
+        return {};
+    }
+    auto reader = m_terminal->createRecentHistoryReader(256);
+    if (!reader) {
+        return {};
+    }
+    QByteArray bytes;
+    constexpr qsizetype maxBytes = 128 * 1024;
+    // The reader chunks by row and byte limits. Cap calls as well for
+    // adversarial scrollback containing extremely wide rows.
+    for (int i = 0; i < 32 && bytes.size() < maxBytes; ++i) {
+        const auto chunk = reader->read();
+        if (!chunk) {
+            return {};
+        }
+        const auto remaining = maxBytes - bytes.size();
+        bytes.append(chunk->bytes.first(qMin(remaining, chunk->bytes.size())));
+        if (chunk->finished) {
+            complete = chunk->bytes.size() <= remaining;
+            break;
+        }
+    }
+    return QString::fromUtf8(bytes);
 }
 
 void Session::setColors(QColor foreground, QColor background, const QVector<QRgb> &palette, QColor boldForeground)
