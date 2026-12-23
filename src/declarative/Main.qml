@@ -64,7 +64,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !saveDialog.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -793,10 +793,12 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled
 
         onTriggered: {
-            if (root.localMenuBarVisible)
-                traditionalFileMenu.open();
-            else
+            if (root.localMenuBarVisible) {
+                const menuBar = traditionalMenuLoader.item as TraditionalMenuBar;
+                menuBar?.fileMenu.open();
+            } else {
                 menuButton.openMenu();
+            }
         }
     }
 
@@ -878,9 +880,16 @@ Kirigami.ApplicationWindow {
         standardButtons: Controls.Dialog.Ok
     }
 
-    menuBar: Controls.MenuBar {
+    menuBar: Loader {
+        id: traditionalMenuLoader
+        active: root.localMenuBarVisible
+        visible: active
+        sourceComponent: TraditionalMenuBar {}
+    }
+
+    component TraditionalMenuBar: Controls.MenuBar {
         objectName: "traditionalMenuBar"
-        visible: root.localMenuBarVisible
+        readonly property alias fileMenu: traditionalFileMenu
 
         Controls.Menu {
             id: traditionalFileMenu

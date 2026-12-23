@@ -86,7 +86,7 @@ bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, 
 
 int rightLeafOffset(const QJsonObject &node)
 {
-    if (node.contains(QStringLiteral("directory"))) {
+    if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
         return 1;
     }
     return rightLeafOffset(node.value(QStringLiteral("first")).toObject()) + rightLeafOffset(node.value(QStringLiteral("second")).toObject());
@@ -98,7 +98,7 @@ bool restorePane(TerminalTab &tab,
                  std::vector<std::unique_ptr<TerminalSession>> &sessions,
                  int first)
 {
-    if (node.contains(QStringLiteral("directory"))) {
+    if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
         return true;
     }
     const auto left = node.value(QStringLiteral("first")).toObject();
