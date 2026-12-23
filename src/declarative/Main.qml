@@ -1641,6 +1641,16 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    footer: TerminalKeyToolBar {
+        id: terminalKeyToolBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        y: -1
+        visible: Kirigami.Settings.isMobile || Kirigami.Settings.tabletMode || root.appSettings.showKeyToolBar
+        terminal: root.terminal.activeFocus
+    }
+
+
     Kirigami.PromptDialog {
         id: closeDialog
 

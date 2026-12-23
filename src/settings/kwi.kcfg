@@ -52,6 +52,9 @@
         <entry name="showPaneHeaders" key="ShowPaneHeaders" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="showKeyToolBar" key="ShowKeyToolBar" type="Bool">
+            <default>false</default>
+        </entry>
         <entry name="showScrollBar" key="ShowScrollBar" type="Bool">
             <default>true</default>
         </entry>

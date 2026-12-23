@@ -421,6 +421,26 @@ SettingsPage {
                 }
             }
         }
+
+        Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "KeyToolBar")
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "showKeyToolBarSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Always show KeyToolBar")
+                    enabled: !root.appSettings.isShowKeyToolBarSettingImmutable
+                    checked: root.appSettings.showKeyToolBar
+
+                    onToggled: {
+                        root.appSettings.showKeyToolBar = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+        }
+
     }
 
     Kirigami.PromptDialog {
