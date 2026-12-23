@@ -6,166 +6,66 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as Controls
-
-import org.kde.kwi
+import org.kde.ki18n
 import org.kde.kirigami as Kirigami
+import org.kde.kwi.terminal as TerminalComponents
 
 Controls.ToolBar {
     id: root
-    
-    property var terminal
-    
-    height: visible ? implicitHeight : 0
-    
-    function pressKeyWithModifier(key, modifier) {
-        terminal.pressKey(key, modifier, true);
-        modifierHolder.forceActiveFocus();
-    }
-    
-    function pressModifierButton(modifier) {
-        modifierHolder.text = "";
-        modifierHolder.forceActiveFocus();
-    }
-    
-    function pressKey(key, keyString) {
-        if (ctrlButton.checked) {
-            pressKeyWithModifier(key, Qt.ControlModifier);
-        } else if (altButton.checked) {
-            pressKeyWithModifier(key, Qt.AltModifier);
-        } else {
-            terminal.pressKey(key, 0, true, 0, keyString);
-        }
-    }
-    
+
+    property TerminalComponents.TerminalView terminal
+
     contentItem: RowLayout {
-        spacing: Kirigami.Units.smallSpacing
-        
-        // HACK: in order to add ctrl and alt button functionality, we have the keyboard enter the character into this invisible
-        //       textfield, and then once a character is entered, send it to the terminal as a keypress.
-        TextField {
-            id: modifierHolder
-            visible: false
-            inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-            
-            onTextChanged: {
-                if (text.length == 1) {
-                    root.pressKey(Util.getKeyFromString(text), text);
-                }
-                text = "";
-            }
-        }
-        
-        // modifier buttons row
-        ScrollView {
+        Controls.ScrollView {
             Layout.fillWidth: true
+            Layout.preferredHeight: keys.implicitHeight
+            contentHeight: availableHeight
             clip: true
-            
-            RowLayout {
-                property real delegateWidth: root.width 
-                
-                TerminalKeyButton {
-                    id: ctrlButton
-                    Layout.preferredWidth: Math.max(implicitWidth + Kirigami.Units.smallSpacing * 2, Math.round(Kirigami.Units.gridUnit * 2))
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2
-                    text: i18nc("Control Key (should match the key on the keyboard of the locale)", "Ctrl")
-                    checkable: true
-                    
-                    onClicked: {
-                        if (checked) {
-                            altButton.checked = false;
-                            root.pressModifierButton(Qt.ControlModifier);
-                        } else {
-                            terminal.forceActiveFocus();
-                        }
-                        Qt.inputMethod.show();
-                    }
-                }
-                
-                TerminalKeyButton {
-                    id: altButton
-                    Layout.preferredWidth: Math.max(implicitWidth + Kirigami.Units.smallSpacing * 2, Math.round(Kirigami.Units.gridUnit * 1.75))
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2
-                    text: i18nc("Alt Key (should match the key on the keyboard of the locale)", "Alt")
-                    checkable: true
-                    
-                    onClicked: {
-                        if (checked) {
-                            ctrlButton.checked = false;
-                            root.pressModifierButton(Qt.AltModifier);
-                        } else {
-                            terminal.forceActiveFocus();
-                        }
-                        Qt.inputMethod.show();
-                    }
-                }
+            Controls.ScrollBar.vertical.policy: Controls.ScrollBar.AlwaysOff
 
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: i18nc("Escape key (should match the key on the keyboard of the locale)", "Esc")
-                    onClicked: {
-                        terminal.pressKey(Qt.Key_Escape, 0, true)
-                    }
-                }
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: i18nc("Tab character key (should match the key on the keyboard of the locale)", "Tab")
-                    onClicked: terminal.pressKey(Qt.Key_Tab, 0, true, 0, "")
-                }
+            Row {
+                id: keys
 
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: "↑"
-                    onClicked: root.pressKey(Qt.Key_Up, "")
-                    autoRepeat: true
-                }
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: "↓"
-                    onClicked: root.pressKey(Qt.Key_Down, "")
-                    autoRepeat: true
-                }
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: "←"
-                    onClicked: root.pressKey(Qt.Key_Left, "")
-                    autoRepeat: true
-                }
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: "→"
-                    onClicked: root.pressKey(Qt.Key_Right, "")
-                    autoRepeat: true
-                }
-                
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: "|"
-                    onClicked: root.pressKey(Qt.Key_Bar, "|")
-                }
-                TerminalKeyButton {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    text: "~"
-                    onClicked: root.pressKey(Qt.Key_AsciiTilde, "~")
+                Repeater {
+                    model: [
+                        {label: i18nc("Escape key", "Esc"), key: Qt.Key_Escape},
+                        {label: i18nc("Tab key", "Tab"), key: Qt.Key_Tab},
+                        {label: "←", key: Qt.Key_Left, repeat: true},
+                        {label: "↑", key: Qt.Key_Up, repeat: true},
+                        {label: "↓", key: Qt.Key_Down, repeat: true},
+                        {label: "→", key: Qt.Key_Right, repeat: true},
+                        {label: "|", key: Qt.Key_Bar, text: "|"},
+                        {label: "~", key: Qt.Key_AsciiTilde, text: "~"},
+                        {label: i18nc("Keyboard shortcut", "Ctrl+C"), key: Qt.Key_C, modifiers: Qt.ControlModifier},
+                        {label: i18nc("Keyboard shortcut", "Ctrl+D"), key: Qt.Key_D, modifiers: Qt.ControlModifier},
+                    ]
+                    delegate: Controls.ToolButton {
+                        required property var modelData
+
+                        enabled: root.terminal !== null
+                        text: modelData.label
+                        autoRepeat: modelData.repeat ?? false
+                        focusPolicy: Qt.TabFocus
+                        implicitWidth: Math.max(implicitContentWidth + leftPadding + rightPadding, 2 * Kirigami.Units.gridUnit)
+                        implicitHeight: 2 * Kirigami.Units.gridUnit
+                        onClicked: root.terminal?.sendKey(modelData.key, modelData.modifiers ?? Qt.NoModifier, modelData.text ?? "")
+                    }
                 }
             }
         }
-        
-        Kirigami.Separator { Layout.fillHeight: true }
-        
-        // control vkbd visibility
-        ToolButton {
-            focusPolicy: Qt.NoFocus // ensure it doesn't trigger keyboard hide
-            Layout.preferredWidth: height
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 2
+
+        Controls.ToolButton {
+            enabled: root.terminal !== null
+            focusPolicy: Qt.TabFocus
             icon.name: "input-keyboard-virtual"
             text: i18n("Toggle Virtual Keyboard")
-            display: AbstractButton.IconOnly
+            display: Controls.AbstractButton.IconOnly
 
             onClicked: {
                 if (Qt.inputMethod.visible) {
                     Qt.inputMethod.hide();
                 } else {
-                    terminal.forceActiveFocus();
+                    root.terminal.forceActiveFocus();
                     Qt.inputMethod.show();
                 }
             }

@@ -30,7 +30,6 @@ set(kwi_qml_files
     declarative/TerminalPane.qml
     declarative/TerminalSearchBar.qml
     declarative/TerminalSearchField.qml
-    declarative/TerminalKeyButton.qml
     declarative/TerminalKeyToolBar.qml
     declarative/+org.kde.union/TerminalSearchField.qml
     declarative/components/PromptDialogFooter.qml

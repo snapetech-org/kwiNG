@@ -1508,6 +1508,15 @@ void TerminalView::showContextMenu()
     Q_EMIT contextMenuRequested(position);
 }
 
+void TerminalView::sendKey(int key, Qt::KeyboardModifiers modifiers, const QString &text)
+{
+    forceActiveFocus();
+    QKeyEvent press(QEvent::KeyPress, key, modifiers, text);
+    keyPressEvent(&press);
+    QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+    keyReleaseEvent(&release);
+}
+
 void TerminalView::keyPressEvent(QKeyEvent *event)
 {
     if (event->key() == Qt::Key_Menu || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier)) {

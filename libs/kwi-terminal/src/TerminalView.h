@@ -349,6 +349,7 @@ public:
      * Toggles keyboardSelectionMode.
      */
     Q_INVOKABLE void toggleSelectionMode();
+    Q_INVOKABLE void sendKey(int key, Qt::KeyboardModifiers modifiers, const QString &text);
 
     /*!
      * \qmlmethod list<var> TerminalView::links()
