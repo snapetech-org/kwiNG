@@ -37,6 +37,8 @@ The launcher is `kwing`. Set **kwiNG** as your terminal in Plasma’s Default Ap
 
 Scripts and agent harnesses can open or split panes with `kwing`, and discover or select them on the desktop session bus. [Desktop automation guide](docs/automation.md)
 
+Use **Find an Action** (Ctrl+Shift+P) to access command drafts, snippets, workspaces, connection and console tools, cross-pane search and group input. See the [workspace tools guide](docs/workspace-tools.md) and [competitor parity tracker](docs/competitor-parity-progress.md).
+
 ## Contributing
 
 - [Report a kwiNG issue](https://github.com/snapetech-org/kwiNG/issues)
