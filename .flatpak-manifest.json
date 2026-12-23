@@ -72,20 +72,26 @@
                 },
                 {
                     "type": "archive",
-                    "url": "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz",
+                    "url": "https://pkg.hexops.org/zig/0.17.1/zig-x86_64-linux-0.17.1.tar.xz",
                     "sha256": "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a",
                     "dest": "zig",
                     "only-arches": [
                         "x86_64"
+                    ],
+                    "mirror-urls": [
+                        "https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz"
                     ]
                 },
                 {
                     "type": "archive",
-                    "url": "https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz",
+                    "url": "https://pkg.hexops.org/zig/0.17.1/zig-aarch64-linux-0.17.1.tar.xz",
                     "sha256": "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795",
                     "dest": "zig",
                     "only-arches": [
                         "aarch64"
+                    ],
+                    "mirror-urls": [
+                        "https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz"
                     ]
                 }
             ]
@@ -102,7 +108,8 @@
                 {
                     "type": "archive",
                     "url": "https://codeload.github.com/KDE/extra-cmake-modules/tar.gz/5e732414679bf7c0ce0fc2b6be62b8791d5895db",
-                    "sha256": "b3528abaf389bcc442b0d05d26ce1f69039971cc13b08bbd8f9da52f5da4fe26"
+                    "sha256": "b3528abaf389bcc442b0d05d26ce1f69039971cc13b08bbd8f9da52f5da4fe26",
+                    "archive-type": "tar-gzip"
                 }
             ],
             "cleanup": [
@@ -121,7 +128,8 @@
                 {
                     "type": "archive",
                     "url": "https://codeload.github.com/KDE/kdbusaddons/tar.gz/514ee21178e11998448abe2b7b655e5628bc456a",
-                    "sha256": "8f920ad8571bafd309d26481ab8f8284bda7e1b526dc492f577915d5728cb099"
+                    "sha256": "8f920ad8571bafd309d26481ab8f8284bda7e1b526dc492f577915d5728cb099",
+                    "archive-type": "tar-gzip"
                 }
             ],
             "post-install": [
@@ -141,7 +149,8 @@
                 {
                     "type": "archive",
                     "url": "https://codeload.github.com/KDE/kirigami/tar.gz/39c8afacd9baaf3c211904ba21f252c493e784d6",
-                    "sha256": "bf1acae4975b49c4264f6f1cc671ae40a474b42162956542c89a5d4f662855a3"
+                    "sha256": "bf1acae4975b49c4264f6f1cc671ae40a474b42162956542c89a5d4f662855a3",
+                    "archive-type": "tar-gzip"
                 }
             ],
             "post-install": [
@@ -160,7 +169,8 @@
                 {
                     "type": "archive",
                     "url": "https://codeload.github.com/KDE/kirigami-app-components/tar.gz/0e49a92d4785829da2cfb76e555ac3a449c9256e",
-                    "sha256": "3e4fcebe66e3cb9ab5515b6dd5b989e8acbf063b7f3fe649df94096f33b779b6"
+                    "sha256": "3e4fcebe66e3cb9ab5515b6dd5b989e8acbf063b7f3fe649df94096f33b779b6",
+                    "archive-type": "tar-gzip"
                 }
             ],
             "post-install": [
@@ -182,7 +192,8 @@
                 {
                     "type": "archive",
                     "url": "https://codeload.github.com/KDE/union/tar.gz/9ee2541004200eed7c21401e822ae56827d0b84d",
-                    "sha256": "f79e58b5ec57a9fcf01df25b0e8b47c2b042830a26ec2a2e9dd8a800a6d0985c"
+                    "sha256": "f79e58b5ec57a9fcf01df25b0e8b47c2b042830a26ec2a2e9dd8a800a6d0985c",
+                    "archive-type": "tar-gzip"
                 }
             ],
             "post-install": [
