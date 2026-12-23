@@ -84,6 +84,8 @@ public:
     Q_INVOKABLE bool pasteDraft(const QString &paneId, const QString &text);
     [[nodiscard]] Q_INVOKABLE QString currentPaneId() const;
     [[nodiscard]] Q_INVOKABLE bool hasPrivatePanes() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList inputRecipients() const;
+    Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text);
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 

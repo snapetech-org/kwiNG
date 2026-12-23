@@ -44,6 +44,7 @@ private Q_SLOTS:
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
+    void groupInputPreflight();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -112,6 +113,26 @@ void TabModelTest::closesAsynchronously()
 }
 
 // A held tab retains its child's exit status and output until the user closes it.
+void TabModelTest::groupInputPreflight()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QVERIFY(!model.pasteToPanes({}, QStringLiteral("text")).value(QStringLiteral("error")).toString().isEmpty());
+    const auto recipient = model.inputRecipients().constFirst();
+    QVERIFY(!model.pasteToPanes({recipient}, QStringLiteral("text\n")).value(QStringLiteral("error")).toString().isEmpty());
+    session->setPrivatePane(true);
+    QVERIFY(model.inputRecipients().isEmpty());
+    QVERIFY(!model.pasteToPanes({recipient}, QStringLiteral("text")).value(QStringLiteral("error")).toString().isEmpty());
+    session->setPrivatePane(false);
+    session->setReadOnly(true);
+    QVERIFY(!model.pasteToPanes({recipient}, QStringLiteral("text")).value(QStringLiteral("error")).toString().isEmpty());
+}
+
 void TabModelTest::crossPaneSearchAndOneShotWatch()
 {
     TerminalSettings settings;

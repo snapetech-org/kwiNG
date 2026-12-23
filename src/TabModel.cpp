@@ -138,6 +138,30 @@ bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, 
         && decodePane(node.value(QStringLiteral("second")).toObject(), leaves, depth + 1, remaining);
 }
 
+bool acceptsGroupInput(const TerminalSession &session)
+{
+    if (session.state() != Session::State::Running || session.isReadOnly() || session.privatePane()
+        || session.alternateScreen() || session.hasSshInfo() || !session.launchContainerId().isEmpty()
+        || session.isBusy() || session.processId() <= 0 || session.foregroundCommandId() != session.processId()) {
+        return false;
+    }
+    static const QStringList shells{QStringLiteral("sh"), QStringLiteral("bash"), QStringLiteral("dash"), QStringLiteral("zsh"),
+                                    QStringLiteral("fish"), QStringLiteral("ksh"), QStringLiteral("ash")};
+    static const QStringList interactiveOptions{QStringLiteral("-i"), QStringLiteral("-l"), QStringLiteral("-il"), QStringLiteral("-li"),
+                                                QStringLiteral("--login"), QStringLiteral("--interactive")};
+    const auto arguments = session.arguments();
+    return shells.contains(QFileInfo(session.executable()).fileName())
+        && std::ranges::all_of(arguments, [](const QString &arg) { return interactiveOptions.contains(arg); });
+}
+
+QString inputRevision(const TerminalSession &session)
+{
+    const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()),
+                                               QString::number(session.foregroundCommandId()), session.workingDirectory(),
+                                               session.executable(), session.currentPresetName()}).toJson(QJsonDocument::Compact);
+    return revisionOf(bytes);
+}
+
 QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalPresets *presets)
 {
     const auto failure = [] {
@@ -498,6 +522,56 @@ bool TabModel::hasPrivatePanes() const
 {
     const auto sessions = sessionSnapshot();
     return std::ranges::any_of(sessions, [](const auto &entry) { return entry && entry->privatePane(); });
+}
+
+QVariantList TabModel::inputRecipients() const
+{
+    QVariantList result;
+    for (const auto &session : sessionSnapshot()) {
+        if (!session || session->privatePane()) {
+            continue;
+        }
+        const bool eligible = acceptsGroupInput(*session);
+        result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
+                                  {QStringLiteral("label"), session->title()},
+                                  {QStringLiteral("context"), session->workingDirectory()},
+                                  {QStringLiteral("eligible"), eligible},
+                                  {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}}});
+    }
+    return result;
+}
+
+QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString &text)
+{
+    const auto failure = [](const QString &message) {
+        return QVariantMap{{QStringLiteral("accepted"), 0}, {QStringLiteral("failed"), 0}, {QStringLiteral("error"), message}};
+    };
+    if (recipients.isEmpty() || recipients.size() > 16 || text.isEmpty() || text.size() > 1024
+        || !WorkflowStore::validText(text) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\t'))) {
+        return failure(i18nc("@info", "Select up to 16 eligible panes and enter a single line of text without tabs."));
+    }
+    const auto sessions = sessionSnapshot();
+    QList<QPointer<TerminalSession>> targets;
+    for (const auto &recipient : recipients) {
+        const auto request = recipient.toMap();
+        const QUuid id(request.value(QStringLiteral("id")).toString());
+        const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
+        if (id.isNull() || it == sessions.cend() || !*it || targets.contains(*it) || !acceptsGroupInput(**it)
+            || inputRevision(**it) != request.value(QStringLiteral("revision")).toString()) {
+            return failure(i18nc("@info", "A target changed or is no longer eligible. No text was sent; refresh the recipient list."));
+        }
+        targets.append(*it);
+    }
+
+    // All targets have passed preflight. PTY writes are not transactional:
+    // report rejections individually and never send an implicit newline.
+    int accepted = 0;
+    for (const auto &target : targets) {
+        if (target && acceptsGroupInput(*target) && target->pasteApprovedText(text)) {
+            ++accepted;
+        }
+    }
+    return {{QStringLiteral("accepted"), accepted}, {QStringLiteral("failed"), targets.size() - accepted}, {QStringLiteral("error"), QString{}}};
 }
 
 QVariantMap TabModel::searchPaneHistory(const QString &query, bool matchCase, bool wholeWord)

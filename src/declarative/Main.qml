@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -274,7 +274,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 aboutAction, reportBugAction, applicationQuitAction]]
@@ -543,6 +543,22 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "search_panes"
         enabled: root.terminalActionsEnabled
         onTriggered: root.showPanePicker()
+    }
+
+    Kirigami.Action {
+        id: groupInputAction
+        objectName: "groupInputAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "group_input"
+        enabled: root.terminalActionsEnabled && !!root.currentSession
+        onTriggered: groupInputDialog.open()
+    }
+
+    GroupInputDialog {
+        id: groupInputDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
     }
 
     Kirigami.Action {
@@ -1256,6 +1272,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuSeparator {}
             Controls.MenuItem { action: paneActions.maximize }
             Controls.MenuItem { action: paneActions.equalize }
+            Controls.MenuItem { action: groupInputAction }
             Controls.MenuItem { action: paneActions.moveToTab }
             Controls.MenuItem { action: paneActions.detach }
             Controls.MenuItem { action: paneActions.close }
@@ -1362,6 +1379,7 @@ Kirigami.ApplicationWindow {
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions.maximize }
                 NativeMenuItem { action: paneActions.equalize }
+                NativeMenuItem { action: groupInputAction }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions.moveToTab }
                 NativeMenuItem { action: paneActions.detach }
@@ -1625,6 +1643,7 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: workspacesAction }
                             Controls.MenuItem { action: privatePaneAction }
                             Controls.MenuItem { action: paneHistoryAction }
+                            Controls.MenuItem { action: groupInputAction }
                             Controls.MenuSeparator {}
 
                             Controls.MenuItem {
