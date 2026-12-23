@@ -378,6 +378,20 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Tab Bar")
 
             Forms.FormEntry {
+                visible: !Kirigami.Settings.hasPlatformMenuBar
+                contentItem: Controls.CheckBox {
+                    text: KI18n.i18nc("@option:check", "Show traditional menu bar")
+                    enabled: !root.appSettings.isShowMenuBarImmutable
+                    checked: root.appSettings.showMenuBar
+
+                    onToggled: {
+                        root.appSettings.showMenuBar = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Position:")
 
                 contentItem: Controls.ComboBox {

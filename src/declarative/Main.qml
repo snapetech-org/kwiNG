@@ -67,6 +67,7 @@ Kirigami.ApplicationWindow {
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
+    readonly property bool localMenuBarVisible: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar
     readonly property bool toolBarVisible: root.tabBarVisible || root.tabsOnLeft
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
@@ -750,7 +751,12 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "menu"
         enabled: root.terminalActionsEnabled
 
-        onTriggered: applicationMenu.open()
+        onTriggered: {
+            if (root.localMenuBarVisible)
+                traditionalFileMenu.open();
+            else
+                applicationMenu.open();
+        }
     }
 
     Kirigami.Action {
@@ -812,6 +818,96 @@ Kirigami.ApplicationWindow {
         id: menuSeparator
 
         separator: true
+    }
+
+    menuBar: Controls.MenuBar {
+        objectName: "traditionalMenuBar"
+        visible: root.localMenuBarVisible
+
+        Controls.Menu {
+            id: traditionalFileMenu
+
+            title: KI18n.i18nc("@title:menu", "File")
+
+            Controls.MenuItem { action: newWindowAction }
+            Controls.MenuItem { action: newTabAction }
+            NewTabPresetMenu {}
+            Controls.MenuSeparator {}
+            Controls.MenuItem { action: closeTabAction }
+            Controls.MenuItem { action: applicationQuitAction }
+        }
+
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Edit")
+
+            Controls.MenuItem { action: copyAction }
+            Controls.MenuItem { action: pasteAction }
+            Controls.MenuItem { action: pasteSelectionAction }
+            Controls.MenuItem { action: selectAllAction }
+            Controls.MenuItem { action: selectionModeAction }
+            Controls.MenuItem { action: readOnlyAction }
+            Controls.MenuSeparator {}
+            Controls.MenuItem { action: findAction }
+            Controls.MenuItem { action: findNextAction }
+            Controls.MenuItem { action: findPreviousAction }
+        }
+
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "View")
+
+            Controls.MenuItem { action: zoomInAction }
+            Controls.MenuItem { action: zoomOutAction }
+            Controls.MenuItem { action: resetZoomAction }
+            Controls.MenuItem { action: fullscreenAction }
+            Controls.MenuItem { action: autoHideTabBarAction }
+            Controls.MenuSeparator {}
+            Controls.MenuItem { action: saveOutputAction }
+            Controls.MenuItem { action: clearHistoryAction }
+            Controls.MenuItem { action: resetTerminalAction }
+        }
+
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Tabs")
+
+            Controls.MenuItem { action: renameTabAction }
+            Controls.MenuItem { action: nextTabAction }
+            Controls.MenuItem { action: previousTabAction }
+            Controls.MenuItem { action: lastUsedTabAction }
+            Controls.MenuItem { action: searchTabsAction }
+            Controls.MenuSeparator {}
+            Controls.MenuItem { action: moveTabLeftAction }
+            Controls.MenuItem { action: moveTabRightAction }
+            Controls.MenuItem { action: detachTabAction }
+            Controls.MenuItem { action: closeTabAction }
+        }
+
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Panes")
+
+            Controls.MenuItem { action: paneActions.splitRight }
+            Controls.MenuItem { action: paneActions.splitBelow }
+            Controls.MenuItem { action: paneActions.splitAutomatically }
+            Controls.MenuSeparator {}
+            Controls.MenuItem { action: paneActions.maximize }
+            Controls.MenuItem { action: paneActions.equalize }
+            Controls.MenuItem { action: paneActions.moveToTab }
+            Controls.MenuItem { action: paneActions.detach }
+            Controls.MenuItem { action: paneActions.close }
+        }
+
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Settings")
+
+            Controls.MenuItem { action: settingsAction }
+            Controls.MenuItem { action: notificationsAction }
+        }
+
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Help")
+
+            Controls.MenuItem { action: aboutAction }
+            Controls.MenuItem { action: aboutKdeAction }
+        }
     }
 
     Loader {
@@ -1154,6 +1250,7 @@ Kirigami.ApplicationWindow {
                         id: menuButton
 
                         objectName: "applicationMenuButton"
+                        visible: !root.localMenuBarVisible
                         focusPolicy: Qt.TabFocus
                         Kirigami.MnemonicData.enabled: false
                         icon.name: "application-menu"

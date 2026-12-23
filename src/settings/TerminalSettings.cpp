@@ -70,6 +70,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::backgroundOpacityChanged,
                                 &TerminalPreferences::backgroundBlurChanged,
                                 &TerminalPreferences::useDesktopWallpaperChanged,
+                                &TerminalPreferences::showMenuBarChanged,
                                 &TerminalPreferences::tabBarPositionChanged,
                                 &TerminalPreferences::autoHideTabBarChanged,
                                 &TerminalPreferences::showTabStatusIconsChanged,
