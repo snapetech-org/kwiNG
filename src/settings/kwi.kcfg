@@ -123,6 +123,9 @@
         <entry name="copyOnSelect" key="CopyOnSelect" type="Bool">
             <default>false</default>
         </entry>
+        <entry name="visualBell" key="VisualBell" type="Bool">
+            <default>true</default>
+        </entry>
         <entry name="requireCtrlForLinks" key="RequireCtrlForLinks" type="Bool">
             <default>true</default>
         </entry>

@@ -47,7 +47,7 @@ struct TerminalColors;
  * process. Its size determines the terminal's columns and rows, and it accepts
  * keyboard input when it has \l {Item::activeFocus}{active focus}.
  *
- * \l Terminal adds a scrollbar, a visual bell and a keyboard selection cursor
+ * \l Terminal adds a scrollbar, an optional visual bell and a keyboard selection cursor
  * around this view. Use TerminalView directly when providing those controls
  * yourself. The embedding application handles context menus, link activation
  * and any required paste confirmation through the corresponding signals.

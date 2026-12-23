@@ -16,6 +16,7 @@ TerminalComponents.Terminal {
     session: applicationSession
     showScrollBar: settings ? settings.showScrollBar : true
     autoHideScrollBar: settings ? settings.autoHideScrollBar : true
+    visualBell: settings ? settings.visualBell : true
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
     view.fontFamily: settings && !settings.useSystemFont ? settings.fontFamily : ""
     view.fontPointSize: settings && !settings.useSystemFont ? settings.fontPointSize : 0

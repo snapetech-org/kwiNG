@@ -91,6 +91,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmMultilinePasteChanged,
                                 &TerminalPreferences::copyOnSelectChanged,
+                                &TerminalPreferences::visualBellChanged,
                                 &TerminalPreferences::requireCtrlForLinksChanged};
 
     for (const auto signal : changeSignals) {
