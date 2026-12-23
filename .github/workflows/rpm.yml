@@ -44,7 +44,7 @@ jobs:
           fi
           topdir="$RUNNER_TEMP/rpmbuild"
           mkdir -p "$topdir/SOURCES"
-          git archive --prefix="kwiNG-$version/" HEAD | gzip -n > "$topdir/SOURCES/kwiNG-$version.tar.gz"
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --prefix="kwiNG-$version/" HEAD | gzip -n > "$topdir/SOURCES/kwiNG-$version.tar.gz"
           rpmbuild -ba --define "_topdir $topdir" "$spec"
           rpm=$(find "$topdir/RPMS" -name "kwing-$version-*.rpm" -print)
           test -f "$rpm"

@@ -3,11 +3,13 @@ Section: kde
 Priority: optional
 Maintainer: SnapeTech <snapetech@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13), cmake (>= 3.28), extra-cmake-modules,
- qt6-base-dev (>= 6.11), qt6-declarative-dev (>= 6.11),
+ qt6-base-dev (>= 6.11), qt6-base-private-dev (>= 6.11),
+ qt6-declarative-dev (>= 6.11), qt6-shadertools-dev, qt6-svg-dev, gettext,
  libkf6colorscheme-dev, libkf6config-dev (>= 6.29), libkf6coreaddons-dev,
  libkf6dbusaddons-dev, libkf6guiaddons-dev, libkf6i18n-dev, libkf6kio-dev,
  libkf6notifications-dev, libkf6pty-dev, libkf6windowsystem-dev,
- kirigami-addons-dev, kirigami-app-components-dev, kirigami-dev, qml6-module-org-kde-desktop,
+ kirigami-addons-dev, kirigami-app-components-dev, libkirigami-dev, qml6-module-org-kde-desktop,
+ qml6-module-org-kde-kitemmodels, qml6-module-qt-labs-platform, qml6-module-qtquick-dialogs,
  libghostty-vt-dev (>= 1.1.0), libx11-dev, ncurses-bin
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
@@ -15,7 +17,10 @@ Homepage: https://github.com/snapetech-org/kwiNG
 
 Package: kwing
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends},
+ qml6-module-org-kde-coreaddons, qml6-module-org-kde-desktop, qml6-module-org-kde-kirigami,
+ qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kitemmodels,
+ qml6-module-qt-labs-platform, qml6-module-qtquick-dialogs
 Conflicts: kwi
 Description: KDE terminal fork with a left sidebar and Chocula colors
  kwiNG adds horizontal sidebar tabs, a traditional menu, layout restore,
