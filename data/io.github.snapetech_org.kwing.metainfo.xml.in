@@ -65,38 +65,36 @@
   <summary xml:lang="zh-TW">現代且高效能的終端機</summary>
   <description>
     <p>kwiNG is SnapeTech’s fork of KDE Kwi for Plasma and other Linux desktops. Open tabs in a horizontal-label sidebar, save pane layouts, and use the Chocula theme by default.</p>
-    <p xml:lang="ar">كوي هو محاكي طرفية عصري وسريع، يتكامل بشكل جيد مع بيئة كيدي بلازما وغيرها من بيئات سطح المكتب الحرة.</p>
-    <p xml:lang="ca">El Kwi és un terminal modern i ràpid que s'integra bé amb el Plasma de KDE i altres escriptoris lliures.</p>
-    <p xml:lang="ca-valencia">Kwi és un terminal modern i ràpid que s'integra bé amb Plasma de KDE i altres escriptoris lliures.</p>
-    <p xml:lang="cs">Kwi je moderní a rychlý terminál, který se dobře integruje do prostředí KDE Plasma a dalších svobodných desktopových prostředí.</p>
-    <p xml:lang="da">Kwi er en moderne og  hurtig terminal der let kan integreres med KDE Plasma og andre frie skriveborde.</p>
-    <p xml:lang="es">Kwi es un terminal moderno y rápido que se integra bien con KDE Plasma y otros escritorios libres.</p>
-    <p xml:lang="fi">Kwi on nykyaikainen ja nopea pääte, joka yhdistyy hyvin KDE Plasmaan ja muihin vapaisiin työpöytiin.</p>
-    <p xml:lang="he">Kwi הוא מסוף עדכני ומהיר שמשתלב היטב עם פלזמה מבית KDE ושולחנות עבודה חופשיים נוספים.</p>
-    <p xml:lang="it">Kwi è un terminale moderno e veloce che si integra bene con KDE Plasma e altri desktop liberi.</p>
-    <p xml:lang="ka">Kwi თანამედროვე და სწრაფი ტერმინალია, რომელიც კარგად ინტეგრირდება KDE Plasma-ში და სხვა თავისუფალ სამუშაო მაგიდებში.</p>
-    <p xml:lang="lv">Kwi ir moderns un ātrs terminālis, kas labi iekļaujas KDE Plasma un citās brīvajās darbvirsmās.</p>
-    <p xml:lang="nl">Kwi is een moderne en snelle terminal die goed integreert met KDE Plasma en andere vrije bureaubladen.</p>
-    <p xml:lang="pt-BR">Kwi é um terminal moderno e rápido que se integra bem ao KDE Plasma e a outros ambientes de desktop livres.</p>
-    <p xml:lang="ru">Kwi — современный и быстрый терминал, хорошо интегрированный с KDE Plasma и другими свободными средами рабочего стола.</p>
-    <p xml:lang="sk">Kwi je moderný a rýchly terminál, ktorý sa dobre začleňuje do KDE Plasma a ďalších slobodných prostredí.</p>
-    <p xml:lang="sl">Kwi je sodoben in hiter terminal, ki se dobro vključuje v KDE Plasma in druga prosta namizja.</p>
-    <p xml:lang="sr">Kwi је модеран и брз терминал који се добро уклапа у КДЕ Плазму и друге слободне површи.</p>
-    <p xml:lang="sr-Latn">Kwi je moderan i brz terminal koji se dobro uklapa u KDE Plasmu i druge slobodne površi.</p>
-    <p xml:lang="sr-ijekavian">Kwi је модеран и брз терминал који се добро уклапа у КДЕ Плазму и друге слободне површи.</p>
-    <p xml:lang="sr-ijekavianlatin">Kwi je moderan i brz terminal koji se dobro uklapa u KDE Plasmu i druge slobodne površi.</p>
-    <p xml:lang="tr">Kwi; KDE Plasma ve diğer özgür masaüstleri ile pek iyi tümleşen, çağdaş ve hızlı bir uçbirimdir.</p>
-    <p xml:lang="uk">Kwi — сучасний і швидкий термінал, який добре вписується у Плазму KDE та інші вільні стільничні середовища.</p>
-    <p xml:lang="zh-CN">Kwi 是一款现代且快速的终端，能够很好地与 KDE Plasma 及其他自由桌面环境集成。</p>
-    <p xml:lang="zh-TW">Kwi 是一個現代化、高效能，且與 KDE Plasma 及其他自由桌面整合的終端機。</p>
+    <p xml:lang="ar">@KWI_DISPLAY_NAME@ هو محاكي طرفية عصري وسريع، يتكامل بشكل جيد مع بيئة كيدي بلازما وغيرها من بيئات سطح المكتب الحرة.</p>
+    <p xml:lang="ca">El @KWI_DISPLAY_NAME@ és un terminal modern i ràpid que s'integra bé amb el Plasma de KDE i altres escriptoris lliures.</p>
+    <p xml:lang="ca-valencia">@KWI_DISPLAY_NAME@ és un terminal modern i ràpid que s'integra bé amb Plasma de KDE i altres escriptoris lliures.</p>
+    <p xml:lang="cs">@KWI_DISPLAY_NAME@ je moderní a rychlý terminál, který se dobře integruje do prostředí KDE Plasma a dalších svobodných desktopových prostředí.</p>
+    <p xml:lang="da">@KWI_DISPLAY_NAME@ er en moderne og  hurtig terminal der let kan integreres med KDE Plasma og andre frie skriveborde.</p>
+    <p xml:lang="es">@KWI_DISPLAY_NAME@ es un terminal moderno y rápido que se integra bien con KDE Plasma y otros escritorios libres.</p>
+    <p xml:lang="fi">@KWI_DISPLAY_NAME@ on nykyaikainen ja nopea pääte, joka yhdistyy hyvin KDE Plasmaan ja muihin vapaisiin työpöytiin.</p>
+    <p xml:lang="he">@KWI_DISPLAY_NAME@ הוא מסוף עדכני ומהיר שמשתלב היטב עם פלזמה מבית KDE ושולחנות עבודה חופשיים נוספים.</p>
+    <p xml:lang="it">@KWI_DISPLAY_NAME@ è un terminale moderno e veloce che si integra bene con KDE Plasma e altri desktop liberi.</p>
+    <p xml:lang="ka">@KWI_DISPLAY_NAME@ თანამედროვე და სწრაფი ტერმინალია, რომელიც კარგად ინტეგრირდება KDE Plasma-ში და სხვა თავისუფალ სამუშაო მაგიდებში.</p>
+    <p xml:lang="lv">@KWI_DISPLAY_NAME@ ir moderns un ātrs terminālis, kas labi iekļaujas KDE Plasma un citās brīvajās darbvirsmās.</p>
+    <p xml:lang="nl">@KWI_DISPLAY_NAME@ is een moderne en snelle terminal die goed integreert met KDE Plasma en andere vrije bureaubladen.</p>
+    <p xml:lang="pt-BR">@KWI_DISPLAY_NAME@ é um terminal moderno e rápido que se integra bem ao KDE Plasma e a outros ambientes de desktop livres.</p>
+    <p xml:lang="ru">@KWI_DISPLAY_NAME@ — современный и быстрый терминал, хорошо интегрированный с KDE Plasma и другими свободными средами рабочего стола.</p>
+    <p xml:lang="sk">@KWI_DISPLAY_NAME@ je moderný a rýchly terminál, ktorý sa dobre začleňuje do KDE Plasma a ďalších slobodných prostredí.</p>
+    <p xml:lang="sl">@KWI_DISPLAY_NAME@ je sodoben in hiter terminal, ki se dobro vključuje v KDE Plasma in druga prosta namizja.</p>
+    <p xml:lang="sr">@KWI_DISPLAY_NAME@ је модеран и брз терминал који се добро уклапа у КДЕ Плазму и друге слободне површи.</p>
+    <p xml:lang="sr-Latn">@KWI_DISPLAY_NAME@ je moderan i brz terminal koji se dobro uklapa u KDE Plasmu i druge slobodne površi.</p>
+    <p xml:lang="sr-ijekavian">@KWI_DISPLAY_NAME@ је модеран и брз терминал који се добро уклапа у КДЕ Плазму и друге слободне површи.</p>
+    <p xml:lang="sr-ijekavianlatin">@KWI_DISPLAY_NAME@ je moderan i brz terminal koji se dobro uklapa u KDE Plasmu i druge slobodne površi.</p>
+    <p xml:lang="tr">@KWI_DISPLAY_NAME@; KDE Plasma ve diğer özgür masaüstleri ile pek iyi tümleşen, çağdaş ve hızlı bir uçbirimdir.</p>
+    <p xml:lang="uk">@KWI_DISPLAY_NAME@ — сучасний і швидкий термінал, який добре вписується у Плазму KDE та інші вільні стільничні середовища.</p>
+    <p xml:lang="zh-CN">@KWI_DISPLAY_NAME@ 是一款现代且快速的终端，能够很好地与 KDE Plasma 及其他自由桌面环境集成。</p>
+    <p xml:lang="zh-TW">@KWI_DISPLAY_NAME@ 是一個現代化、高效能，且與 KDE Plasma 及其他自由桌面整合的終端機。</p>
   </description>
   <url type="homepage">https://github.com/snapetech-org/kwiNG</url>
   <url type="vcs-browser">https://github.com/snapetech-org/kwiNG</url>
   <url type="bugtracker">https://github.com/snapetech-org/kwiNG/issues</url>
   <url type="help">https://github.com/snapetech-org/kwiNG#readme</url>
-  <custom>
-    <value key="KDE::matrix">#kwi:kde.org</value>
-  </custom>
+  <url type="contribute">https://github.com/snapetech-org/kwiNG#contributing</url>
   <launchable type="desktop-id">@KWI_APP_ID@.desktop</launchable>
   <screenshots>
     <screenshot type="default">
@@ -115,6 +113,6 @@
   <recommends>
     <display_length compare="ge">600</display_length>
   </recommends>
-  <translation type="gettext">@KWI_EXECUTABLE@</translation>
+  <translation type="gettext">kwi</translation>
   <content_rating type="oars-1.1"/>
 </component>

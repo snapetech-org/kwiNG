@@ -72,6 +72,7 @@ endif()
 
 if(BUILD_APP)
     ecm_find_qmlmodule(Qt.labs.platform REQUIRED)
+    ecm_find_qmlmodule(org.kde.coreaddons REQUIRED)
     ecm_find_qmlmodule(org.kde.kirigami.dialogs REQUIRED)
     ecm_find_qmlmodule(org.kde.kirigami.delegates REQUIRED)
     ecm_find_qmlmodule(org.kde.kirigami.actioncollection REQUIRED)

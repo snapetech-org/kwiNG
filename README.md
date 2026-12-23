@@ -35,10 +35,10 @@ cmake --install build
 
 The launcher is `kwing`. Set **kwiNG** as your terminal in Plasma’s Default Applications settings. The fork uses its own app ID and configuration files.
 
-## Project links
+## Contributing
 
 - [Report a kwiNG issue](https://github.com/snapetech-org/kwiNG/issues)
-- [kwiNG source and changes](https://github.com/snapetech-org/kwiNG)
+- [Open or review a kwiNG pull request](https://github.com/snapetech-org/kwiNG/pulls)
 - [KDE Kwi upstream](https://invent.kde.org/utilities/kwi)
 
 kwiNG preserves the upstream licenses and contributor attribution. The application uses the GPL licensing choices in [LICENSES](LICENSES), and the terminal library uses the upstream LGPL licensing choices.

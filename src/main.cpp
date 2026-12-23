@@ -12,9 +12,9 @@
 #include <KAboutData>
 #include <KColorSchemeManager>
 #include <KConfigGroup>
-#include <KSharedConfig>
 #include <KDBusService>
 #include <KLocalizedString>
+#include <KSharedConfig>
 #include <KirigamiAppDefaults>
 #include <QApplication>
 #include <QCommandLineOption>
@@ -147,17 +147,21 @@ int main(int argc, char **argv)
     KAboutData about{QStringLiteral(KWI_EXECUTABLE),
                      QStringLiteral(KWI_DISPLAY_NAME),
                      QStringLiteral(KWI_VERSION_STRING),
-                     i18n("A modern and fast terminal"),
+                     i18n("SnapeTech’s terminal for Plasma and other Linux desktops"),
                      KAboutLicense::GPL_V2,
-                     i18n("© 2026 Kwi contributors")};
+                     i18n("© 2026 Kwi contributors and SnapeTech contributors")};
     about.addLicense(KAboutLicense::GPL_V3);
     about.addLicenseTextFile(QStringLiteral(":/kwi/licenses/LicenseRef-KDE-Accepted-GPL.txt"));
     about.addComponent(i18n("Ghostty"), {}, QStringLiteral(KWI_GHOSTTY_VERSION), QStringLiteral("https://ghostty.org"), KAboutLicense::MIT);
     about.setTranslator(i18nc("NAME OF TRANSLATORS", "Your names"), i18nc("EMAIL OF TRANSLATORS", "Your emails"));
     about.setOrganizationDomain(QByteArrayLiteral(KWI_ORGANIZATION_DOMAIN));
     about.setDesktopFileName(QStringLiteral(KWI_APP_ID));
-    about.setHomepage(QStringLiteral("https://github.com/snapetech-org/kwiNG"));
-    about.setBugAddress(QByteArrayLiteral("https://github.com/snapetech-org/kwiNG/issues"));
+    const QString projectUrl{QStringLiteral("https://github.com/snapetech-org/kwiNG")};
+    about.setHomepage(projectUrl);
+    about.setBugAddress((projectUrl + QStringLiteral("/issues")).toUtf8());
+    about.setUrl(KAboutData::VCSBrowser, projectUrl);
+    about.setUrl(KAboutData::Contribute, projectUrl + QStringLiteral("#contributing"));
+    about.addCredit(i18n("SnapeTech contributors"), i18n("kwiNG development and maintenance"), {}, projectUrl);
     KAboutData::setApplicationData(about);
 
     QCommandLineParser parser{};

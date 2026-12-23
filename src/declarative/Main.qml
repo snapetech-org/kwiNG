@@ -12,6 +12,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs as Dialogs
 import Qt.labs.platform as Platform
 import org.kde.ki18n
+import org.kde.coreaddons as KCoreAddons
 import org.kde.notification as KNotification
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.dialogs as KirigamiDialogs
@@ -888,20 +889,6 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
-        objectName: "reportBugAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: AC.StandardActionData.ReportBug
-        enabled: root.terminalActionsEnabled
-    }
-
-    Kirigami.Action {
-        objectName: "donateAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: AC.StandardActionData.Donate
-        enabled: root.terminalActionsEnabled
-    }
-
-    Kirigami.Action {
         id: aboutAction
 
         objectName: "aboutAction"
@@ -910,11 +897,12 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
-        id: aboutKdeAction
+        id: reportBugAction
 
-        objectName: "aboutKdeAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: AC.StandardActionData.AboutKDE
+        objectName: "reportBugAction"
+        text: KI18n.i18nc("@action:inmenu", "Report a kwiNG Issue…")
+        icon.name: "tools-report-bug"
+        onTriggered: Qt.openUrlExternally(KCoreAddons.AboutData.bugAddress)
     }
 
     Kirigami.Action {
@@ -1100,7 +1088,7 @@ Kirigami.ApplicationWindow {
             title: KI18n.i18nc("@title:menu", "&Help")
 
             Controls.MenuItem { action: aboutAction }
-            Controls.MenuItem { action: aboutKdeAction }
+            Controls.MenuItem { action: reportBugAction }
         }
     }
 
@@ -1203,7 +1191,7 @@ Kirigami.ApplicationWindow {
                 title: KI18n.i18nc("@title:menu", "Help")
 
                 NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
-                NativeMenuItem { action: aboutKdeAction }
+                NativeMenuItem { action: reportBugAction }
             }
         }
     }
@@ -1654,7 +1642,7 @@ Kirigami.ApplicationWindow {
                             }
 
                             Controls.MenuItem {
-                                action: aboutKdeAction
+                                action: reportBugAction
                             }
 
                             Controls.MenuSeparator {}
