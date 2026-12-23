@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/buildopts.mk
+
+ZIG := $(CURDIR)/zig$(DEB_HOST_ARCH)/zig
+export ZIG_GLOBAL_CACHE_DIR := $(CURDIR)/debian/zig-cache
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	DESTDIR=$(CURDIR)/debian/tmp $(ZIG) build -j$(or $(DEB_BUILD_OPTION_PARALLEL),2) \
+		--system $(CURDIR)/zigdeps -Doptimize=ReleaseFast -Dcpu=baseline \
+		--prefix /usr --prefix-lib-dir lib/$(DEB_HOST_MULTIARCH)
+	rm debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)/libghostty-vt.a \
+		debian/tmp/usr/lib/$(DEB_HOST_MULTIARCH)/pkgconfig/libghostty-vt-static.pc
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+override_dh_auto_clean:
+	rm -rf debian/zig-cache .zig-cache

@@ -1,0 +1,5 @@
+libghostty-vt (1.1.0-1) UNRELEASED; urgency=medium
+
+  * Package the libghostty-vt release for kwiNG.
+
+ -- SnapeTech <snapetech@users.noreply.github.com>  Wed, 23 Dec 2026 00:00:00 +0000

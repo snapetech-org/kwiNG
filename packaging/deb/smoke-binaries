@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+# Install only runtime dependencies in a fresh disposable container.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb
+packages=$(realpath -- "$1")
+(cd "$packages" && sha256sum -c SHA256SUMS)
+apt-get update -qq
+apt-get install -y --no-install-recommends dbus-x11 xvfb xauth "$packages/"*.deb
+xvfb-run -a kwing --version
+scratch=$(mktemp -d)
+trap 'rm -r -- "$scratch"' EXIT
+export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" XDG_RUNTIME_DIR="$scratch/runtime"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+xvfb-run -a dbus-run-session -- timeout 25 kwing -- /bin/bash -c 'test -t 0 && printf ok > "$1"' bash "$scratch/pty"
+grep -Fx ok "$scratch/pty"

@@ -23,7 +23,7 @@ See the [change and provenance notes](docs/changes.md) for upstream patches and 
 
 ## Install or build
 
-Arch users can install the [development build](https://aur.archlinux.org/packages/kwing-git) or the [versioned binary package](https://aur.archlinux.org/packages/kwing-bin) from the AUR. Arch packages, Fedora Rawhide RPMs, Debian source packages, and checksums are available from [kwiNG Releases](https://github.com/snapetech-org/kwiNG/releases). See the [distribution status](docs/distribution.md) for native package recipes and store readiness.
+Arch users can install the [development build](https://aur.archlinux.org/packages/kwing-git) or the [versioned binary package](https://aur.archlinux.org/packages/kwing-bin) from the AUR. [kwiNG Releases](https://github.com/snapetech-org/kwiNG/releases) carries Arch packages, Fedora Rawhide RPMs, and amd64 bundles for Debian forky and Ubuntu 26.10. See the [distribution guide](docs/distribution.md) for installation and store status.
 
 To build from source, install CMake 3.28+, Qt 6.11+, KDE Frameworks 6.29+, Kirigami Addons 1.11+, Kirigami App Components 1.1+, and libghostty-vt 1.1.0+. Install ncurses `tic` to include the optional terminfo entry.
 

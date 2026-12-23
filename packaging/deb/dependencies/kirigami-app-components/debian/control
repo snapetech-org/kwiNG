@@ -1,0 +1,33 @@
+Source: kirigami-app-components
+Section: libs
+Priority: optional
+Maintainer: SnapeTech <snapetech@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), cmake, ninja-build, extra-cmake-modules,
+ qt6-base-dev, qt6-declarative-dev, gettext, libkf6config-dev (>= 6.29),
+ libkf6guiaddons-dev, libkf6itemmodels-dev, libkf6i18n-dev, libkirigami-dev,
+ qml6-module-org-kde-ki18n, qml6-module-org-kde-kitemmodels
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://invent.kde.org/libraries/kirigami-app-components
+
+Package: libkirigamiactioncollection6
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Kirigami application action collection library
+ Shared library for registering, displaying, and configuring application actions.
+
+Package: qml6-module-org-kde-kirigami-actioncollection
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, qml6-module-org-kde-kirigami,
+ qml6-module-org-kde-kitemmodels, qml6-module-org-kde-ki18n,
+ qml6-module-org-kde-kirigamiaddons-formcard
+Description: Kirigami action collection Qt 6 QML module
+ QML action collections and actions used by Kirigami desktop applications.
+
+Package: kirigami-app-components-dev
+Section: libdevel
+Architecture: any
+Depends: libkirigamiactioncollection6 (= ${binary:Version}),
+ qml6-module-org-kde-kirigami-actioncollection (= ${binary:Version}), ${misc:Depends}
+Description: Development files for Kirigami application components
+ Headers and CMake package files for the Kirigami action collection library.

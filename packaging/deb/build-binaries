@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+# Run inside a disposable Debian or Ubuntu build environment as root.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+prepared=$(realpath -- "$1")
+output=$(realpath -- "$2")
+arch=$(dpkg --print-architecture)
+scratch=$(mktemp -d)
+trap 'rm -r -- "$scratch"' EXIT
+DEB_BUILD_OPTIONS="parallel=$(nproc)"
+export DEB_BUILD_OPTIONS
+apt-get update -qq
+apt-get install -y --no-install-recommends build-essential dpkg-dev xz-utils
+
+build_package() {
+    local package=$1
+    local sources=("$prepared/$package/"*.dsc)
+    test "${#sources[@]}" -eq 1
+    mkdir "$scratch/$package"
+    dpkg-source -x "${sources[0]}" "$scratch/$package/source"
+    apt-get build-dep -y --no-install-recommends "$scratch/$package/source"
+    (cd "$scratch/$package/source" && dpkg-buildpackage -b -us -uc)
+}
+
+build_package libghostty-vt
+apt-get install -y --no-install-recommends "$scratch/libghostty-vt/"libghostty-vt{1,-dev}_*_"$arch".deb
+
+build_package kirigami-app-components
+apt-get install -y --no-install-recommends \
+  "$scratch/kirigami-app-components/"{libkirigamiactioncollection6,kirigami-app-components-dev,qml6-module-org-kde-kirigami-actioncollection}_*_"$arch".deb
+
+build_package kwing
+cp -- "$scratch/libghostty-vt/"libghostty-vt1_*_"$arch".deb \
+  "$scratch/kirigami-app-components/"{libkirigamiactioncollection6,qml6-module-org-kde-kirigami-actioncollection}_*_"$arch".deb \
+  "$scratch/kwing/"kwing_*_"$arch".deb "$output/"
+(cd "$output" && sha256sum -- ./*.deb > SHA256SUMS)

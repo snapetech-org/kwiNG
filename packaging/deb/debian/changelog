@@ -1,5 +1,5 @@
-kwing (0.3.80-1) UNRELEASED; urgency=medium
+kwing (0.3.80-2) UNRELEASED; urgency=medium
 
-  * Prepare the first native kwiNG packages.
+  * Build against the Ghostty and Kirigami App Components backports.
 
  -- SnapeTech <snapetech@users.noreply.github.com>  Wed, 23 Dec 2026 00:00:00 +0000

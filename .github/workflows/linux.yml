@@ -67,9 +67,15 @@ jobs:
           path: ${{ runner.temp }}/kwing-artifacts/
           if-no-files-found: error
 
+  deb:
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'snapetech-org/kwiNG'
+    uses: ./.github/workflows/deb.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'snapetech-org/kwiNG'
-    needs: linux
+    needs: [linux, deb]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -77,6 +83,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kwing-arch-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kwing-*-amd64
+          merge-multiple: true
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -87,11 +97,12 @@ jobs:
         run: |
           set -euo pipefail
           package="kwing-${TAG#v}-1-x86_64.pkg.tar.zst"
-          sha256sum kwing-arch-x86_64.tar.gz "$package" > SHA256SUMS
+          assets=(kwing-arch-x86_64.tar.gz "$package" kwing-debian-forky-amd64.tar.gz kwing-ubuntu-stonking-amd64.tar.gz)
+          sha256sum "${assets[@]}" > SHA256SUMS
           python3 scripts/release-notes.py "$TAG" > release-notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "kwiNG ${TAG#v}" --notes-file release-notes.md \
-            kwing-arch-x86_64.tar.gz "$package" SHA256SUMS
+            "${assets[@]}" SHA256SUMS
 
   announce:
     needs: release

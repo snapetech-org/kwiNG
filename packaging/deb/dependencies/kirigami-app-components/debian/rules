@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	dh_auto_configure -- -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF \
+		-DKDE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
+		-DKDE_INSTALL_QMLDIR=lib/$(DEB_HOST_MULTIARCH)/qt6/qml

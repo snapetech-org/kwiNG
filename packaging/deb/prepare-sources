@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+"""Prepare pinned kwiNG, Ghostty, and Kirigami Debian source packages."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("suite", choices=("forky", "stonking"))
+parser.add_argument("tag", help="kwiNG release tag, such as v0.3.80")
+parser.add_argument("output", type=Path)
+args = parser.parse_args()
+if not re.fullmatch(r"v\d+\.\d+\.\d+", args.tag):
+    parser.error("tag must use vMAJOR.MINOR.PATCH")
+args.output = args.output.resolve()
+args.output.mkdir(parents=True, exist_ok=True)
+root = Path(__file__).resolve().parents[2]
+packaging = Path(__file__).resolve().parent
+manifest = json.loads((root / ".flatpak-manifest.json").read_text())
+modules = {module["name"]: module for module in manifest["modules"]}
+ghostty = modules["libghostty-vt"]["sources"]
+kirigami = modules["kirigami-app-components"]["sources"][0]
+
+
+def fetch(source, target):
+    if not target.is_file():
+        for url in [source["url"], *source.get("mirror-urls", [])]:
+            partial = target.with_suffix(target.suffix + ".partial")
+            try:
+                subprocess.run(
+                    ["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", "120",
+                     "--output", partial, url],
+                    check=True,
+                )
+                with partial.open("rb") as file:
+                    if hashlib.file_digest(file, "sha256").hexdigest() != source["sha256"]:
+                        raise ValueError(f"checksum mismatch for {url}")
+                partial.replace(target)
+                break
+            except subprocess.CalledProcessError:
+                partial.unlink(missing_ok=True)
+        else:
+            raise RuntimeError(f"could not acquire {target.name}")
+    with target.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != source["sha256"]:
+            raise ValueError(f"checksum mismatch for {target}")
+
+
+def source_archive(directory, package, version, extension="gz", component=None):
+    infix = "orig" if component is None else f"orig-{component}"
+    return directory / f"{package}_{version}.{infix}.tar.{extension}"
+
+
+def extract(archive, directory):
+    directory.mkdir()
+    subprocess.run(
+        ["tar", "--extract", "--file", archive, "--strip-components=1", "--directory", directory],
+        check=True,
+    )
+
+
+def finish(package, version, directory, debian):
+    source = directory / f"{package}-{version}"
+    shutil.copytree(debian, source / "debian")
+    changelog = source / "debian/changelog"
+    first_line, remaining = changelog.read_text().split("\n", 1)
+    revision = re.fullmatch(r"\S+ \(([^)]+)\) UNRELEASED; urgency=medium", first_line)
+    if not revision or revision[1].split("-")[0] != version:
+        raise ValueError(f"invalid version or suite in {changelog}")
+    changelog.write_text(
+        f"{package} ({revision[1]}~{args.suite}1) {args.suite}; urgency=medium\n{remaining}"
+    )
+    subprocess.run(["dpkg-source", "-b", source.name], cwd=directory, check=True)
+
+
+def ghostty_source():
+    package, version = "libghostty-vt", "1.1.0"
+    directory = args.output / package
+    directory.mkdir()
+    upstream = source_archive(directory, package, version)
+    fetch(ghostty[0], upstream)
+    source = directory / f"{package}-{version}"
+    extract(upstream, source)
+    dependencies = source_archive(directory, package, version, component="zigdeps")
+    fetch(ghostty[1], dependencies)
+    extract(dependencies, source / "zigdeps")
+    for dpkg_arch, flatpak_arch in (("amd64", "x86_64"), ("arm64", "aarch64")):
+        toolchain = next(entry for entry in ghostty if entry.get("only-arches") == [flatpak_arch])
+        component = "zig" + dpkg_arch
+        archive = source_archive(directory, package, version, "xz", component)
+        fetch(toolchain, archive)
+        extract(archive, source / component)
+    finish(package, version, directory, packaging / "dependencies/ghostty-vt/debian")
+
+
+def kirigami_source():
+    package, version = "kirigami-app-components", "1.1.1"
+    directory = args.output / package
+    directory.mkdir()
+    upstream = source_archive(directory, package, version)
+    fetch(kirigami, upstream)
+    extract(upstream, directory / f"{package}-{version}")
+    finish(package, version, directory, packaging / "dependencies/kirigami-app-components/debian")
+
+
+def kwing_source():
+    package, version = "kwing", args.tag[1:]
+    directory = args.output / package
+    directory.mkdir()
+    upstream = source_archive(directory, package, version)
+    archive = subprocess.check_output(
+        ["git", "archive", f"--prefix={package}-{version}/", f"refs/tags/{args.tag}"], cwd=root
+    )
+    upstream.write_bytes(gzip.compress(archive, mtime=0))
+    extract(upstream, directory / f"{package}-{version}")
+    finish(package, version, directory, packaging / "debian")
+
+
+with ThreadPoolExecutor() as pool:
+    tasks = [pool.submit(build) for build in (ghostty_source, kirigami_source, kwing_source)]
+    for task in tasks:
+        task.result()

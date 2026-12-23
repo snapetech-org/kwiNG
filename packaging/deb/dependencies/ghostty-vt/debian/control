@@ -1,0 +1,22 @@
+Source: libghostty-vt
+Section: libs
+Priority: optional
+Maintainer: SnapeTech <snapetech@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://ghostty.org/
+
+Package: libghostty-vt1
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Ghostty terminal emulation shared library
+ libghostty-vt implements the terminal protocol and screen state used by
+ Ghostty and other terminal frontends.
+
+Package: libghostty-vt-dev
+Section: libdevel
+Architecture: amd64 arm64
+Depends: libghostty-vt1 (= ${binary:Version}), ${misc:Depends}
+Description: Development files for the Ghostty terminal emulation library
+ Headers, pkg-config metadata, and CMake package configuration.

@@ -1,0 +1,5 @@
+kirigami-app-components (1.1.1-1) UNRELEASED; urgency=medium
+
+  * Package the Kirigami action collection used by kwiNG.
+
+ -- SnapeTech <snapetech@users.noreply.github.com>  Wed, 23 Dec 2026 00:00:00 +0000

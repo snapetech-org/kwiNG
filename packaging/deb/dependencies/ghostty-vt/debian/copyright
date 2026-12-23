@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: libghostty-vt
+Source: https://release.files.ghostty.org/
+
+Files: *
+Copyright: Ghostty contributors
+License: MIT
+ See LICENSE. Bundled dependency notices are listed in
+ deps/libghostty-vt-third-party.json.
+
+Files: zigamd64/* zigarm64/*
+Copyright: Zig contributors
+License: MIT
+ See the LICENSE and library notices in each Zig source component.

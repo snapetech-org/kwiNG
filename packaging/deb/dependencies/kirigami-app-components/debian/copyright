@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Kirigami App Components
+Source: https://invent.kde.org/libraries/kirigami-app-components
+
+Files: *
+Copyright: KDE contributors
+License: LGPL-2.0-or-later and BSD-3-Clause and CC0-1.0
+ The individual source files carry their applicable SPDX license identifiers.
+ See the upstream LICENSES directory for the license texts.

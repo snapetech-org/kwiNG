@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Debian and Ubuntu packages
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to package
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - distro: debian
+            suite: forky
+          - distro: ubuntu
+            suite: stonking
+    env:
+      BUILD_IMAGE: ${{ matrix.distro }}:${{ matrix.suite }}
+      BUNDLE: kwing-${{ matrix.distro }}-${{ matrix.suite }}-amd64
+      SUITE: ${{ matrix.suite }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare release sources
+        run: packaging/deb/prepare-sources "$SUITE" "$TAG" "$RUNNER_TEMP/deb-sources"
+      - name: Build native packages
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/deb-packages"
+          docker run --rm \
+            -v "$PWD/packaging/deb/build-binaries:/build-binaries:ro" \
+            -v "$RUNNER_TEMP/deb-sources:/sources:ro" \
+            -v "$RUNNER_TEMP/deb-packages:/packages" \
+            "$BUILD_IMAGE" /build-binaries /sources /packages
+      - name: Install and start a terminal in a clean environment
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/packaging/deb/smoke-binaries:/smoke-binaries:ro" \
+            -v "$RUNNER_TEMP/deb-packages:/packages:ro" \
+            "$BUILD_IMAGE" /smoke-binaries /packages
+          tar -C "$RUNNER_TEMP/deb-packages" -czf "$RUNNER_TEMP/$BUNDLE.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BUNDLE }}
+          path: ${{ runner.temp }}/${{ env.BUNDLE }}.tar.gz
+          if-no-files-found: error
