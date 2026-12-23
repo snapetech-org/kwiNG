@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Advertise XDG terminal launch arguments and expose a local D-Bus API to list and focus panes by session ID.
+
 ### Packaging
 
 - Add native Debian and Ubuntu packaging for kwiNG and its Ghostty and Kirigami dependencies.

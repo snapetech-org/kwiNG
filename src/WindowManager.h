@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QString>
 #include <QUuid>
+#include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
@@ -60,6 +61,8 @@ public:
     ~WindowManager() override;
 
     QQuickWindow *launch(const LaunchOptions &options);
+    [[nodiscard]] QVariantList describeSessions() const;
+    [[nodiscard]] bool focusSession(const QUuid &id);
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
     [[nodiscard]] Q_INVOKABLE QQuickItem *paneContent(Kwi::PaneNode *pane);

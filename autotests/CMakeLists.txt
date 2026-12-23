@@ -4,11 +4,15 @@
 include(ECMAddTests)
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session REQUIRED)
 
-function(kwi_add_application_test name)
+function(kwi_add_test_program name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE Qt6::Test ${ARGN})
     target_compile_definitions(${name} PRIVATE QT_FORCE_ASSERTS)
     ecm_mark_as_test(${name})
+endfunction()
+
+function(kwi_add_application_test name)
+    kwi_add_test_program(${name} ${ARGN})
     add_test(NAME ${name} COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:${name}>)
 endfunction()
 
@@ -39,10 +43,18 @@ if(BUILD_APP)
     kwi_add_application_test(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml)
     set_tests_properties(windowmanagertest PROPERTIES TIMEOUT 90 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
 
-    kwi_add_application_test(clitest KF6::ConfigCore)
+    set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
+    add_test(NAME windowmanager-privatePaneAutomation COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> privatePaneAutomation)
+
+    kwi_add_test_program(clitest KF6::ConfigCore Qt6::DBus)
     target_compile_definitions(clitest PRIVATE KWI_EXECUTABLE_PATH="$<TARGET_FILE:kwi>")
     add_dependencies(clitest kwi)
-    set_tests_properties(clitest PROPERTIES TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
+    add_test(NAME clitest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:clitest>)
+    set_tests_properties(clitest windowmanager-privatePaneAutomation
+        PROPERTIES TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
 if(BUILD_KPART)

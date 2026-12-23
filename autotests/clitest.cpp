@@ -4,6 +4,9 @@
 #include <KConfig>
 #include <KConfigGroup>
 #include <QByteArray>
+#include <QDBusArgument>
+#include <QDBusInterface>
+#include <QDBusReply>
 #include <QDir>
 #include <QFile>
 #include <QIODevice>
@@ -17,6 +20,7 @@
 #include <QTest>
 #include <QUrl>
 #include <QUuid>
+#include <QVariantMap>
 #include <memory>
 
 namespace
@@ -286,6 +290,21 @@ void CliTest::forwardsSplitRequests()
     const QString target{QString::fromUtf8(readFile(targetOutput))};
     QVERIFY(!QUuid{target}.isNull());
     QCOMPARE(m_primary.state(), QProcess::Running);
+
+    QDBusInterface automation{QStringLiteral("io.github.snapetech_org.kwing"),
+                              QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
+                              QStringLiteral("io.github.snapetech_org.kwing.Automation1")};
+    const QDBusReply<QVariantList> initialSessions{automation.call(QStringLiteral("ListSessions"))};
+    QVERIFY2(initialSessions.isValid(), qPrintable(initialSessions.error().message()));
+    QCOMPARE(initialSessions.value().size(), 1);
+    const auto initial = qdbus_cast<QVariantMap>(initialSessions.value().constFirst());
+    QCOMPARE(initial.value(QStringLiteral("sessionId")).toString(), target);
+    QCOMPARE(initial.value(QStringLiteral("windowIndex")), QVariant{0});
+    QCOMPARE(initial.value(QStringLiteral("tabIndex")), QVariant{0});
+    QCOMPARE(initial.value(QStringLiteral("paneIndex")), QVariant{0});
+    QCOMPARE(initial.value(QStringLiteral("selected")), QVariant{true});
+    QCOMPARE(initial.size(), 5);
+
     const QString callerDirectory{m_directory->filePath(QStringLiteral("split caller"))};
     QVERIFY(QDir{}.mkpath(callerDirectory));
     const QStringList childArguments{QStringLiteral("--split"), QStringLiteral("--target"), QStringLiteral("argument with spaces")};
@@ -317,6 +336,27 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(rejected.exitCode(), 1);
     QVERIFY(!QFile::exists(rejectedOutput));
     QCOMPARE(m_primary.state(), QProcess::Running);
+
+    const QDBusReply<QVariantList> splitSessions{automation.call(QStringLiteral("ListSessions"))};
+    QVERIFY2(splitSessions.isValid(), qPrintable(splitSessions.error().message()));
+    QCOMPARE(splitSessions.value().size(), 5);
+    const QDBusReply<bool> missing{automation.call(QStringLiteral("FocusSession"), QUuid::createUuid().toString())};
+    QVERIFY(missing.isValid());
+    QVERIFY(!missing.value());
+    const QDBusReply<bool> focused{automation.call(QStringLiteral("FocusSession"), target)};
+    QVERIFY(focused.isValid());
+    QVERIFY(focused.value());
+
+    const QDBusReply<QVariantList> updated{automation.call(QStringLiteral("ListSessions"))};
+    QVERIFY2(updated.isValid(), qPrintable(updated.error().message()));
+    QStringList selectedSessions;
+    for (const auto &entry : updated.value()) {
+        const auto pane = qdbus_cast<QVariantMap>(entry);
+        if (pane.value(QStringLiteral("selected")).toBool()) {
+            selectedSessions.append(pane.value(QStringLiteral("sessionId")).toString());
+        }
+    }
+    QCOMPARE(selectedSessions, QStringList{target});
 }
 
 QTEST_GUILESS_MAIN(CliTest)

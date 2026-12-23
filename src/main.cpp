@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "DesktopIntegration.h"
+#include "TerminalAutomation.h"
 #include "WindowManager.h"
 #include "kwi-config.h"
 #include "kwi-version.h"
@@ -227,6 +228,11 @@ int main(int argc, char **argv)
 
     if (!windows.launch(initialOptions)) {
         return 1;
+    }
+
+    Kwi::TerminalAutomation automation{windows};
+    if (service.isRegistered()) {
+        automation.exportOnSessionBus();
     }
 
     return app.exec();

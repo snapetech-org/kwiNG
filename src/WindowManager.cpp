@@ -77,6 +77,19 @@ public:
         window->update();
     }
 
+    [[nodiscard]] TerminalSession *findSession(const QUuid &id) const
+    {
+        if (!window || disposeAfterDrag || id.isNull()) {
+            return nullptr;
+        }
+
+        const auto snapshot = sessions->sessionSnapshot();
+        const auto found = std::ranges::find_if(snapshot, [&id](const auto &session) {
+            return session && session->id() == id;
+        });
+        return found == snapshot.cend() ? nullptr : found->data();
+    }
+
     TerminalSettings *const sharedSettings;
     TabModel *sessions;
     DesktopIntegration *desktop;
@@ -733,6 +746,64 @@ void WindowManager::activate(WindowContext *context, bool fullscreen)
     KWindowSystem::activateWindow(context->window);
 }
 
+QVariantList WindowManager::describeSessions() const
+{
+    QVariantList entries;
+    int windowIndex{0};
+
+    for (const auto *context : m_windows) {
+        if (!context->window || context->disposeAfterDrag || context->sessions->count() == 0) {
+            continue;
+        }
+
+        const auto *model = context->sessions;
+        int tabIndex{0};
+
+        for (int row = 0; row < model->count(); ++row) {
+            const auto *tab = model->tabAt(row);
+            int paneIndex{0};
+
+            for (const auto *session : tab->sessions()) {
+                if (session->privatePane()) {
+                    continue;
+                }
+                entries.append(QVariantMap{
+                    {QStringLiteral("sessionId"), session->id().toString(QUuid::WithoutBraces)},
+                    {QStringLiteral("windowIndex"), windowIndex},
+                    {QStringLiteral("tabIndex"), tabIndex},
+                    {QStringLiteral("paneIndex"), paneIndex},
+                    {QStringLiteral("selected"), session == model->currentSession()},
+                });
+                ++paneIndex;
+            }
+
+            if (paneIndex > 0) {
+                ++tabIndex;
+            }
+        }
+
+        if (tabIndex > 0) {
+            ++windowIndex;
+        }
+    }
+
+    return entries;
+}
+
+bool WindowManager::focusSession(const QUuid &id)
+{
+    for (auto *context : std::as_const(m_windows)) {
+        if (auto *session = context->findSession(id); session && !session->privatePane()) {
+            context->sessions->activateSession(session);
+            activate(context);
+            QMetaObject::invokeMethod(context->window, "focusTerminal");
+            return true;
+        }
+    }
+
+    return false;
+}
+
 QQuickWindow *WindowManager::launch(const LaunchOptions &options)
 {
     if (!options.presetName.isEmpty() && !m_presets->preset(options.presetName)) {
@@ -743,16 +814,13 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
 
     if (options.splitEdge) {
         for (auto *candidate : std::as_const(m_windows)) {
-            const auto snapshot = candidate->sessions->sessionSnapshot();
-            const auto target = std::ranges::find_if(snapshot, [&options](const auto &session) {
-                return session && session->id() == options.targetId;
-            });
+            auto *target = candidate->findSession(options.targetId);
 
-            if (target == snapshot.cend()) {
+            if (!target) {
                 continue;
             }
 
-            if (!candidate->sessions->splitPane(*target, *options.splitEdge, options.launch, options.presetName, options.hold)) {
+            if (!candidate->sessions->splitPane(target, *options.splitEdge, options.launch, options.presetName, options.hold)) {
                 return nullptr;
             }
 

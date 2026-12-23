@@ -35,6 +35,8 @@ cmake --install build
 
 The launcher is `kwing`. Set **kwiNG** as your terminal in Plasma’s Default Applications settings. The fork uses its own app ID and configuration files.
 
+Scripts and agent harnesses can open or split panes with `kwing`, and discover or select them on the desktop session bus. [Desktop automation guide](docs/automation.md)
+
 ## Contributing
 
 - [Report a kwiNG issue](https://github.com/snapetech-org/kwiNG/issues)

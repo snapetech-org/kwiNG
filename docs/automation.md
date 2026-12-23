@@ -1,0 +1,72 @@
+<!--
+SPDX-FileCopyrightText: 2026 SnapeTech contributors
+SPDX-License-Identifier: CC0-1.0
+-->
+# Desktop automation
+
+Use `kwing` to put a task in a visible terminal. A harness that needs to stream
+input and output, collect the command's exit status, or enforce a sandbox
+should launch the process through its own PTY or execution tool. New launches
+through kwiNG can be forwarded to the existing desktop process. The CLI's
+exit status then reports whether kwiNG accepted the launch.
+
+## Launch a workspace
+
+The installed desktop entry supports the proposed XDG Default Terminal Execution
+Specification for command arguments, working directory, and hold behavior. Choose
+`io.github.snapetech_org.kwing.desktop` in the XDG terminal preference list to
+use it with `xdg-terminal-exec`. Neither the desktop entry nor the D-Bus tools
+change the user's terminal preference.
+
+```sh
+kwing --new-tab --workdir "$PWD" --tab-title 'Project shell'
+kwing --new-tab --hold --workdir "$PWD" -e /usr/bin/git status --short
+```
+
+A shell started in a standalone kwiNG pane gets `KWI_SESSION_ID`. Use it to
+split that pane even when another window or tab is selected.
+
+```sh
+kwing --split right --target "$KWI_SESSION_ID" --workdir "$PWD"
+```
+
+`--split` accepts `left`, `right`, `above`, or `below`. Pass the program and its
+arguments individually after `-e` or `--`. Use `--preset` to select a configured
+preset by name.
+
+## Discover and focus panes
+
+The desktop process exports the `io.github.snapetech_org.kwing.Automation1`
+interface on the desktop session bus while kwiNG is running.
+
+```sh
+service=io.github.snapetech_org.kwing
+path=/io/github/snapetech_org/kwing/Automation
+interface=$service.Automation1
+
+busctl --user --json=short call "$service" "$path" "$interface" ListSessions
+busctl --user call "$service" "$path" "$interface" FocusSession s "$KWI_SESSION_ID"
+```
+
+`ListSessions` returns `av`, an array of variants that each contain a dictionary
+(`a{sv}`) with these fields.
+
+| Field | D-Bus type | Meaning |
+| --- | --- | --- |
+| `sessionId` | `s` | Pane UUID. It matches `KWI_SESSION_ID` and survives moving the pane. A restored layout starts fresh sessions with new IDs. |
+| `windowIndex` | `i` | Zero-based window position in this snapshot. |
+| `tabIndex` | `i` | Zero-based tab position within that window. |
+| `paneIndex` | `i` | Zero-based pane position in the tab's split tree order. |
+| `selected` | `b` | The pane is selected in its window, which may be in the background. |
+
+Use IDs for subsequent actions since positions can change as the UI changes.
+Private panes are omitted, along with any tabs or windows containing only
+private panes. Positions are counted over the panes visible to this interface.
+`FocusSession(s) → b` selects a pane and requests window activation from the
+compositor. `true` means kwiNG selected the pane. The compositor decides whether
+its window can take foreground focus. A private, malformed, or stale ID returns `false`.
+
+The session bus is for applications in the same desktop session. The returned
+fields describe pane positions, selection, and IDs.
+Programs that run inside a pane can use the terminal's existing OSC support for
+their own visible titles and status. Use the launch CLI to start a new program.

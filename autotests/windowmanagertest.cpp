@@ -114,6 +114,7 @@ public:
 
 private Q_SLOTS:
     void movesPaneWithinTab();
+    void privatePaneAutomation();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
     void movesPaneToTabBar_data();
@@ -133,6 +134,31 @@ private Q_SLOTS:
     void traditionalMenuAutoHides();
     void splitPreservesDialogFocus();
 };
+
+void WindowManagerTest::privatePaneAutomation()
+{
+    Windows fixture;
+    auto *privateWindow = fixture.open();
+    QVERIFY(privateWindow);
+    auto *privateSession = fixture.manager.sessions(privateWindow)->currentSession();
+    privateSession->setPrivatePane(true);
+    QVERIFY(fixture.manager.describeSessions().isEmpty());
+
+    auto *publicWindow = fixture.open();
+    QVERIFY(publicWindow);
+    auto *publicSession = fixture.manager.sessions(publicWindow)->currentSession();
+    const auto sessions = fixture.manager.describeSessions();
+    QCOMPARE(sessions.size(), 1);
+    const auto entry = sessions.constFirst().toMap();
+    QCOMPARE(entry.value(QStringLiteral("sessionId")).toString(), publicSession->id().toString(QUuid::WithoutBraces));
+    QCOMPARE(entry.value(QStringLiteral("windowIndex")), QVariant{0});
+    QVERIFY(!fixture.manager.focusSession(privateSession->id()));
+    QVERIFY(fixture.manager.focusSession(publicSession->id()));
+
+    privateSession->setPrivatePane(false);
+    QCOMPARE(fixture.manager.describeSessions().size(), 2);
+    QVERIFY(fixture.manager.focusSession(privateSession->id()));
+}
 
 // Moving a pane within its tab retains the terminal and its model identity.
 void WindowManagerTest::movesPaneWithinTab()

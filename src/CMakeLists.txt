@@ -127,9 +127,9 @@ target_include_directories(kwi-ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE s
 
 if(BUILD_APP)
     target_link_libraries(kwi-ui PRIVATE KF6::KirigamiActionCollection)
-    qt_add_executable(kwi main.cpp)
+    qt_add_executable(kwi main.cpp TerminalAutomation.cpp TerminalAutomation.h)
     set_target_properties(kwi PROPERTIES OUTPUT_NAME "${KWI_EXECUTABLE}")
-    target_link_libraries(kwi PRIVATE kwi-ui Qt6::Widgets KirigamiApp KF6::CoreAddons
+    target_link_libraries(kwi PRIVATE kwi-ui Qt6::DBus Qt6::Widgets KirigamiApp KF6::CoreAddons
         KF6::ColorScheme KF6::DBusAddons KF6::I18nQml KF6::Kirigami KF6::WindowSystem)
     target_include_directories(kwi PRIVATE "${PROJECT_BINARY_DIR}")
     install(TARGETS kwi ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
