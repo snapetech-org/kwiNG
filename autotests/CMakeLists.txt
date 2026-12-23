@@ -29,7 +29,7 @@ if(BUILD_APP)
     target_link_libraries(applicationtest PRIVATE Qt6::Test kwi-ui Qt6::Widgets KirigamiApp)
     target_compile_definitions(applicationtest PRIVATE QT_FORCE_ASSERTS)
     ecm_mark_as_test(applicationtest)
-    foreach(workflow IN ITEMS keyboardTabsAndSearch keyboardPanes closePaneButton detachPreservesSession pastePreview)
+    foreach(workflow IN ITEMS keyboardTabsAndSearch keyboardPanes closePaneButton detachPreservesSession pastePreview desktopWallpaperFallback desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}
             COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:applicationtest> ${workflow})
         set_tests_properties(application-${workflow} PROPERTIES

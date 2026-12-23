@@ -56,6 +56,7 @@ public:
         , desktop{new DesktopIntegration{sessions, DesktopIntegration::Mode::Standalone, this}}
     {
         connect(settings, &TerminalSettings::backgroundBlurChanged, this, &WindowContext::updateBlur);
+        connect(settings, &TerminalSettings::useDesktopWallpaperChanged, this, &WindowContext::updateBlur);
         connect(settings, &TerminalSettings::backgroundOpacityChanged, this, &WindowContext::updateBlur);
     }
 
@@ -71,7 +72,8 @@ public:
             return;
         }
 
-        KWindowEffects::enableBlurBehind(window, sharedSettings->backgroundBlur() && sharedSettings->backgroundOpacity() < 1);
+        KWindowEffects::enableBlurBehind(window,
+                                         sharedSettings->backgroundBlur() && sharedSettings->backgroundOpacity() < 1 && !sharedSettings->useDesktopWallpaper());
         window->update();
     }
 

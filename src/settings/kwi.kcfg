@@ -35,6 +35,9 @@
         <entry name="backgroundBlur" key="BackgroundBlur" type="Bool">
             <default>false</default>
         </entry>
+        <entry name="useDesktopWallpaper" key="UseDesktopWallpaper" type="Bool">
+            <default>false</default>
+        </entry>
         <entry name="tabBarPosition" key="TabBarPosition" type="Enum">
             <choices name="TabBarPosition">
                 <choice name="Top"/>

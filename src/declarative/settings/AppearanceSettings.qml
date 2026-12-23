@@ -18,6 +18,8 @@ SettingsPage {
     required property AppSettings appSettings
     required property ColorSchemeModel terminalPalettes
     property bool showWindowSettings: true
+    property bool desktopWallpaperAvailable: false
+    property bool desktopWallpaperReady: false
     property Kirigami.Action autoHideTabBarAction: null
 
     objectName: "appearanceSettings"
@@ -316,6 +318,22 @@ SettingsPage {
                             root.appSettings.backgroundBlur = checked;
                             root.appSettings.save();
                         }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.showWindowSettings && (root.desktopWallpaperAvailable || root.appSettings.useDesktopWallpaper)
+
+                contentItem: Controls.CheckBox {
+                    objectName: "desktopWallpaperSetting"
+                    text: KI18n.i18nc("@option:check", "Use desktop background image underneath window")
+                    enabled: !root.appSettings.isUseDesktopWallpaperImmutable && (checked || root.desktopWallpaperReady)
+                    checked: root.appSettings.useDesktopWallpaper
+
+                    onToggled: {
+                        root.appSettings.useDesktopWallpaper = checked;
+                        root.appSettings.save();
                     }
                 }
             }

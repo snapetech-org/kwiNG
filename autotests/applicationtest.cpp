@@ -20,10 +20,14 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickView>
 #include <QQuickWindow>
 #include <QString>
 #include <QStringList>
@@ -31,6 +35,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QWindow>
+#include <memory>
 
 using namespace Kwi;
 
@@ -85,6 +90,9 @@ private Q_SLOTS:
     void detachPreservesSession();
     void pastePreview_data();
     void pastePreview();
+    void desktopWallpaperFallback();
+    void desktopWallpaperPreferences();
+    void desktopWallpaperReuse();
 };
 
 void ApplicationTest::pastePreview_data()
@@ -118,6 +126,84 @@ void ApplicationTest::pastePreview()
     QFETCH(QString, text);
     QFETCH(QString, preview);
     QCOMPARE(TextFormatting::escapeBidiControls(text), preview);
+}
+
+void ApplicationTest::desktopWallpaperPreferences()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    auto *window = fixture.windows.launch(fixture.shell());
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QVERIFY(!window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper")));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QStringLiteral("appearance"))));
+    QTRY_VERIFY(window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper")));
+    QPointer<QQuickItem> wallpaper = window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper"));
+    QVERIFY(!wallpaper->isVisible());
+
+    fixture.settings.setUseDesktopWallpaper(true);
+    QTRY_VERIFY(wallpaper->isVisible());
+    fixture.settings.setUseDesktopWallpaper(false);
+    QTRY_VERIFY(!wallpaper->isVisible());
+    QVERIFY(wallpaper);
+
+    auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QVERIFY(dialog->close());
+    QTRY_VERIFY(wallpaper.isNull());
+}
+
+void ApplicationTest::desktopWallpaperFallback()
+{
+    QQuickView view;
+    view.setColor(Qt::transparent);
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    view.resize(64, 64);
+    view.setInitialProperties({{QStringLiteral("fallbackColor"), QColor(53, 107, 169, 32)}, {QStringLiteral("blur"), false}});
+    view.loadFromModule(QStringLiteral("org.kde.kwi"), QStringLiteral("WallpaperBackground"));
+    QCOMPARE(view.status(), QQuickView::Ready);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+    const auto sample = [&view] {
+        const QImage frame = view.grabWindow();
+        return frame.isNull() ? QColor{} : frame.pixelColor(frame.rect().center());
+    };
+    QTRY_COMPARE(sample(), QColor(53, 107, 169));
+    view.rootObject()->setVisible(false);
+    QTRY_COMPARE(sample(), QColor(Qt::transparent));
+}
+
+void ApplicationTest::desktopWallpaperReuse()
+{
+    QQmlEngine engine;
+    QQmlComponent plasmaImage{&engine, QStringLiteral("org.kde.plasma.wallpapers.image"), QStringLiteral("TransientImage")};
+    if (plasmaImage.isError()) {
+        QSKIP("Plasma image wallpaper support is unavailable");
+    }
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("wallpaper.png"));
+    QImage image(128, 128, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(path));
+
+    QQmlComponent component{&engine, QUrl{QStringLiteral("qrc:/qt/qml/org/kde/kwi/PlasmaWallpaperImage.qml")}};
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const QVariantMap wallpaper{{QStringLiteral("source"), QUrl::fromLocalFile(path).toString()}, {QStringLiteral("blur"), false}};
+    const QVariantMap properties{{QStringLiteral("wallpaper"), wallpaper},
+                                 {QStringLiteral("outputScale"), 1.0},
+                                 {QStringLiteral("width"), 64},
+                                 {QStringLiteral("height"), 64}};
+    std::unique_ptr<QObject> first{component.createWithInitialProperties(properties)};
+    QVERIFY(first);
+    QTRY_VERIFY(first->property("ready").toBool());
+    std::unique_ptr<QObject> second{component.createWithInitialProperties(properties)};
+    QVERIFY(second);
+    QVERIFY(second->property("ready").toBool());
 }
 
 // Keyboard shortcuts open, switch and close tabs and return focus from search to the terminal.

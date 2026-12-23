@@ -53,6 +53,8 @@ set_source_files_properties(declarative/+org.kde.union/TerminalSearchField.qml
     PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 
 if(BUILD_APP)
+    set(kwi_ui_resources declarative/PlasmaWallpaperImage.qml)
+    set_source_files_properties(${kwi_ui_resources} PROPERTIES QT_RESOURCE_ALIAS PlasmaWallpaperImage.qml)
     list(APPEND kwi_qml_files
         declarative/ActionDefinitions.qml
         declarative/Main.qml
@@ -64,6 +66,7 @@ if(BUILD_APP)
         declarative/PaneHeader.qml
         declarative/PaneActions.qml
         declarative/SessionProgress.qml
+        declarative/WallpaperBackground.qml
         declarative/TabCloseButton.qml
         declarative/TerminalTabButton.qml
         declarative/TerminalTabs.qml
@@ -75,6 +78,7 @@ if(BUILD_APP)
         declarative/settings/KeyboardSettings.qml)
     list(APPEND kwi_ui_sources
         WindowManager.h WindowManager.cpp
+        ui/DesktopWallpaper.h ui/DesktopWallpaper.cpp
         ui/NativeTabClose.cpp ui/NativeTabClose.h)
     set_source_files_properties(
         declarative/+org.kde.desktop/TabCloseButton.qml
@@ -98,6 +102,7 @@ qt_add_qml_module(kwi-ui
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/org/kde/kwi"
     CLASS_NAME KwiTerminalPlugin
     QML_FILES ${kwi_qml_files}
+    RESOURCES ${kwi_ui_resources}
     DEPENDENCIES TARGET kwi-terminal
     SOURCES ${kwi_ui_sources}
 )

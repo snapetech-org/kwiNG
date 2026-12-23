@@ -28,6 +28,7 @@ qt_add_resources(kwi-core kwi_icon_data
         icons/48-apps-org.kde.kwi.png)
 
 if(BUILD_APP)
+    install(FILES wallpaper-position.js DESTINATION "${KDE_INSTALL_DATADIR}/kwi")
     configure_file(org.kde.kwi.desktop.in org.kde.kwi.desktop @ONLY)
     configure_file(org.kde.kwi.metainfo.xml.in org.kde.kwi.metainfo.xml @ONLY)
     install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/org.kde.kwi.desktop" DESTINATION ${KDE_INSTALL_APPDIR})

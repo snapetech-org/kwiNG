@@ -41,7 +41,16 @@ Kirigami.ApplicationWindow {
     // Keep the surface alpha-capable for runtime opacity changes.
     color: "transparent"
 
-    background: Item {}
+    background: Loader {
+        id: wallpaperLoader
+
+        active: root.appSettings.useDesktopWallpaper || !!settingsView.configViewItem
+        visible: root.appSettings.useDesktopWallpaper
+        sourceComponent: WallpaperBackground {
+            blur: root.appSettings.backgroundBlur && root.appSettings.backgroundOpacity < 1
+            fallbackColor: root.terminal?.backgroundColor ?? Kirigami.Theme.backgroundColor
+        }
+    }
 
     // Kwi provides its own configurable Quit action.
     quitAction.enabled: false
@@ -945,7 +954,13 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Appearance")
                 icon.name: "preferences-desktop-theme-global"
                 page: () => Qt.createComponent("org.kde.kwi", "AppearanceSettings")
-                initialProperties: () => ({ appSettings: root.appSettings, terminalPalettes: root.terminalPalettes, autoHideTabBarAction: autoHideTabBarAction })
+                initialProperties: () => ({
+                    appSettings: root.appSettings,
+                    terminalPalettes: root.terminalPalettes,
+                    autoHideTabBarAction: autoHideTabBarAction,
+                    desktopWallpaperAvailable: Qt.binding(() => !!wallpaperLoader.item?.available),
+                    desktopWallpaperReady: Qt.binding(() => !!wallpaperLoader.item?.ready)
+                })
             },
 
             Settings.ConfigurationModule {
