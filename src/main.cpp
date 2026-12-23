@@ -120,6 +120,12 @@ namespace
 
 int main(int argc, char **argv)
 {
+    // Qt Quick sizes each window's texture atlas after the window, but kwi only puts small icons into it.
+    // Qt reads the variables whenever it creates a window, so they stay set.
+    // Hardcode the size until Qt has a better solution (QTBUG-150581).
+    qputenv("QSG_ATLAS_WIDTH", "512");
+    qputenv("QSG_ATLAS_HEIGHT", "512");
+
     QQuickWindow::setDefaultAlphaBuffer(true);
     QApplication app{argc, argv};
     KirigamiAppDefaults::apply(&app);

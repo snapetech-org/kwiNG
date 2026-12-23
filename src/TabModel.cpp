@@ -36,6 +36,14 @@ makeSession(TerminalSettings *settings, TerminalPresets *presets, const LaunchRe
     // Capture the launch before observers can change presets or move the session.
     TerminalLaunch launch{resolveLaunch(session->launchSettings(), request)};
     launch.environmentChanges.insert(QStringLiteral("KWI_SESSION_ID"), session->id().toString(QUuid::WithoutBraces));
+
+    // Keep the atlas size set in main() from terminal sessions, unless a preset sets its own.
+    for (const auto &name : {QStringLiteral("QSG_ATLAS_WIDTH"), QStringLiteral("QSG_ATLAS_HEIGHT")}) {
+        if (!launch.environmentChanges.contains(name)) {
+            launch.environmentChanges.insert(name, std::nullopt);
+        }
+    }
+
     session->setHoldOpen(hold);
     QTimer::singleShot(0, session.get(), [target = session.get(), launch] {
         target->start(launch);
