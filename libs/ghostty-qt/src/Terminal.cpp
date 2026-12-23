@@ -1122,6 +1122,38 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         d->notification = Notification{notificationText(message->title, 256), notificationText(message->body, 1024)};
     });
 
+#ifdef KWI_GHOSTTY_HAS_PROGRAM_STATUS
+    setCallback(GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, [](GhosttyTerminal, void *data, const GhosttyTerminalProgramStatus *report) {
+        using State = ProgramStatus::State;
+        State state;
+        switch (report->state) {
+        case GHOSTTY_PROGRAM_STATUS_STATE_IDLE:
+            state = State::Idle;
+            break;
+        case GHOSTTY_PROGRAM_STATUS_STATE_DONE:
+            state = State::Done;
+            break;
+        case GHOSTTY_PROGRAM_STATUS_STATE_WORKING:
+            state = State::Working;
+            break;
+        case GHOSTTY_PROGRAM_STATUS_STATE_ERROR:
+            state = State::Error;
+            break;
+        case GHOSTTY_PROGRAM_STATUS_STATE_BLOCKED:
+            state = State::Blocked;
+            break;
+        case GHOSTTY_PROGRAM_STATUS_STATE_CLEAR:
+            state = State::Clear;
+            break;
+        default:
+            return;
+        }
+        auto message = notificationText(report->message, 256);
+        message.removeIf([](QChar c) { return c.category() == QChar::Other_Format; });
+        Q_EMIT static_cast<Private *>(data)->q->programStatusReported({state, string(report->id), message});
+    });
+#endif
+
     setCallback(GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, [](GhosttyTerminal, void *data, const GhosttyTerminalProgressReport *progress) {
         auto *d = static_cast<Private *>(data);
 

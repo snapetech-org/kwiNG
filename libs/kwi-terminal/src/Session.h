@@ -330,6 +330,8 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      * when unknown. Interpret it together with progressState.
      */
     Q_PROPERTY(int progressPercent READ progressPercent NOTIFY progressChanged)
+    Q_PROPERTY(QString programStatusIcon READ programStatusIcon NOTIFY programStatusChanged)
+    Q_PROPERTY(QString programStatusDescription READ programStatusDescription NOTIFY programStatusChanged)
 
 public:
     enum class State {
@@ -432,6 +434,8 @@ public:
     void setSilenceSeconds(int seconds);
     [[nodiscard]] ProgressState progressState() const;
     [[nodiscard]] int progressPercent() const;
+    [[nodiscard]] QString programStatusIcon() const;
+    [[nodiscard]] QString programStatusDescription() const;
 
     /*!
      * \qmlmethod bool Session::sendInput(string text)
@@ -558,6 +562,7 @@ Q_SIGNALS:
      */
     void silenceDetected();
     void progressChanged();
+    void programStatusChanged();
     /*!
      * \qmlsignal Session::bell()
      * Emitted when the process requests a terminal bell. The embedding application
@@ -579,6 +584,9 @@ private:
     void setState(State newState);
     void finish(int code, QProcess::ExitStatus status = QProcess::NormalExit);
     void updateProgress();
+    void updateProgramStatus(const GhosttyQt::ProgramStatus &report);
+    [[nodiscard]] const GhosttyQt::ProgramStatus *currentProgramStatus() const;
+    QList<GhosttyQt::ProgramStatus> m_programStatuses;
     void refreshSessionMetadata();
     void reportError(const QString &message);
     [[nodiscard]] QString observedDirectory() const;

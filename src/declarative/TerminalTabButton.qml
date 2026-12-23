@@ -18,7 +18,9 @@ Controls.TabButton {
     required property TerminalTab tab
     readonly property TerminalSession session: tab?.currentSession ?? null
     readonly property string title: tab?.title ?? ""
-    readonly property string statusIcon: tab?.attention ? "notifications" : (session?.iconName ?? "")
+    readonly property string programStatusIcon: session?.programStatusIcon ?? ""
+    readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
+    readonly property string statusIcon: programStatusIcon.length > 0 ? programStatusIcon : (tab?.attention ? "notifications" : (session?.iconName ?? ""))
     property bool sidebar: false
     property real outerPadding: 0
     property bool showStatusIcons: true
@@ -55,7 +57,7 @@ Controls.TabButton {
     implicitHeight: Math.max(implicitBackgroundHeight, implicitContentHeight + topPadding + bottomPadding, titleLabel.implicitHeight + 2 * (progress.height + progress.frameMargin) + Kirigami.Units.smallSpacing / 2) + outerPadding
     Accessible.role: Accessible.PageTab
     Accessible.name: tab?.attention ? KI18n.i18nc("@info:accessibility", "%1, needs attention", title) : tab?.hasUnreadOutput ? KI18n.i18nc("@info:accessibility", "%1, new output", title) : title
-    Accessible.description: progressDescription
+    Accessible.description: [programStatusDescription, progressDescription].filter(text => text.length > 0).join("\n")
     Accessible.selected: checked
 
     Keys.onPressed: event => {
@@ -222,8 +224,8 @@ Controls.TabButton {
 
     Controls.ToolTip {
         objectName: "terminalTabToolTip" + control.index
-        text: TextFormatting.plainTextToHtml(control.title + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
-        visible: control.hovered && !closeButton.hovered && (titleLabel.truncated || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
+        text: TextFormatting.plainTextToHtml(control.title + (control.programStatusDescription.length > 0 ? "\n" + control.programStatusDescription : "") + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
+        visible: control.hovered && !closeButton.hovered && (titleLabel.truncated || control.programStatusDescription.length > 0 || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
         delay: Kirigami.Units.toolTipDelay
     }
 }

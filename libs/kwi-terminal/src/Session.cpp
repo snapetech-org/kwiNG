@@ -95,6 +95,7 @@ Session::Session(QObject *parent)
 
         connect(m_terminal.get(), &GhosttyQt::Terminal::workingDirectoryChanged, this, &Session::refreshSessionMetadata);
         connect(m_terminal.get(), &GhosttyQt::Terminal::bell, this, &Session::bell);
+        connect(m_terminal.get(), &GhosttyQt::Terminal::programStatusReported, this, &Session::updateProgramStatus);
         connect(m_terminal.get(), &GhosttyQt::Terminal::frameChanged, &m_events, &SessionEvents::frameChanged);
         connect(m_terminal.get(), &GhosttyQt::Terminal::errorOccurred, this, [this](GhosttyQt::Terminal::Error error) {
             reportError(terminalErrorMessage(error));
@@ -848,6 +849,82 @@ void Session::updateProgress()
 
         Q_EMIT progressChanged();
     }
+}
+
+void Session::updateProgramStatus(const GhosttyQt::ProgramStatus &report)
+{
+    using State = GhosttyQt::ProgramStatus::State;
+    const auto childPrefix = report.id + QLatin1Char('/');
+    m_programStatuses.removeIf([&](const auto &entry) {
+        return entry.id == report.id || (report.state == State::Clear && (report.id.isEmpty() || entry.id.startsWith(childPrefix)));
+    });
+
+    if (report.state != State::Clear) {
+        if (m_programStatuses.size() == 64) {
+            m_programStatuses.removeFirst();
+        }
+        m_programStatuses.append(report);
+    }
+    Q_EMIT programStatusChanged();
+}
+
+const GhosttyQt::ProgramStatus *Session::currentProgramStatus() const
+{
+    const GhosttyQt::ProgramStatus *best = nullptr;
+    for (const auto &status : m_programStatuses) {
+        if (!best || status.state >= best->state) {
+            best = &status;
+        }
+    }
+    return best;
+}
+
+QString Session::programStatusIcon() const
+{
+    using State = GhosttyQt::ProgramStatus::State;
+    const auto *status = currentProgramStatus();
+    if (status) {
+        switch (status->state) {
+        case State::Working:
+            return QStringLiteral("task-process-2");
+        case State::Blocked:
+            return QStringLiteral("dialog-question");
+        case State::Done:
+            return QStringLiteral("task-complete");
+        case State::Error:
+            return QStringLiteral("dialog-error");
+        default:
+            break;
+        }
+    }
+    return {};
+}
+
+QString Session::programStatusDescription() const
+{
+    using State = GhosttyQt::ProgramStatus::State;
+    const auto *status = currentProgramStatus();
+    if (!status || status->state == State::Idle) {
+        return {};
+    }
+    QString label;
+    switch (status->state) {
+    case State::Working:
+        label = i18nd("kwi-terminal", "Working");
+        break;
+    case State::Blocked:
+        label = i18nd("kwi-terminal", "Waiting for input");
+        break;
+    case State::Done:
+        label = i18nd("kwi-terminal", "Finished");
+        break;
+    case State::Error:
+        label = i18nd("kwi-terminal", "Failed");
+        break;
+    default:
+        break;
+    }
+    return status->message.isEmpty() ? label : i18nd("kwi-terminal", "%1: %2", label, status->message);
 }
 
 QString Session::commandOutput() const

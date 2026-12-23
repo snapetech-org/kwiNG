@@ -88,6 +88,14 @@ struct Progress {
     int percent{-1}; // Unknown, or a value from 0 to 100.
 };
 
+struct ProgramStatus {
+    enum class State { Idle, Done, Working, Error, Blocked, Clear };
+
+    State state{State::Idle};
+    QString id;
+    QString message;
+};
+
 struct Notification {
     QString title;
     QString body;
@@ -216,6 +224,7 @@ Q_SIGNALS:
     void titleChanged(const QString &title);
     void workingDirectoryChanged();
     void bell();
+    void programStatusReported(const GhosttyQt::ProgramStatus &status);
     void frameChanged();
     void geometryChanged();
     void errorOccurred(GhosttyQt::Terminal::Error error);
