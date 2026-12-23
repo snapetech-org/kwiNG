@@ -47,6 +47,7 @@ private Q_SLOTS:
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
     void recordingPrivacyAndReplay();
+    void marksAndExitWatch();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -160,6 +161,46 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(!player.text().contains(QStringLiteral("NOT_RECORDED")));
     player.clear();
     QVERIFY(RecordingStore::remove(id));
+}
+
+void TabModelTest::marksAndExitWatch()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    session->feed("MARK_THIS\r\n");
+    QVERIFY(session->addMark(QStringLiteral("Checkpoint"), QStringLiteral("Note")));
+    auto marks = session->marks();
+    QCOMPARE(marks.size(), 1);
+    const auto id = marks.first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(marks.first().toMap().value(QStringLiteral("available")).toBool());
+    QVERIFY(session->editMark(id, QStringLiteral("Renamed"), QStringLiteral("New note")));
+    QVERIFY(session->jumpToMark(id));
+    session->clearScrollback();
+    QVERIFY(!session->jumpToMark(id));
+    QVERIFY(!session->marks().first().toMap().value(QStringLiteral("available")).toBool());
+    session->setPrivatePane(true);
+    QVERIFY(session->marks().isEmpty());
+    QVERIFY(!session->addMark(QStringLiteral("Private"), {}));
+    session->setExitWatch(1);
+    QCOMPARE(session->exitWatch(), 0);
+    session->setPrivatePane(false);
+    QVERIFY(session->marks().isEmpty());
+    session->setExitWatch(3);
+    QCOMPARE(session->exitWatch(), 3);
+    QSignalSpy notice(session, &Session::notificationRequested);
+    QVERIFY(session->sendInput(QStringLiteral("exit 7\n")));
+    QTRY_VERIFY(session->isFinished());
+    QCOMPARE(session->exitCode(), 7);
+    QCOMPARE(session->exitWatch(), 0);
+    QVERIFY(session->holdOpen());
+    QVERIFY(session->attention());
+    QCOMPARE(notice.size(), 1);
+    QCOMPARE(model.currentSession(), session);
 }
 
 void TabModelTest::groupInputPreflight()

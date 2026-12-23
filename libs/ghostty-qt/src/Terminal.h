@@ -188,6 +188,10 @@ public:
     void scrollTo(quint64 offset);
     void scrollBottom();
     void scrollPrompt(int delta);
+    [[nodiscard]] quint64 markSelectionOrViewport();
+    [[nodiscard]] bool markAvailable(quint64 id) const;
+    bool scrollToMark(quint64 id);
+    void removeMark(quint64 id);
 
     bool select(QPoint first, QPoint last, bool rectangle = false);
     bool selectionGesture(const SelectionEvent &event);

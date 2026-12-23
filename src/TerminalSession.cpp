@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalSession.h"
+#include "WorkflowStore.h"
+#include <QDateTime>
 #include "settings/TerminalSettings.h"
 
 #include <KLocalizedString>
@@ -96,8 +98,22 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         if (state() != State::Running && m_recording) {
             finishRecording(false);
         }
+        if (state() == State::Closing) {
+            setExitWatch(0);
+        }
     });
 
+    connect(this, &Session::exited, this, [this](int code) {
+        const int watch = m_exitWatch;
+        setExitWatch(0);
+        if (!privatePane() && (watch == 1 || (watch == 2 && code == 0 && state() != State::Failed)
+                             || (watch == 3 && (code != 0 || state() == State::Failed)))) {
+            // This connection runs before TabModel's auto-close handler.
+            setHoldOpen(true);
+            setAttention(true);
+            Q_EMIT notificationRequested(i18n("Watched process finished"), i18n("Process exited with status %1. Its pane is retained for review.", code));
+        }
+    });
     updateTitleFormat();
     m_titleFormatter.setSession(this);
 }
@@ -160,6 +176,94 @@ void TerminalSession::finishRecording(bool limited)
 void TerminalSession::stopRecording()
 {
     finishRecording(false);
+}
+
+void TerminalSession::setExitWatch(int mode)
+{
+    if (mode < 0 || mode > 3 || (mode != 0 && (privatePane() || state() != State::Running))) {
+        return;
+    }
+    if (m_exitWatch != mode) {
+        m_exitWatch = mode;
+        Q_EMIT exitWatchChanged();
+        Q_EMIT iconNameChanged();
+    }
+}
+
+QVariantList TerminalSession::marks() const
+{
+    if (privatePane()) {
+        return {};
+    }
+    QVariantList result;
+    for (const auto &entry : m_marks) {
+        auto mark = entry.toMap();
+        mark.insert(QStringLiteral("available"), terminal() && terminal()->markAvailable(mark.value(QStringLiteral("id")).toString().toULongLong()));
+        result.append(mark);
+    }
+    return result;
+}
+
+bool TerminalSession::addMark(const QString &name, const QString &note)
+{
+    if (privatePane() || alternateScreen() || !terminal() || m_marks.size() >= 64 || !WorkflowStore::validName(name)
+        || note.size() > 1024 || !WorkflowStore::validText(note)) {
+        return false;
+    }
+    const auto id = terminal()->markSelectionOrViewport();
+    if (!id) {
+        return false;
+    }
+    m_marks.append(QVariantMap{{QStringLiteral("id"), QString::number(id)}, {QStringLiteral("name"), name},
+                               {QStringLiteral("note"), note}, {QStringLiteral("created"), QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    return true;
+}
+
+bool TerminalSession::editMark(const QString &id, const QString &name, const QString &note)
+{
+    if (privatePane() || !WorkflowStore::validName(name) || note.size() > 1024 || !WorkflowStore::validText(note)) {
+        return false;
+    }
+    for (auto &entry : m_marks) {
+        auto mark = entry.toMap();
+        if (mark.value(QStringLiteral("id")).toString() == id) {
+            mark.insert(QStringLiteral("name"), name);
+            mark.insert(QStringLiteral("note"), note);
+            entry = mark;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TerminalSession::jumpToMark(const QString &id)
+{
+    if (privatePane() || !terminal()) {
+        return false;
+    }
+    for (const auto &entry : m_marks) {
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id) {
+            return terminal()->scrollToMark(id.toULongLong());
+        }
+    }
+    return false;
+}
+
+bool TerminalSession::removeMark(const QString &id)
+{
+    if (privatePane()) {
+        return false;
+    }
+    for (qsizetype i = 0; i < m_marks.size(); ++i) {
+        if (m_marks.at(i).toMap().value(QStringLiteral("id")).toString() == id) {
+            if (terminal()) {
+                terminal()->removeMark(id.toULongLong());
+            }
+            m_marks.removeAt(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 QUuid TerminalSession::id() const
@@ -273,7 +377,7 @@ QString TerminalSession::iconName() const
         return QStringLiteral("object-locked");
     }
 
-    if (monitorActivity() || monitorSilence()) {
+    if (monitorActivity() || monitorSilence() || m_exitWatch != 0) {
         return QStringLiteral("notifications-symbolic");
     }
 
@@ -360,8 +464,17 @@ bool TerminalSession::privatePane() const
 void TerminalSession::setPrivatePane(bool enabled)
 {
     if (m_privatePane != enabled) {
-        if (enabled && m_recording) {
-            finishRecording(false);
+        if (enabled) {
+            if (m_recording) {
+                finishRecording(false);
+            }
+            setExitWatch(0);
+            if (terminal()) {
+                for (const auto &entry : std::as_const(m_marks)) {
+                    terminal()->removeMark(entry.toMap().value(QStringLiteral("id")).toString().toULongLong());
+                }
+            }
+            m_marks.clear();
         }
         m_privatePane = enabled;
         Q_EMIT privatePaneChanged();

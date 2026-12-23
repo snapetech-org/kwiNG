@@ -35,6 +35,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool privatePane READ privatePane WRITE setPrivatePane NOTIFY privatePaneChanged)
     Q_PROPERTY(bool activityOnce READ activityOnce WRITE setActivityOnce NOTIFY onceChanged)
     Q_PROPERTY(bool silenceOnce READ silenceOnce WRITE setSilenceOnce NOTIFY onceChanged)
+    Q_PROPERTY(int exitWatch READ exitWatch WRITE setExitWatch NOTIFY exitWatchChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -48,6 +49,14 @@ public:
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE void pauseRecording(bool pause);
     Q_INVOKABLE void stopRecording();
+    // 0 disabled, 1 any process exit, 2 successful exit, 3 unsuccessful exit.
+    [[nodiscard]] int exitWatch() const { return m_exitWatch; }
+    void setExitWatch(int mode);
+    Q_INVOKABLE QVariantList marks() const;
+    Q_INVOKABLE bool addMark(const QString &name, const QString &note);
+    Q_INVOKABLE bool editMark(const QString &id, const QString &name, const QString &note);
+    Q_INVOKABLE bool jumpToMark(const QString &id);
+    Q_INVOKABLE bool removeMark(const QString &id);
 
     [[nodiscard]] QUuid id() const;
     [[nodiscard]] TerminalSettings *settings() const;
@@ -84,6 +93,7 @@ Q_SIGNALS:
     void privatePaneChanged();
     void onceChanged();
     void recordingChanged();
+    void exitWatchChanged();
 
 private:
     void refreshPreset();
@@ -109,5 +119,7 @@ private:
     std::unique_ptr<RecordingStore::Writer> m_recording;
     bool m_recordingPaused{false};
     QString m_recordingStatus;
+    QVariantList m_marks;
+    int m_exitWatch{};
 };
 }

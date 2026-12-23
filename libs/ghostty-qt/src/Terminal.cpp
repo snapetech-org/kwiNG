@@ -341,6 +341,7 @@ public:
 
     ~Private()
     {
+        clearMarks();
         if (gesture)
             ghostty_selection_gesture_free(gesture, terminal);
     }
@@ -376,6 +377,14 @@ public:
         ghostty_terminal_grid_ref(terminal, point(p), &result);
 
         return result;
+    }
+
+    void clearMarks()
+    {
+        for (const auto ref : std::as_const(marks)) {
+            ghostty_tracked_grid_ref_free(ref);
+        }
+        marks.clear();
     }
 
     void resetGesture()
@@ -1051,6 +1060,8 @@ public:
     QTimer compressionTimer;
     QElapsedTimer clock;
     QHash<quint32, std::pair<quint64, QImage>> imageCache;
+    QHash<quint64, GhosttyTrackedGridRef> marks;
+    quint64 nextMark{1};
 };
 
 Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *parent)
@@ -1347,6 +1358,8 @@ bool Terminal::resize(int columns, int rows, QSize cellPixels)
     d->rows = rows;
 
     if (sizeChanged) {
+        // Reflow can move or rewrite the marked logical row. Expire conservatively.
+        d->clearMarks();
         Q_EMIT geometryChanged();
     }
 
@@ -1526,6 +1539,59 @@ void Terminal::scrollPrompt(int delta)
     ghostty_terminal_scroll_viewport(d->terminal, scrollRequest);
 
     d->invalidateFrame();
+}
+
+quint64 Terminal::markSelectionOrViewport()
+{
+    d->assertThread();
+    if (!isValid() || isModeEnabled(Mode::AlternateScreen) || d->marks.size() >= 64) {
+        return 0;
+    }
+    GhosttySelection selection{};
+    GhosttySelection ordered{};
+    auto cell = d->ref({0, 0});
+    if (ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
+        && ghostty_terminal_selection_ordered(d->terminal, &selection, GHOSTTY_SELECTION_ORDER_FORWARD, &ordered) == GHOSTTY_SUCCESS) {
+        cell = ordered.start;
+    }
+    GhosttyTrackedGridRef reference{};
+    if (!d->track(cell, &reference)) {
+        if (reference) {
+            ghostty_tracked_grid_ref_free(reference);
+        }
+        return 0;
+    }
+    const auto id = d->nextMark++;
+    d->marks.insert(id, reference);
+    return id;
+}
+
+bool Terminal::markAvailable(quint64 id) const
+{
+    d->assertThread();
+    GhosttyPointCoordinate point{};
+    return isValid() && !isModeEnabled(Mode::AlternateScreen) && d->marks.contains(id)
+        && ghostty_tracked_grid_ref_point(d->marks.value(id), GHOSTTY_POINT_TAG_SCREEN, &point) == GHOSTTY_SUCCESS;
+}
+
+bool Terminal::scrollToMark(quint64 id)
+{
+    d->assertThread();
+    GhosttyPointCoordinate point{};
+    if (!markAvailable(id)
+        || ghostty_tracked_grid_ref_point(d->marks.value(id), GHOSTTY_POINT_TAG_SCREEN, &point) != GHOSTTY_SUCCESS) {
+        return false;
+    }
+    scrollTo(point.y);
+    return true;
+}
+
+void Terminal::removeMark(quint64 id)
+{
+    d->assertThread();
+    if (const auto reference = d->marks.take(id)) {
+        ghostty_tracked_grid_ref_free(reference);
+    }
 }
 
 bool Terminal::select(QPoint first, QPoint last, bool rectangle)
@@ -1995,6 +2061,7 @@ QString Terminal::workingDirectoryUrl() const
 void Terminal::clearScrollback()
 {
     d->assertThread();
+    d->clearMarks();
     clearSelection();
     size_t previous{0};
     const auto result = ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_MAX_BYTES, &previous);
@@ -2018,6 +2085,7 @@ void Terminal::clearProcessMetadata()
 void Terminal::reset()
 {
     d->assertThread();
+    d->clearMarks();
     clearSelection();
     ghostty_terminal_reset(d->terminal);
     d->progress = {};

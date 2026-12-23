@@ -94,6 +94,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "paste_selection"; text: KI18n.i18nc("@action", "Paste Selection"); icon.name: "edit-paste"; defaultShortcut: "Ctrl+Shift+Ins" }
         AC.ActionData { name: "select_all"; text: KI18n.i18nc("@action", "Select All"); icon.name: "edit-select-all" }
         AC.ActionData { name: "selection_mode"; text: KI18n.i18nc("@action", "Keyboard Selection Mode"); icon.name: "edit-select"; defaultShortcut: "Ctrl+Shift+D" }
+        AC.ActionData { name: "pane_marks"; text: KI18n.i18nc("@action", "Bookmarks and Exit Watch…"); icon.name: "bookmark-new" }
         AC.ActionData { name: "recordings"; text: KI18n.i18nc("@action", "Terminal Recordings…"); icon.name: "media-record" }
         AC.ActionData { name: "save_output"; text: KI18n.i18nc("@action", "Save Output As…"); icon.name: "document-save-as"; defaultShortcut: "Ctrl+Shift+S" }
         AC.ActionData { name: "clear_history"; text: KI18n.i18nc("@action", "Clear Scrollback"); icon.name: "edit-clear-history" }

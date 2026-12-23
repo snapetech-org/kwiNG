@@ -69,6 +69,7 @@ if(BUILD_APP)
         declarative/GroupInputDialog.qml
         declarative/ConsoleTools.qml
         declarative/RecordingDialog.qml
+        declarative/PaneMarksDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml
