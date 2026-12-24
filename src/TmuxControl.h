@@ -24,6 +24,7 @@ class TmuxControl : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool writable READ writable NOTIFY changed)
     Q_PROPERTY(bool copyMode READ copyMode NOTIFY changed)
+    Q_PROPERTY(QVariantMap copyState READ copyState NOTIFY changed)
     Q_PROPERTY(bool directInput READ directInput NOTIFY changed)
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -44,6 +45,8 @@ public:
     bool canSend() const;
     bool copyMode() const;
     Q_INVOKABLE bool copyModeAction(const QString &action, bool confirmed);
+    Q_INVOKABLE bool copyModeSearch(const QString &query, bool backwards, bool regularExpression, bool confirmed);
+    QVariantMap copyState() const;
     bool directInput() const { return !m_directPane.isEmpty(); }
     bool directKey(const QString &paneId, const QKeyEvent &event);
     bool directText(const QString &paneId, const QString &text);
@@ -52,6 +55,9 @@ public:
     Q_INVOKABLE bool armDirect(bool confirmed);
     Q_INVOKABLE void disarmDirect();
     static QByteArray decodeOutput(const QByteArray &escaped, bool *ok);
+    static QByteArray extendedOutput(const QByteArray &record);
+    static QByteArray mouseReport(int code, int x, int y, bool release, bool sgr, bool utf8);
+    static QByteArray searchInputCommand(const QString &paneId, const QString &query, bool backwards, bool regularExpression);
     QString status() const { return m_status; }
     QString session() const { return m_session; }
     QVariantList windows() const { return m_windows; }
@@ -83,14 +89,14 @@ Q_SIGNALS:
     void layoutChanged();
     void selectionChanged();
 private:
-    enum class Command { None, Attach, Layout, Capture, Input, ConditionalInput };
+    enum class Command { None, Attach, Layout, Capture, CaptureHistory, Resume, Input, ConditionalInput };
     struct Pane {
         QVariantMap info;
         QImage image;
         QString text;
         QByteArray capture;
         std::shared_ptr<ReplayBuffer> replay;
-        bool streamDirty{}, streamSinceCapture{};
+        bool streamDirty{}, streamSinceCapture{}, historyFallback{};
         bool valid{};
     };
     bool submit(Command kind, const QByteArray &command);
@@ -100,6 +106,9 @@ private:
     bool applyLayout(const QByteArray &data);
     bool applyCapture(const QByteArray &data);
     void nextCapture();
+    bool submitCopyAction(QByteArray command, bool enter = false);
+    void invalidateStream(const QString &id);
+    bool recoverStreams();
     void streamOutput(const QByteArray &data);
     void repaintStreams();
     bool renderPane(Pane &pane);
@@ -121,7 +130,7 @@ private:
     Command m_pending{Command::None};
     QHash<QString, Pane> m_panes;
     QVariantList m_windows;
-    QStringList m_order, m_captureQueue;
-    bool m_active{}, m_writable{}, m_attached{}, m_inputReady{}, m_layoutDirty{}, m_conditionalChild{};
+    QStringList m_order, m_captureQueue, m_pausedPanes;
+    bool m_receiveScheduled{}, m_active{}, m_writable{}, m_attached{}, m_inputReady{}, m_layoutDirty{}, m_conditionalChild{};
 };
 }

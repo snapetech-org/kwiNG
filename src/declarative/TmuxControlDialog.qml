@@ -28,6 +28,9 @@ Controls.Dialog {
         consent.checked = false;
         draft.clear();
         feedback = "";
+        copyQuery.clear();
+        searchRegex.checked = false;
+        copyConsent.checked = false;
     }
     Connections {
         target: mux
@@ -38,6 +41,7 @@ Controls.Dialog {
             // Review the new topology before sending any draft, even if the
             // selected pane ID survived. Preserve the unsent draft itself.
             consent.checked = false;
+            copyConsent.checked = false;
         }
     }
 
@@ -212,7 +216,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 text: mux.directInput
                     ? KI18n.i18nc("@info", "Direct input armed for %1. Focus that pane to type; Ctrl+Shift+Esc releases it. Focus or topology changes release input.", mux.selectedPane)
-                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR mouse reports to one selected pane.")
+                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR, UTF-8 or classic mouse reports to one selected pane.")
                 wrapMode: Text.WordWrap
             }
         }
@@ -229,7 +233,11 @@ Controls.Dialog {
                 model: [{key:"history-top",label:KI18n.i18nc("@action:button","History top")},
                     {key:"page-up",label:KI18n.i18nc("@action:button","Page up")},
                     {key:"page-down",label:KI18n.i18nc("@action:button","Page down")},
-                    {key:"history-bottom",label:KI18n.i18nc("@action:button","History bottom")}]
+                    {key:"history-bottom",label:KI18n.i18nc("@action:button","History bottom")},
+                    {key:"cursor-up",label:KI18n.i18nc("@action:button","Up")},
+                    {key:"cursor-down",label:KI18n.i18nc("@action:button","Down")},
+                    {key:"cursor-left",label:KI18n.i18nc("@action:button","Left")},
+                    {key:"cursor-right",label:KI18n.i18nc("@action:button","Right")}]
                 delegate: Controls.Button {
                     required property var modelData
                     visible: mux.copyMode
@@ -239,15 +247,88 @@ Controls.Dialog {
                 }
             }
         }
+        ColumnLayout {
+            visible: mux.active && mux.writable && mux.copyMode
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: mux.copyState.historyFallback
+                    ? KI18n.i18nc("@info", "This tmux version shows a retained history slice; native search and selection highlights may not be visible.")
+                    : !mux.copyState.screenAvailable
+                        ? KI18n.i18nc("@info", "The native copy-mode screen is unavailable. You can still navigate or leave copy mode.")
+                        : KI18n.i18nc("@info", "Native tmux copy mode. Search and selection operate on this pane’s retained history.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: (mux.copyState.copyScroll ?? -1) >= 0 || (mux.copyState.searchCount ?? -1) >= 0
+                text: ((mux.copyState.copyScroll ?? -1) >= 0 ? KI18n.i18nc("@info","%1 lines above the latest output",mux.copyState.copyScroll) : "")
+                    + ((mux.copyState.searchCount ?? -1) >= 0 ? " · " + KI18n.i18nc("@info","%1 matches (tmux-reported)",mux.copyState.searchCount) : "")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.TextField {
+                    id: copyQuery
+                    Layout.fillWidth: true
+                    maximumLength: searchRegex.checked ? 128 : 256
+                    placeholderText: KI18n.i18nc("@info:placeholder","Find in tmux history…")
+                    Accessible.name: placeholderText
+                    onAccepted: if (!mux.busy && text.length) mux.copyModeSearch(text,true,searchRegex.checked,true)
+                }
+                Controls.CheckBox { id: searchRegex; text: KI18n.i18nc("@option:check","Regex") }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","Find earlier")
+                    enabled: !mux.busy && copyQuery.length>0
+                    onClicked: if(!mux.copyModeSearch(copyQuery.text,true,searchRegex.checked,true)) dialog.feedback=KI18n.i18nc("@info","Search was refused. Refresh and review the pane.")
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","Find later")
+                    enabled: !mux.busy && copyQuery.length>0
+                    onClicked: if(!mux.copyModeSearch(copyQuery.text,false,searchRegex.checked,true)) dialog.feedback=KI18n.i18nc("@info","Search was refused. Refresh and review the pane.")
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: [{key:"search-again",label:KI18n.i18nc("@action:button","Repeat search")},
+                        {key:"search-reverse",label:KI18n.i18nc("@action:button","Reverse search")},
+                        {key:"begin-selection",label:KI18n.i18nc("@action:button","Start selection")},
+                        {key:"rectangle-toggle",label:KI18n.i18nc("@action:button","Toggle block")},
+                        {key:"clear-selection",label:KI18n.i18nc("@action:button","Clear selection")}]
+                    delegate: Controls.Button {
+                        required property var modelData
+                        text: modelData.label
+                        enabled: !mux.busy
+                        onClicked: {copyConsent.checked=false; mux.copyModeAction(modelData.key,true)}
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.CheckBox {
+                    id: copyConsent
+                    Layout.fillWidth: true
+                    enabled: mux.copyState.selection === 1
+                    text: KI18n.i18nc("@option:check","Copy selection to the shared tmux paste buffer")
+                    Accessible.description: KI18n.i18nc("@info","Other clients of this tmux server may access its paste buffers. System clipboard is not changed.")
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","Copy to tmux")
+                    enabled: !mux.busy && copyConsent.checked && mux.copyState.selection === 1
+                    onClicked: {mux.copyModeAction("copy-selection",true);copyConsent.checked=false}
+                }
+            }
+        }
         Controls.CheckBox {
             id: consent
-            visible: mux.active && mux.writable
+            visible: mux.active && mux.writable && !mux.copyMode
             enabled: mux.selectedPane.length > 0 && !mux.directInput
             text: KI18n.i18nc("@option:check", "I reviewed the selected pane and authorize the following input")
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: mux.active && mux.writable
+            visible: mux.active && mux.writable && !mux.copyMode
             Controls.TextField {
                 id: draft
                 Layout.fillWidth: true
@@ -268,7 +349,7 @@ Controls.Dialog {
         }
         Flow {
             Layout.fillWidth: true
-            visible: mux.active && mux.writable
+            visible: mux.active && mux.writable && !mux.copyMode
             spacing: Kirigami.Units.smallSpacing
             Repeater {
                 model: [{key:"Enter",label:KI18n.i18nc("@action:button","Enter")},{key:"Escape",label:KI18n.i18nc("@action:button","Esc")},

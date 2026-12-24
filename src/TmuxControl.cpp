@@ -8,17 +8,19 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QKeyEvent>
+#include <QElapsedTimer>
 #include <QCryptographicHash>
 #include <QRect>
 #include <utility>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cmath>
 
 namespace Kwi {
 namespace {
 constexpr qsizetype MaxReply = 1024 * 1024;
 constexpr int MaxPanes = 64, MaxWindowCells = 60000, MaxDimension = 300;
-constexpr auto LayoutFormat = "#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}|#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_sgr_flag}|#{pane_mode}";
+constexpr auto LayoutFormat = "#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}|#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_sgr_flag}|#{pane_mode}|#{mouse_utf8_flag}|#{copy_cursor_x}|#{copy_cursor_y}|#{scroll_position}|#{search_count}|#{search_count_current}|#{selection_present}";
 int number(const QByteArray &value, int max, bool &ok)
 {
     if (value.isEmpty() || value.size() > 6 ||
@@ -36,6 +38,7 @@ bool flag(const QVariantMap &map, const char *name) { return map.value(QString::
 TmuxControl::TmuxControl(QObject *parent) : QObject(parent)
 {
     m_process.setProcessChannelMode(QProcess::SeparateChannels);
+    m_process.setReadChannel(QProcess::StandardOutput);
     m_watchdog.setSingleShot(true);
     m_watchdog.setInterval(5000);
     m_poll.setSingleShot(true);
@@ -78,7 +81,7 @@ bool TmuxControl::start(const QString &sessionId, bool writable, bool confirmed)
     // Never resize, create a new session or update its environment (-E).
     // Raw pane notifications are isolated in per-pane replay buffers. The
     // bounded, authoritative captures still establish and reconcile state.
-    const auto flags = writable ? QStringLiteral("ignore-size") : QStringLiteral("read-only,ignore-size");
+    const auto flags = writable ? QStringLiteral("ignore-size,pause-after=2") : QStringLiteral("read-only,ignore-size,pause-after=2");
     m_process.start(binary, {QStringLiteral("-N"), QStringLiteral("-C"), QStringLiteral("attach-session"),
         QStringLiteral("-E"), QStringLiteral("-f"), flags, QStringLiteral("-t"), sessionId});
     m_watchdog.start();
@@ -90,7 +93,7 @@ void TmuxControl::clear()
     m_watchdog.stop(); m_poll.stop(); m_repaint.stop();
     m_directPane.clear(); m_inputQueue.clear();
     m_buffer.clear(); m_guard.clear(); m_reply.clear();
-    m_panes.clear(); m_windows.clear(); m_order.clear(); m_captureQueue.clear();
+    m_panes.clear(); m_windows.clear(); m_order.clear(); m_captureQueue.clear(); m_pausedPanes.clear();
     m_session.clear(); m_selectedWindow.clear(); m_selectedPane.clear(); m_capturePane.clear(); m_cycleWindow.clear();
     m_pending = Command::None;
     m_active = m_writable = m_attached = m_inputReady = m_layoutDirty = m_conditionalChild = false;
@@ -128,18 +131,33 @@ bool TmuxControl::submit(Command kind, const QByteArray &command)
 void TmuxControl::receive()
 {
     if (!m_active) { (void)m_process.readAllStandardOutput(); return; }
-    const auto bytes = m_process.readAllStandardOutput();
-    if (bytes.size() > MaxReply || m_buffer.size() + bytes.size() > MaxReply) {
-        fail(i18n("The tmux response exceeded the control protocol limit.")); return;
+    // Drain bounded chunks and compact the byte buffer once per chunk,
+    // instead of reallocating and shifting it for every output notification.
+    // Yield under sustained terminal output so input and layout stay responsive.
+    QElapsedTimer budget;
+    budget.start();
+    for(int chunks=0;chunks<8 && (chunks==0||budget.elapsed()<5);++chunks) {
+        const auto bytes=m_process.read(64*1024);
+        if(bytes.isEmpty())break;
+        if(m_buffer.size()+bytes.size()>MaxReply){
+            fail(i18n("The tmux response exceeded the control protocol limit."));return;
+        }
+        m_buffer+=bytes;
+        qsizetype offset=0;
+        while(m_active){
+            const auto end=m_buffer.indexOf('\n',offset);
+            if(end<0)break;
+            auto data=m_buffer.mid(offset,end-offset);
+            offset=end+1;
+            if(data.endsWith('\r'))data.chop(1);
+            line(data);
+        }
+        if(!m_active)return;
+        if(offset)m_buffer.remove(0,offset);
     }
-    m_buffer += bytes;
-    while (m_active) {
-        const auto end = m_buffer.indexOf('\n');
-        if (end < 0) break;
-        auto data = m_buffer.left(end);
-        m_buffer.remove(0, end+1);
-        if (data.endsWith('\r')) data.chop(1);
-        line(data);
+    if(m_process.bytesAvailable()>0 && !m_receiveScheduled){
+        m_receiveScheduled=true;
+        QTimer::singleShot(0,this,[this]{m_receiveScheduled=false;if(m_active)receive();});
     }
 }
 void TmuxControl::line(const QByteArray &data)
@@ -167,17 +185,27 @@ void TmuxControl::line(const QByteArray &data)
         m_reply.clear();
     } else if (data.startsWith("%output ")) {
         streamOutput(data.mid(8));
-    } else if (data.startsWith("%pause ") || data.startsWith("%extended-output ")) {
-        // We have not negotiated pause-after; if the server changes delivery
-        // semantics do not silently pretend that its stream is complete.
-        fail(i18n("The tmux stream was paused or changed delivery mode. Reconnect to refresh."));
+    } else if (data.startsWith("%extended-output ")) {
+        const auto record = extendedOutput(data.mid(17));
+        if (record.isEmpty()) { fail(i18n("Invalid extended tmux output framing.")); return; }
+        streamOutput(record);
+    } else if (data.startsWith("%pause ") || data.startsWith("%continue ")) {
+        const bool paused = data.startsWith("%pause ");
+        const auto id = QString::fromLatin1(data.mid(paused ? 7 : 10));
+        if (!validId(id,u'%')) { fail(i18n("Invalid tmux stream recovery notification.")); return; }
+        if (paused && !m_pausedPanes.contains(id)) {
+            if (m_pausedPanes.size() >= MaxPanes) { fail(i18n("Too many paused tmux streams.")); return; }
+            m_pausedPanes.append(id);
+        }
+        invalidateStream(id);
+        if (!busy()) QTimer::singleShot(0,this,[this]{if(!busy())refresh();});
     } else if (data == "%exit" || data.startsWith("%exit ")) {
         fail(i18n("The tmux session disconnected."));
     } else if (data.startsWith("%session-changed ")) {
         const auto id = data.mid(17).split(' ').value(0);
         if (QString::fromLatin1(id) != m_session) fail(i18n("tmux changed sessions. Reconnect to a reviewed session."));
     } else if (data.startsWith("%layout-change ") || data.startsWith("%window-close ") ||
-               data.startsWith("%unlinked-window-close ") || data.startsWith("%window-add ") || data.startsWith("%sessions-changed")) {
+               data.startsWith("%unlinked-window-close ") || data.startsWith("%window-add ") || data.startsWith("%pane-mode-changed ") || data.startsWith("%window-pane-changed ") || data.startsWith("%session-window-changed ") || data.startsWith("%sessions-changed")) {
         m_inputReady=false; m_layoutDirty=true;
         disarmDirect();
         Q_EMIT changed();
@@ -199,7 +227,21 @@ void TmuxControl::reply(bool success, QByteArray result)
         return;
     }
     if (!success) {
-        if(command==Command::Capture && m_panes.contains(m_capturePane) && flag(m_panes.value(m_capturePane).info,"copyMode")){
+        if (command == Command::Resume) {
+            fail(i18n("tmux refused stream recovery. Reconnect to obtain a new screen."));
+            return;
+        }
+        if (command == Command::Capture && m_panes.contains(m_capturePane) && flag(m_panes.value(m_capturePane).info,"copyMode")) {
+            auto &pane = m_panes[m_capturePane];
+            const int offset = field(pane.info,"copyScroll");
+            if (offset >= 0 && offset <= 1000000) {
+                pane.historyFallback = true;
+                const int end = field(pane.info,"height") - 1 - offset;
+                if (submit(Command::CaptureHistory, "capture-pane -p -e -S "+QByteArray::number(-offset)
+                    +" -E "+QByteArray::number(end)+" -t "+scopedTarget(m_capturePane))) return;
+            }
+        }
+        if((command==Command::Capture || command==Command::CaptureHistory) && m_panes.contains(m_capturePane) && flag(m_panes.value(m_capturePane).info,"copyMode")){
             // Older providers may not support mode-screen capture. Keep copy
             // mode navigation/cancel available without presenting a false grid.
             auto &pane=m_panes[m_capturePane];
@@ -234,6 +276,7 @@ void TmuxControl::reply(bool success, QByteArray result)
         nextCapture();
         break;
     case Command::Capture:
+    case Command::CaptureHistory:
         if (!applyCapture(result)) {
             if (m_panes.contains(m_capturePane)) {
                 auto &pane = m_panes[m_capturePane]; pane.valid = false; pane.image = {}; pane.text.clear(); pane.replay.reset(); pane.capture.clear();
@@ -241,11 +284,18 @@ void TmuxControl::reply(bool success, QByteArray result)
         }
         nextCapture();
         break;
+    case Command::Resume:
+        refresh();
+        break;
     case Command::ConditionalInput:
-        if(result.trimmed()=="KWI_MOUSE_MODE_CHANGED"){
+        if(result.trimmed()=="KWI_COPY_MODE_CHANGED"||result.trimmed()=="KWI_MOUSE_MODE_CHANGED"){
+            m_inputReady=false;
             disarmDirect();
-            m_status=i18n("The foreground program stopped requesting mouse reports. Unsent input was discarded.");
+            m_status=result.trimmed()=="KWI_COPY_MODE_CHANGED"
+                ?i18n("Copy mode changed before dispatch. Review the current pane.")
+                :i18n("The foreground program stopped requesting mouse reports. Unsent input was discarded.");
             Q_EMIT changed();
+            refresh();break;
         }
         [[fallthrough]];
     case Command::Input:
@@ -264,6 +314,7 @@ void TmuxControl::refresh()
     if (!m_attached || busy()) return;
     m_poll.stop();
     m_inputReady = false;
+    if (recoverStreams()) return;
     m_layoutDirty = false;
     submit(Command::Layout, "list-panes -s -t '" + m_session.toLatin1() + "' -F '" + LayoutFormat + "'");
 }
@@ -277,7 +328,7 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
     for (const auto &line : data.split('\n')) {
         if (line.isEmpty()) continue;
         const auto f = line.split('|');
-        if ((f.size() != 16 && f.size() != 20 && f.size() != 21) || QString::fromLatin1(f[0]) != session) return {};
+        if ((f.size() != 16 && f.size() != 20 && f.size() != 21 && f.size() != 28) || QString::fromLatin1(f[0]) != session) return {};
         const auto window = QString::fromLatin1(f[1]), pane = QString::fromLatin1(f[2]);
         if (!validId(window,u'@') || !validId(pane,u'%') || seen.contains(pane)) return {};
         bool ok = true;
@@ -291,8 +342,20 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
         const bool mouseButton = f.size() >= 20 && number(f[17],1,ok);
         const bool mouseAll = f.size() >= 20 && number(f[18],1,ok);
         const bool mouseSgr = f.size() >= 20 && number(f[19],1,ok);
-        const bool copyMode=f.size()==21 && f[20]=="copy-mode";
-        if(f.size()==21 && (f[20].size()>32 || std::any_of(f[20].cbegin(),f[20].cend(),[](char c){return !(c>='a'&&c<='z') && c!='-';})))return {};
+        const bool copyMode=f.size()>=21 && f[20]=="copy-mode";
+        if(f.size()>=21 && (f[20].size()>32 || std::any_of(f[20].cbegin(),f[20].cend(),[](char c){return !(c>='a'&&c<='z') && c!='-';})))return {};
+        const auto optionalNumber = [&](int index, int maximum) {
+            bool valid = true;
+            const auto n=number(f.value(index),maximum,valid);
+            return valid?n:-1;
+        };
+        const bool mouseUtf8=f.size()==28 && optionalNumber(21,1)==1;
+        const int copyX=copyMode?optionalNumber(22,MaxDimension):-1;
+        const int copyY=copyMode?optionalNumber(23,200):-1;
+        const int copyScroll=copyMode?optionalNumber(24,1000000):-1;
+        const int searchCount=copyMode?optionalNumber(25,1000000):-1;
+        const int searchCurrent=copyMode?optionalNumber(26,1000000):-1;
+        const int selection=copyMode?optionalNumber(27,1):-1;
         if (!ok || w<1 || h<1 || ww<1 || wh<1 || cx>w || cy>=h || ww*wh>MaxWindowCells) return {};
         seen.insert(pane);
         if (seen.size()>MaxPanes) return {};
@@ -307,7 +370,10 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
             {QStringLiteral("windowActive"),bool(windowActive)},{QStringLiteral("cursorX"),qMin(cx,w-1)},{QStringLiteral("cursorY"),cy},
             {QStringLiteral("cursorVisible"),bool(cursor)},{QStringLiteral("inMode"),bool(mode)},
             {QStringLiteral("mouseStandard"),mouseStandard},{QStringLiteral("mouseButton"),mouseButton},
-            {QStringLiteral("mouseAll"),mouseAll},{QStringLiteral("mouseSgr"),mouseSgr},{QStringLiteral("copyMode"),copyMode}});
+            {QStringLiteral("mouseAll"),mouseAll},{QStringLiteral("mouseSgr"),mouseSgr},{QStringLiteral("mouseUtf8"),mouseUtf8},
+            {QStringLiteral("copyMode"),copyMode},{QStringLiteral("copyX"),copyX},{QStringLiteral("copyY"),copyY},
+            {QStringLiteral("copyScroll"),copyScroll},{QStringLiteral("searchCount"),searchCount},{QStringLiteral("searchCurrent"),searchCurrent},
+            {QStringLiteral("selection"),selection}});
     }
     // Reject overlapping visible panes (a malformed layout must not route
     // input to a visually occluded, different identity).
@@ -340,7 +406,7 @@ bool TmuxControl::applyLayout(const QByteArray &data)
         if(previous!=m_panes.cend() && itemId(previous->info,"window")==window &&
             field(previous->info,"width")==field(info,"width") && field(previous->info,"height")==field(info,"height")) {
             pane.image=previous->image; pane.text=previous->text; pane.valid=previous->valid;
-            pane.replay=previous->replay; pane.capture=previous->capture; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture;
+            pane.replay=previous->replay; pane.capture=previous->capture; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture; pane.historyFallback=previous->historyFallback;
         }
         next.insert(id,std::move(pane));
         if(flag(info,"windowActive")) currentWindow=window;
@@ -401,10 +467,14 @@ bool TmuxControl::applyCapture(const QByteArray &data)
     if(it==m_panes.end())return false;
     const auto info=it->info;
     const int columns=field(info,"width"),rows=field(info,"height");
-    const auto bytes=styledGrid(data,columns,rows,field(info,"cursorX"),field(info,"cursorY"),flag(info,"cursorVisible"));
+    const bool copy=flag(info,"copyMode");
+    const int copyX=field(info,"copyX"),copyY=field(info,"copyY");
+    const bool nativeCursor=copy && copyX>=0 && copyX<columns && copyY>=0 && copyY<rows;
+    const auto bytes=styledGrid(data,columns,rows,nativeCursor?copyX:field(info,"cursorX"),
+        nativeCursor?copyY:field(info,"cursorY"),copy?nativeCursor:flag(info,"cursorVisible"));
     if(bytes.isEmpty())return false;
     const auto signature=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
-    if(it->valid && it->capture==signature && !flag(info,"inMode") && it->replay && !it->streamSinceCapture) return true;
+    if(it->valid && it->capture==signature && it->replay && !it->streamSinceCapture) return true;
     auto terminal=std::make_shared<ReplayBuffer>(columns,rows);
     GhosttyQt::Frame frame, live;
     if(!terminal->isValid()||!terminal->feed(bytes)||!terminal->snapshot(frame))return false;
@@ -465,6 +535,35 @@ QByteArray TmuxControl::decodeOutput(const QByteArray &escaped,bool *ok)
     *ok=true;
     return bytes;
 }
+QByteArray TmuxControl::extendedOutput(const QByteArray &record)
+{
+    if(record.size()>MaxReply)return {};
+    const auto split=record.indexOf(" : ");
+    if(split<0)return {};
+    const auto fields=record.left(split).split(' ');
+    if(fields.size()<2 || fields.size()>32 || !validId(QString::fromLatin1(fields[0]),u'%'))return {};
+    bool ageOk=false;
+    const auto age=fields[1].toULongLong(&ageOk);
+    if(!ageOk || fields[1].isEmpty() || fields[1].size()>20 || age>86400000ULL)return {};
+    return fields[0]+" "+record.mid(split+3);
+}
+void TmuxControl::invalidateStream(const QString &id)
+{
+    auto it=m_panes.find(id);
+    if(it!=m_panes.end()){
+        it->valid=false;it->image={};it->text.clear();it->replay.reset();it->capture.clear();
+        it->streamDirty=false;it->streamSinceCapture=false;
+    }
+    m_layoutDirty=true;m_inputReady=false;disarmDirect();
+    m_status=i18n("Recovering a paused tmux stream. Input is disabled until a fresh capture.");
+    Q_EMIT changed();
+}
+bool TmuxControl::recoverStreams()
+{
+    if(m_pausedPanes.isEmpty())return false;
+    const auto id=m_pausedPanes.takeFirst();
+    return submit(Command::Resume,"refresh-client -A '"+id.toLatin1()+":continue'");
+}
 void TmuxControl::streamOutput(const QByteArray &data)
 {
     const auto space=data.indexOf(' ');
@@ -495,13 +594,15 @@ void TmuxControl::nextCapture()
     if(m_captureQueue.isEmpty()){finishCycle();return;}
     m_capturePane=m_captureQueue.takeFirst();
     if(!m_panes.contains(m_capturePane)||!validId(m_capturePane,u'%')){finishCycle();return;}
-    const bool copy=flag(m_panes.value(m_capturePane).info,"copyMode");
+    auto &pane=m_panes[m_capturePane];
+    const bool copy=flag(pane.info,"copyMode");
+    pane.historyFallback=false;
     submit(Command::Capture,QByteArray(copy?"capture-pane -p -e -M -t ":"capture-pane -p -e -t ")+scopedTarget(m_capturePane));
 }
 void TmuxControl::finishCycle()
 {
     m_capturePane.clear();
-    if (m_cycleWindow != m_selectedWindow || m_layoutDirty) { refresh(); return; }
+    if (m_cycleWindow != m_selectedWindow || m_layoutDirty || !m_pausedPanes.isEmpty()) { refresh(); return; }
     m_inputReady=true;
     if (drainInput()) return;
     m_status=i18n("Connected. Live pane output is reconciled with tmux screen captures; other clients are not resized.");
@@ -516,7 +617,9 @@ QVariantList TmuxControl::panes() const
         if(itemId(info,"window")!=m_selectedWindow)continue;
         // Dynamic cursor/capture state is not part of the topology model.
         info.remove(QStringLiteral("cursorX")); info.remove(QStringLiteral("cursorY")); info.remove(QStringLiteral("cursorVisible"));
-        info.remove(QStringLiteral("mouseStandard"));info.remove(QStringLiteral("mouseButton"));info.remove(QStringLiteral("mouseAll"));info.remove(QStringLiteral("mouseSgr"));
+        info.remove(QStringLiteral("mouseStandard"));info.remove(QStringLiteral("mouseButton"));info.remove(QStringLiteral("mouseAll"));info.remove(QStringLiteral("mouseSgr"));info.remove(QStringLiteral("mouseUtf8"));
+        for (const auto *key : {"copyX","copyY","copyScroll","searchCount","searchCurrent","selection"})
+            info.remove(QString::fromLatin1(key));
         result.append(info);
     }
     return result;
@@ -566,22 +669,53 @@ bool TmuxControl::targetValid(const QString &id) const
         it!=m_panes.cend()&&it->valid&&!flag(it->info,"inMode")&&itemId(it->info,"window")==m_selectedWindow;
 }
 bool TmuxControl::copyMode() const {return flag(m_panes.value(m_selectedPane).info,"copyMode");}
+QVariantMap TmuxControl::copyState() const
+{
+    const auto it=m_panes.constFind(m_selectedPane);
+    if(it==m_panes.cend()||!flag(it->info,"copyMode"))return {};
+    QVariantMap state;
+    for(const auto *key:{"copyX","copyY","copyScroll","searchCount","searchCurrent","selection"})
+        state.insert(QString::fromLatin1(key),field(it->info,key));
+    state.insert(QStringLiteral("historyFallback"),it->historyFallback);
+    state.insert(QStringLiteral("screenAvailable"),it->valid);
+    return state;
+}
+bool TmuxControl::submitCopyAction(QByteArray command,bool enter)
+{
+    if(command.isEmpty())return false;
+    const auto predicate=enter?"#{==:#{pane_in_mode},0}":"#{==:#{pane_mode},copy-mode}";
+    m_inputReady=false;m_poll.stop();
+    return submit(Command::ConditionalInput,"if-shell -F -t "+scopedTarget(m_selectedPane)+" '"+predicate
+        +"' { "+command+" } { display-message -p KWI_COPY_MODE_CHANGED }");
+}
 bool TmuxControl::copyModeAction(const QString &action,bool confirmed)
 {
     if(!confirmed || !m_active || !m_writable || !m_inputReady || busy() || directInput() ||
        !validId(m_selectedPane,u'%') || !m_panes.contains(m_selectedPane))return false;
-    const auto pane=m_panes.value(m_selectedPane);
+    const auto &pane=m_panes[m_selectedPane];
     if((!pane.valid&&!copyMode()) || itemId(pane.info,"window")!=m_selectedWindow)return false;
-    QByteArray command;
     if(action==QStringLiteral("enter")&&!flag(pane.info,"inMode"))
-        command="copy-mode -t "+scopedTarget(m_selectedPane);
-    else if(copyMode()){
-        static const QSet<QString> actions{QStringLiteral("page-up"),QStringLiteral("page-down"),QStringLiteral("cursor-up"),
-            QStringLiteral("cursor-down"),QStringLiteral("history-top"),QStringLiteral("history-bottom"),QStringLiteral("cancel")};
-        if(actions.contains(action))command="send-keys -X -t "+scopedTarget(m_selectedPane)+" "+action.toLatin1();
+        return submitCopyAction("copy-mode -t "+scopedTarget(m_selectedPane),true);
+    if(!copyMode())return false;
+    static const QSet<QString> actions{QStringLiteral("page-up"),QStringLiteral("page-down"),QStringLiteral("cursor-up"),
+        QStringLiteral("cursor-down"),QStringLiteral("cursor-left"),QStringLiteral("cursor-right"),QStringLiteral("history-top"),
+        QStringLiteral("history-bottom"),QStringLiteral("cancel"),QStringLiteral("search-again"),QStringLiteral("search-reverse"),
+        QStringLiteral("begin-selection"),QStringLiteral("clear-selection"),QStringLiteral("rectangle-toggle"),
+        QStringLiteral("start-of-line"),QStringLiteral("end-of-line")};
+    if (action==QStringLiteral("copy-selection")) {
+        if(field(pane.info,"selection")!=1)return false;
+        // User reviewed a server-side paste buffer; never set the system clipboard.
+        return submitCopyAction("send-keys -X -t "+scopedTarget(m_selectedPane)+" copy-selection-no-clear -C");
     }
+    return actions.contains(action) && submitCopyAction("send-keys -X -t "+scopedTarget(m_selectedPane)+" "+action.toLatin1());
+}
+bool TmuxControl::copyModeSearch(const QString &query,bool backwards,bool regularExpression,bool confirmed)
+{
+    if(!confirmed || !copyMode() || !m_active || !m_writable || !m_inputReady || busy() || directInput())return false;
+    auto command=searchInputCommand(m_selectedPane,query,backwards,regularExpression);
     if(command.isEmpty())return false;
-    m_inputReady=false;m_poll.stop();return submit(Command::Input,command);
+    command.replace("-t "+m_selectedPane.toLatin1()+" ","-t "+scopedTarget(m_selectedPane)+" ");
+    return submitCopyAction(command);
 }
 bool TmuxControl::canSend() const{return !directInput() && targetValid(m_selectedPane);}
 bool TmuxControl::armDirect(bool confirmed)
@@ -602,7 +736,7 @@ bool TmuxControl::directTarget(const QString &id) const
 {
     const auto it=m_panes.constFind(id);
     return m_active && m_attached && m_writable && !m_layoutDirty && id==m_directPane && id==m_selectedPane
-        && validId(id,u'%') && it!=m_panes.cend() && it->valid && itemId(it->info,"window")==m_selectedWindow;
+        && validId(id,u'%') && it!=m_panes.cend() && it->valid && !flag(it->info,"inMode") && itemId(it->info,"window")==m_selectedWindow;
 }
 bool TmuxControl::queueInput(const QString &id,QByteArray command)
 {
@@ -694,12 +828,10 @@ bool TmuxControl::directKey(const QString &id,const QKeyEvent &event)
 bool TmuxControl::directMouse(const QString &id,QPointF position,Qt::MouseButton button,Qt::MouseButtons buttons,
     Qt::KeyboardModifiers modifiers,int action,int wheel)
 {
-    if(!directTarget(id))return false;
+    if(!directTarget(id)||!std::isfinite(position.x())||!std::isfinite(position.y())||action<0||action>2)return false;
     const auto info=m_panes.value(id).info;
-    // Only emit SGR reports when tmux confirms the foreground program
-    // requested that protocol; never type coordinates into a shell prompt.
-    if(flag(info,"inMode") || !flag(info,"mouseSgr") ||
-       !(flag(info,"mouseStandard")||flag(info,"mouseButton")||flag(info,"mouseAll")))return false;
+    const bool sgr=flag(info,"mouseSgr"),utf8=flag(info,"mouseUtf8");
+    if(flag(info,"inMode") || !(flag(info,"mouseStandard")||flag(info,"mouseButton")||flag(info,"mouseAll")))return false;
     if(action==2 && !(flag(info,"mouseAll")||(flag(info,"mouseButton")&&buttons!=Qt::NoButton)))return false;
     if(action==2)button=buttons.testFlag(Qt::LeftButton)?Qt::LeftButton:buttons.testFlag(Qt::MiddleButton)?Qt::MiddleButton:
                            buttons.testFlag(Qt::RightButton)?Qt::RightButton:Qt::NoButton;
@@ -709,15 +841,42 @@ bool TmuxControl::directMouse(const QString &id,QPointF position,Qt::MouseButton
     if(modifiers.testFlag(Qt::ShiftModifier))code+=4;
     if(modifiers.testFlag(Qt::AltModifier))code+=8;
     if(modifiers.testFlag(Qt::ControlModifier))code+=16;
-    const int x=qBound(1,int(position.x()*field(info,"width"))+1,field(info,"width"));
-    const int y=qBound(1,int(position.y()*field(info,"height"))+1,field(info,"height"));
-    const QByteArray report="\x1b[<"+QByteArray::number(code)+";"+QByteArray::number(x)+";"+QByteArray::number(y)+(action==1?"m":"M");
+    const int x=qBound(1,int(qBound(0.0,position.x(),1.0)*field(info,"width"))+1,field(info,"width"));
+    const int y=qBound(1,int(qBound(0.0,position.y(),1.0)*field(info,"height"))+1,field(info,"height"));
+    const auto report=mouseReport(code,x,y,action==1,sgr,utf8);
+    if(report.isEmpty())return false;
     QByteArray command="send-keys -H -t "+id.toLatin1()+" ";
     for(const auto c:report)command+=QByteArray::number(static_cast<unsigned char>(c),16)+" ";
     // Re-check server mode atomically with dispatch, not just the last UI
     // poll; a program may have exited or disabled tracking in the meantime.
     command=command.trimmed();
-    return queueInput(id,"if-shell -F -t "+id.toLatin1()+" '#{&&:#{mouse_sgr_flag},#{mouse_any_flag}}' { "+command+" } { display-message -p KWI_MOUSE_MODE_CHANGED }");
+    const QByteArray protocol=sgr?"#{mouse_sgr_flag}":utf8?"#{&&:#{==:#{mouse_sgr_flag},0},#{mouse_utf8_flag}}"
+        :"#{&&:#{==:#{mouse_sgr_flag},0},#{==:#{mouse_utf8_flag},0}}";
+    const QByteArray motion=action==2?(buttons!=Qt::NoButton?"#{||:#{mouse_all_flag},#{mouse_button_flag}}":"#{mouse_all_flag}"):"#{mouse_any_flag}";
+    return queueInput(id,"if-shell -F -t "+id.toLatin1()+" '#{&&:#{==:#{pane_in_mode},0},#{&&:"+protocol+","+motion+"}}' { "+command+" } { display-message -p KWI_MOUSE_MODE_CHANGED }");
+}
+QByteArray TmuxControl::mouseReport(int code,int x,int y,bool release,bool sgr,bool utf8)
+{
+    if(code<0||code>127||x<1||y<1||x>MaxDimension||y>200)return {};
+    if(sgr)return "\x1b[<"+QByteArray::number(code)+";"+QByteArray::number(x)+";"+QByteArray::number(y)+(release?"m":"M");
+    if(release)code=(code&~3)|3;
+    if(!utf8 && (x>223||y>223))return {}; // classic single-byte coordinates cannot wrap
+    if(!utf8)return QByteArray("\x1b[M")+char(code+32)+char(x+32)+char(y+32);
+    const char32_t scalars[]{char32_t(code+32),char32_t(x+32),char32_t(y+32)};
+    return QByteArray("\x1b[M")+QString::fromUcs4(scalars,3).toUtf8();
+}
+QByteArray TmuxControl::searchInputCommand(const QString &paneId,const QString &query,bool backwards,bool regularExpression)
+{
+    // Reuse the literal argument encoder; no tmux format expansion (-F)
+    // or user-entered command names are enabled for search text.
+    if (query.size()>256 || (regularExpression && query.size()>128))return {};
+    const auto literal=literalInputCommand(paneId,query);
+    if(literal.isEmpty())return {};
+    const auto offset=literal.indexOf(" -- ");
+    if(offset<0)return {};
+    const QByteArray action=backwards?(regularExpression?"search-backward":"search-backward-text")
+        :(regularExpression?"search-forward":"search-forward-text");
+    return "send-keys -X -t "+paneId.toLatin1()+" "+action+" "+literal.mid(offset+4);
 }
 QByteArray TmuxControl::scopedTarget(const QString &id) const
 {

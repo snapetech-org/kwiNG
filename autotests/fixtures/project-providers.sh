@@ -54,21 +54,23 @@ tmux send-keys -t "$control_right" Enter
 tmux list-panes -s -t "$control_session" -F '#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}'
 tmux capture-pane -p -e -t "$control_left" | od -An -tx1
 cat > "$base/project/kwi-mouse-fixture.py" <<'PYFIXTURE'
-import os, select, termios, time, tty
+import os, select, sys, termios, time, tty
 fd = 0
 previous = termios.tcgetattr(fd)
 data = b""
+classic = len(sys.argv) > 1 and sys.argv[1] == "classic"
+label = b"KWI_CLASSIC" if classic else b"KWI_MOUSE"
 try:
     tty.setraw(fd)
-    os.write(1, b"\x1b[?1000h\x1b[?1006h\r\nKWI_MOUSE_READY\r\n")
+    os.write(1, b"\x1b[?1000h" + (b"\x1b[?1006l\x1b[?1005l" if classic else b"\x1b[?1006h") + b"\r\n" + label + b"_READY\r\n")
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline and len(data) < 128:
         readable, _, _ = select.select([fd], [], [], 0.25)
         if readable:
             data += os.read(fd, 128 - len(data))
-            if data.endswith(b"M"):
+            if (classic and len(data) >= 6) or (not classic and data.endswith(b"M")):
                 break
-    os.write(1, b"\x1b[?1000l\x1b[?1006l\r\nKWI_MOUSE_HEX_" + data.hex().encode() + b"\r\n")
+    os.write(1, b"\x1b[?1000l\x1b[?1006l\r\n" + label + b"_HEX_" + data.hex().encode() + b"\r\n")
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, previous)
 PYFIXTURE

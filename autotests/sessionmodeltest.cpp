@@ -1237,7 +1237,18 @@ void TabModelTest::tmuxControlPolicy()
     QVERIFY(decoded);
     (void)TmuxControl::decodeOutput(QByteArrayLiteral("invalid\\999"),&decoded);
     QVERIFY(!decoded);
+    QCOMPARE(TmuxControl::extendedOutput(QByteArray("%3 120 future : one\\015 two")),QByteArray("%3 one\\015 two"));
+    QVERIFY(TmuxControl::extendedOutput(QByteArray("%3 nope : invalid")).isEmpty());
+    QVERIFY(TmuxControl::extendedOutput(QByteArray("%3 12 missing")).isEmpty());
+    QCOMPARE(TmuxControl::mouseReport(0,5,4,false,true,false),QByteArray("\x1b[<0;5;4M"));
+    QCOMPARE(TmuxControl::mouseReport(0,5,4,true,false,false),QByteArray("\x1b[M#%$"));
+    QCOMPARE(TmuxControl::mouseReport(0,200,4,false,false,true),QByteArray::fromHex("1b5b4d20c3a824"));
+    QVERIFY(TmuxControl::mouseReport(0,224,4,false,false,false).isEmpty());
+    const auto searchCommand=TmuxControl::searchInputCommand(QStringLiteral("%3"),QStringLiteral("x;#(bad)"),true,false);
+    QCOMPARE(searchCommand,QByteArray("send-keys -X -t %3 search-backward-text \"\\170\\073\\043\\050\\142\\141\\144\\051\""));
+    QVERIFY(TmuxControl::searchInputCommand(QStringLiteral("%3"),QStringLiteral("a\nb"),true,false).isEmpty());
     TmuxControl control;
+    QVERIFY(!control.copyModeSearch(QStringLiteral("test"),true,false,true));
     QVERIFY(!control.armDirect(true));
     QVERIFY(!control.start(session,false,false));
     QVERIFY(!control.start(QStringLiteral("-x"),false,true));
@@ -1311,6 +1322,14 @@ void TabModelTest::liveTmuxControl()
         QTRY_VERIFY_WITH_TIMEOUT(interactive.active() && interactive.selectedText().contains(QStringLiteral("KWI_MOUSE_HEX_1b5b3c30")),12000);
         QVERIFY2(interactive.active(),qPrintable(interactive.status()));
     }
+    if(!mouseScript.isEmpty()){
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+mouseScript+QStringLiteral("' classic")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_CLASSIC_READY")),10000);
+        bool mouseSent=false;
+        QTRY_VERIFY_WITH_TIMEOUT(mouseSent || (mouseSent=interactive.directMouse(right,QPointF(0.1,0.1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier,0)),5000);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.active() && interactive.selectedText().contains(QStringLiteral("KWI_CLASSIC_HEX_1b5b4d20")),12000);
+    }
     interactive.disarmDirect();
     QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
     QVERIFY(!interactive.copyModeAction(QStringLiteral("enter"),false));
@@ -1320,6 +1339,34 @@ void TabModelTest::liveTmuxControl()
     bool pageSent=false;
     QTRY_VERIFY_WITH_TIMEOUT(pageSent || (pageSent=interactive.copyModeAction(QStringLiteral("page-up"),true)),5000);
     QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),10000);
+    QVERIFY(!interactive.copyModeSearch(QStringLiteral("KWI_CONTROL_SENT"),true,false,false));
+    bool searchSent=false;
+    QTRY_VERIFY_WITH_TIMEOUT(searchSent || (searchSent=interactive.copyModeSearch(QStringLiteral("KWI_CONTROL_SENT"),true,false,true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),10000);
+    // The independently reported native search state proves this is a tmux
+    // copy-mode search, not local text search or shell keystrokes.
+    auto nativeSearch=[&] {
+        QProcess query;
+        query.start(QStringLiteral("tmux"),{QStringLiteral("display-message"),QStringLiteral("-p"),QStringLiteral("-t"),right,
+            QStringLiteral("#{search_present}|#{search_count}")});
+        if(!query.waitForFinished(2000)||query.exitCode()!=0)return QByteArray{};
+        return query.readAllStandardOutput().trimmed();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(nativeSearch().startsWith("1|"),5000);
+    bool selectSent=false;
+    QTRY_VERIFY_WITH_TIMEOUT(selectSent || (selectSent=interactive.copyModeAction(QStringLiteral("begin-selection"),true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyState().value(QStringLiteral("selection")).toInt()==1,5000);
+    bool moveSent=false;
+    QTRY_VERIFY_WITH_TIMEOUT(moveSent || (moveSent=interactive.copyModeAction(QStringLiteral("cursor-right"),true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),5000);
+    bool copySent=false;
+    QTRY_VERIFY_WITH_TIMEOUT(copySent || (copySent=interactive.copyModeAction(QStringLiteral("copy-selection"),true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),5000);
+    QProcess buffer;
+    buffer.start(QStringLiteral("tmux"),{QStringLiteral("show-buffer")});
+    QVERIFY(buffer.waitForFinished(5000));
+    QCOMPARE(buffer.exitCode(),0);
+    QVERIFY(!buffer.readAllStandardOutput().isEmpty());
     bool cancelSent=false;
     QTRY_VERIFY_WITH_TIMEOUT(cancelSent || (cancelSent=interactive.copyModeAction(QStringLiteral("cancel"),true)),5000);
     QTRY_VERIFY_WITH_TIMEOUT(!interactive.copyMode()&&interactive.canSend(),10000);
