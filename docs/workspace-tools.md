@@ -127,3 +127,15 @@ older reviewed declarative extension registry remains separate. For VS Code
 and VSCodium, the [IDE extension](../integrations/vscode/README.md) opens
 reviewed local project roots via the native CLI; it never maps remote paths
 to local directories automatically.
+
+### Resume after restarting
+Pause a file transfer (or open a failed transfer), then select **Save checkpoint…**.
+The private JSON file records exact source/destination paths, endpoint identity,
+size, modification time and a random transfer ID, not passwords or keys. Retain
+the source and partial file. After restarting, connect to the same SFTP endpoint,
+open Transfer Queue → Restore checkpoint, review the paths and start. The partial
+location is derived from the destination and ID rather than trusted as an arbitrary
+path. Existing source metadata, prefix bytes and final bytes are revalidated, and
+an existing destination refuses the job. Keep checkpoint files private because
+paths and account names may be sensitive. Delete after a successful transfer. A
+crash before an explicit checkpoint is saved may require a fresh transfer.

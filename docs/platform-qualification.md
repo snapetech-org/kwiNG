@@ -72,8 +72,9 @@ The preset keeps the existing GUI, session renderer and tools, selects the nativ
 - The native credential transport tests use the real Windows and macOS vault
   APIs, and the Linux fixture exercises actual Secret Service operations.
 - SFTP resume verifies private partial bytes of both upload and download
-  before resuming offset; final destination is not overwritten. Currently
-  the interrupted queue entry must remain in the running app.
+  before resuming offset; final destination is not overwritten. Save an
+  explicit owner-only checkpoint for restore after restarting/reconnecting;
+  an unexpected crash before saving a checkpoint still loses its queue entry.
 - Continuous encrypted profile sync merges independent launch field groups in
   an approved shared folder, preserves local environment/credential data, and
   presents divergent changes for explicit selection. One channel per active

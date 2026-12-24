@@ -1005,12 +1005,22 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(files.startQueue());QTRY_VERIFY_WITH_TIMEOUT(paused&&!files.transferring(),20000);
     disconnect(pauseConnection);
     QVERIFY(!QFileInfo::exists(resumed.filePath(QStringLiteral("resume.bin"))));
-    QVERIFY(files.retryTransfer(downloadId));QVERIFY(files.startQueue());
-    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(),30000);
-    QCOMPARE(files.queue().last().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("complete"));
-    QVERIFY(files.queue().last().toMap().value(QStringLiteral("resumed")).toLongLong()>0);
+    const auto checkpoint=QUrl::fromLocalFile(resumed.filePath(QStringLiteral("download.kwing-resume.json")));
+    QVERIFY(files.saveResumeCheckpoint(downloadId,checkpoint));
+    QVERIFY(!files.saveResumeCheckpoint(downloadId,checkpoint));
+    files.disconnectRemote(); // Lose the original queue and connection, as on app restart.
+    RemoteFiles restored;
+    QVERIFY(!restored.restoreResumeCheckpoint(checkpoint));
+    QVERIFY(restored.connectDirectory(qEnvironmentVariable("KWI_LIVE_SFTP"),sshPort,remotePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!restored.listing(),15000);
+    QVERIFY2(restored.restoreResumeCheckpoint(checkpoint),qPrintable(restored.message()));
+    QVERIFY(!restored.restoreResumeCheckpoint(checkpoint));
+    QVERIFY(restored.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!restored.transferring(),30000);
+    QCOMPARE(restored.queue().last().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("complete"));
+    QVERIFY(restored.queue().last().toMap().value(QStringLiteral("resumed")).toLongLong()>0);
     QFile roundtrip(resumed.filePath(QStringLiteral("resume.bin")));QVERIFY(roundtrip.open(QIODevice::ReadOnly));QCOMPARE(roundtrip.readAll(),large);
-    files.disconnectRemote();
+    restored.disconnectRemote();
 }
 
 void TabModelTest::remoteSystemSnapshotPolicy()

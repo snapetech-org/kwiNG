@@ -19,6 +19,10 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryFile>
 #include <QStringDecoder>
 #include <QSet>
 #include <QRegularExpression>
@@ -529,7 +533,8 @@ QVariantList RemoteFiles::queue() const
             {QStringLiteral("source"), display(item.source)}, {QStringLiteral("destination"), display(item.destination)},
             {QStringLiteral("size"), item.size}, {QStringLiteral("progress"), item.progress}, {QStringLiteral("upload"), item.upload}, {QStringLiteral("directory"), item.directory},
             {QStringLiteral("stage"), item.stage.isEmpty()?QString{}:display(item.stage)}, {QStringLiteral("resumed"),item.resumed},
-            {QStringLiteral("retryable"),!item.directory&&(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))}});
+            {QStringLiteral("retryable"),!item.directory&&(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))},
+            {QStringLiteral("checkpointable"),!item.directory&&item.stageOwned&&!item.stage.isEmpty()&&(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))}});
     }
     return out;
 }
@@ -663,6 +668,78 @@ void RemoteFiles::cancelQueue()
     m_active.clear();
     m_message = i18n("Queue paused. Retry the interrupted file to verify and resume its staging bytes.");
     Q_EMIT changed();
+}
+bool RemoteFiles::saveResumeCheckpoint(const QString &id,const QUrl &url)
+{
+    if(m_running||editing()||planning()||!url.isLocalFile()||!url.host().isEmpty())return false;
+    const QFileInfo target(url.toLocalFile());
+    if(!target.isAbsolute()||target.exists()||target.isSymLink()
+        ||QFileInfo(target.absolutePath()).canonicalFilePath()!=target.absolutePath())return reject(i18n("Choose a new local checkpoint file."));
+    for(const auto &item:m_queue){
+        if(item.id!=id||item.directory||!item.stageOwned||item.stage.isEmpty()
+            ||(item.state!=QLatin1String("cancelled")&&item.state!=QLatin1String("failed")))continue;
+        const auto data=QJsonDocument(QJsonObject{{QStringLiteral("format"),QStringLiteral("kwing-sftp-resume")},
+            {QStringLiteral("version"),1},{QStringLiteral("id"),id},{QStringLiteral("upload"),item.upload},
+            {QStringLiteral("source"),item.source.toString(QUrl::FullyEncoded|QUrl::RemovePassword)},
+            {QStringLiteral("destination"),item.destination.toString(QUrl::FullyEncoded|QUrl::RemovePassword)},
+            {QStringLiteral("size"),QString::number(item.size)},{QStringLiteral("modified"),QString::number(item.modified)}}).toJson();
+        QTemporaryFile file(QDir(target.absolutePath()).filePath(QStringLiteral(".kwing-checkpoint-XXXXXX")));
+        if(!file.open()||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)
+            ||file.write(data)!=data.size()||!file.flush())return reject(i18n("Cannot save a private checkpoint."));
+        file.close();if(!file.rename(target.absoluteFilePath()))return reject(i18n("Checkpoint destination already exists or is not writable."));
+        file.setAutoRemove(false);
+        m_message=i18n("Private checkpoint saved. Keep the source and partial file unchanged. Reconnect to the same endpoint to restore it.");
+        Q_EMIT changed();return true;
+    }
+    return false;
+}
+bool RemoteFiles::restoreResumeCheckpoint(const QUrl &url)
+{
+    if(m_running||editing()||planning()||!m_listReady||m_queue.size()>=MaxQueue
+        ||!url.isLocalFile()||!url.host().isEmpty())return false;
+    const QFileInfo info(url.toLocalFile());
+    QFile file(info.absoluteFilePath());
+    if(!info.isFile()||info.isSymLink()||info.size()>32768||!file.open(QIODevice::ReadOnly))return reject(i18n("Choose a regular checkpoint file."));
+    const auto data=file.read(32769);
+    const auto doc=QJsonDocument::fromJson(data);
+    const auto value=doc.object();
+    const auto fail=[this]{return reject(i18n("Invalid checkpoint, changed endpoint or conflicting transfer. No source or destination was opened."));};
+    if(data.size()>32768||value.size()!=8||value.value(QStringLiteral("format")).toString()!=QLatin1String("kwing-sftp-resume")
+       ||value.value(QStringLiteral("version")).toInt()!=1||!value.value(QStringLiteral("upload")).isBool())return fail();
+    Transfer item;
+    item.id=value.value(QStringLiteral("id")).toString();item.upload=value.value(QStringLiteral("upload")).toBool();
+    item.source=QUrl(value.value(QStringLiteral("source")).toString(),QUrl::StrictMode);
+    item.destination=QUrl(value.value(QStringLiteral("destination")).toString(),QUrl::StrictMode);
+    bool sizeOk=false,timeOk=false;
+    item.size=value.value(QStringLiteral("size")).toString().toLongLong(&sizeOk);
+    item.modified=value.value(QStringLiteral("modified")).toString().toLongLong(&timeOk);
+    if(!sizeOk||!timeOk||item.size<0||item.modified<0||
+       !QRegularExpression(QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")).match(item.id).hasMatch())return fail();
+    const auto remote=item.upload?item.destination:item.source;
+    const auto local=item.upload?item.source:item.destination;
+    if(!remote.isValid()||remote.scheme()!=QLatin1String("sftp")||remote.host()!=m_directory.host()
+        ||remote.userName()!=m_directory.userName()||remote.port()!=m_directory.port()||!remote.password().isEmpty()
+        ||remote.hasQuery()||remote.hasFragment()||!safePath(remote.path())||QDir::cleanPath(remote.path())!=remote.path()
+        ||!safeName(QFileInfo(remote.path()).fileName())
+        ||!local.isValid()||!local.isLocalFile()||!local.host().isEmpty()||!local.userInfo().isEmpty()
+        ||local.hasQuery()||local.hasFragment()||!WorkflowStore::validText(local.toLocalFile()))return fail();
+    const QFileInfo localInfo(local.toLocalFile());
+    if(!localInfo.isAbsolute()||localInfo.isSymLink()||!safeLocalName(localInfo.fileName())
+        ||QFileInfo(localInfo.absolutePath()).canonicalFilePath()!=localInfo.absolutePath()
+        ||(item.upload?(!localInfo.isFile()||localInfo.size()!=item.size||localInfo.lastModified().toMSecsSinceEpoch()!=item.modified):localInfo.exists()))return fail();
+    if(std::ranges::any_of(m_queue,[&](const auto &row){return row.id==item.id||row.destination==item.destination;}))return fail();
+    // Derive the stage from the reviewed destination and UUID. A manifest
+    // cannot name an arbitrary staging file or grant access to another host.
+    const auto filename=QStringLiteral(".kwing-transfer-")+item.id;
+    if(item.upload){
+        auto parent=item.destination;parent.setPath(QFileInfo(parent.path()).path(),QUrl::DecodedMode);
+        item.stage=childUrl(parent,filename);
+    }else item.stage=QUrl::fromLocalFile(QDir(localInfo.absolutePath()).filePath(filename));
+    if(item.stage.isEmpty())return fail();
+    item.stageOwned=true;item.state=QStringLiteral("queued");
+    m_queue.append(std::move(item));
+    m_message=i18n("Checkpoint restored into the queue. Review both paths before starting. All partial bytes must match the source; no destination will be overwritten.");
+    Q_EMIT changed();return true;
 }
 bool RemoteFiles::retryTransfer(const QString &id)
 {

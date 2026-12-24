@@ -67,6 +67,8 @@ public:
     Q_INVOKABLE bool queueUpload(const QUrl &file);
     Q_INVOKABLE bool startQueue();
     Q_INVOKABLE bool retryTransfer(const QString &id);
+    Q_INVOKABLE bool saveResumeCheckpoint(const QString &id,const QUrl &file);
+    Q_INVOKABLE bool restoreResumeCheckpoint(const QUrl &file);
     Q_INVOKABLE void cancelQueue();
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE void disconnectRemote();

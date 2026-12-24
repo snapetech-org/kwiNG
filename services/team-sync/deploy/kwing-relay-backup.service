@@ -6,6 +6,7 @@ User=kwing-relay
 Group=kwing-relay
 UMask=0077
 StateDirectory=kwing-relay
+StateDirectoryMode=0700
 ExecStart=/usr/bin/python3 -I /opt/kwing-relay/backup_daily.py
 NoNewPrivileges=yes
 PrivateTmp=yes

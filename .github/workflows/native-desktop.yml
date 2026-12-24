@@ -33,14 +33,14 @@ jobs:
           REQUIRE_SIGN: ${{ inputs.signed }}
         run: |
           if (!$env:KWI_NATIVE_SDK_PREFIX) { throw "Configure the approved Windows SDK runner prefix" }
-          $arguments = @{Sdk=$env:KWI_NATIVE_SDK_PREFIX; Output="$env:RUNNER_TEMP/kwing-native-$env:GITHUB_RUN_ID"}
+          $arguments = @{Sdk=$env:KWI_NATIVE_SDK_PREFIX; Output="$env:RUNNER_TEMP/kwing-native-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"}
           if ($env:REQUIRE_SIGN -eq "true") { $arguments.Sign = $true }
           & ./packaging/native/windows.ps1 @arguments
           if (!$?) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: kwing-windows-x64-${{ inputs.signed && 'signed' || 'unsigned' }}
-          path: ${{ runner.temp }}/kwing-native-${{ github.run_id }}/artifacts/
+          path: ${{ runner.temp }}/kwing-native-${{ github.run_id }}-${{ github.run_attempt }}/artifacts/
           if-no-files-found: error
   macos:
     if: github.ref == 'refs/heads/main' && (inputs.platform == 'both' || inputs.platform == 'macos')
@@ -62,9 +62,9 @@ jobs:
           MODE: ${{ inputs.signed && 'signed' || 'unsigned' }}
         run: |
           set -euo pipefail
-          bash packaging/native/macos.sh "${KWI_NATIVE_SDK_PREFIX:?Configure approved macOS SDK runner prefix}" "$RUNNER_TEMP/kwing-native-$GITHUB_RUN_ID" "$MODE"
+          bash packaging/native/macos.sh "${KWI_NATIVE_SDK_PREFIX:?Configure approved macOS SDK runner prefix}" "$RUNNER_TEMP/kwing-native-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "$MODE"
       - uses: actions/upload-artifact@v4
         with:
           name: kwing-macos-${{ runner.arch }}-${{ inputs.signed && 'signed-notarized' || 'unsigned' }}
-          path: ${{ runner.temp }}/kwing-native-${{ github.run_id }}/artifacts/
+          path: ${{ runner.temp }}/kwing-native-${{ github.run_id }}-${{ github.run_attempt }}/artifacts/
           if-no-files-found: error

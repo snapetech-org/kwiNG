@@ -31,16 +31,16 @@ jobs:
         run: |
           mkdir -p evidence
           pacman -Q kitty alacritty konsole xterm > evidence/versions.txt 2>&1 || true
-          git rev-parse HEAD >> evidence/versions.txt
+          printf "%s\n" "$GITHUB_SHA" >> evidence/versions.txt
           QT_QPA_PLATFORM=offscreen kwing --version >> evidence/versions.txt
           uname -a >> evidence/versions.txt
-          ctest --test-dir build -V -R 'ghostty-qt-performancequalificationtest' > evidence/core-performance.txt
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ctest --test-dir build --no-tests=error -V -R 'ghostty-qt-performancequalificationtest' > evidence/core-performance.txt
           PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s benchmarks -v
       - name: Compare actual GUI terminal PTY workloads under Xvfb
         run: |
           mkdir -m 700 /tmp/kwing-benchmark-runtime
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
-            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 \
+            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
             python benchmarks/terminal-qualification.py --apps kwing kitty alacritty konsole xterm --repeats 5 --lines 100000 --out evidence/comparative.json
       - uses: actions/upload-artifact@v4
         if: always()

@@ -18,6 +18,7 @@ Controls.Dialog {
     property string downloadName: ""
     property bool downloadTree: false
     property bool confirmDisconnect: false
+    property string checkpointId: ""
     readonly property bool connected: browser.endpoint.length > 0
     modal: true
     anchors.centerIn: parent
@@ -64,6 +65,22 @@ Controls.Dialog {
         case "cancelled": return KI18n.i18nc("@info:status", "Cancelled");
         }
         return state;
+    }
+    Dialogs.FileDialog {
+        id: saveCheckpoint
+        title: KI18n.i18nc("@title:window", "Save private transfer checkpoint (includes paths)")
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: ["kwiNG checkpoint (*.kwing-resume.json)"]
+        defaultSuffix: "kwing-resume.json"
+        onAccepted: { dialog.browser.saveResumeCheckpoint(dialog.checkpointId, selectedFile); dialog.checkpointId = ""; }
+        onRejected: dialog.checkpointId = ""
+    }
+    Dialogs.FileDialog {
+        id: restoreCheckpoint
+        title: KI18n.i18nc("@title:window", "Restore a checkpoint from this SSH endpoint")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: ["kwiNG checkpoint (*.kwing-resume.json)"]
+        onAccepted: { if (dialog.browser.restoreResumeCheckpoint(selectedFile)) pages.currentIndex=1; }
     }
     Dialogs.FileDialog {
         id: uploadFile
@@ -374,7 +391,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Review source and destination before starting. Transfers use private staging files and never overwrite the final destination. Pause or retry an interrupted file: existing staged bytes are compared to the source before continuing; all bytes are verified before publishing. Keep this queue open to resume.")
+                    text: KI18n.i18nc("@info", "Review source and destination before starting. Transfers use private staging files and never overwrite the final destination. Pause or retry an interrupted file: existing staged bytes are compared to the source before continuing; all bytes are verified before publishing. Save a private checkpoint if you need to resume after restarting; it contains source and destination paths, but no passwords.")
                 }
                 Controls.ScrollView {
                     id: queueScroll
@@ -402,6 +419,11 @@ Controls.Dialog {
                                         onClicked: dialog.browser.retryTransfer(transfer.modelData.id)
                                     }
                                     Controls.Button {
+                                        visible: !dialog.browser.transferring && transfer.modelData.checkpointable
+                                        text: KI18n.i18nc("@action:button", "Save checkpoint…")
+                                        onClicked: { dialog.checkpointId=transfer.modelData.id; saveCheckpoint.open(); }
+                                    }
+                                    Controls.Button {
                                         visible: !dialog.browser.transferring
                                         text: KI18n.i18nc("@action:button", "Remove")
                                         onClicked: dialog.browser.remove(transfer.modelData.id)
@@ -420,6 +442,11 @@ Controls.Dialog {
                     }
                 }
                 RowLayout {
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Restore checkpoint…")
+                        enabled: dialog.connected && !dialog.browser.listing && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing
+                        onClicked: restoreCheckpoint.open()
+                    }
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Start reviewed queue")
                         enabled: !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && dialog.browser.queue.some(row => row.state === "queued")

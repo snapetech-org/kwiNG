@@ -49,6 +49,8 @@ def initialize(path):
 
 def backup(path, destination):
     """Online consistent SQLite backup; never overwrite an existing snapshot."""
+    if not os.path.isfile(path):
+        raise ValueError("Backup source does not exist")
     if os.path.realpath(path) == os.path.realpath(destination):
         raise ValueError("Backup destination must differ from the source")
     fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -278,7 +280,8 @@ def main():
     snapshot.add_argument("--destination", required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    initialize(args.db)
+    if args.command != "backup":
+        initialize(args.db)
     if args.command == "issue":
         print(issue(args.db, args.team, args.label, args.role, args.days))
     elif args.command == "revoke":

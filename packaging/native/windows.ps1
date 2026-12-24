@@ -41,8 +41,10 @@ try {
     Invoke-Checked cmake @("-DSTAGE=$stageCmake","-DSDK=$Sdk","-P","$PSScriptRoot/windows-dependencies.cmake")
     # Verify on a runner with the SDK PATH removed; clean-machine install/GUI
     # testing is a separate release gate.
+    $savedPath = $env:PATH
     $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
     $process = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -PassThru
+    $env:PATH = $savedPath
     if ($process.ExitCode -ne 0) { throw "Deployed application version check failed" }
 } finally { Pop-Location }
 # Signing is independent of the build environment. Use a certificate/provider

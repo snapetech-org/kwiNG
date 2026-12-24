@@ -118,7 +118,7 @@ as automatic release qualification.
 | K01/K04 | Comparative harness, real Linux software-display workflow and detailed manual reader matrix | NVDA/VoiceOver/Orca human runs, native/GPU/long-run measurements |
 | K31 | Native shared Credential Manager/Keychain libraries and lifecycle tests, Linux Secret Service fixture | Per-platform CI results and interactive consent/lock/denial |
 | K33 | Zellij session discovery/attach and detached GNU Screen integration | Live provider matrix, tmux control-mode |
-| K35 | Verified upload/download staging resume, pause/retry UI, actual interruption fixture | Persistence across app restarts; additional remote provider qualification |
+| K35 | Verified upload/download staging resume, pause/retry UI, export/restore private checkpoint across restarts and actual interruption fixture | Automatic persistent queue and additional remote provider qualification |
 | K43/K44 | VS Code/VSCodium bridge and bounded WASI action SDK, explicit context and draft-only result | IDE install/remote qualification and signed extension distribution; richer capabilities require distinct review |
 | K45 | Continuously authenticated folder-backed launch profile DAG, automatic independent-group merge and explicit competing-edit review | Multi-profile/account synchronization, direct relay graph synchronization, device recovery |
 | K46 | Graphical multiparty screen sharing, HMAC challenge, independent grants/revocation, accessible text | Native and SSH-network release lab, public conferencing/host permissions not introduced |
