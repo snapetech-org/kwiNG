@@ -254,6 +254,7 @@ bool TerminalSession::beginRecording(bool wallClock,int segments)
     }
     m_recording = std::move(writer);
     m_recordingPaused = false;
+    setOutputBatchingEnabled(false);
     m_recordingStatus = segments>1 ? i18n("Capturing timestamped output · up to %1 segments.",segments) : wallClock ? i18n("Capturing output with UTC receipt timestamps.") : i18n("Recording incoming terminal output.");
     Q_EMIT recordingChanged();
     Q_EMIT iconNameChanged();
@@ -270,6 +271,7 @@ void TerminalSession::pauseRecording(bool pause)
         return;
     }
     m_recordingPaused = pause;
+    setOutputBatchingEnabled(pause);
     m_recordingStatus = pause ? i18n("Recording paused; new output is not captured.") : m_recording->wallClock() ? i18n("Capturing output with UTC receipt timestamps.") : i18n("Recording incoming terminal output.");
     Q_EMIT recordingChanged();
     Q_EMIT iconNameChanged();
@@ -284,6 +286,7 @@ void TerminalSession::finishRecording(bool limited)
     const int segments=m_recording->savedSegments();
     m_recording.reset();
     m_recordingPaused = false;
+    setOutputBatchingEnabled(true);
     m_recordingStatus = saved ? (limited ? i18n("Recording stopped at its limit; captured output saved.") : i18n("Recording saved locally."))
                               : segments>0 ? i18n("Capture stopped. %1 earlier segments saved; the final segment could not be saved or allocated.",segments) : i18n("Recording could not be saved.");
     Q_EMIT recordingChanged();
