@@ -858,7 +858,8 @@ void TabModelTest::projectIntegrationPolicy()
     QTemporaryDir providers;QVERIFY(providers.isValid());
     const auto oldPath=qgetenv("PATH");
     auto restorePath=qScopeGuard([&]{qputenv("PATH",oldPath);});
-    qputenv("PATH",QFile::encodeName(providers.path())+QDir::listSeparator().toLatin1()+oldPath);
+    const QByteArray fixturePath=QFile::encodeName(providers.path())+QDir::listSeparator().toLatin1()+oldPath;
+    QVERIFY(qputenv("PATH",fixturePath));
     for(const auto &fixture:cloudFixtures){
         const auto argv=ProjectTools::cloudInventoryCommand(fixture.provider,fixture.scope,fixture.group);
         const auto shell=ProjectTools::scopedCloudCommand(fixture.provider,fixture.scope,fixture.target,fixture.group);
@@ -880,7 +881,8 @@ void TabModelTest::projectIntegrationPolicy()
         QCOMPARE(cloud.rows().size(),1);
         QCOMPARE(cloud.rows().first().toMap().value(QStringLiteral("target")).toString(),fixture.target);
         QFile recorded(path+QStringLiteral(".argv"));QVERIFY(recorded.open(QIODevice::ReadOnly));
-        QCOMPARE(recorded.readAll(),argv.mid(1).join(QLatin1Char('\n')).toUtf8()+"\n");
+        const QByteArray expectedArgs=argv.mid(1).join(QLatin1Char('\n')).toUtf8()+"\n";
+        QCOMPARE(recorded.readAll(),expectedArgs);
     }
     bool inventoryValid=false;
     auto rows=ProjectTools::parseCloudInventory(QByteArray(R"([{"target":"--bad","status":"Online"},{"target":"i-12345678","status":"Online"},{"target":"i-12345678","status":"Online"}])"),
