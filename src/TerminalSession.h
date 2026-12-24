@@ -9,6 +9,9 @@
 #include "settings/TerminalPresets.h"
 
 #include <QString>
+#include <QElapsedTimer>
+#include <QTimer>
+#include <ProcessLaunch.h>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <Session.h>
@@ -40,6 +43,8 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool commandTracking READ commandTracking NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandFailureWatch READ commandFailureWatch WRITE setCommandFailureWatch NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandOutputCapture READ commandOutputCapture NOTIFY commandTimelineChanged)
+    Q_PROPERTY(bool reconnectPending READ reconnectPending NOTIFY reconnectChanged)
+    Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -51,6 +56,10 @@ public:
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
     Q_INVOKABLE bool startRecording();
+    void setSshReconnect(const TerminalLaunch &launch);
+    bool reconnectPending() const {return m_reconnectTimer.isActive();}
+    QString reconnectStatus() const {return m_reconnectStatus;}
+    Q_INVOKABLE void cancelReconnect();
     [[nodiscard]] bool commandTracking() const { return m_commands.enabled(); }
     [[nodiscard]] bool commandOutputCapture() const { return m_commands.captureOutput(); }
     [[nodiscard]] bool commandFailureWatch() const { return m_commandFailureWatch; }
@@ -113,6 +122,7 @@ Q_SIGNALS:
     void privatePaneChanged();
     void onceChanged();
     void recordingChanged();
+    void reconnectChanged();
     void commandTimelineChanged();
     void exitWatchChanged();
     void outputRulesChanged();
@@ -139,6 +149,11 @@ private:
     bool m_unreadOutput{false};
     bool m_holdOpen{false};
     bool m_privatePane{false};
+    std::optional<TerminalLaunch> m_reconnectLaunch;
+    QElapsedTimer m_reconnectAge;
+    QTimer m_reconnectTimer;
+    QString m_reconnectStatus;
+    int m_reconnectAttempts{};
     bool m_activityOnce{false};
     bool m_silenceOnce{false};
     std::unique_ptr<RecordingStore::Writer> m_recording;

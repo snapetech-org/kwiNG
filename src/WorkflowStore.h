@@ -34,6 +34,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QStringList sshAliases();
 [[nodiscard]] QStringList sshAliasesFrom(const QString &file, const QString &baseDirectory);
 [[nodiscard]] QString remoteProgram(const QString &mode);
+[[nodiscard]] QStringList reconnectingSshCommand(const QString &destination);
 [[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);

@@ -2440,6 +2440,17 @@ Kirigami.ApplicationWindow {
                     ]
                 }
 
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: (root.currentSession?.reconnectStatus.length ?? 0) > 0
+                    type: root.currentSession?.reconnectPending ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                    text: root.currentSession?.reconnectStatus ?? ""
+                    actions: [Kirigami.Action {
+                        text: KI18n.i18nc("@action", "Disable reconnect")
+                        onTriggered: root.currentSession?.cancelReconnect()
+                    }]
+                }
+
                 TerminalSearchBar {
                     id: findBar
 

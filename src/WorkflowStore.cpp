@@ -430,6 +430,26 @@ QString remoteProgram(const QString &mode)
     return {};
 }
 
+QStringList reconnectingSshCommand(const QString &destination)
+{
+    if(!validDestination(destination))return {};
+    // A fresh interactive shell only. Never replay remote commands, inherited
+    // forwarding, authentication prompts, agent forwarding or local shell hooks.
+    return {QStringLiteral("ssh"),QStringLiteral("-tt"),
+        QStringLiteral("-o"),QStringLiteral("BatchMode=yes"),
+        QStringLiteral("-o"),QStringLiteral("StrictHostKeyChecking=yes"),
+        QStringLiteral("-o"),QStringLiteral("RemoteCommand=none"),
+        QStringLiteral("-o"),QStringLiteral("PermitLocalCommand=no"),
+        QStringLiteral("-o"),QStringLiteral("ClearAllForwardings=yes"),
+        QStringLiteral("-o"),QStringLiteral("ForwardAgent=no"),
+        QStringLiteral("-o"),QStringLiteral("ForwardX11=no"),
+        QStringLiteral("-o"),QStringLiteral("ControlMaster=no"),
+        QStringLiteral("-o"),QStringLiteral("ControlPath=none"),
+        QStringLiteral("-o"),QStringLiteral("ServerAliveInterval=15"),
+        QStringLiteral("-o"),QStringLiteral("ServerAliveCountMax=3"),
+        QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15"),
+        destination};
+}
 QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort)
 {
     const auto program = remoteProgram(mode);

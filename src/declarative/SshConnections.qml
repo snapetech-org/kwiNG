@@ -46,6 +46,7 @@ Controls.Dialog {
         message = "";
         deleting = false;
         modeBox.currentIndex = 0;
+        reconnectShell.checked = false;
         localPort.value = 8080;
         targetHost.text = "localhost";
         targetPort.value = 80;
@@ -230,6 +231,16 @@ Controls.Dialog {
             }
         }
 
+        Controls.CheckBox {
+            id: reconnectShell
+            Layout.fillWidth: true; visible: dialog.mode === "ssh"
+            text: KI18n.i18nc("@option:check", "Reconnect after interrupted SSH shell")
+        }
+        Controls.Label {
+            visible: reconnectShell.visible && reconnectShell.checked
+            Layout.fillWidth: true; wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Requires an already-trusted host and noninteractive key/agent authentication. On SSH status 255 after a sustained connection, open a fresh shell up to three times. Earlier commands and terminal input are never replayed. Use tmux or Mosh to recover remote working state.")
+        }
         Controls.Label {
             Layout.fillWidth: true
             visible: dialog.message.length > 0
@@ -251,7 +262,7 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.providerAvailable && destination.text.trim().length > 0
             onClicked: {
-                if (dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value)) {
+                if (dialog.mode === "ssh" && reconnectShell.checked ? dialog.sessionModel.connectSshWithReconnect(destination.text.trim()) : dialog.sessionModel.connectRemote(dialog.mode, destination.text.trim(), localPort.value, targetHost.text.trim(), targetPort.value)) {
                     dialog.close();
                 } else {
                     dialog.message = KI18n.i18nc("@info", "Could not launch the selected provider. Check the destination, port settings, and installed client.");

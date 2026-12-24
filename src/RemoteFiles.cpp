@@ -19,6 +19,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QStringDecoder>
+#include <QSet>
+#include <QRegularExpression>
 #include <QUuid>
 #include <algorithm>
 
@@ -34,6 +36,25 @@ bool safeName(const QString &name)
 {
     return !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..") && name.size() <= 255
         && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) && !name.contains(QLatin1Char(':')) && WorkflowStore::validText(name) && !name.contains(QLatin1Char('\n')) && !name.contains(QLatin1Char('\t'));
+}
+bool safeLocalName(const QString &name)
+{
+    if(!safeName(name))return false;
+#ifdef Q_OS_WIN
+    if(name.endsWith(QLatin1Char('.'))||name.endsWith(QLatin1Char(' '))
+        ||name.contains(QRegularExpression(QStringLiteral("[<>\"|?*]"))))return false;
+    const auto base=name.section(QLatin1Char('.'),0,0);
+    if(QRegularExpression(QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$"),QRegularExpression::CaseInsensitiveOption).match(base).hasMatch())return false;
+#endif
+    return true;
+}
+bool editableText(const QString &text)
+{
+    for(const auto ch:text){
+        const auto c=ch.unicode();
+        if((c<32&&c!='\n'&&c!='\r'&&c!='\t')||(c>=127&&c<=159))return false;
+    }
+    return true;
 }
 bool safePath(const QString &path)
 {
@@ -270,7 +291,11 @@ bool RemoteFiles::preview(const QString &name)
                 m_previewText = text;
                 m_originalBytes = m_previewBytes;
                 m_editUrl = childUrl(m_directory, m_previewName);
-                m_editReady = true;
+                const auto normalized=QByteArray(m_originalBytes).replace("\r\n","");
+                // Mixed/newline-control files remain previewable, but cannot be
+                // safely round-tripped through Qt's text editor.
+                m_editReady = editableText(text)&&!normalized.contains('\r')
+                    &&!(m_originalBytes.contains("\r\n")&&normalized.contains('\n'));
             }
         }
         m_previewBytes.clear();
@@ -289,7 +314,7 @@ bool RemoteFiles::saveText(const QString &name, const QString &text, bool replac
     if (!confirmed || !editable() || m_running || listing() || planning()) return false;
     const auto target = childUrl(m_directory, name);
     QByteArray bytes = text.toUtf8();
-    if (target.isEmpty() || bytes.size() > MaxPreview || bytes.contains('\0')
+    if (target.isEmpty() || bytes.size() > MaxPreview || !editableText(text) || bytes.contains('\0')
         || (replace ? target != m_editUrl : !findEntry(name).isEmpty() || target == m_editUrl))
         return reject(i18n("Choose a new sibling name or explicitly review replacement of the opened file (128 KiB maximum)."));
     // Preserve a UTF-8 BOM and consistent CRLF line endings from the reviewed file.
@@ -344,23 +369,51 @@ void RemoteFiles::putText(const QUrl &target, QByteArray bytes, bool replace, in
     });
     connect(put, &KJob::result, this, [this, target, stage, replace](KJob *done) {
         if (done->error()) { editFailed(i18n("Staging failed. Check for a partial file at %1.", display(stage))); return; }
-        auto *rename = KIO::rename(stage, target, KIO::JobFlags(KIO::HideProgressInfo) | (replace ? KIO::JobFlags(KIO::Overwrite) : KIO::JobFlags{}));
-        rename->setRedirectionHandlingEnabled(false); m_edit = rename;
-        connect(rename, &KJob::result, this, [this, stage](KJob *completed) {
-            if (completed->error()) { editFailed(i18n("Server rename failed. The reviewed edit is staged at %1; inspect it before retrying.", display(stage))); return; }
-            m_edit.clear(); m_editReady = false; m_originalBytes.clear(); m_previewText.clear(); m_previewName.clear();
-            const auto directory = m_directory; browse(directory);
-            m_message = i18n("Remote edit saved; refreshing the directory."); Q_EMIT changed();
+        if(!replace){renameStage(stage,target,false);return;}
+        // Compare again after staging, narrowing (but not eliminating) the
+        // window between a reviewed revision and the server-side rename.
+        auto *stat=KIO::stat(target,KIO::StatJob::DestinationSide,KIO::StatDefaultDetails,KIO::HideProgressInfo);
+        stat->setRedirectionHandlingEnabled(false);m_edit=stat;
+        const auto conflict=[this,stage]{editFailed(i18n("Original changed after staging. Review the staged copy at %1; replacement was refused.",display(stage)));};
+        connect(stat,&KIO::StatJob::redirection,this,[this,conflict](KIO::Job *,const QUrl &){kill(m_edit);conflict();});
+        connect(stat,&KJob::result,this,[this,stat,target,stage,conflict](KJob *result){
+            if(result->error()||!regular(stat->statResult())||stat->statResult().numberValue(KIO::UDSEntry::UDS_SIZE,-1)!=m_originalBytes.size()){conflict();return;}
+            auto *get=KIO::get(target,KIO::Reload,KIO::HideProgressInfo);
+            get->setRedirectionHandlingEnabled(false);m_edit=get;m_compareBytes.clear();
+            connect(get,&KIO::TransferJob::redirection,this,[this,conflict](KIO::Job *,const QUrl &){kill(m_edit);conflict();});
+            connect(get,&KIO::TransferJob::data,this,[this,conflict](KIO::Job *,const QByteArray &data){
+                if(data.size()>MaxPreview-m_compareBytes.size()){kill(m_edit);conflict();}
+                else m_compareBytes+=data;
+            });
+            connect(get,&KJob::result,this,[this,stage,target,conflict](KJob *done){
+                if(done->error()||m_compareBytes!=m_originalBytes){conflict();return;}
+                m_compareBytes.clear();renameStage(stage,target,true);
+            });
         });
     });
     m_message = i18n("Uploading the reviewed edit to a new sibling, then requesting server rename."); Q_EMIT changed();
 }
+void RemoteFiles::renameStage(const QUrl &stage,const QUrl &target,bool replace)
+{
+    auto *rename=KIO::rename(stage,target,KIO::JobFlags(KIO::HideProgressInfo)|(replace?KIO::JobFlags(KIO::Overwrite):KIO::JobFlags{}));
+    rename->setRedirectionHandlingEnabled(false);m_edit=rename;
+    connect(rename,&KJob::result,this,[this,stage](KJob *completed){
+        if(completed->error()){editFailed(i18n("Server rename failed. The reviewed edit is staged at %1; inspect it before retrying.",display(stage)));return;}
+        m_edit.clear();m_editReady=false;m_originalBytes.clear();m_previewText.clear();m_previewName.clear();
+        const auto directory=m_directory;browse(directory);
+        m_message=i18n("Remote edit saved; refreshing the directory.");Q_EMIT changed();
+    });
+}
 bool RemoteFiles::enqueueTree(QList<Transfer> plan)
 {
     if (plan.isEmpty() || m_queue.size() + plan.size() > MaxQueue || m_running || editing()) return reject(i18n("Folder exceeds the 128-item queue limit."));
-    for (const auto &item : plan)
+    QSet<QUrl> destinations;
+    for (const auto &item : plan) {
+        if(destinations.contains(item.destination))return reject(i18n("Folder plan has duplicate destinations."));
+        destinations.insert(item.destination);
         if (std::ranges::any_of(m_queue, [&](const auto &existing) { return existing.destination == item.destination; }))
             return reject(i18n("A folder destination is already in the queue."));
+    }
     std::stable_sort(plan.begin(), plan.end(), [](const auto &a, const auto &b) {
         const auto depthA = a.destination.path().count(QLatin1Char('/')), depthB = b.destination.path().count(QLatin1Char('/'));
         return depthA != depthB ? depthA < depthB : a.directory && !b.directory;
@@ -401,7 +454,7 @@ bool RemoteFiles::queueDownloadTree(const QString &name, const QUrl &folder)
 {
     const auto entry = findEntry(name); const auto remote = childUrl(m_directory, name);
     const QFileInfo parent(folder.toLocalFile());
-    if (m_running || editing() || planning() || !entry.value(QStringLiteral("directory")).toBool() || entry.value(QStringLiteral("link")).toBool()
+    if (!safeLocalName(name) || m_running || editing() || planning() || !entry.value(QStringLiteral("directory")).toBool() || entry.value(QStringLiteral("link")).toBool()
         || remote.isEmpty() || !folder.isLocalFile() || !folder.host().isEmpty() || !parent.isDir() || !parent.isWritable()) return false;
     const auto local = QDir(parent.canonicalFilePath()).filePath(name);
     if (parent.canonicalFilePath().isEmpty() || QFileInfo::exists(local) || QFileInfo(local).isSymLink()) return false;
@@ -416,7 +469,7 @@ bool RemoteFiles::queueDownloadTree(const QString &name, const QUrl &folder)
             const auto relative = entry.stringValue(KIO::UDSEntry::UDS_NAME);
             if (relative == QLatin1String(".") || relative == QLatin1String("..")) continue;
             auto source = remote;
-            for (const auto &part : relative.split(QLatin1Char('/'))) source = childUrl(source, part);
+            for (const auto &part : relative.split(QLatin1Char('/'))) { if(!safeLocalName(part)){source=QUrl{};break;} source=childUrl(source,part); }
             const auto size = entry.numberValue(KIO::UDSEntry::UDS_SIZE, -1), modified = entry.numberValue(KIO::UDSEntry::UDS_MODIFICATION_TIME, -1);
             if (source.isEmpty() || entry.isLink() || (!entry.isDir() && (!regular(entry) || size < 0 || modified < 0))
                 || m_queue.size() + m_treePlan.size() >= MaxQueue) {
@@ -449,7 +502,7 @@ bool RemoteFiles::queueDownload(const QString &name, const QUrl &folder)
     const auto entry = findEntry(name);
     const auto remote = childUrl(m_directory, name);
     const QFileInfo parent(folder.toLocalFile());
-    if (!entry.value(QStringLiteral("file")).toBool() || remote.isEmpty() || !folder.isLocalFile() || !folder.host().isEmpty()
+    if (!safeLocalName(name) || !entry.value(QStringLiteral("file")).toBool() || remote.isEmpty() || !folder.isLocalFile() || !folder.host().isEmpty()
         || !parent.isDir() || !parent.isWritable() || parent.canonicalFilePath().isEmpty()) return reject(i18n("Choose a regular remote file and a writable local directory."));
     const auto local = QDir(parent.canonicalFilePath()).filePath(name);
     if (QFileInfo::exists(local) || QFileInfo(local).isSymLink()) return reject(i18n("The local destination already exists. Choose another directory."));

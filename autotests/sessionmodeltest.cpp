@@ -477,8 +477,16 @@ void TabModelTest::projectIntegrationPolicy()
     QCOMPARE(ProjectTools::parseWorktrees(worktrees).size(),1);
     QCOMPARE(ProjectTools::parsePanes(QByteArray("$1\t@2\t%3\t1\tsh\n")).size(),1);
     QVERIFY(ProjectTools::parsePanes(QByteArray("-bad\t@2\t%3\t1\tsh\n")).isEmpty());
-    QVERIFY(ProjectTools::cloudCommand(QStringLiteral("aws"),QStringLiteral("i-12345678"),{}).size()==4);
+    QCOMPARE(ProjectTools::cloudCommand(QStringLiteral("aws"),QStringLiteral("i-12345678"),{}),
+        QStringList({QStringLiteral("aws"),QStringLiteral("ssm"),QStringLiteral("start-session"),QStringLiteral("--target"),QStringLiteral("i-12345678")}));
     QVERIFY(ProjectTools::cloudCommand(QStringLiteral("gcp"),QStringLiteral("--help"),QStringLiteral("zone")).isEmpty());
+    const auto reconnect=WorkflowStore::reconnectingSshCommand(QStringLiteral("user@host"));
+    QVERIFY(reconnect.contains(QStringLiteral("BatchMode=yes")));
+    QVERIFY(reconnect.contains(QStringLiteral("StrictHostKeyChecking=yes")));
+    QVERIFY(reconnect.contains(QStringLiteral("RemoteCommand=none")));
+    QCOMPARE(reconnect.last(),QStringLiteral("user@host"));
+    QVERIFY(WorkflowStore::reconnectingSshCommand(QStringLiteral("-oProxyCommand=bad")).isEmpty());
+
     const QByteArray good(R"({"version":1,"id":"test","name":"Test","actions":[{"id":"one","label":"Draft","type":"draft","value":"printf test"}]})");
     QCOMPARE(ProjectTools::parseExtension(good).size(),1);
     auto unsafe=good;unsafe.replace("printf test","line\\nsecond");
@@ -744,6 +752,23 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(files.preview(QStringLiteral("edited.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(), 15000);
     QCOMPARE(files.previewText(), QStringLiteral("changed\n"));
+    RemoteFiles stale;
+    QVERIFY(stale.connectDirectory(qEnvironmentVariable("KWI_LIVE_SFTP"),sshPort,remotePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!stale.listing(),15000);
+    QVERIFY(stale.preview(QStringLiteral("edited.txt")));
+    QTRY_VERIFY_WITH_TIMEOUT(!stale.previewing(),15000);
+    QVERIFY(files.saveText(QStringLiteral("edited.txt"),QStringLiteral("replacement\n"),true,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.editing()&&!files.listing(),15000);
+    QVERIFY(files.preview(QStringLiteral("edited.txt")));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(),15000);
+    QCOMPARE(files.previewText(),QStringLiteral("replacement\n"));
+    QVERIFY(stale.saveText(QStringLiteral("edited.txt"),QStringLiteral("stale edit\n"),true,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!stale.editing(),15000);
+    QVERIFY(files.preview(QStringLiteral("edited.txt")));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(),15000);
+    QCOMPARE(files.previewText(),QStringLiteral("replacement\n"));
+    stale.disconnectRemote();
+
     QVERIFY(QDir(download.path()).mkpath(QStringLiteral("tree/nested")));
     QFile nested(download.filePath(QStringLiteral("tree/nested/child.txt")));
     QVERIFY(nested.open(QIODevice::WriteOnly));

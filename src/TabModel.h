@@ -88,6 +88,7 @@ public:
     Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);
     Q_INVOKABLE bool removeSshHost(const QString &name);
     Q_INVOKABLE bool connectSsh(const QString &destination);
+    Q_INVOKABLE bool connectSshWithReconnect(const QString &destination);
     Q_INVOKABLE bool openAgentAction(const QString &mode, const QUrl &file, int lifetime, bool confirmEach, bool confirmed);
     [[nodiscard]] Q_INVOKABLE bool remoteProviderAvailable(const QString &mode) const;
     Q_INVOKABLE bool connectRemote(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort);
@@ -115,7 +116,7 @@ public:
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
     bool launchReviewedProvider(const QStringList &args,const QString &title);
-    bool launchTab(const LaunchRequest &request, const QString &presetName = {}, bool hold = false, const QString &title = {});
+    bool launchTab(const LaunchRequest &request, const QString &presetName = {}, bool hold = false, const QString &title = {}, bool sshReconnect = false);
     void adoptSession(TerminalSession *session, int index = -1);
     void adoptTab(TerminalTab *tab, int index = -1);
     [[nodiscard]] TerminalTab *takeTab(int index);

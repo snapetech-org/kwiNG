@@ -82,6 +82,7 @@ private:
     bool browse(const QUrl &url, bool retry = false);
     bool enqueueTree(QList<Transfer> plan);
     void putText(const QUrl &target, QByteArray bytes, bool replace, int permissions);
+    void renameStage(const QUrl &stage,const QUrl &target,bool replace);
     void editFailed(const QString &message);
     const QVariantMap findEntry(const QString &name) const;
     bool reject(const QString &message);

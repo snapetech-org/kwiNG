@@ -439,7 +439,7 @@ std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
                                              const QString &presetName,
                                              ContainerRegistry *containers,
                                              const QString &inheritedContainer = {},
-                                             bool hold = false)
+                                             bool hold = false, bool sshReconnect = false)
 {
     auto session = std::make_unique<TerminalSession>(settings, presets);
 
@@ -474,6 +474,7 @@ std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
     }
 
     session->setHoldOpen(hold);
+    if(sshReconnect)session->setSshReconnect(launch);
     QTimer::singleShot(0, session.get(), [target = session.get(), launch] {
         target->start(launch);
     });
@@ -718,6 +719,16 @@ bool TabModel::connectSsh(const QString &destination)
     return connectRemote(QStringLiteral("ssh"), destination, 0, {}, 0);
 }
 
+bool TabModel::connectSshWithReconnect(const QString &destination)
+{
+    auto args=WorkflowStore::reconnectingSshCommand(destination);
+    if(args.isEmpty())return false;
+    const auto executable=QStandardPaths::findExecutable(args.first());
+    if(executable.isEmpty())return false;
+    args[0]=executable;
+    return launchTab({.command=args,.directory=QDir::homePath(),.container=QString{}},
+        TerminalPresets::builtinPresetName(),true,i18nc("@title","SSH: %1",destination),true);
+}
 bool TabModel::remoteProviderAvailable(const QString &mode) const
 {
     const auto program = WorkflowStore::remoteProgram(mode);
@@ -1280,10 +1291,10 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
     return true;
 }
 
-bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title)
+bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title,bool sshReconnect)
 {
     auto session =
-        makeSession(m_settings, m_presets, request, presetName, m_containers, currentSession() ? currentSession()->launchContainerId() : QString{}, hold);
+        makeSession(m_settings, m_presets, request, presetName, m_containers, currentSession() ? currentSession()->launchContainerId() : QString{}, hold,sshReconnect);
 
     if (!session) {
         return false;
