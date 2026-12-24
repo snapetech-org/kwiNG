@@ -23,6 +23,28 @@ Controls.Dialog {
     readonly property bool canSequence: pending && (next.kind === "command" || next.kind === "wait")
     readonly property bool canResolve: next && ["failed","uncertain","awaiting"].includes(next.state)
 
+    function kindLabel(kind: string): string {
+        switch (kind) {
+        case "command": return KI18n.i18nc("@item", "Local command")
+        case "wait": return KI18n.i18nc("@item", "Delay")
+        case "draft": return KI18n.i18nc("@item", "Review draft")
+        case "copy": return KI18n.i18nc("@item", "Copy text")
+        case "note": return KI18n.i18nc("@item", "Read note")
+        default: return kind
+        }
+    }
+    function stateLabel(state: string): string {
+        switch (state) {
+        case "pending": return KI18n.i18nc("@item:status", "Pending")
+        case "running": return KI18n.i18nc("@item:status", "Running")
+        case "awaiting": return KI18n.i18nc("@item:status", "Awaiting manual review")
+        case "done": return KI18n.i18nc("@item:status", "Complete")
+        case "failed": return KI18n.i18nc("@item:status", "Failed")
+        case "uncertain": return KI18n.i18nc("@item:status", "Interrupted — inspect effects")
+        case "skipped": return KI18n.i18nc("@item:status", "Skipped")
+        default: return state
+        }
+    }
     function refreshCheckpoint(): void {
         checkpoint = selected && runner.eligible ? runner.checkpoint(selected.name) : ({})
         if (checkpoint.valid) directory.text = checkpoint.directory
@@ -119,18 +141,18 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
             text: !dialog.checkpoint.valid
-                ? KI18n.i18nc("@info", "Checkpoint is unreadable. Back up and inspect the journal before attempting recovery.")
+                ? KI18n.i18nc("@info", "Checkpoint is unreadable. Archive it before opening a different run, and inspect any prior effects. Oversized or unsafe files need manual local inspection.")
                 : KI18n.i18nc("@info", "Saved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume.", dialog.checkpoint.updated, (dialog.checkpoint.states ?? []).filter(row => ["done","skipped"].includes(row.state)).length)
         }
         RowLayout {
-            visible: !runner.opened && !!dialog.checkpoint.valid
+            visible: !runner.opened && !!dialog.checkpoint.token
             Controls.CheckBox {
                 id: discardConsent
-                text: KI18n.i18nc("@option:check", "Discard saved progress (does not undo effects)")
+                text: dialog.checkpoint.valid ? KI18n.i18nc("@option:check", "Discard saved progress (does not undo effects)") : KI18n.i18nc("@option:check", "Archive unreadable progress (does not undo effects)")
             }
             Controls.Button {
                 enabled: discardConsent.checked
-                text: KI18n.i18nc("@action:button", "Discard checkpoint")
+                text: dialog.checkpoint.valid ? KI18n.i18nc("@action:button", "Discard checkpoint") : KI18n.i18nc("@action:button", "Archive checkpoint")
                 onClicked: {
                     if (runner.discard(dialog.selected.name, dialog.checkpoint.token, true)) dialog.refreshCheckpoint()
                 }
@@ -155,8 +177,8 @@ Controls.Dialog {
                             wrapMode: Text.WordWrap
                             textFormat: Text.PlainText
                             font.bold: true
-                            text: (stepRow.index + 1) + ". " + stepRow.modelData.label + " · " + stepRow.modelData.kind
-                                + (stepRow.modelData.state ? " · " + stepRow.modelData.state : "")
+                            text: (stepRow.index + 1) + ". " + stepRow.modelData.label + " · " + dialog.kindLabel(stepRow.modelData.kind)
+                                + (stepRow.modelData.state ? " · " + dialog.stateLabel(stepRow.modelData.state) : "")
                         }
                         Controls.Label {
                             visible: !!stepRow.modelData.attempts

@@ -34,6 +34,7 @@
 #include <QAbstractItemModelTester>
 #include <QDir>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QStandardPaths>
 #include <QFile>
 #include <QJsonArray>
@@ -410,6 +411,46 @@ void TabModelTest::runbookExecutionRecovery()
     QVERIFY(!other.discard(name,QStringLiteral("stale"),true));
     QVERIFY(other.discard(name,checkpoint.value(QStringLiteral("token")).toString(),true));
     QVERIFY(model.removeMacroRecipe(name,revision));
+
+    const auto timerName=name+QStringLiteral(" timer");
+    QVERIFY(model.saveMacroRecipe(timerName,{step(QStringLiteral("wait"),QStringLiteral("10"))},{}));
+    const auto timerRecipes=model.macroRecipes();
+    const auto timerRecipe=std::find_if(timerRecipes.cbegin(),timerRecipes.cend(),[&](const QVariant &v){return v.toMap().value(QStringLiteral("name")).toString()==timerName;});
+    QVERIFY(timerRecipe!=timerRecipes.cend());
+    const auto timerRevision=timerRecipe->toMap().value(QStringLiteral("revision")).toString();
+    {
+        RunbookRunner interrupted;
+        interrupted.setModel(&model);
+        QVERIFY(interrupted.open(timerName,timerRevision,dir.path(),true));
+        QVERIFY(interrupted.perform(true));
+        QVERIFY(interrupted.running());
+        QVERIFY(!interrupted.release());
+    } // simulate UI/process owner disappearing during a committed timer step
+    QVERIFY(other.open(timerName,timerRevision,dir.path(),true));
+    QCOMPARE(other.steps().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("uncertain"));
+    QVERIFY(other.resolve(QStringLiteral("retry"),true));
+    QVERIFY(other.perform(true));
+    QVERIFY(other.stop(true));
+    QCOMPARE(other.steps().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("uncertain"));
+    QVERIFY(other.resolve(QStringLiteral("skip"),true));
+    QVERIFY(other.release());
+    const auto root=QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+QStringLiteral("/runbook-progress"));
+    const auto basename=QString::fromLatin1(QCryptographicHash::hash(timerName.toUtf8(),QCryptographicHash::Sha256).toHex())+QStringLiteral(".json");
+    QFile broken(root.filePath(basename));
+    QVERIFY(broken.open(QIODevice::WriteOnly|QIODevice::Truncate));
+    QCOMPARE(broken.write("malformed journal"),qint64(17));
+    broken.close();
+    QVERIFY(!other.open(timerName,timerRevision,dir.path(),true));
+    const auto invalid=other.checkpoint(timerName);
+    QVERIFY(invalid.value(QStringLiteral("exists")).toBool());
+    QVERIFY(!invalid.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!other.discard(timerName,invalid.value(QStringLiteral("token")).toString(),false));
+    QVERIFY(other.discard(timerName,invalid.value(QStringLiteral("token")).toString(),true));
+    QVERIFY(!other.checkpoint(timerName).value(QStringLiteral("exists")).toBool());
+    const auto archives=root.entryList({basename+QStringLiteral(".unreadable-*")},QDir::Files);
+    QCOMPARE(archives.size(),1);
+    QVERIFY(QFile::remove(root.filePath(archives.first())));
+    QVERIFY(model.removeMacroRecipe(timerName,timerRevision));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

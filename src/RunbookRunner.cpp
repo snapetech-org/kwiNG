@@ -49,13 +49,20 @@ bool validState(const QJsonObject &s)
             state==QStringLiteral("done")||state==QStringLiteral("failed")||state==QStringLiteral("uncertain")||state==QStringLiteral("skipped"));
 }
 struct Journal{QJsonObject object;QByteArray bytes;};
-std::optional<Journal> readJournal(const QString &path,const QString &name)
+std::optional<QByteArray> journalBytes(const QString &path)
 {
     const QFileInfo info(path);
     QFile file(path);
     if(path.isEmpty()||info.isSymLink()||!info.isFile()||info.size()>MaxJournal||!file.open(QIODevice::ReadOnly))return {};
     const auto bytes=file.read(MaxJournal+1);
     if(bytes.size()>MaxJournal||file.error()!=QFileDevice::NoError)return {};
+    return bytes;
+}
+std::optional<Journal> readJournal(const QString &path,const QString &name)
+{
+    const auto raw=journalBytes(path);
+    if(!raw)return {};
+    const auto &bytes=*raw;
     const auto object=QJsonDocument::fromJson(bytes).object();
     const auto states=object.value(QStringLiteral("states")).toArray();
     const auto directory=object.value(QStringLiteral("directory")).toString();
@@ -169,7 +176,11 @@ QVariantMap RunbookRunner::checkpoint(const QString &name) const
     const QFileInfo info(path);
     if(!info.exists()&&!info.isSymLink())return {{QStringLiteral("exists"),false}};
     const auto record=readJournal(path,name);
-    if(!record)return {{QStringLiteral("exists"),true},{QStringLiteral("valid"),false}};
+    if(!record){
+        QVariantMap result{{QStringLiteral("exists"),true},{QStringLiteral("valid"),false}};
+        if(const auto raw=journalBytes(path))result.insert(QStringLiteral("token"),digest(*raw));
+        return result;
+    }
     auto result=record->object.toVariantMap();
     result.insert(QStringLiteral("exists"),true);result.insert(QStringLiteral("valid"),true);
     result.insert(QStringLiteral("token"),digest(record->bytes));
@@ -230,9 +241,18 @@ bool RunbookRunner::discard(const QString &name,const QString &token,bool confir
     QLockFile lock(file+QStringLiteral(".lock"));
     lock.setStaleLockTime(0);
     if(!lock.tryLock(0))return false;
-    const auto previous=readJournal(file,name);
-    if(!previous||digest(previous->bytes)!=token||!QFile::remove(file))return reject(i18n("Checkpoint changed or could not be discarded. Review it again."));
-    m_status=i18n("Checkpoint discarded. No terminal work was undone.");
+    const auto raw=journalBytes(file);
+    if(!raw||digest(*raw)!=token)return reject(i18n("Checkpoint changed or could not be read. Review it again."));
+    if(!readJournal(file,name)){
+        // Keep unreadable evidence instead of deleting it or permitting a
+        // stale review to overwrite the source. No symlinks or large files.
+        const auto archive=file+QStringLiteral(".unreadable-")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if(!QFile::rename(file,archive))return reject(i18n("Unreadable checkpoint could not be archived."));
+        m_status=i18n("Unreadable checkpoint archived locally. Inspect its effects before starting another run.");
+    }else{
+        if(!QFile::remove(file))return reject(i18n("Checkpoint could not be discarded."));
+        m_status=i18n("Checkpoint discarded. No terminal work was undone.");
+    }
     Q_EMIT changed();return true;
 }
 bool RunbookRunner::freshRecipe() const{return !recipe(m_name,m_revision).isEmpty();}
