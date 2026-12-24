@@ -479,6 +479,23 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.connectSsh(QStringLiteral("alice@host;echo")));
     QVERIFY(!model.connectSsh(QStringLiteral("-F")));
     QVERIFY(!model.connectSsh(QStringLiteral("user:password@host")));
+    QTemporaryDir sshConfig;
+    QVERIFY(sshConfig.isValid());
+    QVERIFY(QDir(sshConfig.path()).mkpath(QStringLiteral("conf.d")));
+    QFile rootConfig(sshConfig.filePath(QStringLiteral("config")));
+    QVERIFY(rootConfig.open(QIODevice::WriteOnly));
+    QVERIFY(rootConfig.write("Host primary wildcard* !excluded\nInclude conf.d/*.conf\nMatch exec \"false\"\n") > 0);
+    rootConfig.close();
+    QFile included(sshConfig.filePath(QStringLiteral("conf.d/01.conf")));
+    QVERIFY(included.open(QIODevice::WriteOnly));
+    QVERIFY(included.write("Host \"secondary\" # comment\nInclude config\nInclude conf.d/extra\n") > 0);
+    included.close();
+    QFile extra(sshConfig.filePath(QStringLiteral("conf.d/extra")));
+    QVERIFY(extra.open(QIODevice::WriteOnly));
+    QVERIFY(extra.write("Host nested\n") > 0);
+    extra.close();
+    QCOMPARE(WorkflowStore::sshAliasesFrom(rootConfig.fileName(), sshConfig.path()),
+             (QStringList{QStringLiteral("nested"), QStringLiteral("primary"), QStringLiteral("secondary")}));
     const auto tunnel = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("alice@dev.example.org"), 8080,
                                                      QStringLiteral("localhost"), 80);
     QVERIFY(tunnel.contains(QStringLiteral("127.0.0.1:8080:localhost:80")));

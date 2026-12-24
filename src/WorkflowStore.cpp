@@ -4,6 +4,7 @@
 #include "WorkflowStore.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QCryptographicHash>
 #include <QLockFile>
 #include <QSet>
@@ -533,36 +534,129 @@ QVariantList parseMuxSessions(const QByteArray &bytes)
     return sessions;
 }
 
-QStringList sshAliases()
+namespace
 {
-    // This is an index of literal Host names, not an SSH config interpreter.
-    // Never evaluate Match exec, Include, wildcard selectors or ProxyCommand.
-    QFile file(QDir::home().filePath(QStringLiteral(".ssh/config")));
-    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxBytes) {
-        return {};
-    }
-    QStringList aliases;
-    const auto lines = QString::fromUtf8(file.read(MaxBytes + 1)).split(QLatin1Char('\n'));
-    static const QRegularExpression hostLine(QStringLiteral("^\\s*Host(?:\\s+|\\s*=\\s*)([^#]+)"), QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
-    for (const auto &line : lines) {
-        const auto match = hostLine.match(line);
-        if (!match.hasMatch()) {
-            continue;
+QStringList configTokens(const QString &text)
+{
+    QStringList tokens;
+    QString token;
+    bool quoted = false;
+    bool escaped = false;
+    for (const QChar c : text) {
+        if (escaped) {
+            token.append(c);
+            escaped = false;
+        } else if (c == QLatin1Char('\\')) {
+            escaped = true;
+        } else if (c == QLatin1Char('"')) {
+            quoted = !quoted;
+        } else if (!quoted && c == QLatin1Char('#')) {
+            break;
+        } else if (!quoted && c.isSpace()) {
+            if (!token.isEmpty()) tokens.append(token);
+            token.clear();
+        } else {
+            token.append(c);
         }
-        for (auto token : match.captured(1).trimmed().split(whitespace, Qt::SkipEmptyParts)) {
-            if (token.startsWith(QLatin1Char('"')) && token.endsWith(QLatin1Char('"'))) {
-                token = token.mid(1, token.size() - 2);
+    }
+    if (quoted || escaped) return {};
+    if (!token.isEmpty()) tokens.append(token);
+    return tokens;
+}
+
+QStringList staticIncludes(QString pattern, const QString &base)
+{
+    // Index static paths and globs only. Never expand environment or %-tokens,
+    // resolve other users' home directories, or evaluate conditional execution.
+    if (pattern.isEmpty() || pattern.size() > 4096 || !validText(pattern)
+        || pattern.contains(QLatin1Char('$')) || pattern.contains(QLatin1Char('%'))) return {};
+    if (pattern.startsWith(QStringLiteral("~/"))) {
+        pattern = QDir::home().filePath(pattern.mid(2));
+    } else if (pattern.startsWith(QLatin1Char('~'))) {
+        return {};
+    } else if (!QDir::isAbsolutePath(pattern)) {
+        pattern = QDir(base).filePath(pattern);
+    }
+    pattern = QDir::cleanPath(pattern);
+    if (!pattern.startsWith(QLatin1Char('/'))) return {};
+    const auto components = pattern.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (components.size() > 32) return {};
+    QStringList candidates{QStringLiteral("/")};
+    for (const auto &component : components) {
+        QStringList next;
+        const bool wildcard = component.contains(QLatin1Char('*')) || component.contains(QLatin1Char('?')) || component.contains(QLatin1Char('['));
+        for (const auto &candidate : candidates) {
+            if (!wildcard) {
+                next.append(QDir(candidate).filePath(component));
+            } else {
+                QDirIterator it(candidate, {component}, QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot, QDirIterator::NoIteratorFlags);
+                while (it.hasNext() && next.size() < 128) next.append(it.next());
             }
-            if (validDestination(token) && !token.contains(QLatin1Char('@')) && !aliases.contains(token, Qt::CaseInsensitive)) {
-                aliases.append(token);
-                if (aliases.size() >= MaxEntries) {
-                    return aliases;
+            if (next.size() >= 128) break;
+        }
+        std::ranges::sort(next);
+        candidates = next;
+        if (candidates.isEmpty()) break;
+    }
+    return candidates;
+}
+
+struct AliasIndex {
+    QStringList aliases;
+    QSet<QString> visited;
+    qsizetype totalBytes{};
+    int includePatterns{};
+
+    void scan(const QString &filename, const QString &base, int depth)
+    {
+        if (depth > 8 || visited.size() >= 32 || totalBytes >= MaxBytes || aliases.size() >= MaxEntries) return;
+        const QFileInfo info(filename);
+        const QString path = info.canonicalFilePath();
+        if (path.isEmpty() || visited.contains(path) || !QFileInfo(path).isFile()) return;
+        visited.insert(path);
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > MaxBytes - totalBytes) return;
+        const auto bytes = file.read(MaxBytes - totalBytes + 1);
+        if (bytes.size() > MaxBytes - totalBytes || file.error() != QFileDevice::NoError) return;
+        totalBytes += bytes.size();
+        static const QRegularExpression linePattern(QStringLiteral(R"(^\s*(Host|Include)(?:\s*=\s*|\s+)(.*)$)"), QRegularExpression::CaseInsensitiveOption);
+        for (const auto &line : QString::fromUtf8(bytes).split(QLatin1Char('\n'))) {
+            if (aliases.size() >= MaxEntries) return;
+            const auto match = linePattern.match(line);
+            if (!match.hasMatch()) continue;
+            const auto tokens = configTokens(match.captured(2).trimmed());
+            if (match.captured(1).compare(QLatin1String("Host"), Qt::CaseInsensitive) == 0) {
+                for (const auto &token : tokens) {
+                    if (validDestination(token) && !token.contains(QLatin1Char('@')) && !aliases.contains(token, Qt::CaseInsensitive)) {
+                        aliases.append(token);
+                        if (aliases.size() >= MaxEntries) return;
+                    }
+                }
+            } else {
+                for (const auto &token : tokens) {
+                    if (visited.size() >= 32 || includePatterns++ >= 64) break;
+                    for (const auto &included : staticIncludes(token, base)) scan(included, base, depth + 1);
                 }
             }
         }
     }
-    std::ranges::sort(aliases);
-    return aliases;
+};
+}
+
+QStringList sshAliasesFrom(const QString &file, const QString &baseDirectory)
+{
+    AliasIndex index;
+    index.scan(file, baseDirectory, 0);
+    std::ranges::sort(index.aliases);
+    return index.aliases;
+}
+
+QStringList sshAliases()
+{
+    // A literal alias index, not an interpreter of effective SSH routes.
+    // Conditional Host/Match includes may contribute names, but no Match exec,
+    // ProxyCommand, environment expansion or SSH connections run during discovery.
+    const QString base = QDir::home().filePath(QStringLiteral(".ssh"));
+    return sshAliasesFrom(QDir(base).filePath(QStringLiteral("config")), base);
 }
 }

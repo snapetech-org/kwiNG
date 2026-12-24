@@ -117,16 +117,32 @@ Controls.Dialog {
             }
         }
 
-        Controls.ComboBox {
-            id: aliasesBox
+        RowLayout {
             Layout.fillWidth: true
-            displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Literal aliases from ~/.ssh/config…") : currentText
-            Accessible.name: KI18n.i18nc("@info:accessibility", "SSH configuration aliases")
-            onActivated: {
-                destination.text = currentText;
-                nameField.clear();
-                savedBox.currentIndex = -1;
+            Controls.ComboBox {
+                id: aliasesBox
+                Layout.fillWidth: true
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Aliases from SSH config and static includes…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "SSH configuration aliases")
+                onActivated: {
+                    destination.text = currentText;
+                    nameField.clear();
+                    savedBox.currentIndex = -1;
+                }
             }
+            Controls.Button {
+                icon.name: "view-refresh"
+                text: KI18n.i18nc("@action:button", "Refresh")
+                onClicked: {
+                    aliasesBox.model = dialog.sessionModel.sshAliases();
+                    aliasesBox.currentIndex = -1;
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Discovered names are a static index, not verified routes. Conditional configuration, dynamic tokens and Match commands are evaluated only by SSH when you connect.")
         }
 
         Controls.Label {
