@@ -1,0 +1,33 @@
+{
+  "name": "kwing-terminal",
+  "displayName": "kwiNG Terminal",
+  "description": "Open reviewed local project directories in kwiNG.",
+  "version": "0.1.0",
+  "publisher": "snapetech",
+  "license": "MIT",
+  "engines": {"vscode": "^1.85.0"},
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "extensionKind": ["ui"],
+  "activationEvents": ["onCommand:kwing.openTab", "onCommand:kwing.openWindow"],
+  "contributes": {
+    "commands": [
+      {"command":"kwing.openTab","title":"kwiNG: Open Project Terminal Tab"},
+      {"command":"kwing.openWindow","title":"kwiNG: Open Project Terminal Window"}
+    ],
+    "menus": {
+      "explorer/context": [{"command":"kwing.openTab","when":"resourceScheme == file","group":"navigation@20"}],
+      "editor/context": [{"command":"kwing.openTab","when":"resourceScheme == file","group":"navigation@20"}]
+    },
+    "configuration": {
+      "title":"kwiNG",
+      "properties": {
+        "kwing.executable": {
+          "type":"string", "default":"kwing", "scope":"machine",
+          "description":"Trusted kwiNG application executable or absolute path. Remote/workspace settings cannot override it."
+        }
+      }
+    }
+  },
+  "scripts": {"test":"node --test bridge.test.js","package":"npx @vscode/vsce package --no-dependencies"}
+}

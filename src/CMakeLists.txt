@@ -17,7 +17,7 @@ add_library(kwi-core STATIC
     CredentialVault.cpp CredentialVault.h
     TeamTransfer.cpp TeamTransfer.h
     TeamSyncClient.cpp TeamSyncClient.h ProfileSync.cpp ProfileSync.h
-    ProjectTools.cpp ProjectTools.h
+    ProjectTools.cpp ProjectTools.h SandboxExtension.cpp SandboxExtension.h
     SessionShare.cpp SessionShare.h ShareFrame.cpp ShareFrame.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp

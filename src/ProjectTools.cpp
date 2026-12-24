@@ -40,9 +40,10 @@ ProjectTools::ProjectTools(QObject *parent):QObject(parent)
     });
     connect(&m_process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
         m_timeout.stop();m_bytes+=m_process.readAllStandardOutput();
-        if(!m_aborted&&code==0&&status==QProcess::NormalExit&&m_bytes.size()<=Limit){
+        if(!m_aborted&&(code==0||(m_mode==QLatin1String("screen")&&code>=9&&code<=127))&&status==QProcess::NormalExit&&m_bytes.size()<=Limit){
             if(m_mode==QLatin1String("git"))m_rows=parseWorktrees(m_bytes);
             else if(m_mode==QLatin1String("tmux"))m_rows=parsePanes(m_bytes);
+            else if(m_mode==QLatin1String("zellij")||m_mode==QLatin1String("screen"))m_rows=parseMuxSessions(m_bytes,m_mode);
             else if(m_mode.startsWith(QLatin1String("work/")))m_rows=parseWorkItems(m_bytes,m_mode.mid(5));
             m_message=m_mode==QLatin1String("focus")?i18n("Pane focus requested. Existing clients may see the change."):i18n("%1 reviewed entries.",m_rows.size());
         } else if(!m_aborted)m_message=i18n("Provider returned no usable result. Check installation, repository or server.");
@@ -56,6 +57,7 @@ bool ProjectTools::start(const QString &binary,const QStringList &args,const QSt
     if(path.isEmpty())return reject(i18n("Install %1 to use this integration.",binary));
     m_mode=mode;m_bytes.clear();m_rows.clear();m_aborted=false;m_message=i18n("Requesting provider information…");
     auto env=QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("LC_ALL"),QStringLiteral("C"));
     env.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"),QStringLiteral("0"));
     env.remove(QStringLiteral("GIT_DIR"));env.remove(QStringLiteral("GIT_WORK_TREE"));env.remove(QStringLiteral("GIT_CONFIG_COUNT"));
     env.insert(QStringLiteral("GH_PROMPT_DISABLED"),QStringLiteral("1"));
@@ -149,6 +151,34 @@ bool ProjectTools::openWorkItem(const QString &url,bool confirmed){
 }
 bool ProjectTools::mux(){return start(QStringLiteral("tmux"),{QStringLiteral("list-panes"),QStringLiteral("-a"),QStringLiteral("-F"),
     QStringLiteral("#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_active}\t#{pane_current_command}")},QStringLiteral("tmux"));}
+bool ProjectTools::discoverMux(const QString &provider)
+{
+    if(provider==QLatin1String("tmux"))return mux();
+    if(provider==QLatin1String("zellij"))return start(provider,{QStringLiteral("list-sessions"),QStringLiteral("--short"),QStringLiteral("--no-formatting")},provider);
+    if(provider==QLatin1String("screen"))return start(provider,{QStringLiteral("-ls")},provider);
+    return false;
+}
+QVariantList ProjectTools::parseMuxSessions(const QByteArray &data,const QString &provider)
+{
+    if(data.size()>Limit)return {};
+    QVariantList rows;QSet<QString> seen;
+    static const QRegularExpression screen(QStringLiteral("^\\s*([0-9]{1,12}\\.[A-Za-z0-9_.-]{1,128})\\s+.*\\(Detached\\)\\s*$"));
+    for(const auto &line:data.split('\n')){
+        QString id;
+        if(provider==QLatin1String("zellij")){
+            id=QString::fromUtf8(line).trimmed();
+            if(!token(id,QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")))continue;
+        }else if(provider==QLatin1String("screen")){
+            auto match=screen.match(QString::fromUtf8(line));
+            if(!match.hasMatch())continue;
+            id=match.captured(1);
+        }else return {};
+        if(seen.contains(id))continue;
+        seen.insert(id);rows.append(QVariantMap{{QStringLiteral("session"),id},{QStringLiteral("command"),provider}});
+        if(rows.size()>128)return {};
+    }
+    return rows;
+}
 bool ProjectTools::focusMux(const QString &pane,bool confirmed){
     if(!confirmed||m_mode!=QLatin1String("tmux"))return false;
     for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("pane")).toString()==pane)
@@ -156,9 +186,12 @@ bool ProjectTools::focusMux(const QString &pane,bool confirmed){
     return false;
 }
 bool ProjectTools::attachMux(TabModel *model,const QString &session,bool confirmed){
-    if(!model||!confirmed||m_mode!=QLatin1String("tmux"))return false;
-    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("session")).toString()==session)
-        return model->launchReviewedProvider({QStringLiteral("tmux"),QStringLiteral("attach-session"),QStringLiteral("-t"),session},i18n("tmux %1",session));
+    if(!model||!confirmed||busy())return false;
+    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("session")).toString()==session){
+        if(m_mode==QLatin1String("tmux"))return model->launchReviewedProvider({QStringLiteral("tmux"),QStringLiteral("attach-session"),QStringLiteral("-t"),session},i18n("tmux %1",session));
+        if(m_mode==QLatin1String("zellij"))return model->launchReviewedProvider({QStringLiteral("zellij"),QStringLiteral("attach"),session},i18n("Zellij %1",session));
+        if(m_mode==QLatin1String("screen"))return model->launchReviewedProvider({QStringLiteral("screen"),QStringLiteral("-r"),session},i18n("GNU Screen %1",session));
+    }
     return false;
 }
 bool ProjectTools::openProject(TabModel *model,const QString &path,const QString &editor,bool confirmed){

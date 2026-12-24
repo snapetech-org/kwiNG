@@ -28,6 +28,7 @@ public:
     static QVariantList parseWorktrees(const QByteArray &data);
     static QVariantList parseWorkItems(const QByteArray &data,const QString &provider);
     static QVariantList parsePanes(const QByteArray &data);
+    static QVariantList parseMuxSessions(const QByteArray &data,const QString &provider);
     static QVariantList parseExtension(const QByteArray &data);
     static QStringList cloudCommand(const QString &provider,const QString &target,const QString &group);
     Q_INVOKABLE bool inspect(const QUrl &folder);
@@ -35,6 +36,7 @@ public:
     Q_INVOKABLE bool returnToProject();
     Q_INVOKABLE bool openWorkItem(const QString &url,bool confirmed);
     Q_INVOKABLE bool mux();
+    Q_INVOKABLE bool discoverMux(const QString &provider);
     Q_INVOKABLE bool focusMux(const QString &pane,bool confirmed);
     Q_INVOKABLE bool attachMux(TabModel *model,const QString &session,bool confirmed);
     Q_INVOKABLE bool openProject(TabModel *model,const QString &path,const QString &editor,bool confirmed);

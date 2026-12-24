@@ -14,6 +14,7 @@
 #include "SshAgent.h"
 #include "CredentialVault.h"
 #include "ProjectTools.h"
+#include "SandboxExtension.h"
 #include "SessionShare.h"
 #include "TeamSyncClient.h"
 #include "ProfileSync.h"
@@ -75,6 +76,8 @@ private Q_SLOTS:
     void credentialVaultPolicy();
     void liveCredentialVault();
     void projectIntegrationPolicy();
+    void sandboxExtensionPolicy();
+    void liveSandboxExtension();
     void teamRelayPolicy();
     void continuousProfileSync();
     void liveTeamRelayClient();
@@ -575,8 +578,29 @@ void TabModelTest::continuousProfileSync()
     sync.stop();QVERIFY(presets.removePreset(name));
 }
 
+void TabModelTest::sandboxExtensionPolicy()
+{
+    QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":1,"message":"ok","draft":"git status"})")).contains(QStringLiteral("draft")));
+    QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":2,"message":"ok"})")).isEmpty());
+    QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":1,"draft":"git status\nanything"})")).isEmpty());
+}
+void TabModelTest::liveSandboxExtension()
+{
+    const auto path=qEnvironmentVariable("KWI_WASM_FIXTURE");
+    if(path.isEmpty())QSKIP("Requires actual Wasmtime CLI and fixture");
+    SandboxExtension extension;
+    QVERIFY(extension.available());
+    QVERIFY(extension.review(QUrl::fromLocalFile(path)));
+    QVERIFY(!extension.run(extension.revision(),QStringLiteral("test"),false));
+    QVERIFY(extension.run(extension.revision(),QStringLiteral("test"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QCOMPARE(extension.draft(),QStringLiteral("git status"));
+    QCOMPARE(extension.message(),QStringLiteral("fixture"));
+}
 void TabModelTest::projectIntegrationPolicy()
 {
+    QCOMPARE(ProjectTools::parseMuxSessions(QByteArray("123.test (Detached)\n789.live (Attached)\n"),QStringLiteral("screen")).size(),1);
+    QCOMPARE(ProjectTools::parseMuxSessions(QByteArray("test\n--danger\nother\n"),QStringLiteral("zellij")).size(),2);
     QByteArray worktrees;
     for(const auto &field : {QByteArray("worktree /tmp/project"),QByteArray("HEAD 123"),QByteArray("branch refs/heads/main"),QByteArray{}}) {
         worktrees += field; worktrees += '\0';

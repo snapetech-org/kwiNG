@@ -13,6 +13,7 @@ Controls.Dialog {
     objectName: "projectToolsDialog"
     required property TabModel sessionModel
     ProjectTools { id: tools }
+    SandboxExtension { id: wasm }
     property var selection: null
     property var manifest: []
     property string status: ""
@@ -23,7 +24,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { tools.cancel(); manifest = []; selection = null; }
+    onClosed: { tools.cancel(); wasm.clear(); wasmContext.clear(); manifest = []; selection = null; }
     Dialogs.FolderDialog {
         id: projectPicker
         title: KI18n.i18nc("@title:window","Choose a local Git working directory")
@@ -36,14 +37,21 @@ Controls.Dialog {
         onAccepted: { dialog.manifest = tools.reviewExtension(selectedFile); consent.checked = false;
             dialog.status = dialog.manifest.length ? "" : KI18n.i18nc("@info","Invalid or unsupported extension manifest."); }
     }
+    Dialogs.FileDialog {
+        id: wasmPicker
+        title: KI18n.i18nc("@title:window","Review sandboxed WebAssembly extension")
+        nameFilters: ["WebAssembly (*.wasm)"]
+        onAccepted: { wasm.review(selectedFile); consent.checked = false; }
+    }
     contentItem: ColumnLayout {
         Controls.TabBar {
             id: tabs; Layout.fillWidth: true
             onCurrentIndexChanged: { dialog.selection = null; consent.checked = false; dialog.status = ""; }
             Controls.TabButton { text: KI18n.i18nc("@title:tab","Projects") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","tmux") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Multiplexers") }
             Controls.TabButton { text: KI18n.i18nc("@title:tab","Cloud") }
             Controls.TabButton { text: KI18n.i18nc("@title:tab","Extensions") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Sandbox") }
         }
         StackLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; currentIndex: tabs.currentIndex
@@ -97,16 +105,18 @@ Controls.Dialog {
                     onClicked: { tools.openWorkItem(dialog.selection.url,true); consent.checked = false; } }
             }
             ColumnLayout {
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Inspect the local tmux server by stable session/window/pane IDs. Attaching opens another client; focusing a pane can change the view in existing clients.") }
-                Controls.Button { text: KI18n.i18nc("@action:button","Discover panes"); enabled: !tools.busy; onClicked: { dialog.selection = null; consent.checked = false; tools.mux(); } }
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Discover local tmux panes, Zellij sessions or detached GNU Screen sessions. Attach never forces another client to detach. tmux pane focus can change existing clients.") }
+                Controls.ComboBox { id: muxProvider; Layout.fillWidth: true; model: ["tmux","zellij","screen"]; Accessible.name: KI18n.i18nc("@info","Multiplexer provider")
+                    onActivated: { dialog.selection = null; consent.checked = false; } }
+                Controls.Button { text: KI18n.i18nc("@action:button","Discover sessions"); enabled: !tools.busy; onClicked: { dialog.selection = null; consent.checked = false; tools.discoverMux(muxProvider.currentText); } }
                 Controls.ScrollView {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     ListView {
-                        model: tools.mode === "tmux" ? tools.rows : []; clip: true
+                        model: tools.mode === muxProvider.currentText ? tools.rows : []; clip: true
                         delegate: Controls.ItemDelegate {
                             required property var modelData
-                            width: ListView.view.width; highlighted: dialog.selection?.pane === modelData.pane
-                            text: modelData.session + " / " + modelData.window + " / " + modelData.pane + " · " + modelData.command + (modelData.active ? " · active" : "")
+                            width: ListView.view.width; highlighted: muxProvider.currentText === "tmux" ? dialog.selection?.pane === modelData.pane : dialog.selection?.session === modelData.session
+                            text: muxProvider.currentText === "tmux" ? modelData.session + " / " + modelData.window + " / " + modelData.pane + " · " + modelData.command + (modelData.active ? " · active" : "") : modelData.session
                             onClicked: { dialog.selection = modelData; consent.checked = false; }
                         }
                     }
@@ -166,6 +176,24 @@ Controls.Dialog {
                     Controls.Button { text: KI18n.i18nc("@action:button","Remove extension"); visible: !dialog.manifest.length; enabled: !!dialog.selection && consent.checked
                         onClicked: { tools.removeExtension(dialog.selection.extension,true); dialog.selection = null; consent.checked = false; } }
                 }
+            }
+            ColumnLayout {
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: wasm.available ? KI18n.i18nc("@info","Run a reviewed WebAssembly action. The module gets only the context you enter below; no terminal input, credentials, filesystem or network.")
+                        : KI18n.i18nc("@info","Install a current Wasmtime CLI from a trusted source to enable sandboxed extensions.") }
+                Controls.Button { text: KI18n.i18nc("@action:button","Review .wasm file…"); enabled: wasm.available && !wasm.busy; onClicked: wasmPicker.open() }
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: wasm.revision ? "SHA-256: " + wasm.revision : ""; textFormat: Text.PlainText }
+                Controls.ScrollView {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Controls.TextArea { id: wasmContext; placeholderText: KI18n.i18nc("@info","Optional non-secret context to send to the extension")
+                        Accessible.name: placeholderText; enabled: !wasm.busy; wrapMode: TextEdit.Wrap; onTextChanged: consent.checked = false }
+                }
+                Controls.Button { text: KI18n.i18nc("@action:button","Run reviewed module"); enabled: !!wasm.revision && consent.checked && !wasm.busy
+                    onClicked: { wasm.run(wasm.revision,wasmContext.text,true); consent.checked = false; } }
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: wasm.message; textFormat: Text.PlainText; maximumLineCount: 6 }
+                Controls.TextField { Layout.fillWidth: true; visible: !!wasm.draft; readOnly: true; text: wasm.draft; Accessible.name: KI18n.i18nc("@info","Proposed command draft") }
+                Controls.Button { visible: !!wasm.draft; text: KI18n.i18nc("@action:button","Copy proposed draft"); onClicked: dialog.sessionModel.copyDraft(wasm.draft) }
+                Controls.Button { text: KI18n.i18nc("@action:button","Clear module and context"); onClicked: { wasm.clear(); wasmContext.clear(); consent.checked = false; } }
             }
         }
         Controls.CheckBox { id: consent; text: KI18n.i18nc("@option:check","I reviewed the target and requested action") }
