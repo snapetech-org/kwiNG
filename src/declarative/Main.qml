@@ -2143,6 +2143,13 @@ Kirigami.ApplicationWindow {
                             id: applicationMenu
 
                             objectName: "applicationMenu"
+                            popupType: Controls.Popup.Window
+
+                            // Qt positions popup windows within the display, but does not
+                            // shrink them if their contents are taller than the work area.
+                            height: Math.min(implicitHeight, Math.max(1,
+                                Math.min(menuButton.Screen.height, menuButton.Screen.desktopAvailableHeight)
+                                + Math.min(0, topInset) + Math.min(0, bottomInset)))
 
                             readonly property ListView menuItems: contentItem as ListView
                             property WheelHandler menuWheelHandler

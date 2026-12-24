@@ -28,6 +28,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QString>
 #include <QStringLiteral>
@@ -887,11 +888,19 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QTRY_VERIFY(menu->property("opened").toBool());
     auto *items = menu->property("contentItem").value<QQuickItem *>();
     QVERIFY(items);
+    auto *popupWindow = items->window();
+    QVERIFY(popupWindow);
+    QVERIFY(popupWindow != window);
+    QTRY_VERIFY(popupWindow->height() > window->height());
+    QVERIFY(popupWindow->screen());
+    QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
+
+    // Independently exercise scrolling when the menu needs a smaller viewport.
+    QVERIFY(menu->setProperty("height", window->height()));
+    QTRY_VERIFY(items->height() <= window->height());
     QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
     QVERIFY(items->property("interactive").toBool());
     const auto start = items->property("contentY").toReal();
-    auto *popupWindow = items->window();
-    QVERIFY(popupWindow);
     const auto wheelPosition = items->mapToScene(items->boundingRect().center());
     QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));
     const auto afterNotch = items->property("contentY").toReal();
@@ -928,7 +937,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     // Keyboard navigation still scrolls to the active row.
     QVERIFY(items->setProperty("contentY", start));
     for (int key = 0; key < 20; ++key) {
-        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(popupWindow, Qt::Key_Down);
     }
     QTRY_VERIFY_WITH_TIMEOUT(items->property("contentY").toReal() > start, 1000);
     QVERIFY(QMetaObject::invokeMethod(menu, "close"));
