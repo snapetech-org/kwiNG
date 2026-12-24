@@ -234,7 +234,7 @@ void PtyProcess::readOutput()
     QByteArray output;
     if (ptyDevice->isOpen()) {
         output = ptyDevice->read(readBudget);
-        while (output.size() < readBudget && ptyDevice->bytesAvailable() > 0) {
+        while (m_outputBatchingEnabled && output.size() < readBudget && ptyDevice->bytesAvailable() > 0) {
             const auto next = ptyDevice->read(readBudget - output.size());
             if (next.isEmpty()) {
                 break;
