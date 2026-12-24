@@ -9,6 +9,15 @@ base="$(mktemp -d /tmp/kwi-provider-XXXXXX)"
 export HOME="$base/home" XDG_RUNTIME_DIR="$base/run" XDG_CACHE_HOME="$base/cache" XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
 export TMUX_TMPDIR="$base/tmux" SCREENDIR="$base/screen" ZELLIJ_SOCKET_DIR="$base/zellij" TERM=xterm-256color
 unset TMUX STY ZELLIJ ZELLIJ_SESSION_NAME
+# A fresh isolated HOME triggers Zellij's first-run overlays. They consume
+# keyboard input, so ensure this is a shell fixture rather than a tutorial
+# dismissal test. This file is disposable and never touches user settings.
+export ZELLIJ_CONFIG_FILE="$base/zellij.kdl"
+cat > "$ZELLIJ_CONFIG_FILE" <<'KDL'
+show_startup_tips false
+show_release_notes false
+show_setup_screen false
+KDL
 mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$TMUX_TMPDIR" "$SCREENDIR" "$ZELLIJ_SOCKET_DIR"
 cleanup() {
     tmux kill-server >/dev/null 2>&1 || true
@@ -22,7 +31,7 @@ git -C "$base/project" -c user.name=Fixture -c user.email=fixture@example.invali
 git -C "$base/project" worktree add -q -b fixture-branch "$base/project with spaces"
 tmux new-session -d -s kwi-fixture-tmux "/bin/sh -i"
 screen -dmS kwi-fixture-screen /bin/sh -i
-timeout 20s zellij attach --create-background kwi-fixture-zellij -- /bin/sh -i
+timeout 20s zellij --config "$ZELLIJ_CONFIG_FILE" attach --create-background kwi-fixture-zellij -- /bin/sh -i
 tmux -V; screen --version; zellij --version; git --version
 # Synthetic fixture output helps diagnose upstream protocol changes.
 tmux list-panes -a -F "#{session_id}|#{window_id}|#{pane_id}|#{pane_active}|#{pane_current_command}"

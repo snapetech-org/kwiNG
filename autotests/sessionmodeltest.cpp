@@ -571,6 +571,7 @@ void TabModelTest::liveRememberedAccount()
     const auto stage=qEnvironmentVariable("KWI_REMEMBERED_STAGE");
     if(stage.isEmpty()||!qEnvironmentVariableIsSet("KWI_QUALIFY_KEYCHAIN"))
         QSKIP("Requires isolated native credential store and TLS account relay.");
+    QSettings settingsProbe;settingsProbe.sync();QCOMPARE(settingsProbe.status(),QSettings::NoError);
     const auto cert=QSslCertificate::fromPath(qEnvironmentVariable("KWI_RELAY_TEST_CERT"));
     QVERIFY(!cert.isEmpty());
     const auto oldSsl=QSslConfiguration::defaultConfiguration();
@@ -639,7 +640,7 @@ void TabModelTest::liveRememberedAccount()
         if(sync.remembered()){
             QVERIFY(sync.canResetSavedPreference());
             QVERIFY(!sync.resetSavedPreference(false));
-            QVERIFY(sync.resetSavedPreference(true));
+            QVERIFY2(sync.resetSavedPreference(true),qPrintable(sync.message()));
         }
         QVERIFY(!sync.remembered());
     }
@@ -2068,6 +2069,10 @@ int main(int argc, char **argv)
     qputenv("XDG_DATA_HOME", QFile::encodeName(QDir(configPath).filePath(QStringLiteral("data"))));
     qputenv("SHELL", "/bin/sh");
     QGuiApplication application{argc, argv};
+    // Match the production application's nonempty organization domain. Qt
+    // can use an anonymous fallback file with AccessError when both names
+    // are missing, even when a read after write happens to succeed.
+    QCoreApplication::setOrganizationDomain(QStringLiteral("snapetech_org.github.io"));
     KLocalizedString::setApplicationDomain("kwi");
     TabModelTest test;
 
