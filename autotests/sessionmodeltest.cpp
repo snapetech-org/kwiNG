@@ -1873,6 +1873,28 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(graphics.images.size(),1);
     QVERIFY(replay.historyText().contains(QStringLiteral("before")));
     QVERIFY(replay.historyText().contains(QStringLiteral("after")));
+    // Wrapped Sixel and iTerm bitmaps share the native image store but must
+    // not move the tmux server cursor, even if their normal protocol would.
+    replay.reset();
+    const QByteArray legacySixel=wrap(QByteArray("\x1bP7;1q#1;2;100;0;0~\x1b\\"));
+    const QByteArray legacyPng=wrap(QByteArray("\x1b]1337;File=inline=1;width=1;height=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07"));
+    QVERIFY(replay.feedTmux(legacySixel,false));QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
+    QVERIFY(replay.feedTmux(QByteArray("\x1b[2;2H")));
+    for(const char byte:legacySixel)QVERIFY(replay.feedTmux(QByteArrayView(&byte,1)));
+    QVERIFY(replay.snapshot(graphics));QCOMPARE(graphics.images.size(),1);
+    QCOMPARE(graphics.cursor,QPoint(1,1));
+    QCOMPARE(graphics.images.first().image.pixelColor(0,0),QColor(Qt::red));
+    QVERIFY(replay.feedTmux(QByteArray("\x1b[1;4H")));
+    for(const char byte:legacyPng)QVERIFY(replay.feedTmux(QByteArrayView(&byte,1)));
+    QVERIFY(replay.snapshot(graphics));QCOMPARE(graphics.images.size(),2);QCOMPARE(graphics.cursor,QPoint(3,0));
+    bool blueBitmap=false;for(const auto &image:graphics.images)blueBitmap|=image.image.pixelColor(0,0)==QColor(Qt::blue);
+    QVERIFY(blueBitmap);
+    // Nested controls and non-inline downloads cannot produce a placement.
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b]1337;File=inline=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07\x1b[2J"))));
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b]1337;File=inline=0:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07"))));
+    QVERIFY(replay.snapshot(graphics));QCOMPARE(graphics.images.size(),2);
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b_Ga=d,d=A\x1b\\"))));
+    QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
     replay.reset();QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
     TmuxControl control;
     QVERIFY(!control.copyModeSearch(QStringLiteral("test"),true,false,true));
@@ -2001,6 +2023,29 @@ void TabModelTest::liveTmuxControl()
         QVERIFY(interactive.directText(right,QStringLiteral("q")));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_DONE")),10000);
         QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
+        QVERIFY(interactive.directText(right,QStringLiteral("l")));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_LEGACY_DRAWN")),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),2,5000);
+        QTest::qWait(700);
+        QCOMPARE(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),2);
+        const auto legacy=interactive.image(right);
+        bool red=false,blue=false;
+        for(int y=0;y<legacy.height()&&(!red||!blue);++y)for(int x=0;x<legacy.width();++x){
+            const auto color=legacy.pixelColor(x,y);
+            red|=color.red()>color.green()+40&&color.red()>color.blue()+40;
+            blue|=color.blue()>color.green()+40&&color.blue()>color.red()+40;
+        }
+        QVERIFY(red&&blue);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
+        QVERIFY(interactive.directText(right,QStringLiteral("x")));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_LEGACY_DONE")),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
+
     }
     const auto pasteScript=qEnvironmentVariable("KWI_TMUX_PASTE_SCRIPT");
     if(!pasteScript.isEmpty()){

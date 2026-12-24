@@ -117,6 +117,12 @@ try:
     os.write(1, b"\x1b[2J\x1b[H" + wrap(b"\x1b_Ga=T,i=76,s=1,v=1,f=32,c=2,r=1,C=1;AP8A/w==\x1b\\") + b"\x1b[2;1HKWI_GRAPHICS_DRAWN")
     wait_for(b"q")
     os.write(1, wrap(b"\x1b_Ga=d,d=I,i=76\x1b\\") + b"\r\nKWI_GRAPHICS_DONE\r\n")
+    wait_for(b"l")
+    os.write(1, b"\x1b[2J\x1b[H" + wrap(b"\x1bP7;1q#1;2;100;0;0~\x1b\\") +
+             b"\x1b[2;4H" + wrap(b"\x1b]1337;File=inline=1;width=2;height=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07") +
+             b"\x1b[4;1HKWI_LEGACY_DRAWN")
+    wait_for(b"x")
+    os.write(1, wrap(b"\x1b_Ga=d,d=A\x1b\\") + b"\r\nKWI_LEGACY_DONE\r\n")
 finally:
     termios.tcsetattr(0, termios.TCSANOW, previous)
 PYFIXTURE
