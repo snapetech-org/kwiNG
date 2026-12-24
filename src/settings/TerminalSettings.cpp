@@ -125,8 +125,8 @@ constexpr qsizetype MaxPalettePins = 32;
 bool validPaletteId(const QString &id)
 {
     // Persist identities only: built-in action object names and stable
-    // preset IDs, never query text, labels, terminal input or output.
-    static const QRegularExpression pattern(QStringLiteral("^(?:[A-Za-z][A-Za-z0-9_]{0,95}|preset:[A-Za-z0-9_-]{1,100})$"));
+    // preset IDs and hashed macro names, never query text, labels, terminal input or output.
+    static const QRegularExpression pattern(QStringLiteral("^(?:[A-Za-z][A-Za-z0-9_]{0,95}|preset:[A-Za-z0-9_-]{1,100}|macro:[a-f0-9]{64})$"));
     return pattern.match(id).hasMatch();
 }
 }

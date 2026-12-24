@@ -16,6 +16,8 @@ Controls.Dialog {
     signal draftRequested(string text)
     signal inspectRequested()
     property var recipes: []
+    property string requestedName: ""
+    property string requestedRevision: ""
     property var checkpoint: ({})
     readonly property var selected: recipes[recipeBox.currentIndex] ?? null
     readonly property var rows: runner.opened ? runner.steps : (selected?.executionSteps ?? selected?.steps ?? [])
@@ -53,9 +55,19 @@ Controls.Dialog {
         consent.checked = false
         discardConsent.checked = false
     }
+    function openNamed(name: string, revision: string): bool {
+        if (!runner.eligible || runner.opened) return false
+        requestedName = name
+        requestedRevision = revision
+        open()
+        return true
+    }
     function reload(): void {
         recipes = runner.eligible ? sessionModel.macroRecipes() : []
-        recipeBox.currentIndex = recipes.length ? 0 : -1
+        if (requestedName.length) {
+            recipeBox.currentIndex = recipes.findIndex(row => row.name === requestedName && row.revision === requestedRevision)
+            requestedName = ""; requestedRevision = ""
+        } else recipeBox.currentIndex = recipes.length ? 0 : -1
         directory.text = sessionModel.localBrowserStart()
         refreshCheckpoint()
     }

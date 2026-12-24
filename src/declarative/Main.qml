@@ -352,10 +352,10 @@ Kirigami.ApplicationWindow {
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor.")],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells.")],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
-            [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history.")],
+            [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history.")],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results.")],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection.")],
-            [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Output may contain secrets, so recordings stay local.")],
+            [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local.")],
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch.")],
             [outputWatchesAction, KI18n.i18nc("@info", "Watch up to four literal case-sensitive phrases in new stream bytes with any, all or ordered matching. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output.")],
             [sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control.")],
@@ -423,6 +423,17 @@ Kirigami.ApplicationWindow {
                     shortcut: action.shortcut ? String(action.shortcut) : "",
                     keywords: root.actionKeywords(action),
                     available: action.enabled
+                });
+            }
+        }
+        // Named entries are reviewed recipes, never command dispatchers.
+        if (runMacrosAction.enabled) {
+            for (const recipe of root.sessionModel.macroRecipes()) {
+                entries.push({
+                    action: null, macroName: recipe.name, macroRevision: recipe.revision,
+                    pinId: recipe.paletteId, label: recipe.name,
+                    description: KI18n.i18nc("@info","Runbook · %1 steps · Review before running",recipe.steps.length),
+                    shortcut: "", keywords: KI18n.i18nc("@info","macro runbook workflow recipe recovery"), available: true
                 });
             }
         }
@@ -3094,11 +3105,13 @@ Kirigami.ApplicationWindow {
         objectName: "actionPicker"
         property var entries: []
         property var pendingAction: null
+        property var pendingMacro: null
+        readonly property bool macroContext: !!root.currentSession && !root.currentSession.privatePane && !root.currentSession.alternateScreen
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 24, parent.height - topMargin - bottomMargin)
         searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action or shortcut… (Alt+P: pin)")
         emptyText: KI18n.i18nc("@info", "No matching actions.")
-        model: root.rankPalette(entries, text)
+        model: root.rankPalette(entries.filter(entry => !entry.macroName || picker.macroContext), text)
 
         function togglePin(pinId: string): void {
             if (!entries.some(entry => entry.pinId === pinId && pinId.length > 0)) return;
@@ -3115,7 +3128,10 @@ Kirigami.ApplicationWindow {
 
         function choose(entry): void {
             if (entry.available) {
-                pendingAction = entry.action;
+                if (entry.macroName) {
+                    if (!macroContext) return;
+                    pendingMacro = {name:entry.macroName, revision:entry.macroRevision, pane:root.sessionModel.currentPaneId()};
+                } else pendingAction = entry.action;
                 close();
             }
         }
@@ -3157,12 +3173,21 @@ Kirigami.ApplicationWindow {
         onAccepted: if (currentItem) choose(currentItem.modelData)
         onClosed: {
             const action = pendingAction;
-            pendingAction = null;
+            const macro = pendingMacro;
+            pendingAction = null; pendingMacro = null;
             entries = [];
             root.focusTerminal();
             // Recheck the actual action after the modal shortcut guard is released.
             Qt.callLater(() => {
-                if (action && action.enabled && root.terminalActionsEnabled) {
+                if (macro && root.terminalActionsEnabled && runMacrosAction.enabled && root.sessionModel.currentPaneId() === macro.pane) {
+                    const current = root.sessionModel.macroRecipes().find(row => row.name === macro.name && row.revision === macro.revision);
+                    if (!current) {
+                        root.showPassiveNotification(KI18n.i18nc("@info","Runbook changed; reopen the action palette to review it."));
+                        return;
+                    }
+                    if (!(draftDialog.load() as CommandDraft).openNamedExecution(macro.name,macro.revision))
+                        root.showPassiveNotification(KI18n.i18nc("@info","Close the current runbook checkpoint before opening a different named recipe."));
+                } else if (action && action.enabled && root.terminalActionsEnabled) {
                     root.rememberPaletteAction(action);
                     action.trigger();
                 }

@@ -26,6 +26,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QLatin1StringView>
 #include <QObject>
 #include <QPersistentModelIndex>
@@ -244,6 +245,13 @@ void WindowManagerTest::workflowDialogs()
     for(const auto name : {"remoteFilesService","sessionSharingService","managedTunnelService","saveOutputDialog"})
         QVERIFY2(!window->findChild<QObject *>(QString::fromLatin1(name)),name);
     for(const auto &item:dialogs)QVERIFY2(!window->findChild<QObject *>(item.second),qPrintable(item.second));
+    const QString macroName=QStringLiteral("Palette fixture ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QVERIFY(model->saveMacroRecipe(macroName,{QVariantMap{{QStringLiteral("label"),QStringLiteral("Inspect")},{QStringLiteral("kind"),QStringLiteral("note")},{QStringLiteral("text"),QStringLiteral("Review only")}}},{}));
+    QVariantMap savedMacro;
+    for(const auto &recipe:model->macroRecipes())if(recipe.toMap().value(QStringLiteral("name")).toString()==macroName)savedMacro=recipe.toMap();
+    QVERIFY(!savedMacro.isEmpty());
+    const auto paletteId=savedMacro.value(QStringLiteral("paletteId")).toString();
+    const auto macroRevision=savedMacro.value(QStringLiteral("revision")).toString();
     for (const auto &item : dialogs) {
         auto *action = window->findChild<QObject *>(item.first);
         QVERIFY2(action, qPrintable(item.first));
@@ -262,13 +270,17 @@ void WindowManagerTest::workflowDialogs()
         if (item.first == QLatin1String("draftAction")) {
             auto *execution=window->findChild<QObject *>(QStringLiteral("runbookExecutionDialog"));
             QVERIFY(execution);
-            QVERIFY(QMetaObject::invokeMethod(execution,"open"));
+            QVERIFY(QMetaObject::invokeMethod(execution,"openNamed",Q_ARG(QString,macroName),Q_ARG(QString,macroRevision)));
             QTRY_VERIFY(execution->property("visible").toBool());
+            const auto selected=execution->property("selected");
+            const auto selectedMap=selected.metaType()==QMetaType::fromType<QJSValue>()?selected.value<QJSValue>().toVariant().toMap():selected.toMap();
+            QCOMPARE(selectedMap.value(QStringLiteral("name")).toString(),macroName);
             auto *open=execution->findChild<QObject *>(QStringLiteral("openRunbook"));
             QVERIFY(open&&!open->property("enabled").toBool());
             QVERIFY(QMetaObject::invokeMethod(execution,"close"));
             QTRY_VERIFY(!execution->property("visible").toBool());
             QCOMPARE(model->count(),1);
+            QVERIFY(model->removeMacroRecipe(macroName,macroRevision));
         }
         if (item.first == QLatin1String("actionPickerAction")) {
             QVERIFY(fixture.settings.clearPalettePins());
@@ -276,6 +288,10 @@ void WindowManagerTest::workflowDialogs()
             QTRY_VERIFY(fixture.settings.palettePins().contains(QStringLiteral("newTabAction")));
             QCOMPARE(model->count(),1); // pinning never dispatches an action
             QVERIFY(QMetaObject::invokeMethod(dialog, "togglePin", Q_ARG(QString, QStringLiteral("newTabAction"))));
+            QTRY_VERIFY(fixture.settings.palettePins().isEmpty());
+            QVERIFY(QMetaObject::invokeMethod(dialog,"togglePin",Q_ARG(QString,paletteId)));
+            QTRY_VERIFY(fixture.settings.palettePins().contains(paletteId));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"togglePin",Q_ARG(QString,paletteId)));
             QTRY_VERIFY(fixture.settings.palettePins().isEmpty());
         }
         if (item.first == QLatin1String("outputWatchesAction")) {

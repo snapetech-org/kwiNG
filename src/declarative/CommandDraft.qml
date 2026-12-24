@@ -66,6 +66,10 @@ Controls.Dialog {
         execution.open()
     }
 
+    function openNamedExecution(name: string, revision: string): bool {
+        if (!visible) open()
+        return execution.openNamed(name, revision)
+    }
     function refresh(): void {
         records = sessionModel.snippets();
         snippetBox.currentIndex = -1;

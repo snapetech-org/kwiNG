@@ -730,7 +730,10 @@ QVariantList namedRecipes(Kind kind)
         const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : kind == Kind::MacroRecipes ? macroRecipe(value) : watchRecipe(value);
         if (!decoded) return {};
         auto recipe = decoded->toVariantMap();
-        if(kind==Kind::MacroRecipes)recipe.insert(QStringLiteral("executionSteps"),orderedMacroSteps(recipe.value(QStringLiteral("steps")).toList()));
+        if(kind==Kind::MacroRecipes){
+            recipe.insert(QStringLiteral("executionSteps"),orderedMacroSteps(recipe.value(QStringLiteral("steps")).toList()));
+            recipe.insert(QStringLiteral("paletteId"),QString(QStringLiteral("macro:")+recipeRevision(it.key())));
+        }
         recipe.insert(QStringLiteral("name"), it.key());
         recipe.insert(QStringLiteral("revision"), recipeRevision(value));
         recipes.append(recipe);

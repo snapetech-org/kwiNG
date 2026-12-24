@@ -222,7 +222,7 @@ bool Writer::startSegment(QSize grid)
 bool Writer::event(const QVariantMap &fields)
 {
     if(!m_file||m_failed)return false;
-    const auto encode=[&]{
+    const auto encode=[&]() -> QByteArray {
         auto data=fields;
         data.insert(QStringLiteral("t"),m_clock.elapsed());
         return QJsonDocument(QJsonObject::fromVariantMap(data)).toJson(QJsonDocument::Compact)+'\n';

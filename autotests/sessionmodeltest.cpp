@@ -521,7 +521,7 @@ void TabModelTest::runbookGraphRollback()
     const auto blocked=step(QStringLiteral("blocked"),{QStringLiteral("fail")},QStringLiteral("printf X >> result"));
     const auto independent=step(QStringLiteral("independent"),{},QStringLiteral("printf C >> result"));
     const QVariantList all{child,root,fail,blocked,independent};
-    const auto name=QStringLiteral("Dependency runbook ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString name=QStringLiteral("Dependency runbook ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
     auto cycle=root;cycle.insert(QStringLiteral("requires"),QStringList{QStringLiteral("child")});
     QVERIFY(!model.saveMacroRecipe(name,{child,cycle},{}));
     QVERIFY(!model.saveMacroRecipe(name,{child},{}));
