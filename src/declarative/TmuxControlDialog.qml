@@ -117,6 +117,7 @@ Controls.Dialog {
         }
         Controls.TabBar {
             id: pages
+            onCurrentIndexChanged: if (currentIndex !== 0) mux.disarmDirect()
             visible: mux.active
             Layout.fillWidth: true
             Controls.TabButton { text: KI18n.i18nc("@title:tab", "Graphical layout") }
@@ -167,7 +168,7 @@ Controls.Dialog {
                                 border.width: mux.selectedPane === pane.modelData.id ? 3 : 1
                                 border.color: mux.selectedPane === pane.modelData.id ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
                             }
-                            TapHandler { onTapped: mux.selectPane(pane.modelData.id) }
+
                         }
                     }
                 }
@@ -189,14 +190,36 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: mux.active
             text: mux.writable
-                ? KI18n.i18nc("@info", "Selected pane %1 · review input below. Captures show tmux's current styled grid; use ordinary Attach for unrestricted interactive terminal input.", mux.selectedPane)
-                : KI18n.i18nc("@info", "Read-only control client · select a pane to inspect its text. Use ordinary Attach for interactive terminal input.")
+                ? KI18n.i18nc("@info", "Selected pane %1 · choose direct input or review individual input below. Live output is reconciled with tmux’s styled screen captures.", mux.selectedPane)
+                : KI18n.i18nc("@info", "Read-only control client · select a pane to inspect its live screen or text.")
             wrapMode: Text.WordWrap
+        }
+        RowLayout {
+            visible: mux.active && mux.writable
+            Layout.fillWidth: true
+            Controls.Button {
+                text: mux.directInput ? KI18n.i18nc("@action:button", "Release direct input") : KI18n.i18nc("@action:button", "Enable direct input")
+                enabled: mux.directInput || mux.canSend
+                onClicked: {
+                    if (mux.directInput) mux.disarmDirect();
+                    else if (mux.armDirect(true)) {
+                        consent.checked = false;
+                        pages.currentIndex = 0;
+                    }
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: mux.directInput
+                    ? KI18n.i18nc("@info", "Direct input armed for %1. Focus that pane to type; Ctrl+Shift+Esc releases it. Focus or topology changes release input.", mux.selectedPane)
+                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR mouse reports to one selected pane.")
+                wrapMode: Text.WordWrap
+            }
         }
         Controls.CheckBox {
             id: consent
             visible: mux.active && mux.writable
-            enabled: mux.selectedPane.length > 0
+            enabled: mux.selectedPane.length > 0 && !mux.directInput
             text: KI18n.i18nc("@option:check", "I reviewed the selected pane and authorize the following input")
         }
         RowLayout {

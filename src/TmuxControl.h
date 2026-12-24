@@ -7,9 +7,14 @@
 #include <QProcess>
 #include <QTimer>
 #include <QVariantList>
+#include <QQueue>
+#include <memory>
+
+class QKeyEvent;
 #include <QtQmlIntegration/qqmlintegration.h>
 
 namespace Kwi {
+class ReplayBuffer;
 // A real tmux control client. Authoritative capture-pane grids avoid trying
 // to infer the current tmux screen from an incomplete raw VT stream.
 class TmuxControl : public QObject {
@@ -18,6 +23,7 @@ class TmuxControl : public QObject {
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool writable READ writable NOTIFY changed)
+    Q_PROPERTY(bool directInput READ directInput NOTIFY changed)
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString session READ session NOTIFY changed)
@@ -35,6 +41,14 @@ public:
     bool busy() const { return m_active && m_pending != Command::None; }
     bool writable() const { return m_writable; }
     bool canSend() const;
+    bool directInput() const { return !m_directPane.isEmpty(); }
+    bool directKey(const QString &paneId, const QKeyEvent &event);
+    bool directText(const QString &paneId, const QString &text);
+    bool directMouse(const QString &paneId, QPointF position, Qt::MouseButton button, Qt::MouseButtons buttons,
+                     Qt::KeyboardModifiers modifiers, int action, int wheel = 0);
+    Q_INVOKABLE bool armDirect(bool confirmed);
+    Q_INVOKABLE void disarmDirect();
+    static QByteArray decodeOutput(const QByteArray &escaped, bool *ok);
     QString status() const { return m_status; }
     QString session() const { return m_session; }
     QVariantList windows() const { return m_windows; }
@@ -71,6 +85,9 @@ private:
         QVariantMap info;
         QImage image;
         QString text;
+        QByteArray capture;
+        std::shared_ptr<ReplayBuffer> replay;
+        bool streamDirty{};
         bool valid{};
     };
     bool submit(Command kind, const QByteArray &command);
@@ -80,6 +97,12 @@ private:
     bool applyLayout(const QByteArray &data);
     bool applyCapture(const QByteArray &data);
     void nextCapture();
+    void streamOutput(const QByteArray &data);
+    void repaintStreams();
+    bool renderPane(Pane &pane);
+    bool directTarget(const QString &id) const;
+    bool queueInput(const QString &id, QByteArray command);
+    bool drainInput();
     void finishCycle();
     void fail(const QString &reason);
     void clear();
@@ -87,7 +110,9 @@ private:
     QByteArray scopedTarget(const QString &id) const;
 
     QProcess m_process;
-    QTimer m_watchdog, m_poll;
+    QTimer m_watchdog, m_poll, m_repaint;
+    QQueue<QByteArray> m_inputQueue;
+    QString m_directPane;
     QByteArray m_buffer, m_guard, m_reply;
     QString m_session, m_selectedWindow, m_selectedPane, m_capturePane, m_cycleWindow, m_status;
     Command m_pending{Command::None};

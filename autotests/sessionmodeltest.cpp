@@ -15,6 +15,7 @@
 #include "CredentialVault.h"
 #include "ProjectTools.h"
 #include "TmuxControl.h"
+#include <QKeyEvent>
 #include "SandboxExtension.h"
 #include "SessionShare.h"
 #include "TeamSyncClient.h"
@@ -1150,7 +1151,13 @@ void TabModelTest::tmuxControlPolicy()
     QVERIFY(TmuxControl::literalInputCommand(QStringLiteral("%3"),QStringLiteral("x\ny")).isEmpty());
     QVERIFY(TmuxControl::keyInputCommand(QStringLiteral("%3"),QStringLiteral("Enter; kill-server")).isEmpty());
     QCOMPARE(TmuxControl::keyInputCommand(QStringLiteral("%3"),QStringLiteral("Enter")),QByteArray("send-keys -t %3 Enter"));
+    bool decoded=false;
+    QCOMPARE(TmuxControl::decodeOutput(QByteArrayLiteral("one\\015\\012\\134"),&decoded),QByteArray("one\r\n\\"));
+    QVERIFY(decoded);
+    (void)TmuxControl::decodeOutput(QByteArrayLiteral("invalid\\999"),&decoded);
+    QVERIFY(!decoded);
     TmuxControl control;
+    QVERIFY(!control.armDirect(true));
     QVERIFY(!control.start(session,false,false));
     QVERIFY(!control.start(QStringLiteral("-x"),false,true));
     QVERIFY(!control.sendText(QStringLiteral("%1"),QStringLiteral("x"),true));
@@ -1202,12 +1209,22 @@ void TabModelTest::liveTmuxControl()
     QVERIFY(!interactive.selectedText().contains(QStringLiteral("KWI_CONTROL_SENT")));
     QVERIFY(interactive.sendKey(right,QStringLiteral("Enter"),true));
     QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_CONTROL_SENT;$é")),15000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
+    QVERIFY(!interactive.armDirect(false));
+    QVERIFY(interactive.armDirect(true));
+    QVERIFY(!interactive.directText(left,QStringLiteral("WRONG")));
+    QVERIFY(interactive.directText(right,QStringLiteral("printf '%s%s\\n' 'KWI_DIRECT_' 'LIVE'")));
+    const QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+    QVERIFY(interactive.directKey(right,enter));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_DIRECT_LIVE")),15000);
+    QVERIFY(interactive.directInput());
     // A real external topology change must reconcile to the new layout without
     // selecting an unrelated pane or mutating other clients.
     QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("split-window"),QStringLiteral("-v"),
              QStringLiteral("-d"),QStringLiteral("-t"),right,QStringLiteral("/bin/sh -i")}),0);
     QTRY_VERIFY_WITH_TIMEOUT(interactive.panes().size()==3,15000);
     QCOMPARE(interactive.selectedPane(),right);
+    QVERIFY(!interactive.directInput());
     interactive.stop();
     QVERIFY(!interactive.active());
     QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("has-session"),QStringLiteral("-t"),session}),0);

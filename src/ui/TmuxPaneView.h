@@ -14,7 +14,7 @@ class TmuxPaneView : public QQuickPaintedItem {
     Q_PROPERTY(QString paneId READ paneId WRITE setPaneId NOTIFY paneIdChanged)
     Q_PROPERTY(bool hasImage READ hasImage NOTIFY imageChanged)
 public:
-    explicit TmuxPaneView(QQuickItem *parent=nullptr):QQuickPaintedItem(parent){}
+    explicit TmuxPaneView(QQuickItem *parent=nullptr);
     TmuxControl *control() const{return m_control;}
     void setControl(TmuxControl *control);
     QString paneId() const{return m_id;}
@@ -25,11 +25,24 @@ Q_SIGNALS:
     void controlChanged();
     void paneIdChanged();
     void imageChanged();
+protected:
+    bool event(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void inputMethodEvent(QInputMethodEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void hoverMoveEvent(QHoverEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
 private:
+    bool inputFocused() const;
+    QPointF normalized(QPointF position) const;
     void refresh();
     QPointer<TmuxControl> m_control;
     QString m_id;
     mutable QMutex m_lock;
     QImage m_image;
+    bool m_mouseSent{};
 };
 }
