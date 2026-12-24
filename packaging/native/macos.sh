@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+sdk="$(cd "${1:?native SDK prefix}" && pwd)"
+output="${2:?absolute output directory}"
+sign="${3:-unsigned}"
+stage="$output/stage"; artifacts="$output/artifacts"
+mkdir -p "$stage" "$artifacts"
+version="$(sed -nE 's/^project\(kwi VERSION ([0-9.]+) .*/\1/p' "$root/CMakeLists.txt")"
+test -n "$version"
+export PATH="$sdk/bin:$PATH" CMAKE_PREFIX_PATH="$sdk"
+cd "$root"
+cmake --preset native-desktop -DKWI_PACKAGE_NATIVE=ON
+cmake --build --preset native-desktop --parallel 4
+ctest --preset native-desktop
+cmake --install build/native-desktop --prefix "$stage"
+app="$stage/kwing.app"
+test -x "$app/Contents/MacOS/kwing"
+# Include packaged application data rather than referring back to the SDK.
+if [[ -d "$stage/share" ]]; then
+    mkdir -p "$app/Contents/Resources/share"
+    ditto "$stage/share" "$app/Contents/Resources/share"
+fi
+# Refuse any unresolved build-host references. Qt's deploy script fixes Qt and
+# scanned QML dependencies; a curated SDK must ship its non-Qt dependencies too.
+while IFS= read -r -d '' candidate; do
+    if file -b "$candidate" | grep -q 'Mach-O'; then
+        while IFS= read -r dependency; do
+            case "$dependency" in
+                /System/Library/*|/usr/lib/*|@rpath/*|@loader_path/*|@executable_path/*) ;;
+                /*) echo "Unbundled Mach-O dependency: $dependency" >&2; exit 1 ;;
+            esac
+        done < <(otool -L "$candidate" | tail -n +2 | sed -E 's/^[[:space:]]*([^ ]+).*/\1/')
+    fi
+done < <(find "$app" -type f -print0)
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$app/Contents/MacOS/kwing" --version
+if [[ "$sign" == signed ]]; then
+    : "${KWI_MACOS_P12_BASE64:?}" "${KWI_MACOS_P12_PASSWORD:?}" "${KWI_MACOS_SIGNING_IDENTITY:?}" "${KWI_APPLE_ID:?}" "${KWI_APPLE_APP_PASSWORD:?}" "${KWI_APPLE_TEAM_ID:?}"
+    case "$KWI_MACOS_SIGNING_IDENTITY" in 'Developer ID Application:'*) ;; *) echo "Developer ID Application identity required" >&2; exit 1;; esac
+    umask 077
+    temp="$(mktemp -d)"
+    keychain="$temp/sign.keychain-db"
+    cleanup(){ security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$temp"; }
+    trap cleanup EXIT
+    password="$(openssl rand -hex 32)"
+    printf '%s' "$KWI_MACOS_P12_BASE64" | base64 -D > "$temp/certificate.p12"
+    security create-keychain -p "$password" "$keychain"
+    security unlock-keychain -p "$password" "$keychain"
+    security import "$temp/certificate.p12" -k "$keychain" -P "$KWI_MACOS_P12_PASSWORD" -T /usr/bin/codesign
+    security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+    sign_code(){ codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$KWI_MACOS_SIGNING_IDENTITY" "$1"; }
+    # Sign nested Mach-O code first, then enclosing bundles, outer app last.
+    while IFS= read -r -d '' candidate; do
+        if file -b "$candidate" | grep -q 'Mach-O'; then sign_code "$candidate"; fi
+    done < <(find "$app/Contents" -type f -print0)
+    while IFS= read -r -d '' bundle; do sign_code "$bundle"; done < <(find "$app/Contents" -depth -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.plugin' -o -name '*.bundle' \) -print0)
+    sign_code "$app"
+    codesign --verify --deep --strict --verbose=2 "$app"
+    xcrun notarytool store-credentials kwing-notary --keychain "$keychain" --apple-id "$KWI_APPLE_ID" --password "$KWI_APPLE_APP_PASSWORD" --team-id "$KWI_APPLE_TEAM_ID"
+    ditto -c -k --keepParent "$app" "$temp/kwing.zip"
+    xcrun notarytool submit "$temp/kwing.zip" --keychain "$keychain" --keychain-profile kwing-notary --wait
+    xcrun stapler staple "$app"
+    xcrun stapler validate "$app"
+    spctl --assess --type execute --verbose=2 "$app"
+fi
+image="$artifacts/kwiNG-$version-macos-$(uname -m).dmg"
+dmgstage="$output/dmg-stage"
+mkdir -p "$dmgstage"
+ditto "$app" "$dmgstage/kwiNG.app"
+ln -s /Applications "$dmgstage/Applications"
+hdiutil create -srcfolder "$dmgstage" -volname kwiNG -format UDZO "$image"
+if [[ "$sign" == signed ]]; then
+    codesign --force --timestamp --keychain "$keychain" --sign "$KWI_MACOS_SIGNING_IDENTITY" "$image"
+    xcrun notarytool submit "$image" --keychain "$keychain" --keychain-profile kwing-notary --wait
+    xcrun stapler staple "$image"
+    xcrun stapler validate "$image"
+    codesign --verify --verbose=2 "$image"
+fi
+(cd "$artifacts"; shasum -a 256 ./*.dmg > SHA256SUMS)

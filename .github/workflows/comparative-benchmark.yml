@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: CC0-1.0
+name: Comparative terminal benchmark
+on:
+  push:
+    branches: [main]
+    paths: ['benchmarks/**', '.github/workflows/comparative-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: archlinux:base-devel
+    steps:
+      - name: Install native build and comparative GUI applications
+        run: |
+          pacman -Syu --needed --noconfirm git cmake ninja python python-psutil extra-cmake-modules \
+            qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
+            kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
+            kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras openssl \
+            xorg-server-xvfb xorg-xauth mesa ttf-dejavu kitty alacritty konsole xterm
+      - uses: actions/checkout@v4
+      - name: Build real kwiNG desktop
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build --parallel 4
+          cmake --install build
+      - name: Record reproducibility metadata and parser benchmark
+        run: |
+          mkdir -p evidence
+          pacman -Q kitty alacritty konsole xterm > evidence/versions.txt 2>&1 || true
+          git rev-parse HEAD >> evidence/versions.txt
+          QT_QPA_PLATFORM=offscreen kwing --version >> evidence/versions.txt
+          uname -a >> evidence/versions.txt
+          ctest --test-dir build -V -R 'ghostty-qt-performancequalificationtest' > evidence/core-performance.txt
+          PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s benchmarks -v
+      - name: Compare actual GUI terminal PTY workloads under Xvfb
+        run: |
+          mkdir -m 700 /tmp/kwing-benchmark-runtime
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 \
+            python benchmarks/terminal-qualification.py --apps kwing kitty alacritty konsole xterm --repeats 5 --lines 100000 --out evidence/comparative.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-headless-comparative-evidence
+          path: evidence/
+          if-no-files-found: error

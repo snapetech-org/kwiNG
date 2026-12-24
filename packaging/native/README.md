@@ -1,0 +1,85 @@
+# Native desktop release qualification and local-agent handoff
+The native desktop preset builds the actual Qt/Kirigami app with ConPTY on
+Windows and POSIX PTYs on macOS, not a CLI surrogate. The standalone
+`native-pty.yml` CI workflow independently tests native transport and the OS
+credential provider. The native installer workflow requires approved existing
+SDK-capable runners; it will not provision a new paid runner.
+
+## SDK and runner preflight
+Prepare native Qt 6.11+, KF6 6.29+, Kirigami Addons 1.11+,
+Kirigami App Components 1.1+, Ghostty VT 1.1+, OpenSSL 3, CMake 3.28+,
+Ninja and a C++23 compiler from audited/redistributable packages (e.g. an
+organization-managed KDE Craft SDK). Use a consistent architecture and
+compiler ABI, including Ghostty and all Qt/KDE dependencies; populate the
+specified SDK prefix with their CMake files, libraries, QML modules and
+runtime plugins. The Windows runner needs an activated Visual Studio x64
+developer environment, Inno Setup (`KWI_ISCC` absolute compiler path), SDK
+SignTool (`KWI_SIGNTOOL` absolute path). macOS needs Xcode command line tools
+and matching architecture SDK. Set `KWI_NATIVE_SDK_PREFIX` on each runner.
+Register approved runners under `kwing-native-sdk` (Windows X64 and macOS).
+Do not expose these signing runners to untrusted PRs; workflow runs only on
+main and only by manual dispatch.
+
+Run the workflow unsigned first or locally:
+```powershell
+./packaging/native/windows.ps1 -Sdk C:/approved/sdk -Output C:/staging/kwing
+```
+```sh
+bash packaging/native/macos.sh /approved/sdk /absolute/staging/kwing unsigned
+```
+Qt's generated deployment script gathers runtime QML/Qt libraries. On
+Windows the import walker checks external dependencies and the installer
+ships the staged tree. macOS audit rejects absolute non-system references.
+Resolve missing KDE plugins/worker bundles or Mach-O rpaths in the SDK
+before shipping. Record the SDK manifest and license notices in the final
+artifact and validate on a clean machine **without** the SDK/PATH present.
+
+## Create organization-managed signing inputs
+Create new organization secret names in GitHub, granting access specifically
+to this private repository. The values are not generated fake certificates:
+the Windows private key must be issued by a trusted code-signing CA/provider;
+the Apple certificate must come from the organization's Developer ID account.
+Use the organization's approved credential store and never paste passwords
+or private keys into chat, commits, or runner logs.
+
+| Secret | Required real value |
+|---|---|
+| KWI_WINDOWS_SIGNING_THUMBPRINT | Thumbprint of trusted code-signing cert with an available hardware/cloud/private key in runner user's Personal store |
+| KWI_MACOS_P12_BASE64 | Base64 Developer ID Application PKCS#12 export |
+| KWI_MACOS_P12_PASSWORD | PKCS#12 export password |
+| KWI_MACOS_SIGNING_IDENTITY | Developer ID Application: legal organization (TEAMID) |
+| KWI_APPLE_ID | Authorized Apple developer account |
+| KWI_APPLE_APP_PASSWORD | App-specific Apple password for notarization |
+| KWI_APPLE_TEAM_ID | Developer team ID |
+
+Using GitHub CLI from the authorized administrator's local machine:
+`gh secret set KWI_WINDOWS_SIGNING_THUMBPRINT --org snapetech-org --repos kwiNG`
+(and repeat for each secret above; prompt or pipe from protected secret store).
+For macOS, use approved Developer ID certificate export from the organization's
+keychain; the workflow imports it into a disposable keychain and removes it
+on exit. For nonexportable Windows certificates install the approved provider
+on the runner; the certificate thumbprint selects the provider key without a
+password in the command line. Signed mode fails on missing secrets or invalid
+signature/notarization. On main, dispatch **Native desktop installers and
+signing** with signed enabled. Do not use an ad-hoc/self-signed certificate as
+release trust. Scripts sign and verify the Windows executable, signed setup
+and uninstaller; macOS signs nested code, notarizes/staples the app and DMG.
+Artifacts are distinct from unsigned staging builds. They are not published
+automatically.
+
+## Release gate
+- Install Windows setup as a standard user, start from Start menu, check
+  uninstaller, tab/split/shell/ConPTY, keyboard/clipboard, SSH/SFTP, keychain,
+  DPI 100–200%, UIA/NVDA; repeat on fresh Windows machine without SDK.
+- Mount DMG, drag app to Applications, launch under Gatekeeper from an
+  internet-quarantined download, check Apple notarization and stapled ticket;
+  repeat on clean macOS without SDK. Test Intel and Apple Silicon separately
+  if distributed for both. Test native shell/PTY, SSH/SFTP, Keychain,
+  keyboard/IME, accessibility/VoiceOver and all graphical features.
+- Confirm dependency/license inventory, signatures, hashes, update/uninstall
+  paths, and record evidence per OS/architecture. Run the manual screen-reader
+  and performance qualification in docs/native-qualification.md.
+
+This handoff configures builds and installer automation; actual SDK runners,
+credential enrollment, signed artifacts and clean-machine testing are
+external acceptance gates, not claimed completed just by committing it.

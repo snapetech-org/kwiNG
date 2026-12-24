@@ -68,7 +68,7 @@
       "configurePreset": "native-desktop",
       "filter": {
         "include": {
-          "name": "^(native-pty-transport|secure-envelope|native-activation|native-session-test|ghostty-qt-(terminaltest|searchtest|historytest|performancequalificationtest))$"
+          "name": "^(native-pty-transport|native-credential-store|secure-envelope|native-activation|native-session-test|ghostty-qt-(terminaltest|searchtest|historytest|performancequalificationtest))$"
         }
       },
       "output": {
