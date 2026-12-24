@@ -553,10 +553,13 @@ gates. The full expanded capability backlog is not a claim of complete parity.
   performance win or parity. The optional phase-resolved profiling mode
   added at 7da90a06 separates pre-output, writing and settled sampled RSS;
   its six local Python tests passed.
-- The historical range selector (up to 100 newest-first retained marked
-  ranges), explicit refusal of pre-first-prompt fallback, and portable
-  serial/watch/macro review were added after b0b3c4ce. Their own CI results
-  must be checked before claiming they passed.
+- [Linux at 11bc6691](https://github.com/snapetech-org/kwiNG/actions/runs/51642087493)
+  completed successfully, including historical marked-command range selection
+  (up to 100 newest-first ranges), exact combining/wide-cell match selection,
+  native Secret Service, actual multiplexer providers and loopback SSH/SFTP.
+  The subsequent pre-first-prompt fallback refusal and portable
+  serial/watch/macro review have their own CI runs; check those revisions
+  before claiming qualification of those later changes.
 
 ### Remaining acceptance boundaries
 
