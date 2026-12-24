@@ -2171,7 +2171,12 @@ std::optional<std::pair<QPoint,QPoint>> Terminal::latestCommandRange(int newestI
                 || first.y > INT_MAX || last.y > INT_MAX) return {};
             const auto firstPoint = QPoint(first.x, int(first.y));
             const auto lastPoint = QPoint(last.x, int(last.y));
-            if (earlier(lastPoint, firstPoint) || (laterStart && !earlier(lastPoint, *laterStart))) return {};
+            // Native Select Output intentionally falls back to all text before
+            // the first retained prompt when no preceding mark exists. That
+            // is useful for manual copying, but is not a marked command range.
+            // Refuse this boundary rather than index possibly unmarked text.
+            if (firstPoint == QPoint(0, 0) || earlier(lastPoint, firstPoint)
+                || (laterStart && !earlier(lastPoint, *laterStart))) return {};
             if (--newestIndex == 0) return std::pair{firstPoint, lastPoint};
             laterStart = firstPoint;
             search.start = search.end = selection.start;

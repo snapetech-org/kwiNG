@@ -526,6 +526,9 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(search.preview(aId,0).contains(QStringLiteral("older")));
     QVERIFY(search.selectIndex(aId,0));
     QCOMPARE(a->selectionText(),QStringLiteral("result"));
+    QVERIFY(search.startCommandRangeFiltered(&fixture.manager,first,false,QStringLiteral("workspace-needle"),false,true,false,3));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(),15000);
+    QVERIFY(search.hits().isEmpty()); // text before the first marker is not a marked command
     QVERIFY(!search.startCommandRangeFiltered(&fixture.manager,first,false,QStringLiteral("result"),false,true,false,101));
     // Exact indexing must preserve wide and combining cells, not normalize the
     // match into a nearby occurrence or select only the scalar base.
