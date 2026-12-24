@@ -77,6 +77,7 @@ private Q_SLOTS:
     void credentialVaultPolicy();
     void liveCredentialVault();
     void projectIntegrationPolicy();
+    void liveProjectProviders();
     void sandboxExtensionPolicy();
     void liveSandboxExtension();
     void teamRelayPolicy();
@@ -661,6 +662,13 @@ void TabModelTest::liveSandboxExtension()
     QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
     QVERIFY(extension.draft().isEmpty());
     QVERIFY(!extension.message().isEmpty());
+    for(const auto variable:{"KWI_WASM_OVERSIZED","KWI_WASM_MEMORY"}){
+        const auto extra=qEnvironmentVariable(variable);QVERIFY(!extra.isEmpty());
+        QVERIFY(extension.review(QUrl::fromLocalFile(extra)));
+        QVERIFY(extension.run(extension.revision(),{},true));
+        QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+        QVERIFY(extension.draft().isEmpty());QVERIFY(extension.message().contains(QStringLiteral("invalid v1 result")));
+    }
 }
 void TabModelTest::projectIntegrationPolicy()
 {
@@ -698,6 +706,36 @@ void TabModelTest::projectIntegrationPolicy()
     const QByteArray url(R"({"version":1,"id":"test","name":"Test","actions":[{"id":"one","label":"Link","type":"https","value":"file:///tmp/test"}]})");
     QVERIFY(ProjectTools::parseExtension(url).isEmpty());
 }
+void TabModelTest::liveProjectProviders()
+{
+    const auto project=qEnvironmentVariable("KWI_PROVIDER_FIXTURE");
+    if(project.isEmpty())QSKIP("Requires isolated real multiplexer and Git providers.");
+    ProjectTools tools;
+    QVERIFY(tools.inspect(QUrl::fromLocalFile(project)));
+    QTRY_VERIFY_WITH_TIMEOUT(!tools.busy(),15000);
+    QCOMPARE(tools.rows().size(),2);
+    TerminalSettings settings;settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    for(const auto &provider:{QStringLiteral("tmux"),QStringLiteral("screen"),QStringLiteral("zellij")}){
+        QVERIFY2(tools.discoverMux(provider),qPrintable(tools.message()));
+        QTRY_VERIFY_WITH_TIMEOUT(!tools.busy(),15000);
+        QVERIFY2(!tools.rows().isEmpty(),qPrintable(provider+QStringLiteral(": ")+tools.message()));
+        QString session;
+        for(const auto &value:tools.rows()){
+            const auto row=value.toMap();const auto id=row.value(QStringLiteral("session")).toString();
+            if(provider==QLatin1String("tmux")||id.contains(QStringLiteral("kwi-fixture-"))){session=id;break;}
+        }
+        QVERIFY2(!session.isEmpty(),qPrintable(provider));
+        TabModel model{&settings,&presets};
+        QVERIFY(!tools.attachMux(&model,session,false));
+        QVERIFY2(tools.attachMux(&model,session,true),qPrintable(provider));
+        QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()!=nullptr,5000);
+        const auto marker=QStringLiteral("KWI_")+provider.toUpper()+QStringLiteral("_READY");
+        QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()->historyText().contains(marker),20000);
+        QVERIFY(model.currentSession()->state()==Session::State::Running);
+    }
+}
+
 void TabModelTest::sessionSharingPolicy()
 {
     TerminalSettings settings;

@@ -63,3 +63,21 @@ has an independent 1024-revision / 64 MiB account-history quota (in addition to
 the old package quota); no silent pruning or destructive history compaction.
 When approaching quota, export/review current profiles, create a fresh dedicated
 team and recovery secret, and retain the old database as an encrypted archive.
+
+
+### Executable installation/upgrade on the approved host
+After setting up the existing backend TLS chain and key in the paths above,
+run from a verified checkout:
+```sh
+sudo bash services/team-sync/deploy/install.sh --backend-name relay.internal --ca /absolute/path/to/backend-ca.pem
+sudo bash services/team-sync/deploy/install.sh --backend-name relay.internal --ca /absolute/path/to/backend-ca.pem --apply
+```
+The first invocation is preflight only. The second creates or upgrades the
+dedicated service account, verifies and snapshots any existing database,
+installs the root-owned service files, validates units, tests loopback TLS
+health and runs the backup service. A failed installation attempts to restore
+prior binaries and unit files. It preserves the database and a separate online
+backup rather than automatically undoing database changes. Existing certificates,
+DNS, ingress, edge proxy and membership grants remain under the operator's
+control. Run the public-proxy and multi-device smoke tests before accepting
+production deployment.

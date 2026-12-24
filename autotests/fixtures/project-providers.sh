@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+# Only run this in disposable qualification environment. All server sockets
+# are in a private runtime directory and no existing user sessions are touched.
+[[ -f /.dockerenv ]] || { echo "Run in a disposable CI container"; exit 2; }
+binary="$(realpath "${1:-build}/bin/sessionmodeltest")"
+base="$(mktemp -d /tmp/kwi-provider-XXXXXX)"
+export HOME="$base/home" XDG_RUNTIME_DIR="$base/run" XDG_CACHE_HOME="$base/cache" XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data"
+export TMUX_TMPDIR="$base/tmux" SCREENDIR="$base/screen" ZELLIJ_SOCKET_DIR="$base/zellij" TERM=xterm-256color
+unset TMUX STY ZELLIJ ZELLIJ_SESSION_NAME
+mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$TMUX_TMPDIR" "$SCREENDIR" "$ZELLIJ_SOCKET_DIR"
+cleanup() {
+    tmux kill-server >/dev/null 2>&1 || true
+    screen -S kwi-fixture-screen -X quit >/dev/null 2>&1 || true
+    zellij kill-session kwi-fixture-zellij >/dev/null 2>&1 || true
+    rm -rf "$base"
+}
+trap cleanup EXIT
+git init -q "$base/project"
+git -C "$base/project" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
+git -C "$base/project" worktree add -q -b fixture-branch "$base/project with spaces"
+tmux new-session -d -s kwi-fixture-tmux "printf 'KWI_TMUX_READY\\n'; sleep 120"
+screen -dmS kwi-fixture-screen sh -c "printf 'KWI_SCREEN_READY\\n'; sleep 120"
+timeout 20s zellij attach --create-background kwi-fixture-zellij -- sh -c "printf 'KWI_ZELLIJ_READY\\n'; sleep 120"
+tmux -V; screen --version; zellij --version; git --version
+dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software KWI_PROVIDER_FIXTURE="$base/project" "$binary" liveProjectProviders

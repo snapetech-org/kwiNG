@@ -1,0 +1,5 @@
+.vscode-test/**
+bridge.test.js
+host-test.js
+run-host-test.js
+*.vsix

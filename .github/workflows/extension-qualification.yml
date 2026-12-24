@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: CC0-1.0
+name: IDE extension qualification
+on:
+  push:
+    branches: [main]
+    paths: ['integrations/vscode/**', '.github/workflows/extension-qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vscode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bridge boundary tests and package VSIX
+        working-directory: integrations/vscode
+        run: |
+          set -euo pipefail
+          npm test
+          npm install --prefix "$RUNNER_TEMP/kwing-extension-tools" --no-audit --no-fund @vscode/test-electron@2.5.2 @vscode/vsce@3.6.0
+          "$RUNNER_TEMP/kwing-extension-tools/node_modules/.bin/vsce" package --no-dependencies --allow-missing-repository --out "$RUNNER_TEMP/kwing-terminal.vsix"
+      - name: Launch actual VS Code extension host
+        working-directory: integrations/vscode
+        env:
+          NODE_PATH: ${{ runner.temp }}/kwing-extension-tools/node_modules
+        run: |
+          set -euo pipefail
+          xvfb-run -a node run-host-test.js
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: kwing-vscode-vsix
+          path: ${{ runner.temp }}/kwing-terminal.vsix
+          if-no-files-found: error

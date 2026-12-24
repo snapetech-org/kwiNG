@@ -12,7 +12,7 @@
 Q_MOC_INCLUDE("TabModel.h")
 class QLockFile;
 namespace Kwi {
-class AccountProfileSync final : public QObject {
+class AccountProfileSync : public QObject {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(bool available READ available CONSTANT)

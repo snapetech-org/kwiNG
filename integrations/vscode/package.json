@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "publisher": "snapetech",
   "license": "MIT",
+  "repository": {"type":"git","url":"https://github.com/snapetech-org/kwiNG.git"},
   "engines": {"vscode": "^1.85.0"},
   "categories": ["Other"],
   "main": "./extension.js",

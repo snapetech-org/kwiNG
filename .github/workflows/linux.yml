@@ -32,7 +32,7 @@ jobs:
             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
-            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt tmux screen zellij
       - uses: actions/checkout@v4
       - name: Verify encrypted-team relay TLS and ACL
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
@@ -79,7 +79,12 @@ jobs:
         run: |
           wat2wasm integrations/extension-sdk/fixture.wat -o "$RUNNER_TEMP/extension.wasm"
           wat2wasm integrations/extension-sdk/loop.wat -o "$RUNNER_TEMP/loop.wasm"
-          dbus-run-session -- env QT_QPA_PLATFORM=offscreen KWI_WASM_FIXTURE="$RUNNER_TEMP/extension.wasm" KWI_WASM_LOOP="$RUNNER_TEMP/loop.wasm" "$PWD/build/bin/sessionmodeltest" liveSandboxExtension
+          wat2wasm integrations/extension-sdk/oversized.wat -o "$RUNNER_TEMP/oversized.wasm"
+          wat2wasm integrations/extension-sdk/memory-limit.wat -o "$RUNNER_TEMP/memory-limit.wasm"
+          dbus-run-session -- env QT_QPA_PLATFORM=offscreen KWI_WASM_FIXTURE="$RUNNER_TEMP/extension.wasm" KWI_WASM_LOOP="$RUNNER_TEMP/loop.wasm" KWI_WASM_OVERSIZED="$RUNNER_TEMP/oversized.wasm" KWI_WASM_MEMORY="$RUNNER_TEMP/memory-limit.wasm" "$PWD/build/bin/sessionmodeltest" liveSandboxExtension
+      - name: Exercise real project and multiplexer providers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash autotests/fixtures/project-providers.sh build
       - name: Qualify terminal protocol, input, accessibility and history
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

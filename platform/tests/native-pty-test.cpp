@@ -28,17 +28,18 @@ std::string path(const std::filesystem::path &p) {
     auto utf = p.u8string();
     return {reinterpret_cast<const char *>(utf.data()), utf.size()};
 }
-void reportGrid() {
+void reportGrid(int expectedColumns,int expectedRows) {
 #ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO size{};
     if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &size)) std::exit(21);
-    std::cout << "GRID:" << size.srWindow.Right-size.srWindow.Left+1 << "x" << size.srWindow.Bottom-size.srWindow.Top+1 << "\n";
+    const int columns=size.srWindow.Right-size.srWindow.Left+1,rows=size.srWindow.Bottom-size.srWindow.Top+1;
 #else
     winsize size{};
     if (ioctl(STDOUT_FILENO,TIOCGWINSZ,&size) < 0) std::exit(21);
-    std::cout << "GRID:" << size.ws_col << "x" << size.ws_row << "\n";
+    const int columns=size.ws_col,rows=size.ws_row;
 #endif
-    std::cout.flush();
+    if(columns!=expectedColumns||rows!=expectedRows){std::cerr<<"Unexpected grid "<<columns<<"x"<<rows<<std::endl;std::exit(26);}
+    std::cout << "GRID:" << columns << "x" << rows << "\n" << std::flush;
 }
 int child(int argc,char **argv) {
     if (argc != 5 || std::string(argv[2]) != "literal with spaces" || std::string(argv[3]) != "quote\"and\\"
@@ -57,10 +58,10 @@ int child(int argc,char **argv) {
     if (!isatty(0) || !isatty(1)) return 22;
 #endif
     std::cout << "READY:" << std::getenv("KWI_PTY_FIXTURE") << "\n";
-    reportGrid();
+    reportGrid(100,30);
     std::string command;
     if (!std::getline(std::cin,command)) return 23;
-    reportGrid();
+    reportGrid(81,23);
     std::cout << "RESULT:" << command << "\n" << std::flush;
     return 37;
 }
@@ -110,6 +111,7 @@ int benchmarkChild(){
     std::cout<<"KWI_BENCH_READY\n"<<std::flush;
     std::string input;if(!std::getline(std::cin,input)||input!="go")return 24;
     std::cout<<"KWI_BENCH_ACK\n"<<std::flush;
+    if(!std::getline(std::cin,input)||input!="stream")return 27;
     for(int i=0;i<BenchmarkLines;++i)std::cout<<BenchmarkLine;
     std::cout<<"KWI_BENCH_DONE\n"<<std::flush;
     return std::cout.good()?0:25;
@@ -135,7 +137,7 @@ int benchmark(const char *program){
         check(pty.start(launch,120,40,error),"Native benchmark start failed: "+error);
         auto deadline=begin+30s;std::size_t wireBytes=0;
         bool ready=false,ack=false,done=false;
-        Clock::time_point readyAt,sendAt,ackAt,doneAt;
+        Clock::time_point readyAt,sendAt,ackAt,streamAt,doneAt;
         std::string pending;
         do {
             auto bytes=pty.read(256*1024);
@@ -152,7 +154,14 @@ int benchmark(const char *program){
                     pending="go\n";
 #endif
                 }
-                if(ready&&!ack&&visible.find("KWI_BENCH_ACK")!=std::string::npos){ack=true;ackAt=Clock::now();}
+                if(ready&&!ack&&visible.find("KWI_BENCH_ACK")!=std::string::npos){
+                    ack=true;ackAt=Clock::now();streamAt=ackAt;
+#ifdef _WIN32
+                    pending="stream\r";
+#else
+                    pending="stream\n";
+#endif
+                }
                 if(ack&&!done&&visible.find("KWI_BENCH_DONE")!=std::string::npos){done=true;doneAt=Clock::now();}
                 if(window.size()>512)window.erase(0,window.size()-512);
             }
@@ -165,13 +174,13 @@ int benchmark(const char *program){
             if(bytes.empty())std::this_thread::sleep_for(1ms);
         }while(Clock::now()<deadline);
         check(ready&&ack&&done&&pty.status().exited,"Native benchmark timed out");
-        const double elapsed=milliseconds(doneAt-ackAt),cpuEnd=benchmarkCpuMs();
+        const double elapsed=milliseconds(doneAt-streamAt),cpuEnd=benchmarkCpuMs();
         const double cpu=cpuStart<0||cpuEnd<0?-1:cpuEnd-cpuStart;
         if(trial==0)continue; // warm cache, then retain every measured trial
         std::cout<<std::fixed<<std::setprecision(3)
             <<"{\"trial\":"<<trial<<",\"startup_to_ready_ms\":"<<milliseconds(readyAt-begin)
             <<",\"roundtrip_to_ack_ms\":"<<milliseconds(ackAt-sendAt)
-            <<",\"ack_to_done_ms\":"<<elapsed<<",\"child_payload_bytes\":"<<BenchmarkLine.size()*BenchmarkLines
+            <<",\"stream_to_done_ms\":"<<elapsed<<",\"child_payload_bytes\":"<<BenchmarkLine.size()*BenchmarkLines
             <<",\"drained_wire_bytes\":"<<wireBytes<<",\"parent_cpu_ms\":";
         if(cpu>=0)std::cout<<cpu;else std::cout<<"null";
         std::cout<<"}\n";
@@ -210,7 +219,10 @@ int main(int argc,char **argv) {
 #endif
         const bool done=waitFor(pty,output,"",true);
         check(done,"Completion timeout: "+output);
-        check(visibleOutput(output).find("GRID:81x23")!=output.npos && visibleOutput(output).find("RESULT:pty round trip")!=output.npos,"Resize or terminal output failed: "+output);
+        // Child validates exact grid from the native OS API. ConPTY may repaint
+        // the digits at a separate cursor coordinate, so do not require them
+        // to be contiguous in the raw byte stream.
+        check(visibleOutput(output).find("RESULT:pty round trip")!=output.npos,"Resize or terminal output failed: "+output);
         check(pty.status().code==37 && !pty.status().crashed,"Exit status not preserved");
         NativePty linger;
         launch.arguments={"--linger"}; output.clear();

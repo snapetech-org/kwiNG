@@ -22,6 +22,7 @@ jobs:
       - name: Configure native transport
         run: cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
+        id: build
         run: cmake --build native-build --config Release --parallel 2
       - name: Prepare isolated macOS keychain
         if: runner.os == 'macOS'
@@ -37,6 +38,7 @@ jobs:
       - name: Native PTY and credential lifecycle
         run: ctest --test-dir native-build -C Release --output-on-failure -E native-pty-benchmark
       - name: Native OS PTY performance evidence (not GPU timing)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
