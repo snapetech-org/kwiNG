@@ -52,6 +52,11 @@ public:
     // 0 disabled, 1 any process exit, 2 successful exit, 3 unsuccessful exit.
     [[nodiscard]] int exitWatch() const { return m_exitWatch; }
     void setExitWatch(int mode);
+    Q_INVOKABLE QVariantList outputRules() const;
+    Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
+    Q_INVOKABLE bool removeOutputRule(const QString &id);
+    Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
+    Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
     Q_INVOKABLE QVariantList marks() const;
     Q_INVOKABLE bool addMark(const QString &name, const QString &note);
     Q_INVOKABLE bool editMark(const QString &id, const QString &name, const QString &note);
@@ -94,6 +99,7 @@ Q_SIGNALS:
     void onceChanged();
     void recordingChanged();
     void exitWatchChanged();
+    void outputRulesChanged();
 
 private:
     void refreshPreset();
@@ -101,6 +107,9 @@ private:
     void updateTitleFormat();
     void finishPendingTitle();
     void finishRecording(bool limited);
+    void matchOutputRules(const QByteArray &bytes);
+    void clearOutputRules();
+    [[nodiscard]] bool hasArmedOutputRule() const;
 
     const QUuid m_id{QUuid::createUuid()};
     TerminalSettings *m_settings;
@@ -121,5 +130,19 @@ private:
     QString m_recordingStatus;
     QVariantList m_marks;
     int m_exitWatch{};
+    struct OutputRule {
+        QString id;
+        QString name;
+        QByteArray phrase;
+        bool repeat{};
+        bool armed{true};
+        quint64 alerts{};
+        qint64 lastAlert{-1};
+        QString lastMatched;
+    };
+    QList<OutputRule> m_outputRules;
+    QByteArray m_ruleTail;
+    QElapsedTimer m_ruleClock;
+    qint64 m_lastRuleNotification{-1};
 };
 }

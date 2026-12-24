@@ -49,6 +49,7 @@ private Q_SLOTS:
     void groupInputPreflight();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
+    void outputRulePrivacyAndCooldown();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
 
@@ -201,6 +202,37 @@ void TabModelTest::localFileReviewAndConflict()
     QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
     file.close();
     QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
+}
+
+void TabModelTest::outputRulePrivacyAndCooldown()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QVERIFY(session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("xMATCHy")));
+    QVERIFY(!session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("match")));
+    QVERIFY(session->addOutputRule(QStringLiteral("once"), QStringLiteral("KWI_RULE_MATCH"), false));
+    QVERIFY(session->addOutputRule(QStringLiteral("repeat"), QStringLiteral("KWI_RULE_MATCH"), true));
+    QSignalSpy notifications(session, &Session::notificationRequested);
+    session->feed("KWI_RULE_");
+    session->feed("MATCH");
+    auto rules = session->outputRules();
+    QCOMPARE(rules.size(), 2);
+    QCOMPARE(rules.at(0).toMap().value(QStringLiteral("alerts")).toULongLong(), 1ULL);
+    QVERIFY(!rules.at(0).toMap().value(QStringLiteral("armed")).toBool());
+    QVERIFY(rules.at(1).toMap().value(QStringLiteral("armed")).toBool());
+    QCOMPARE(notifications.size(), 1);
+    session->feed("KWI_RULE_MATCH");
+    QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(), 1ULL);
+    session->setPrivatePane(true);
+    QVERIFY(session->outputRules().isEmpty());
+    QVERIFY(!session->addOutputRule(QStringLiteral("private"), QStringLiteral("MATCH"), true));
+    session->feed("KWI_RULE_MATCH");
+    QCOMPARE(notifications.size(), 1);
 }
 
 void TabModelTest::marksAndExitWatch()
