@@ -6,9 +6,13 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
+#include <QVariantList>
+#include <QStringList>
+Q_MOC_INCLUDE("TabModel.h")
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
 namespace Kwi {
+class TabModel;
 class SandboxExtension : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -21,6 +25,13 @@ class SandboxExtension : public QObject {
     Q_PROPERTY(bool publisherVerified READ publisherVerified NOTIFY changed)
     Q_PROPERTY(QString publisherFingerprint READ publisherFingerprint NOTIFY changed)
     Q_PROPERTY(QString packageTitle READ packageTitle NOTIFY changed)
+    Q_PROPERTY(QString packageId READ packageId NOTIFY changed)
+    Q_PROPERTY(bool actionProtocol READ actionProtocol NOTIFY changed)
+    Q_PROPERTY(QString resultRevision READ resultRevision NOTIFY changed)
+    Q_PROPERTY(QVariantList proposals READ proposals NOTIFY changed)
+    Q_PROPERTY(QVariantList facts READ facts NOTIFY changed)
+    Q_PROPERTY(QStringList installedPackages READ installedPackages NOTIFY changed)
+    Q_PROPERTY(bool installed READ installed NOTIFY changed)
 public:
     explicit SandboxExtension(QObject *parent=nullptr);
     ~SandboxExtension() override;
@@ -33,20 +44,38 @@ public:
     bool publisherVerified() const{return !signedPackage()||m_publisherVerified;}
     QString publisherFingerprint() const{return m_fingerprint;}
     QString packageTitle() const{return m_packageTitle;}
+    QString packageId() const{return m_packageId;}
+    bool actionProtocol() const{return m_actionProtocol;}
+    QString resultRevision() const{return m_resultRevision;}
+    QVariantList proposals() const{return m_proposals;}
+    QVariantList facts() const{return m_facts;}
+    QStringList installedPackages() const;
+    bool installed() const;
+    Q_INVOKABLE bool installReviewed(const QString &revision,bool confirmed);
+    Q_INVOKABLE bool loadInstalled(const QString &id);
+    Q_INVOKABLE bool removeInstalled(const QString &revision,bool confirmed);
+    Q_INVOKABLE bool removeDamagedInstalled(const QString &id,bool confirmed);
+    Q_INVOKABLE QString previewPaneContext(TabModel *model,const QString &pane,bool confirmed);
+    Q_INVOKABLE bool applyProposal(TabModel *model,const QString &id,const QString &resultRevision,
+                                   const QString &pane,bool confirmed);
     Q_INVOKABLE bool review(const QUrl &file);
     Q_INVOKABLE bool verifyPublisher(const QString &fingerprint,bool confirmed);
     Q_INVOKABLE bool run(const QString &revision,const QString &context,bool confirmed);
     Q_INVOKABLE void clear();
-    static QVariantMap parseResult(const QByteArray &bytes);
+    static QVariantMap parseResult(const QByteArray &bytes,bool actionProtocol=false);
 Q_SIGNALS:
     void changed();
 private:
     void finish(bool success);
+    bool reviewPackage(const QByteArray &bytes);
+    void resetResult();
     QProcess m_process;
     QTimer m_timeout;
     std::unique_ptr<QTemporaryDir> m_dir;
-    QByteArray m_module,m_output;
-    QString m_revision,m_message,m_draft,m_fingerprint,m_packageTitle;
+    QByteArray m_module,m_output,m_packageBytes;
+    QString m_revision,m_message,m_draft,m_fingerprint,m_packageTitle,m_packageId,m_resultRevision;
+    QVariantList m_proposals,m_facts;
+    bool m_actionProtocol{};
     bool m_publisherVerified{};
     bool m_pending{},m_failed{};
 };

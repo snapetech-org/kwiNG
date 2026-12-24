@@ -25,7 +25,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    onClosed: { proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
     Dialogs.FolderDialog {
         id: projectPicker
         title: KI18n.i18nc("@title:window","Choose a local Git working directory")
@@ -42,7 +42,53 @@ Controls.Dialog {
         id: wasmPicker
         title: KI18n.i18nc("@title:window","Review sandboxed WebAssembly extension")
         nameFilters: ["Extension packages (*.kwiext *.wasm)", "Signed packages (*.kwiext)", "Raw WebAssembly (*.wasm)"]
-        onAccepted: { publisherFingerprint.clear(); wasm.review(selectedFile); consent.checked = false; }
+        onAccepted: { publisherFingerprint.clear(); wasmContext.clear(); wasm.review(selectedFile); consent.checked = false; }
+    }
+    Controls.Dialog {
+        id: proposalReview
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 34)
+        height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 24)
+        title: KI18n.i18nc("@title:window","Review extension action")
+        standardButtons: Controls.Dialog.Cancel
+        property var proposal: null
+        property string resultRevision: ""
+        property string pane: ""
+        property string paneTitle: ""
+        onOpened: approveProposal.checked=false
+        onClosed: { approveProposal.checked=false; proposal=null; resultRevision=""; pane=""; paneTitle="" }
+        function describeKind(kind) {
+            switch(kind) {
+            case "copy-text": return KI18n.i18nc("@info","Copy text to the system clipboard")
+            case "paste-draft": return KI18n.i18nc("@info","Paste a single-line draft without Enter into the selected non-private pane")
+            case "open-https": return KI18n.i18nc("@info","Open an HTTPS address in your browser")
+            case "open-folder": return KI18n.i18nc("@info","Open an existing local directory in your file manager")
+            default: return KI18n.i18nc("@info","Unsupported action")
+            }
+        }
+        contentItem: ColumnLayout {
+            Controls.Label { Layout.fillWidth:true; text:proposalReview.proposal?.label ?? ""; font.bold:true; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText }
+            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:proposalReview.describeKind(proposalReview.proposal?.kind ?? "") }
+            Controls.Label { Layout.fillWidth:true; visible:proposalReview.proposal?.kind==="paste-draft"; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                text:KI18n.i18nc("@info","Target pane: %1",proposalReview.paneTitle) }
+            Controls.ScrollView {
+                Layout.fillWidth:true; Layout.fillHeight:true
+                Controls.TextArea { readOnly:true; text:proposalReview.proposal?.value ?? ""; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
+                    Accessible.name:KI18n.i18nc("@info:accessibility","Exact extension action value") }
+            }
+            Controls.CheckBox { id:approveProposal; text:KI18n.i18nc("@option:check","I reviewed the exact value and destination") }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Apply reviewed action")
+                enabled:approveProposal.checked&&!!proposalReview.proposal&&proposalReview.resultRevision===wasm.resultRevision
+                onClicked:{
+                    if(wasm.applyProposal(dialog.sessionModel,proposalReview.proposal.id,proposalReview.resultRevision,proposalReview.pane,true))proposalReview.close()
+                    else approveProposal.checked=false
+                }
+            }
+            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:wasm.message; textFormat:Text.PlainText }
+        }
     }
     contentItem: ColumnLayout {
         Controls.TabBar {
@@ -239,49 +285,114 @@ Controls.Dialog {
                         onClicked: { tools.removeExtension(dialog.selection.extension,true); dialog.selection = null; consent.checked = false; } }
                 }
             }
-            ColumnLayout {
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: wasm.available ? KI18n.i18nc("@info","Run a reviewed WebAssembly action. The module gets only the context you enter below; no terminal input, credentials, filesystem or network.")
-                        : KI18n.i18nc("@info","Install a current Wasmtime CLI from a trusted source to enable sandboxed extensions.") }
-                Controls.Button { text: KI18n.i18nc("@action:button","Review extension package or .wasm…"); enabled: wasm.available && !wasm.busy; onClicked: wasmPicker.open() }
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: wasm.revision ? "SHA-256: " + wasm.revision : ""; textFormat: Text.PlainText }
-                Controls.Label {
-                    Layout.fillWidth:true; visible:wasm.signedPackage; text:wasm.packageTitle; font.bold:true; textFormat:Text.PlainText
-                }
-                Controls.Label {
-                    Layout.fillWidth:true; visible:wasm.signedPackage; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
-                    text:KI18n.i18nc("@info","Publisher fingerprint: %1",wasm.publisherFingerprint)
-                }
-                Controls.Label {
-                    Layout.fillWidth:true; visible:wasm.signedPackage&&!wasm.publisherVerified; wrapMode:Text.WordWrap
-                    text:KI18n.i18nc("@info","Obtain the publisher fingerprint separately from a trusted source. A self-described signature alone does not establish publisher trust.")
-                }
-                RowLayout {
-                    visible:wasm.signedPackage; Layout.fillWidth:true
-                    Controls.TextField {
-                        id:publisherFingerprint; Layout.fillWidth:true; maximumLength:64
-                        placeholderText:KI18n.i18nc("@info:placeholder","Trusted 64-character fingerprint")
-                        Accessible.name:placeholderText
-                        onTextChanged:{ if(wasm.signedPackage&&wasm.publisherVerified)wasm.verifyPublisher("",false); consent.checked=false; }
-                        enabled:!wasm.busy
+            Controls.ScrollView {
+                id: extensionScroll
+                Layout.fillWidth:true; Layout.fillHeight:true
+                clip:true
+                ColumnLayout {
+                    width:extensionScroll.availableWidth
+                    Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap
+                        text:wasm.available ? KI18n.i18nc("@info","Signed extensions receive only the context you review. They can return facts and proposed actions; every host action requires separate approval.")
+                            : KI18n.i18nc("@info","Install a supported Wasmtime CLI to run extensions. Review and installation can still be performed without it.") }
+                    RowLayout {
+                        Layout.fillWidth:true
+                        Controls.ComboBox {
+                            id:installedExtensions; Layout.fillWidth:true; model:wasm.installedPackages
+                            Accessible.name:KI18n.i18nc("@info:accessibility","Installed signed extension")
+                            enabled:!wasm.busy
+                            onActivated:consent.checked=false
+                        }
+                        Controls.Button { text:KI18n.i18nc("@action:button","Review installed"); enabled:installedExtensions.currentText.length>0&&!wasm.busy
+                            onClicked:{publisherFingerprint.clear();wasmContext.clear();wasm.loadInstalled(installedExtensions.currentText);consent.checked=false;} }
+                        Controls.Button { text:KI18n.i18nc("@action:button","Review file…"); enabled:!wasm.busy; onClicked:wasmPicker.open() }
                     }
                     Controls.Button {
-                        text:KI18n.i18nc("@action:button","Verify publisher")
-                        enabled:publisherFingerprint.text.length===64&&!wasm.busy
-                        onClicked:{wasm.verifyPublisher(publisherFingerprint.text,true);consent.checked=false;}
+                        text:KI18n.i18nc("@action:button","Remove damaged installed entry")
+                        visible:installedExtensions.currentText.length>0&&!wasm.revision
+                        enabled:consent.checked&&!wasm.busy
+                        onClicked:{wasm.removeDamagedInstalled(installedExtensions.currentText,true);consent.checked=false;}
                     }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:!!wasm.revision
+                        text:wasm.signedPackage?wasm.packageTitle:KI18n.i18nc("@info","Unsigned development module")
+                        font.bold:true; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere
+                    }
+                    Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; text:wasm.revision?"SHA-256: "+wasm.revision:""; textFormat:Text.PlainText }
+                    Controls.Label { Layout.fillWidth:true; visible:wasm.signedPackage; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                        text:KI18n.i18nc("@info","Publisher fingerprint: %1",wasm.publisherFingerprint) }
+                    Controls.Label { Layout.fillWidth:true; visible:wasm.signedPackage&&!wasm.publisherVerified; wrapMode:Text.WordWrap
+                        text:KI18n.i18nc("@info","Match this fingerprint against a separately trusted publisher identity. Signatures alone do not authorize installation or running.") }
+                    RowLayout {
+                        visible:wasm.signedPackage&&!wasm.publisherVerified; Layout.fillWidth:true
+                        Controls.TextField { id:publisherFingerprint; Layout.fillWidth:true; maximumLength:64
+                            placeholderText:KI18n.i18nc("@info:placeholder","Trusted 64-character fingerprint"); Accessible.name:placeholderText
+                            onTextChanged:consent.checked=false; enabled:!wasm.busy }
+                        Controls.Button { text:KI18n.i18nc("@action:button","Verify publisher"); enabled:publisherFingerprint.text.length===64&&!wasm.busy
+                            onClicked:{wasm.verifyPublisher(publisherFingerprint.text,true);consent.checked=false;} }
+                    }
+                    RowLayout {
+                        visible:wasm.signedPackage&&wasm.publisherVerified; Layout.fillWidth:true
+                        Controls.Button { text:KI18n.i18nc("@action:button","Install reviewed revision"); enabled:consent.checked&&!wasm.installed&&!wasm.busy
+                            onClicked:{wasm.installReviewed(wasm.revision,true);consent.checked=false;} }
+                        Controls.Button { text:KI18n.i18nc("@action:button","Remove installed revision"); enabled:consent.checked&&wasm.installed&&!wasm.busy
+                            onClicked:{wasm.removeInstalled(wasm.revision,true);consent.checked=false;} }
+                    }
+                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.actionProtocol
+                        ? KI18n.i18nc("@info","Capabilities: reviewed facts, copy, paste draft, HTTPS browser and local folder proposals.")
+                        : KI18n.i18nc("@info","Capabilities: plain message and copy-only draft."); wrapMode:Text.WordWrap }
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Preview recent output from current pane")
+                        enabled:!!wasm.revision&&!wasm.busy&&!!dialog.sessionModel.currentSession&&!dialog.sessionModel.currentSession.privatePane
+                        onClicked:{
+                            const excerpt=wasm.previewPaneContext(dialog.sessionModel,dialog.sessionModel.currentPaneId(),true)
+                            if(excerpt.length)wasmContext.text=excerpt
+                            else dialog.status=KI18n.i18nc("@info","No safe complete recent output available in the selected normal-screen pane.")
+                            consent.checked=false
+                        }
+                    }
+                    Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:KI18n.i18nc("@info","Review and redact context before sending it. Private pane output is never sampled; nothing is sent on preview.") }
+                    Controls.TextArea {
+                        id:wasmContext; Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*6
+                        placeholderText:KI18n.i18nc("@info","Optional non-secret context to send to the extension")
+                        Accessible.name:placeholderText; enabled:!wasm.busy; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap
+                        onTextChanged:consent.checked=false
+                    }
+                    Controls.Button { text:KI18n.i18nc("@action:button","Run reviewed module"); enabled:!!wasm.revision&&wasm.publisherVerified&&wasm.available&&consent.checked&&!wasm.busy&&wasmContext.length<=8192
+                        onClicked:{wasm.run(wasm.revision,wasmContext.text,true);consent.checked=false;} }
+                    Controls.BusyIndicator { visible:wasm.busy; running:wasm.busy }
+                    Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; text:wasm.message; textFormat:Text.PlainText }
+                    Repeater {
+                        model:wasm.facts
+                        delegate:ColumnLayout {
+                            id:factRow
+                            required property var modelData
+                            Layout.fillWidth:true
+                            Controls.Label { Layout.fillWidth:true; text:factRow.modelData.label; font.bold:true; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
+                            Controls.Label { Layout.fillWidth:true; text:factRow.modelData.value; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
+                        }
+                    }
+                    Repeater {
+                        model:wasm.proposals
+                        delegate:Controls.ItemDelegate {
+                            id:actionRow
+                            required property var modelData
+                            Layout.fillWidth:true
+                            contentItem:ColumnLayout {
+                                Controls.Label { Layout.fillWidth:true; text:actionRow.modelData.label; font.bold:true; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
+                                Controls.Label { Layout.fillWidth:true; text:proposalReview.describeKind(actionRow.modelData.kind); wrapMode:Text.WordWrap }
+                            }
+                            onClicked:{
+                                proposalReview.proposal=actionRow.modelData; proposalReview.resultRevision=wasm.resultRevision
+                                proposalReview.pane=dialog.sessionModel.currentPaneId()
+                                proposalReview.paneTitle=dialog.sessionModel.currentSession?.title ?? KI18n.i18nc("@info","No pane")
+                                proposalReview.open()
+                            }
+                        }
+                    }
+                    Controls.TextField { Layout.fillWidth:true; visible:!!wasm.draft; readOnly:true; text:wasm.draft; Accessible.name:KI18n.i18nc("@info","Proposed command draft") }
+                    Controls.Button { visible:!!wasm.draft; text:KI18n.i18nc("@action:button","Copy proposed draft"); onClicked:dialog.sessionModel.copyDraft(wasm.draft) }
+                    Controls.Button { text:KI18n.i18nc("@action:button","Clear module and context"); onClicked:{wasm.clear();wasmContext.clear();publisherFingerprint.clear();consent.checked=false;} }
                 }
-                Controls.ScrollView {
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    Controls.TextArea { id: wasmContext; placeholderText: KI18n.i18nc("@info","Optional non-secret context to send to the extension")
-                        Accessible.name: placeholderText; enabled: !wasm.busy; wrapMode: TextEdit.Wrap; onTextChanged: consent.checked = false }
-                }
-                Controls.Button { text: KI18n.i18nc("@action:button","Run reviewed module"); enabled: !!wasm.revision && wasm.publisherVerified && consent.checked && !wasm.busy
-                    onClicked: { wasm.run(wasm.revision,wasmContext.text,true); consent.checked = false; } }
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; text: wasm.message; textFormat: Text.PlainText; maximumLineCount: 6 }
-                Controls.TextField { Layout.fillWidth: true; visible: !!wasm.draft; readOnly: true; text: wasm.draft; Accessible.name: KI18n.i18nc("@info","Proposed command draft") }
-                Controls.Button { visible: !!wasm.draft; text: KI18n.i18nc("@action:button","Copy proposed draft"); onClicked: dialog.sessionModel.copyDraft(wasm.draft) }
-                Controls.Button { text: KI18n.i18nc("@action:button","Clear module and context"); onClicked: { wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); consent.checked = false; } }
             }
         }
         Controls.CheckBox { id: consent; text: KI18n.i18nc("@option:check","I reviewed the target and requested action") }

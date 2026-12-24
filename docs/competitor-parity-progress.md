@@ -205,3 +205,13 @@ are not silently represented as implemented. They each require their own safe, u
 interaction and provider-level acceptance. Physical accessibility/hardware evidence,
 signed and notarized installers and production relay installation still require
 the approved organization infrastructure and operators.
+
+### Signed extension host actions
+
+Signed WASI protocol v2 adds a bounded structured fact and proposal interface,
+one-time exact-value review for clipboard, non-executing paste, HTTPS and local
+folder handoff, and editable opt-in non-private pane context preview. Installed
+signed packages are persisted with pinned publisher/revision and revalidated for
+every load. Explicit same-publisher update/removal maintains the trust boundary.
+No network, direct terminal, filesystem or credential access is granted to guests.
+The live Wasmtime test now exercises both protocol versions and registry tampering.

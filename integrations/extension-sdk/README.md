@@ -44,3 +44,44 @@ an out-of-band identity check never authorizes execution. Package metadata,
 capability/ABI, public key and exact module digest are covered by the signature.
 Raw unsigned modules remain supported for development and are labelled as such.
 No automatic publisher trust, updates, network fetches, or command execution.
+
+## Signed action packages (protocol v2)
+
+Select the signed capability `--capability explicit-context-actions-v2` when
+packing an extension. Stdin is now `{"version":2,"context":"reviewed text"}`.
+The optional **Preview recent output** button copies a bounded, complete
+normal-screen excerpt into an editable review field, never directly to the
+extension. Private panes are excluded. Every invocation is independent.
+
+The result is a single strict JSON object. For example:
+
+```json
+{
+  "version": 2,
+  "message": "Review complete",
+  "facts": [{"label": "Result", "value": "Passed"}],
+  "actions": [
+    {"id": "report", "kind": "copy-text", "label": "Copy report", "value": "Passed"},
+    {"id": "draft", "kind": "paste-draft", "label": "Paste command draft", "value": "git status"},
+    {"id": "docs", "kind": "open-https", "label": "Read documentation", "value": "https://example.org/docs"}
+  ]
+}
+```
+
+All fields except version are optional; at least one message, fact or action is
+required. Facts are limited to 24, actions to eight, with unique conservative IDs.
+Kinds are copy-text, paste-draft (single line, no Enter, pinned non-private pane),
+open-https (no URL credentials) and open-folder (existing canonical directory).
+Every action has a separate exact-value review, tied to the run's unique revision;
+accepted proposals cannot be replayed. No host action is executed by the module.
+No guest network, shell, credential, filesystem or automatic terminal context API.
+Raw modules and signed v1 packages cannot request v2 capabilities.
+
+`wat2wasm actions.wat -o actions.wasm` builds the runnable v2 fixture. Package it
+with the new capability and an independently trusted publisher fingerprint.
+
+The Sandbox tab supports explicitly installing reviewed signed revisions, loading
+them across restarts, reviewed same-publisher updates, and removal. The local
+registry is bounded, atomic, signature/digest-checked at every load, and has no
+automatic execution or update/download path. Damaged entries can be explicitly
+removed without granting them trust.

@@ -28,6 +28,14 @@ class SignedPackageTest(unittest.TestCase):
                     package.verify({**record, field: replacement}, expected)
             with self.assertRaises(ValueError):
                 package.verify(record, "0" * 64)
+            action_file = root / "action.kwiext"
+            self.assertEqual(package.pack(wasm, key, "example.actions", "Actions", "2", action_file,
+                                          package.ACTION_CAPABILITY), expected)
+            action = package.load_manifest(action_file)
+            self.assertEqual(package.verify(action, expected), expected)
+            self.assertEqual(action["capability"], package.ACTION_CAPABILITY)
+            with self.assertRaises(subprocess.SubprocessError):
+                package.verify({**action,"capability":package.CAPABILITY}, expected)
             with self.assertRaises(FileExistsError):
                 package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", output)
             output.write_text('{"version":1,"version":1}')

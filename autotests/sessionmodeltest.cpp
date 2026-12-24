@@ -29,6 +29,8 @@
 #include <KShell>
 #include <QAbstractItemModelTester>
 #include <QDir>
+#include <QClipboard>
+#include <QStandardPaths>
 #include <QFile>
 #include <QJsonArray>
 #include <QFileInfo>
@@ -761,6 +763,21 @@ void TabModelTest::sandboxExtensionPolicy()
     QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":1,"message":"ok","draft":"git status"})")).contains(QStringLiteral("draft")));
     QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":2,"message":"ok"})")).isEmpty());
     QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":1,"draft":"git status\nanything"})")).isEmpty());
+    const QByteArray valid(R"({"version":2,"facts":[{"label":"Check","value":"passed"}],"actions":[{"id":"copy","kind":"copy-text","label":"Copy","value":"report"}]})");
+    QVERIFY(SandboxExtension::parseResult(valid).isEmpty());
+    const auto result=SandboxExtension::parseResult(valid,true);
+    QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
+    QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
+    for(const QByteArray invalid:{
+        QByteArray(R"({"version":1,"message":"ok"})"),
+        QByteArray(R"({"version":2,"facts":[{"label":"a","value":12}]})"),
+        QByteArray(R"({"version":2,"actions":[{"id":"x","kind":"execute","label":"Run","value":"ls"}]})"),
+        QByteArray(R"({"version":2,"actions":[{"id":"x","kind":"paste-draft","label":"Paste","value":"ls\n"}]})"),
+        QByteArray(R"({"version":2,"actions":[{"id":"x","kind":"open-https","label":"Open","value":"https://user:pw@example.org"}]})"),
+        QByteArray(R"({"version":2,"actions":[{"id":"x","kind":"open-folder","label":"Open","value":"relative"}]})"),
+        QByteArray(R"({"version":2,"actions":[{"id":"x","kind":"copy-text","label":"Copy","value":"a"},{"id":"x","kind":"copy-text","label":"Copy","value":"b"}]})")})
+        QVERIFY(SandboxExtension::parseResult(invalid,true).isEmpty());
+
 }
 void TabModelTest::liveSandboxExtension()
 {
@@ -802,6 +819,56 @@ void TabModelTest::liveSandboxExtension()
     auto tampered=signedFile.readAll();signedFile.close();QVERIFY(tampered.contains("Fixture"));tampered.replace("Fixture","Tampered");
     QVERIFY(signedFile.open(QIODevice::WriteOnly|QIODevice::Truncate));QCOMPARE(signedFile.write(tampered),tampered.size());signedFile.close();
     QVERIFY(!extension.review(QUrl::fromLocalFile(signedPath)));QVERIFY(extension.revision().isEmpty());
+
+    const auto actions=qEnvironmentVariable("KWI_WASM_ACTIONS");
+    QVERIFY(!actions.isEmpty());
+    const auto actionPath=signedFixture.filePath(QStringLiteral("actions.kwiext"));
+    QProcess actionMaker;
+    actionMaker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),actions,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.actions"),
+        QStringLiteral("--name"),QStringLiteral("Actions"),QStringLiteral("--release"),QStringLiteral("2"),
+        QStringLiteral("--capability"),QStringLiteral("explicit-context-actions-v2"),QStringLiteral("--output"),actionPath});
+    QVERIFY(actionMaker.waitForFinished(30000));QCOMPARE(actionMaker.exitCode(),0);
+    QVERIFY(extension.review(QUrl::fromLocalFile(actionPath)));QVERIFY(extension.actionProtocol());
+    QVERIFY(!extension.installReviewed(extension.revision(),true));
+    QVERIFY(extension.verifyPublisher(fingerprint,true));
+    QVERIFY(!extension.installReviewed(extension.revision(),false));
+    QVERIFY(extension.installReviewed(extension.revision(),true));QVERIFY(extension.installed());
+    SandboxExtension installed;
+    QVERIFY(installed.installedPackages().contains(QStringLiteral("test.actions")));
+    QVERIFY(installed.loadInstalled(QStringLiteral("test.actions")));QVERIFY(installed.publisherVerified());
+    QCOMPARE(installed.revision(),extension.revision());
+    QVERIFY(installed.run(installed.revision(),QStringLiteral("reviewed"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(!installed.busy(),7000);
+    QCOMPARE(installed.message(),QStringLiteral("action fixture"));
+    QCOMPARE(installed.facts().size(),1);QCOMPARE(installed.proposals().size(),3);
+    TerminalSettings settings;settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
+    auto *session=model.currentSession();QTRY_COMPARE(session->state(),Session::State::Running);
+    const auto pane=model.currentPaneId(),resultRevision=installed.resultRevision();
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("copy"),resultRevision,pane,false));
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("copy"),QStringLiteral("stale"),pane,true));
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("paste"),resultRevision,QStringLiteral("wrong"),true));
+    session->setPrivatePane(true);
+    QVERIFY(installed.previewPaneContext(&model,pane,true).isEmpty());
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("paste"),resultRevision,pane,true));
+    session->setPrivatePane(false);
+    QVERIFY(installed.applyProposal(&model,QStringLiteral("copy"),resultRevision,pane,true));
+    QCOMPARE(QGuiApplication::clipboard()->text(),QStringLiteral("extension report"));
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("copy"),resultRevision,pane,true));
+    QCOMPARE(installed.proposals().size(),2);
+    QVERIFY(!installed.removeInstalled(installed.revision(),false));
+    QVERIFY(installed.removeInstalled(installed.revision(),true));
+    QVERIFY(!installed.loadInstalled(QStringLiteral("test.actions")));
+    QVERIFY(extension.installReviewed(extension.revision(),true));
+    const QDir registry(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+QStringLiteral("/signed-extensions"));
+    QFile damaged(registry.filePath(QStringLiteral("test.actions.installed")));
+    QVERIFY(damaged.open(QIODevice::WriteOnly|QIODevice::Truncate));QCOMPARE(damaged.write("damaged"),qint64(7));damaged.close();
+    QVERIFY(!installed.loadInstalled(QStringLiteral("test.actions")));
+    QVERIFY(!extension.installReviewed(extension.revision(),true));
+    QVERIFY(installed.removeDamagedInstalled(QStringLiteral("test.actions"),true));
+    QVERIFY(!installed.installedPackages().contains(QStringLiteral("test.actions")));
     const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
     QVERIFY(!loop.isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(loop)));

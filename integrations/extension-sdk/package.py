@@ -15,6 +15,7 @@ MAX_PACKAGE = 3 * 1024 * 1024
 SPKI = bytes.fromhex("302a300506032b6570032100")  # Ed25519 public key only
 ABI = "wasi-preview1"
 CAPABILITY = "explicit-context-draft"
+ACTION_CAPABILITY = "explicit-context-actions-v2"
 FIELDS = {"version", "id", "name", "release", "abi", "capability",
           "publisherKey", "module", "signature"}
 MAGIC = b"\x00asm\x01\x00\x00\x00"
@@ -44,7 +45,7 @@ def validated_fields(record):
     check(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", record["id"]), "Invalid extension ID.")
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,79}", record["name"]), "Invalid display name.")
     check(re.fullmatch(r"[0-9][A-Za-z0-9.+-]{0,47}", record["release"]), "Invalid release.")
-    check(record["abi"] == ABI and record["capability"] == CAPABILITY, "Unsupported capability or ABI.")
+    check(record["abi"] == ABI and record["capability"] in (CAPABILITY, ACTION_CAPABILITY), "Unsupported capability or ABI.")
     check(re.fullmatch(r"[0-9a-f]{64}", record["publisherKey"]), "Invalid publisher key.")
     check(re.fullmatch(r"[0-9a-f]{128}", record["signature"]), "Invalid signature.")
     check(len(record["module"]) <= ((MAX_MODULE + 2) // 3) * 4, "Module exceeds size limit.")
@@ -89,14 +90,14 @@ def verify(record, expected):
     return expected
 
 
-def pack(module_path, private_key, ident, name, release, output):
+def pack(module_path, private_key, ident, name, release, output, capability=CAPABILITY):
     module = read_bounded(module_path, MAX_MODULE)
     check(module.startswith(MAGIC), "Expected raw WebAssembly v1 input.")
     public_der = run_openssl(["pkey", "-in", str(private_key), "-pubout", "-outform", "DER"])
     check(public_der.startswith(SPKI) and len(public_der) == len(SPKI) + 32, "Only Ed25519 keys are supported.")
     public_key = public_der[len(SPKI):]
     record = {"version": 1, "id": ident, "name": name, "release": release, "abi": ABI,
-              "capability": CAPABILITY, "publisherKey": public_key.hex(),
+              "capability": capability, "publisherKey": public_key.hex(),
               "module": base64.b64encode(module).decode("ascii"), "signature": "0" * 128}
     validated_fields(record)
     with tempfile.TemporaryDirectory(prefix="kwing-extension-") as temp:
@@ -120,13 +121,14 @@ def main():
     build = commands.add_parser("pack")
     for argument in ("module", "private-key", "id", "name", "release", "output"):
         build.add_argument("--" + argument, required=True)
+    build.add_argument("--capability", choices=(CAPABILITY, ACTION_CAPABILITY), default=CAPABILITY)
     check_package = commands.add_parser("verify")
     check_package.add_argument("--package", required=True)
     check_package.add_argument("--fingerprint", required=True, help="Previously trusted SHA-256 of raw Ed25519 public key")
     args = parser.parse_args()
     try:
         if args.command == "pack":
-            result = pack(args.module, args.private_key, args.id, args.name, args.release, args.output)
+            result = pack(args.module, args.private_key, args.id, args.name, args.release, args.output, args.capability)
         else:
             result = verify(load_manifest(args.package), args.fingerprint.strip().lower())
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
