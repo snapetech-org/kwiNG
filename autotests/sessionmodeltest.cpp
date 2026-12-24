@@ -463,6 +463,16 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(WorkflowStore::muxCommand(QStringLiteral("-bad"), false).isEmpty());
     QCOMPARE(WorkflowStore::muxCommand(QStringLiteral("work"), false).last(), QStringLiteral("=work"));
     QVERIFY(WorkflowStore::serialCommand(QStringLiteral("/dev/null"), 115200).isEmpty());
+    QVERIFY(WorkflowStore::serialFramingValid(9600, 7, 2, QStringLiteral("e"), QStringLiteral("x")));
+    QVERIFY(!WorkflowStore::serialFramingValid(9600, 9, 2, QStringLiteral("e"), QStringLiteral("x")));
+    QVERIFY(!WorkflowStore::serialFramingValid(9600, 8, 1, QStringLiteral("n"), QStringLiteral("s")));
+    QCOMPARE(WorkflowStore::telnetCommand(QStringLiteral("lab.example"), 2323, true),
+             (QStringList{QStringLiteral("telnet"), QStringLiteral("lab.example"), QStringLiteral("2323")}));
+    QVERIFY(WorkflowStore::telnetCommand(QStringLiteral("lab.example"), 23, false).isEmpty());
+    QVERIFY(WorkflowStore::telnetCommand(QStringLiteral("-o"), 23, true).isEmpty());
+    const auto muxSessions = WorkflowStore::parseMuxSessions("work\t2\t1\n-bad\t1\t0\nwork\t2\t1\n");
+    QCOMPARE(muxSessions.size(), 1);
+    QCOMPARE(muxSessions.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("work"));
     QVERIFY(model.removeSshHost(QStringLiteral("Development")));
     QVERIFY(model.sshHosts().isEmpty());
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));

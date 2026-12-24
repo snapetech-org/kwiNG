@@ -478,7 +478,7 @@ QStringList serialDevices()
         }
     }
     for (const auto &entry : QDir(QStringLiteral("/dev")).entryInfoList({QStringLiteral("ttyUSB*"), QStringLiteral("ttyACM*"),
-                                                                        QStringLiteral("ttyS*"), QStringLiteral("ttyAMA*"), QStringLiteral("rfcomm*")},
+                                                                        QStringLiteral("ttyS*"), QStringLiteral("ttyAMA*"), QStringLiteral("ttyXRUSB*"), QStringLiteral("rfcomm*")},
                                                                        QDir::System | QDir::Files)) {
         if (!serialTarget(entry.absoluteFilePath()).isEmpty() && !result.contains(entry.absoluteFilePath())) {
             result.append(entry.absoluteFilePath());
@@ -487,13 +487,50 @@ QStringList serialDevices()
     return result;
 }
 
-QStringList serialCommand(const QString &device, int baud)
+bool serialFramingValid(int baud, int dataBits, int stopBits, const QString &parity, const QString &flow)
+{
+    return baud >= 50 && baud <= 4000000 && dataBits >= 5 && dataBits <= 8 && (stopBits == 1 || stopBits == 2)
+        && (parity == QLatin1String("n") || parity == QLatin1String("e") || parity == QLatin1String("o"))
+        && (flow == QLatin1String("n") || flow == QLatin1String("x") || flow == QLatin1String("h"));
+}
+
+QStringList serialCommand(const QString &device, int baud, int dataBits, int stopBits, const QString &parity, const QString &flow)
 {
     const auto path = serialTarget(device);
-    if (path.isEmpty() || baud < 50 || baud > 4000000 || !QFileInfo(path).isReadable() || !QFileInfo(path).isWritable()) {
+    if (path.isEmpty() || !serialFramingValid(baud, dataBits, stopBits, parity, flow) || !QFileInfo(path).isReadable() || !QFileInfo(path).isWritable()) {
         return {};
     }
-    return {QStringLiteral("picocom"), QStringLiteral("--baud"), QString::number(baud), path};
+    return {QStringLiteral("picocom"), QStringLiteral("--baud"), QString::number(baud),
+        QStringLiteral("--databits"), QString::number(dataBits), QStringLiteral("--stopbits"), QString::number(stopBits),
+        QStringLiteral("--parity"), parity, QStringLiteral("--flow"), flow, path};
+}
+
+QStringList telnetCommand(const QString &host, int port, bool confirmed)
+{
+    if (!confirmed || !validDestination(host) || host.contains(QLatin1Char('@')) || port < 1 || port > 65535) return {};
+    // No credential or automatic login option. The legacy client owns the protocol.
+    return {QStringLiteral("telnet"), host, QString::number(port)};
+}
+
+QVariantList parseMuxSessions(const QByteArray &bytes)
+{
+    if (bytes.size() > 65536) return {};
+    QVariantList sessions;
+    QSet<QString> seen;
+    for (const auto &line : bytes.split('\n')) {
+        const auto columns = line.split('\t');
+        if (columns.size() != 3) continue;
+        const auto name = QString::fromUtf8(columns.at(0));
+        bool windowsOk = false;
+        bool attachedOk = false;
+        const int windows = columns.at(1).toInt(&windowsOk);
+        const int attached = columns.at(2).toInt(&attachedOk);
+        if (muxCommand(name, false).isEmpty() || !windowsOk || !attachedOk || windows < 0 || attached < 0 || seen.contains(name)) continue;
+        seen.insert(name);
+        sessions.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("windows"), windows}, {QStringLiteral("attached"), attached}});
+        if (sessions.size() >= 256) break;
+    }
+    return sessions;
 }
 
 QStringList sshAliases()

@@ -503,7 +503,7 @@ bool TabModel::launchProvider(QStringList command, const QString &title)
     command[0] = executable;
     // The installed provider owns transport and authentication. Commands and
     // arguments are separate, and no shell expands the user-supplied operand.
-    return launchTab({.command = command, .directory = QDir::homePath()}, {}, true, title);
+    return launchTab({.command = command, .directory = QDir::homePath(), .container = QString{}}, {}, true, title);
 }
 
 bool TabModel::connectSsh(const QString &destination)
@@ -526,7 +526,9 @@ bool TabModel::connectRemote(const QString &mode, const QString &destination, in
 
 bool TabModel::consoleProviderAvailable(const QString &mode) const
 {
-    const auto program = mode == QLatin1String("tmux") ? QStringLiteral("tmux") : mode == QLatin1String("serial") ? QStringLiteral("picocom") : QString{};
+    const QString program = mode == QLatin1String("tmux") ? QStringLiteral("tmux")
+        : mode == QLatin1String("serial") ? QStringLiteral("picocom")
+        : mode == QLatin1String("telnet") ? QStringLiteral("telnet") : QString{};
     return !program.isEmpty() && !QStandardPaths::findExecutable(program).isEmpty();
 }
 
@@ -540,9 +542,14 @@ bool TabModel::openMux(const QString &name, bool create)
     return launchProvider(WorkflowStore::muxCommand(name, create), i18nc("@title", "tmux: %1", name));
 }
 
-bool TabModel::openSerial(const QString &device, int baud)
+bool TabModel::openSerial(const QString &device, int baud, int dataBits, int stopBits, const QString &parity, const QString &flow)
 {
-    return launchProvider(WorkflowStore::serialCommand(device, baud), i18nc("@title", "Serial console"));
+    return launchProvider(WorkflowStore::serialCommand(device, baud, dataBits, stopBits, parity, flow), i18nc("@title", "Serial console"));
+}
+
+bool TabModel::openTelnet(const QString &host, int port, bool confirmed)
+{
+    return launchProvider(WorkflowStore::telnetCommand(host, port, confirmed), i18nc("@title", "Unencrypted Telnet console"));
 }
 
 QVariantMap TabModel::localSystemSnapshot() const

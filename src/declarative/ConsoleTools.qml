@@ -15,28 +15,56 @@ Controls.Dialog {
 
     required property TabModel sessionModel
     readonly property bool mux: modeBox.currentValue === "tmux"
-    readonly property bool available: sessionModel.consoleProviderAvailable(mux ? "tmux" : "serial")
+    readonly property bool serial: modeBox.currentValue === "serial"
+    readonly property bool telnet: modeBox.currentValue === "telnet"
+    readonly property bool available: sessionModel.consoleProviderAvailable(modeBox.currentValue ?? "")
+    property var devices: []
+    ConsoleProbe { id: probe }
+
+    function refreshDevices(): void {
+        const current = sessionModel.serialDevices();
+        if (current.join("\n") !== devices.join("\n")) {
+            devices = current;
+            deviceBox.currentIndex = devices.indexOf(deviceField.text);
+        }
+    }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: dialog.visible && dialog.serial
+        onTriggered: dialog.refreshDevices()
+    }
     property string message: ""
 
     objectName: "consoleTools"
     modal: true
     anchors.centerIn: parent
-    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
-    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 20)
+    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 37)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 29)
     title: KI18n.i18nc("@title:window", "Console Tools")
 
     onAboutToShow: {
         modeBox.currentIndex = 0;
         muxName.text = "";
         create.checked = false;
-        deviceBox.model = sessionModel.serialDevices();
+        devices = sessionModel.serialDevices();
         deviceBox.currentIndex = -1;
         deviceField.clear();
         baud.value = 115200;
+        dataBits.currentIndex = 3;
+        stopBits.currentIndex = 0;
+        parity.currentIndex = 0;
+        flow.currentIndex = 0;
+        telnetHost.clear();
+        telnetPort.value = 23;
+        consent.checked = false;
         message = "";
     }
     onClosed: {
-        deviceBox.model = [];
+        devices = [];
+        probe.cancel();
+        telnetHost.clear();
+        consent.checked = false;
         deviceField.clear();
         muxName.clear();
         message = "";
@@ -52,9 +80,16 @@ Controls.Dialog {
             valueRole: "value"
             model: [
                 {label: KI18n.i18nc("@item", "Persistent local tmux session"), value: "tmux"},
-                {label: KI18n.i18nc("@item", "Linux serial console (picocom)"), value: "serial"}
+                {label: KI18n.i18nc("@item", "Linux serial console (picocom)"), value: "serial"},
+                {label: KI18n.i18nc("@item", "Legacy Telnet (unencrypted)"), value: "telnet"}
             ]
             Accessible.name: KI18n.i18nc("@info:accessibility", "Console tool")
+            onActivated: {
+                dialog.message = "";
+                consent.checked = false;
+                if (!dialog.mux) probe.cancel();
+                if (dialog.serial) dialog.refreshDevices();
+            }
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -63,7 +98,41 @@ Controls.Dialog {
                 ? KI18n.i18nc("@info", "Install the selected provider locally to use this tool.")
                 : dialog.mux
                     ? KI18n.i18nc("@info", "Attach a tmux session by its exact name. You can detach with tmux's prefix, then d. Closing a client tab does not kill a detached tmux server.")
-                    : KI18n.i18nc("@info", "Open a serial device using picocom. Only recognized Linux serial devices are allowed. kwiNG does not change device permissions or request elevated access.")
+                    : dialog.serial
+                        ? KI18n.i18nc("@info", "Open a recognized Linux serial device using picocom with the selected framing. kwiNG uses existing permissions. Ctrl+A then Ctrl+H shows picocom commands.")
+                        : KI18n.i18nc("@info", "Telnet sends data without encryption. Use SSH whenever possible; do not send passwords or sensitive data over an untrusted network.")
+        }
+
+        RowLayout {
+            visible: dialog.mux
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: muxSessions
+                Layout.fillWidth: true
+                model: probe.sessions
+                textRole: "name"
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Discover local sessions…")
+                    : KI18n.i18nc("@info", "%1 · %2 window(s) · %3 attached", currentText, probe.sessions[currentIndex]?.windows ?? 0, probe.sessions[currentIndex]?.attached ?? 0)
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Discovered tmux sessions")
+                onActivated: {
+                    muxName.text = currentText;
+                    create.checked = false;
+                }
+            }
+            Controls.Button {
+                text: probe.busy ? KI18n.i18nc("@info", "Discovering…") : KI18n.i18nc("@action:button", "Discover")
+                enabled: dialog.available && !probe.busy
+                onClicked: {
+                    muxSessions.currentIndex = -1;
+                    probe.discoverTmux();
+                }
+            }
+        }
+        Controls.Label {
+            visible: dialog.mux && probe.message.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: probe.message
         }
 
         Controls.TextField {
@@ -83,32 +152,30 @@ Controls.Dialog {
         }
 
         RowLayout {
-            visible: !dialog.mux
+            visible: dialog.serial
             Layout.fillWidth: true
             Controls.ComboBox {
                 id: deviceBox
                 Layout.fillWidth: true
+                model: dialog.devices
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Detected serial devices…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Detected serial device")
                 onActivated: deviceField.text = currentText
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Refresh")
-                onClicked: {
-                    deviceBox.model = dialog.sessionModel.serialDevices();
-                    deviceBox.currentIndex = -1;
-                }
+                onClicked: dialog.refreshDevices()
             }
         }
         Controls.TextField {
             id: deviceField
-            visible: !dialog.mux
+            visible: dialog.serial
             Layout.fillWidth: true
             placeholderText: KI18n.i18nc("@info:placeholder", "/dev/ttyUSB0 or /dev/serial/by-id/…")
             Accessible.name: KI18n.i18nc("@info:accessibility", "Serial device path")
         }
         RowLayout {
-            visible: !dialog.mux
+            visible: dialog.serial
             Controls.Label { text: KI18n.i18nc("@label:spinbox", "Baud rate") }
             Controls.SpinBox {
                 id: baud
@@ -119,6 +186,72 @@ Controls.Dialog {
                 editable: true
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Serial baud rate")
             }
+        }
+        RowLayout {
+            visible: dialog.serial
+            Layout.fillWidth: true
+            Controls.Label { text: KI18n.i18nc("@label", "Data bits") }
+            Controls.ComboBox {
+                id: dataBits
+                model: ["5", "6", "7", "8"]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Data bits")
+            }
+            Controls.Label { text: KI18n.i18nc("@label", "Stop bits") }
+            Controls.ComboBox {
+                id: stopBits
+                model: ["1", "2"]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Stop bits")
+            }
+            Item { Layout.fillWidth: true }
+        }
+        RowLayout {
+            visible: dialog.serial
+            Layout.fillWidth: true
+            Controls.Label { text: KI18n.i18nc("@label", "Parity") }
+            Controls.ComboBox {
+                id: parity
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "value"
+                model: [{label: KI18n.i18nc("@item", "None"), value: "n"}, {label: KI18n.i18nc("@item", "Even"), value: "e"}, {label: KI18n.i18nc("@item", "Odd"), value: "o"}]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Serial parity")
+            }
+            Controls.Label { text: KI18n.i18nc("@label", "Flow") }
+            Controls.ComboBox {
+                id: flow
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "value"
+                model: [{label: KI18n.i18nc("@item", "None"), value: "n"}, {label: KI18n.i18nc("@item", "RTS/CTS"), value: "h"}, {label: KI18n.i18nc("@item", "XON/XOFF"), value: "x"}]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Serial flow control")
+            }
+        }
+        RowLayout {
+            visible: dialog.telnet
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: telnetHost
+                Layout.fillWidth: true
+                maximumLength: 255
+                placeholderText: KI18n.i18nc("@info:placeholder", "Host or address")
+                Accessible.name: placeholderText
+                onTextEdited: consent.checked = false
+            }
+            Controls.SpinBox {
+                id: telnetPort
+                from: 1
+                to: 65535
+                value: 23
+                editable: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Telnet port")
+                onValueModified: consent.checked = false
+            }
+        }
+        Controls.CheckBox {
+            id: consent
+            visible: dialog.telnet
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@option:check", "I intend to open this unencrypted connection")
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -136,11 +269,15 @@ Controls.Dialog {
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
         }
         Controls.Button {
-            text: dialog.mux ? KI18n.i18nc("@action:button", "Open tmux Client") : KI18n.i18nc("@action:button", "Open Serial Console")
-            enabled: dialog.available && (dialog.mux ? muxName.text.trim().length > 0 : deviceField.text.trim().length > 0)
+            text: dialog.mux ? KI18n.i18nc("@action:button", "Open tmux Client")
+                : dialog.serial ? KI18n.i18nc("@action:button", "Open Serial Console") : KI18n.i18nc("@action:button", "Open Telnet Console")
+            enabled: dialog.available && (dialog.mux ? muxName.text.trim().length > 0
+                : dialog.serial ? deviceField.text.trim().length > 0 : telnetHost.text.trim().length > 0 && consent.checked)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             onClicked: {
-                const ok = dialog.mux ? dialog.sessionModel.openMux(muxName.text.trim(), create.checked) : dialog.sessionModel.openSerial(deviceField.text.trim(), baud.value);
+                const ok = dialog.mux ? dialog.sessionModel.openMux(muxName.text.trim(), create.checked)
+                    : dialog.serial ? dialog.sessionModel.openSerial(deviceField.text.trim(), baud.value, dataBits.currentIndex + 5, stopBits.currentIndex + 1, parity.currentValue, flow.currentValue)
+                    : dialog.sessionModel.openTelnet(telnetHost.text.trim(), telnetPort.value, consent.checked);
                 if (ok) {
                     dialog.close();
                 } else {

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QString>
+#include <QByteArray>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -33,5 +34,9 @@ constexpr qsizetype MaxText = 16384;
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
 [[nodiscard]] QStringList serialDevices();
-[[nodiscard]] QStringList serialCommand(const QString &device, int baud);
+[[nodiscard]] bool serialFramingValid(int baud, int dataBits, int stopBits, const QString &parity, const QString &flow);
+[[nodiscard]] QStringList serialCommand(const QString &device, int baud, int dataBits = 8, int stopBits = 1,
+                                       const QString &parity = QStringLiteral("n"), const QString &flow = QStringLiteral("n"));
+[[nodiscard]] QStringList telnetCommand(const QString &host, int port, bool confirmed);
+[[nodiscard]] QVariantList parseMuxSessions(const QByteArray &bytes);
 }
