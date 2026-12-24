@@ -29,6 +29,15 @@ This tracker corresponds to the 49 implementation areas in the terminal competit
 - **Console refinements:** tmux discovery via an asynchronous, bounded local client query; serial device refresh with baud/data bits/stop bits/parity/flow selection; opt-in unencrypted Telnet client. Static literal SSH Include files are indexed with depth, file, byte, glob and cycle limits; dynamic tokens and Match execution are not evaluated.
 - **Discovery and help:** action search ranking, transient palette recency, search synonyms, specific context-disabled reasons, searchable tool usage and consent notes, and direct links to the same real actions. The file browser, portable workflow review and help adapt their layouts for narrower windows.
 
+- **Tab organization:** protected pinned tabs remain at the start of the strip; named groups, stable tab selection and explicit title/group sorting preserve session identity. Saved layouts retain pins and groups. A bounded per-window recent-close list reopens only fresh local system-shell layouts, never a previous command, remote/container connection, environment or private pane.
+- **Managed SSH tunnels:** separate window-owned OpenSSH control masters for loopback local, SOCKS and reverse forwarding. The provider must accept the forwarding request before it is marked established; stop, failure details and removal are explicit. Noninteractive authentication and already trusted host keys are required. Reverse forwarding requires specific acknowledgement; server binding policy still applies. Establishment is not a service reachability guarantee.
+- **Graphical remote files:** KIO SFTP directory browsing with explicit user/host/port, bounded listings, text preview, hidden-file control and filter, reviewed regular-file uploads/downloads, progress/cancel and refusal of destination conflicts. Transfers are nonrecursive and never intentionally overwrite an existing file. Symlink entries and nontext previews are excluded. KIO supplies host-key and authentication handling; SSH aliases/config behavior can differ from the OpenSSH client.
+- **Command timeline:** opt-in shell-emitted OSC 133 result tracking with reported status, elapsed time, user labels, filters and a next-failure watch. Optional bounded output preview (32 KiB each, at most 32 in-memory results) uses isolated text replay. Stop, clear/reset and private-pane state enforce the recording boundaries; no command text is inferred or persisted. Includes a reviewed copy-only temporary Bash integration example. Programs can emit semantic markers, so these are not authenticated process exit codes.
+- **Portable presets:** reviewed import of portable JSON and legacy presets, deliberate inclusion of executable command/directory/container fields, conflict refusal, revision checks, and atomic owner-only local saves. Environment entries are never transferred. Import does not launch a session. This is not a complete settings export.
+- **Remote Linux System:** authenticated read-only OpenSSH query for bounded memory, root-volume, load, uptime, architecture/kernel data and, if opted in, current remote user's process names. Explicit 15-second refresh while the dialog is open; a failed query stops periodic refresh. No arbitrary process commands, logs or privileged actions.
+- **Quick terminal:** reusable compact terminal accessible by an action or standalone `--summon` invocation. Repeated summon preserves the existing PTYs and toggles activation/minimization. X11 initial placement is screen-top; Wayland initial placement and activation remain compositor-controlled.
+- **SSH key agent:** public fingerprint listing via installed `ssh-add` and explicitly reviewed add/remove, optional lifetime/per-use confirmation and shared-agent lock/unlock in a private terminal. No passphrase, private key or vault record is stored by kwiNG. Agent support varies; this is not an application lock or keychain.
+
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 
 ## 49-area checklist
@@ -40,20 +49,20 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K03 | Terminal compatibility and recovery | Existing libghostty-vt | Protocol fixtures, DECRQSS/OSC compatibility, malformed/large stream recovery and long-running PTY tests. |
 | K04 | Accessibility | Accessible labels and standard controls in new dialogs | Full keyboard navigation and screen reader/AT-SPI qualification, contrast and focus audits. |
 | K05 | Input, clipboard and privacy | Reviewed paste, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, clipboard policies, remote consent and platform qualification. |
-| K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary | Live subscriptions, deeper process tree, remote diagnostics and provider verification. |
+| K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
 | K08 | Action discovery | Real action palette, ranking, transient recency, synonyms, contextual disabled reasons | Persistent pins, richer shortcut conflict feedback, complete keyboard/AT qualification. |
 | K09 | Keys | Existing configurable key routing | Conflict reports across layers, key chord editor, terminal/application routing help. |
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
-| K11 | Tabs | Existing tab rail; exact-pane chooser | Tab grouping, pinning, close/reopen history, rich sorting. |
+| K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop. |
 | K12 | Panes | Existing split/move/resize; exact-pane chooser | Template layouts, spatial hints, richer drag/drop affordances, multi-window search. |
 | K13 | Appearance | Existing palettes and settings | Per-profile overrides, focus distinction and preview/export coherence. |
-| K14 | Profiles | Existing presets; stable ID-based workspace restore | Profile sharing, preflight/editor UX, per-profile keyboard and transport options. |
+| K14 | Profiles | Preset editor, stable ID-based restore, reviewed portable/legacy import/export without environment values | Broader per-profile keyboard/transport options, profile review UX and external format interoperability. |
 | K15 | Context | SSH/client and local process metadata | Container and privilege provenance, verified remote identity and context changes. |
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
-| K17 | Attention | One-shot activity/silence, terminal-process exit/success/failure and output phrase watches | Per-command run IDs, semantic status correlation and actual notification delivery across platforms. |
-| K18 | Quick terminal | Open | Compositor-supported dropdown/quick summon and fallback behavior. |
-| K19 | Commands/results | Existing semantic prompt jump and output copy | Command cards, status/runtime/output ranges, shell integration, failure filters. |
+| K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; shell-reported per-command failure watch | Verified command identity and notification delivery across platforms. |
+| K18 | Quick terminal | Reusable dedicated compact quick terminal, CLI summon, screen-top X11 placement | Wayland compositor-specific dropdown/activation, global shortcut setup and multi-monitor qualification. |
+| K19 | Commands/results | OSC 133 command result timeline, elapsed time, filters, labels, optional bounded text preview and reviewed Bash setup | Additional shell integrations, command text/range anchors, verified status provenance and protocol stress tests. |
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer | Full visual replay (colors/images), redaction, optional rotation policies, portable recordings and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
@@ -65,25 +74,25 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K28 | Snippets/bookmarks | Named snippets and hosts, typed prompts, ephemeral secret values, reviewed portable import/export | Tags, groups, richer template types, searching and credential-store integration. |
 | K29 | Workspaces | Named trees, portable reviewed import/export, per-pane directory/preset/skip and plan review | Optional remote reattach, versioned last-good recovery, cross-window templates and stress tests. |
 | K30 | SSH hosts | Destination bookmarks, bounded static Include alias index, portable review | Groups, explicit effective-route inspection, advanced host-profile editor, system/dynamic config coverage. |
-| K31 | Vault/locks | Open | Native keychain providers, SSH agents, authenticated unlock, no secret sync by default. |
-| K32 | Tunnels | Local loopback SSH and SOCKS provider launches | Managed tunnel registry, live status, remote/reverse forwarding, lifecycle controls. |
+| K31 | Vault/locks | Existing OpenSSH agent fingerprint inspection, reviewed key add/remove/lifetime/confirmation and shared-agent lock/unlock | Native system keychain/vault, application unlock and cross-platform agent verification. |
+| K32 | Tunnels | Window-owned managed local/SOCKS/reverse forwards, provider acceptance status and lifecycle controls | Provider failure, reconnect and server-policy qualification; persistent reviewed tunnel recipes. |
 | K33 | Multiplexers | tmux attach/create and bounded asynchronous session discovery via installed client | Integrated control-mode panes, lifecycle reconciliation, screen/zellij providers and native transport tests. |
 | K34 | Roaming | Mosh via installed client | Reconnect lifecycle and status; transport-independent resumable sessions. |
-| K35 | Files | Integrated local folder navigation and interactive SFTP console | Graphical remote provider, upload/download queue, progress and conflict review. |
-| K36 | Preview/edit | Bounded local UTF-8 preview/edit with conflict review, atomic replacement | Remote transfer-to-edit, encoding/binary formats, external-editor handoff and race/sandbox qualification. |
+| K35 | Files | Graphical KIO SFTP directory browsing, transfer queue, progress, cancellation and conflict refusal; local and console file tools | Live interoperability across providers, explicit recursive transfers and richer conflict/resume policy. |
+| K36 | Preview/edit | Bounded local UTF-8 edit/preview with revision check; remote regular-text preview and explicit download/upload | Remote edit reconciliation, encoding/binary formats, external-editor handoff and race/sandbox qualification. |
 | K37 | Serial | Linux picocom console, explicit baud/data/stop/parity/flow and visible device refresh | Saved framing profiles, actual hardware qualification and Windows/macOS adapter implementations. |
 | K38 | Legacy consoles | Explicitly confirmed unencrypted Telnet via installed client | Legacy character encodings, other protocols and client interoperability tests. |
 | K39 | Group input | Reviewed one-shot local idle-shell text only | Explicit remote allowlist, generation-fresh transport checks and carefully isolated live broadcast. |
 | K40 | Automation/API | Separate desktop D-Bus list/focus and CLI launch | Versioned capability registry, authorized operations, automation privacy and integration fixtures. |
 | K41 | Rules/macros | Bounded literal output rules, dry run, repeat cooldown, attention-only actions and in-memory alert counts | Composable conditions, persistent reviewed rule sets, richer audited actions and explicit macro consent. |
-| K42 | Server tools | Local read-only resource/process dashboard and file preview | Authenticated remote metrics, process/log/container provider views, audited handoffs and actions. |
+| K42 | Server tools | Local overview and authenticated read-only remote Linux system snapshot with opt-in periodic refresh/process names | Remote OS/platform coverage, process/log/container provider views and reviewed actionable handoffs. |
 | K43 | Dev/project tools | Existing CLI and presets | IDE/editor/project/worktree integration and environment/context adapters. |
 | K44 | Extensions | Open | Permission-scoped extension manifest, lifecycle, trust review and safe API. |
-| K45 | Sync/teams | Portable snippets, SSH hosts and workspace layouts with explicit conflict review | Full portable settings/profile set, encrypted opt-in team/host synchronization and key management. |
+| K45 | Sync/teams | Portable snippets, hosts, layouts and reviewed launch presets | Complete portable settings, encrypted opt-in sync and team key management. |
 | K46 | Sharing | Open | Expiring view-only and write-capable session grants, revoke/control, audit, privacy gates. |
 | K47 | Browser/cloud consoles | Open | Provider-specific authentication, secure handoff and browser/cloud terminal UX. |
 | K48 | Assistance | Open | Optional local-first assistance, reviewed drafts, explicit per-provider consent and privacy. |
-| K49 | Deploy/platforms | Existing Linux DEB/RPM/Flatpak/AppImage work | Windows ConPTY, macOS PTY and native integration, signing/installers and platform qualification. |
+| K49 | Deploy/platforms | Linux DEB/RPM/Flatpak/AppImage packaging; optional remote providers; Flatpak network permission | Runtime sandbox/provider qualification, Windows ConPTY, macOS PTY and native integration, signing/installers. |
 
 A status is complete only after the feature's native workflow tests, failure handling, accessibility checks and applicable platform/provider verification pass. A successful build alone is not feature qualification.
 
@@ -91,4 +100,4 @@ A status is complete only after the feature's native workflow tests, failure han
 
 The Linux build gate exercises the focused `workflowfeatures` integration suite, including the recording/privacy/replay, marks/exit, template, local-file conflict, rules, portable workflow, local system, provider argument/alias and workspace review cases. The dialog smoke test opens the new QML surfaces through their real actions without starting connections or recordings and checks template expansion in the UI.
 
-This is an implementation ledger, not a claim of 100% competitor parity. A Linux compile/package test is not proof of serial hardware, real SSH/SFTP/Mosh/tmux interoperability, advanced terminal protocols, screen reader coverage or a macOS/Windows port. Keep those qualification tasks open. In particular, do not substitute provider launch for graphical remote files, a local snapshot for remote server monitoring, or a terminal-process result for a shell-command run.
+This is an implementation ledger, not a claim of 100% competitor parity. A Linux compile/package test is not proof of serial hardware, real SSH/SFTP/Mosh/tmux interoperability, advanced terminal protocols, screen reader coverage or a macOS/Windows port. Keep those qualification tasks open. Real OpenSSH/KIO qualification has a separate disposable Linux CI fixture (generated throwaway identities, loopback SSH/HTTP, three forwarding types, SSH metrics, SFTP transfers/conflict refusal, and agent fingerprints). A fixture must pass before these workflows are marked qualified. Do not equate shell-reported status with verified process results or packaging with runtime interoperability.
