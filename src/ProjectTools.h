@@ -31,6 +31,14 @@ public:
     static QVariantList parseMuxSessions(const QByteArray &data,const QString &provider);
     static QVariantList parseExtension(const QByteArray &data);
     static QStringList cloudCommand(const QString &provider,const QString &target,const QString &group);
+    static QStringList cloudInventoryCommand(const QString &provider,const QString &scope,const QString &group);
+    static QStringList scopedCloudCommand(const QString &provider,const QString &scope,const QString &target,const QString &group);
+    static QVariantList parseCloudInventory(const QByteArray &data,const QString &provider,bool *valid=nullptr);
+    Q_INVOKABLE QStringList previewCloud(const QString &provider,const QString &scope,const QString &target,const QString &group) const {
+        return scopedCloudCommand(provider,scope,target,group);
+    }
+    Q_INVOKABLE bool listCloud(const QString &provider,const QString &scope,const QString &group,bool confirmed);
+    Q_INVOKABLE bool openScopedCloud(TabModel *model,const QString &provider,const QString &scope,const QString &target,const QString &group,bool confirmed);
     Q_INVOKABLE bool inspect(const QUrl &folder);
     Q_INVOKABLE bool listWorkItems(const QString &path,const QString &provider,bool confirmed);
     Q_INVOKABLE bool returnToProject();

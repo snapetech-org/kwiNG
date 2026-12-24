@@ -191,6 +191,13 @@ health endpoint for the user's existing local host, not a new paid service.
   secrets. The local SDK tests also run before Linux builds. Record actual CI
   outcomes separately; this is a list of gates, not a claim every gate passed.
 
+- Cloud consoles now include bounded read-only resource discovery through the installed
+  AWS, Azure, Google Cloud and Kubernetes CLI. Explicit account/location scope carries
+  through separate reviewed interactive launch; malformed/overlong provider responses
+  fail closed. Fixture executables test the real bounded subprocess argument and
+  parsing path. Live cloud accounts and optional provider extensions still need
+  authorized qualification; this is not an embedded identity broker or console.
+
 Remaining product scope is not identical to external release gates: general
 unrestricted extensions, embedded cloud-provider consoles, richer screen-sharing
 control, other remote IDE transports and the original checklist's advanced features

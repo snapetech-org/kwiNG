@@ -13,6 +13,7 @@ Controls.Dialog {
     objectName: "projectToolsDialog"
     required property TabModel sessionModel
     ProjectTools { id: tools }
+    ProjectTools { id: cloudTools }
     SandboxExtension { id: wasm }
     property var selection: null
     property var manifest: []
@@ -24,7 +25,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { tools.cancel(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    onClosed: { tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
     Dialogs.FolderDialog {
         id: projectPicker
         title: KI18n.i18nc("@title:window","Choose a local Git working directory")
@@ -129,27 +130,88 @@ Controls.Dialog {
                 }
             }
             ColumnLayout {
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Use an installed provider's authentication and current account or Kubernetes context. kwiNG does not collect cloud tokens or bypass provider access controls.") }
+                id: cloudPanel
+                property string queryKey: ""
+                readonly property string scopeKey: JSON.stringify([provider.currentValue,cloudScope.text.trim(),group.text.trim()])
+                readonly property var command: cloudTools.previewCloud(provider.currentValue,cloudScope.text.trim(),target.text.trim(),group.text.trim())
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info","Discover up to 50 resources with your installed, authenticated provider CLI. Choose the explicit account and location first. An inventory status is not a connection guarantee.") }
                 Controls.ComboBox { id: provider; Layout.fillWidth: true; textRole: "label"; valueRole: "value"
                     model: [{label:"AWS Systems Manager",value:"aws"},{label:"Azure SSH",value:"azure"},{label:"Google Compute SSH",value:"gcp"},{label:"Kubernetes shell",value:"kube"}]
-                    onActivated: { target.clear(); group.clear(); consent.checked = false; } }
-                Controls.TextField { id: target; Layout.fillWidth: true; placeholderText: provider.currentValue === "aws" ? "i-… / mi-…" : provider.currentValue === "kube" ? "Pod name" : "VM name"
-                    Accessible.name: placeholderText; onTextChanged: consent.checked = false }
-                Controls.TextField { id: group; visible: provider.currentValue !== "aws"; Layout.fillWidth: true
-                    placeholderText: provider.currentValue === "azure" ? "Resource group" : provider.currentValue === "gcp" ? "Zone" : "Namespace"
-                    Accessible.name: placeholderText; onTextChanged: consent.checked = false }
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: provider.currentValue === "aws" ? "aws ssm start-session --target " + target.text
-                    : provider.currentValue === "azure" ? "az ssh vm --resource-group " + group.text + " --name " + target.text
-                    : provider.currentValue === "gcp" ? "gcloud compute ssh " + target.text + " --zone " + group.text
-                    : "kubectl exec -it -n " + group.text + " " + target.text + " -- sh"; textFormat: Text.PlainText }
-                RowLayout {
-                    Controls.Button { text: KI18n.i18nc("@action:button","Launch interactive console"); enabled: consent.checked && target.text.length > 0
-                        onClicked: { if (tools.openCloud(dialog.sessionModel,provider.currentValue,target.text,group.text,true)) dialog.close();
-                            else dialog.status = KI18n.i18nc("@info","Invalid target or missing provider executable."); } }
-                    Controls.Button { text: KI18n.i18nc("@action:button","Open official web console"); visible: provider.currentValue !== "kube"; enabled: consent.checked
-                        onClicked: { tools.openCloudWeb(provider.currentValue,true); consent.checked = false; } }
+                    Accessible.name: KI18n.i18nc("@info:accessibility","Cloud provider")
+                    enabled: !cloudTools.busy
+                    onActivated: { cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); consent.checked = false; } }
+                GridLayout {
+                    Layout.fillWidth: true; columns: 2
+                    Controls.Label {
+                        text: provider.currentValue === "aws" ? KI18n.i18nc("@label","AWS CLI profile") : provider.currentValue === "azure" ? KI18n.i18nc("@label","Subscription ID") : provider.currentValue === "gcp" ? KI18n.i18nc("@label","Project ID") : KI18n.i18nc("@label","Kubeconfig context")
+                    }
+                    Controls.TextField {
+                        id: cloudScope; Layout.fillWidth: true; maximumLength:256; enabled:!cloudTools.busy
+                        placeholderText: provider.currentValue === "aws" ? "default" : provider.currentValue === "azure" ? "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" : provider.currentValue === "gcp" ? "my-project" : "my-cluster"
+                        Accessible.name: provider.currentValue === "aws" ? KI18n.i18nc("@info:accessibility","AWS CLI profile name") : provider.currentValue === "azure" ? KI18n.i18nc("@info:accessibility","Azure subscription UUID") : provider.currentValue === "gcp" ? KI18n.i18nc("@info:accessibility","Google Cloud project ID") : KI18n.i18nc("@info:accessibility","Kubernetes context name")
+                        onTextChanged: { cloudPanel.queryKey = ""; target.clear(); consent.checked = false; }
+                    }
+                    Controls.Label {
+                        text: provider.currentValue === "aws" ? KI18n.i18nc("@label","Region") : provider.currentValue === "azure" ? KI18n.i18nc("@label","Resource group") : provider.currentValue === "gcp" ? KI18n.i18nc("@label","Zone") : KI18n.i18nc("@label","Namespace")
+                    }
+                    Controls.TextField { id: group; Layout.fillWidth: true; maximumLength:80; enabled:!cloudTools.busy
+                        placeholderText: provider.currentValue === "aws" ? "ca-central-1" : provider.currentValue === "azure" ? "my-resource-group" : provider.currentValue === "gcp" ? "northamerica-northeast1-a" : "default"
+                        Accessible.name: provider.currentValue === "aws" ? KI18n.i18nc("@info:accessibility","AWS region") : provider.currentValue === "azure" ? KI18n.i18nc("@info:accessibility","Azure resource group") : provider.currentValue === "gcp" ? KI18n.i18nc("@info:accessibility","Google Cloud zone") : KI18n.i18nc("@info:accessibility","Kubernetes namespace")
+                        onTextChanged: { cloudPanel.queryKey = ""; target.clear(); consent.checked = false; }
+                    }
                 }
-                Item { Layout.fillHeight: true }
+                RowLayout {
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button","Discover resources")
+                        enabled: !cloudTools.busy && consent.checked && cloudScope.text.trim().length>0 && group.text.trim().length>0
+                        onClicked: {
+                            target.clear(); cloudPanel.queryKey="";
+                            if(cloudTools.listCloud(provider.currentValue,cloudScope.text.trim(),group.text.trim(),true)) cloudPanel.queryKey=cloudPanel.scopeKey;
+                            consent.checked=false;
+                        }
+                    }
+                    Controls.Button { text:KI18n.i18nc("@action:button","Cancel query"); visible:cloudTools.busy; onClicked:cloudTools.cancel() }
+                    Controls.BusyIndicator { running:cloudTools.busy; visible:running }
+                }
+                Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:cloudTools.message; textFormat:Text.PlainText }
+                Controls.ScrollView {
+                    Layout.fillWidth:true; Layout.fillHeight:true
+                    ListView {
+                        model:cloudPanel.queryKey===cloudPanel.scopeKey && cloudTools.mode==="cloud/"+provider.currentValue ? cloudTools.rows : []; clip:true
+                        delegate:Controls.ItemDelegate {
+                            id:cloudRow
+                            required property var modelData
+                            width:ListView.view.width; highlighted:target.text===modelData.target
+                            Accessible.name:modelData.target+" — "+modelData.status
+                            contentItem:Controls.Label { text:cloudRow.modelData.target+" · "+cloudRow.modelData.status; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
+                            onClicked:{target.text=modelData.target;consent.checked=false;}
+                        }
+                    }
+                }
+                Controls.TextField {
+                    id: target; Layout.fillWidth: true; maximumLength:provider.currentValue==="kube"?253:80; enabled:!cloudTools.busy
+                    placeholderText: provider.currentValue === "aws" ? "i-… / mi-…" : provider.currentValue === "kube" ? KI18n.i18nc("@info:placeholder","Pod name (select or enter manually)") : KI18n.i18nc("@info:placeholder","VM name (select or enter manually)")
+                    Accessible.name: KI18n.i18nc("@info:accessibility","Reviewed console target")
+                    onTextChanged:consent.checked=false
+                }
+                Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                    text:cloudPanel.command.length ? cloudPanel.command.join(" ") : KI18n.i18nc("@info","Enter valid scope and target values to preview the command.") }
+                RowLayout {
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Launch interactive console")
+                        enabled:consent.checked && cloudPanel.command.length>0 && !cloudTools.busy
+                        onClicked:{
+                            if(cloudTools.openScopedCloud(dialog.sessionModel,provider.currentValue,cloudScope.text.trim(),target.text.trim(),group.text.trim(),true))dialog.close();
+                            else dialog.status=KI18n.i18nc("@info","Invalid target or missing provider executable.");
+                        }
+                    }
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Open official web console")
+                        visible:provider.currentValue!=="kube"; enabled:consent.checked&&!cloudTools.busy
+                        onClicked:{cloudTools.openCloudWeb(provider.currentValue,true);consent.checked=false;}
+                    }
+                }
             }
             ColumnLayout {
                 Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Version 1 extensions are reviewed JSON actions. They can copy a single-line command draft or open a reviewed HTTPS link. No arbitrary plugin code, background invocation, credentials or direct terminal writes.") }

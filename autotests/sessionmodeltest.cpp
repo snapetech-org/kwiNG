@@ -841,6 +841,53 @@ void TabModelTest::projectIntegrationPolicy()
     QCOMPARE(ProjectTools::cloudCommand(QStringLiteral("aws"),QStringLiteral("i-12345678"),{}),
         QStringList({QStringLiteral("aws"),QStringLiteral("ssm"),QStringLiteral("start-session"),QStringLiteral("--target"),QStringLiteral("i-12345678")}));
     QVERIFY(ProjectTools::cloudCommand(QStringLiteral("gcp"),QStringLiteral("--help"),QStringLiteral("zone")).isEmpty());
+    // Fixture executables verify the real asynchronous argument path without
+    // contacting live customer accounts or requiring provider credentials.
+    struct CloudFixture {QString provider,scope,group,binary,target;QByteArray response;};
+    const QList<CloudFixture> cloudFixtures{
+        {QStringLiteral("aws"),QStringLiteral("fixture"),QStringLiteral("ca-central-1"),QStringLiteral("aws"),QStringLiteral("i-12345678"),
+            QByteArray(R"([{"target":"i-12345678","status":"Online"}])")},
+        {QStringLiteral("azure"),QStringLiteral("12345678-1234-1234-1234-123456789abc"),QStringLiteral("group"),QStringLiteral("az"),QStringLiteral("vm-1"),
+            QByteArray(R"([{"target":"vm-1","status":"Succeeded"}])")},
+        {QStringLiteral("gcp"),QStringLiteral("fixture-project"),QStringLiteral("northamerica-northeast1-a"),QStringLiteral("gcloud"),QStringLiteral("vm-2"),
+            QByteArray(R"([{"name":"vm-2","status":"RUNNING"}])")},
+        {QStringLiteral("kube"),QStringLiteral("arn:aws:eks:example/cluster"),QStringLiteral("fixture"),QStringLiteral("kubectl"),QStringLiteral("pod-1"),
+            QByteArray("pod-1   Running\n")}
+    };
+    QTemporaryDir providers;QVERIFY(providers.isValid());
+    const auto oldPath=qgetenv("PATH");
+    auto restorePath=qScopeGuard([&]{qputenv("PATH",oldPath);});
+    qputenv("PATH",QFile::encodeName(providers.path())+QDir::listSeparator().toLatin1()+oldPath);
+    for(const auto &fixture:cloudFixtures){
+        const auto argv=ProjectTools::cloudInventoryCommand(fixture.provider,fixture.scope,fixture.group);
+        const auto shell=ProjectTools::scopedCloudCommand(fixture.provider,fixture.scope,fixture.target,fixture.group);
+        QVERIFY(!argv.isEmpty()&&!shell.isEmpty());
+        QCOMPARE(argv.first(),fixture.binary);QVERIFY(argv.contains(fixture.scope)&&argv.contains(fixture.group));
+        QVERIFY(shell.contains(fixture.scope)&&shell.contains(fixture.group)&&shell.contains(fixture.target));
+        QVERIFY(ProjectTools::cloudInventoryCommand(fixture.provider,QStringLiteral("--evil"),fixture.group).isEmpty());
+        QVERIFY(ProjectTools::cloudInventoryCommand(fixture.provider,fixture.scope+QLatin1Char('\n'),fixture.group).isEmpty());
+        QVERIFY(ProjectTools::scopedCloudCommand(fixture.provider,fixture.scope,QStringLiteral("--help"),fixture.group).isEmpty());
+        const auto path=providers.filePath(fixture.binary);
+        QFile mock(path);QVERIFY(mock.open(QIODevice::WriteOnly));
+        const QByteArray script=QByteArray("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.argv\"\ncat <<'OUTPUT'\n")+fixture.response+"\nOUTPUT\n";
+        QCOMPARE(mock.write(script),script.size());mock.close();
+        QVERIFY(mock.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner));
+        ProjectTools cloud;
+        QVERIFY(!cloud.listCloud(fixture.provider,fixture.scope,fixture.group,false));
+        QVERIFY(cloud.listCloud(fixture.provider,fixture.scope,fixture.group,true));
+        QTRY_VERIFY_WITH_TIMEOUT(!cloud.busy(),5000);
+        QCOMPARE(cloud.rows().size(),1);
+        QCOMPARE(cloud.rows().first().toMap().value(QStringLiteral("target")).toString(),fixture.target);
+        QFile recorded(path+QStringLiteral(".argv"));QVERIFY(recorded.open(QIODevice::ReadOnly));
+        QCOMPARE(recorded.readAll(),argv.mid(1).join(QLatin1Char('\n')).toUtf8()+"\n");
+    }
+    bool inventoryValid=false;
+    auto rows=ProjectTools::parseCloudInventory(QByteArray(R"([{"target":"--bad","status":"Online"},{"target":"i-12345678","status":"Online"},{"target":"i-12345678","status":"Online"}])"),
+        QStringLiteral("aws"),&inventoryValid);
+    QVERIFY(inventoryValid);QCOMPARE(rows.size(),1);
+    QVERIFY(ProjectTools::parseCloudInventory(QByteArray("not JSON"),QStringLiteral("azure"),&inventoryValid).isEmpty());QVERIFY(!inventoryValid);
+    QVERIFY(ProjectTools::parseCloudInventory(QByteArray(128*1024+1,'x'),QStringLiteral("kube"),&inventoryValid).isEmpty());QVERIFY(!inventoryValid);
+
     const auto reconnect=WorkflowStore::reconnectingSshCommand(QStringLiteral("user@host"));
     QVERIFY(reconnect.contains(QStringLiteral("BatchMode=yes")));
     QVERIFY(reconnect.contains(QStringLiteral("StrictHostKeyChecking=yes")));
