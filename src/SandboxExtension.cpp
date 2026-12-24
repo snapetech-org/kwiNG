@@ -6,6 +6,9 @@
 #include <KLocalizedString>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
+#include <QtConcurrentRun>
+#include <algorithm>
 #include <QDesktopServices>
 #include <QJsonArray>
 #include <QLockFile>
@@ -92,6 +95,42 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
     Q_UNUSED(bytes);return {};
 #endif
 }
+// Discovery is metadata-only. No guest is instantiated, no key is trusted,
+// and a bounded scan cannot read every package in a huge directory.
+QVariantMap readCatalog(const QString &directory)
+{
+    QVariantList rows;
+    int inspected=0,invalid=0,walked=0;
+    qsizetype remaining=24*1024*1024;
+    bool truncated=false;
+    QDirIterator files(directory,QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
+    while(files.hasNext()){
+        if(walked++>=512||inspected>=64||remaining<=0){truncated=true;break;}
+        const auto path=files.next();
+        const QFileInfo info(path);
+        if(info.suffix().compare(QStringLiteral("kwiext"),Qt::CaseInsensitive)!=0)continue;
+        ++inspected;
+        if(!info.isFile()||info.isSymLink()||info.canonicalFilePath()!=path||info.size()>MaxPackage){++invalid;continue;}
+        if(info.size()>remaining){truncated=true;break;}
+        QFile file(path);
+        if(!file.open(QIODevice::ReadOnly)){++invalid;continue;}
+        const auto bytes=file.read(qMin(MaxPackage+1,remaining+1));
+        remaining-=bytes.size();
+        if(remaining<0){truncated=true;break;}
+        const auto package=verifiedPackage(bytes);
+        if(package.module.isEmpty()){++invalid;continue;}
+        rows.append(QVariantMap{{QStringLiteral("path"),path},{QStringLiteral("filename"),info.fileName()},
+            {QStringLiteral("title"),package.title},{QStringLiteral("id"),package.id},
+            {QStringLiteral("fingerprint"),package.fingerprint},{QStringLiteral("revision"),digest(bytes)},
+            {QStringLiteral("protocol"),package.protocol}});
+    }
+    std::sort(rows.begin(),rows.end(),[](const QVariant &a,const QVariant &b){
+        const auto left=a.toMap(),right=b.toMap();
+        const int compare=left.value(QStringLiteral("title")).toString().compare(right.value(QStringLiteral("title")).toString(),Qt::CaseInsensitive);
+        return compare<0||(compare==0&&left.value(QStringLiteral("path")).toString()<right.value(QStringLiteral("path")).toString());
+    });
+    return {{QStringLiteral("rows"),rows},{QStringLiteral("invalid"),invalid},{QStringLiteral("truncated"),truncated}};
+}
 struct InstalledPackage {QByteArray bytes;SignedPackage package;QString revision;};
 struct RegistryEntry {InstalledPackage current,previous;QString generation;bool enabled{true};};
 InstalledPackage decodeInstalled(const QJsonObject &object,const QString &id){
@@ -160,6 +199,17 @@ QString runtime(){return QStandardPaths::findExecutable(QStringLiteral("wasmtime
 }
 SandboxExtension::SandboxExtension(QObject *parent):QObject(parent)
 {
+    connect(&m_catalogJob,&QFutureWatcher<QVariantMap>::finished,this,[this]{
+        const auto result=m_catalogJob.future().takeResult();
+        m_catalogPending=false;
+        if(!m_catalogDiscard){
+            m_catalog=result.value(QStringLiteral("rows")).toList();
+            m_catalogStatus=i18n("Found %1 signed packages; %2 invalid or unsupported. Publisher identities are not trusted until separately verified.",
+                m_catalog.size(),result.value(QStringLiteral("invalid")).toInt());
+            if(result.value(QStringLiteral("truncated")).toBool())m_catalogStatus+=QStringLiteral(" ")+i18n("Scan limit reached; choose a smaller folder or review a specific file.");
+        }
+        Q_EMIT catalogChanged();
+    });
     m_timeout.setSingleShot(true);
     m_process.setStandardErrorFile(QProcess::nullDevice());
     connect(&m_timeout,&QTimer::timeout,this,[this]{m_failed=true;m_process.kill();});
@@ -176,6 +226,41 @@ SandboxExtension::SandboxExtension(QObject *parent):QObject(parent)
     });
 }
 SandboxExtension::~SandboxExtension(){clear();}
+bool SandboxExtension::scanCatalog(const QUrl &url)
+{
+    if(busy()||m_catalogPending||!url.isLocalFile()||!url.host().isEmpty())return false;
+    const QFileInfo folder(url.toLocalFile());
+    const auto directory=folder.canonicalFilePath();
+    if(!folder.isDir()||folder.isSymLink()||directory.isEmpty()||!folder.isReadable()){
+        m_catalog.clear();m_catalogStatus=i18n("Choose an existing readable local folder.");Q_EMIT catalogChanged();return false;
+    }
+    m_catalog.clear();m_catalogStatus=i18n("Checking signed package metadata…");m_catalogDiscard=false;m_catalogPending=true;
+    m_catalogJob.setFuture(QtConcurrent::run([directory]{return readCatalog(directory);}));
+    Q_EMIT catalogChanged();return true;
+}
+void SandboxExtension::clearCatalog()
+{
+    m_catalogDiscard=true;m_catalog.clear();m_catalogStatus.clear();Q_EMIT catalogChanged();
+}
+bool SandboxExtension::reviewCatalogEntry(const QString &path,const QString &revision)
+{
+    if(busy()||m_catalogPending||revision.isEmpty())return false;
+    const bool listed=std::any_of(m_catalog.cbegin(),m_catalog.cend(),[&](const QVariant &entry){
+        const auto row=entry.toMap();return row.value(QStringLiteral("path")).toString()==path&&row.value(QStringLiteral("revision")).toString()==revision;
+    });
+    if(!listed)return false;
+    clear(); // Never leave an unrelated reviewed module active after refusal.
+    const QFileInfo info(path);QFile file(path);
+    if(!info.isFile()||info.isSymLink()||info.canonicalFilePath()!=path||!file.open(QIODevice::ReadOnly)){
+        m_message=i18n("Catalog file is no longer available. Scan the folder again.");Q_EMIT changed();return false;
+    }
+    const auto bytes=file.read(MaxPackage+1);
+    if(bytes.size()>MaxPackage||digest(bytes)!=revision){
+        m_message=i18n("Catalog file changed since discovery. Scan the folder again or review the exact new file.");Q_EMIT changed();return false;
+    }
+    if(!reviewPackage(bytes)){Q_EMIT changed();return false;}
+    rememberRegistry(false);Q_EMIT changed();return true;
+}
 bool SandboxExtension::available() const{return !runtime().isEmpty();}
 bool SandboxExtension::review(const QUrl &url)
 {

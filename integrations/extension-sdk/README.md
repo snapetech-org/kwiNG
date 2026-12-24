@@ -131,3 +131,23 @@ run a recipe, arm a watch, or paste/run a snippet by importing it. Users can
 review and operate the new items from the existing workflow interfaces.
 All previous runtime restrictions still apply and no grants are persisted.
 `actions-v3.wat` is a runnable signed-protocol fixture.
+
+### Discover and inspect packages
+
+Choose **Browse local extension catalog…** in Sandbox to discover signed
+packages in a user-selected local folder. The asynchronous non-recursive scan
+examines at most 512 entries, 64 package candidates and 24 MiB of package data.
+Symlinks, malformed files and invalid signatures are rejected. The list
+shows signature-checked metadata and exact digests, not trusted identities.
+Review a discovered package before verifying its fingerprint and installing
+or running it. If bytes changed since discovery, the host refuses the stale
+review. No code executes, no system-wide paths are scanned, and no network
+catalog, automatic installation or publisher trust is implied.
+
+CLI authors can perform the same signature-checked metadata inspection:
+```sh
+python3 package.py inspect --package example.kwiext
+python3 package.py inspect --package example.kwiext --fingerprint APPROVED_FINGERPRINT
+```
+The output distinguishes an unverified publisher from a supplied matching
+fingerprint, and includes the exact package and module SHA-256 digests.

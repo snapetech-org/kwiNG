@@ -2,6 +2,7 @@
 #pragma once
 #include <QObject>
 #include <QProcess>
+#include <QFutureWatcher>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
@@ -36,6 +37,9 @@ class SandboxExtension : public QObject {
     Q_PROPERTY(bool installed READ installed NOTIFY changed)
     Q_PROPERTY(QVariantMap registryInfo READ registryInfo NOTIFY changed)
     Q_PROPERTY(bool reviewedEnabled READ reviewedEnabled NOTIFY changed)
+    Q_PROPERTY(bool catalogBusy READ catalogBusy NOTIFY catalogChanged)
+    Q_PROPERTY(QVariantList catalog READ catalog NOTIFY catalogChanged)
+    Q_PROPERTY(QString catalogStatus READ catalogStatus NOTIFY catalogChanged)
 public:
     explicit SandboxExtension(QObject *parent=nullptr);
     ~SandboxExtension() override;
@@ -58,6 +62,12 @@ public:
     bool installed() const;
     QVariantMap registryInfo() const{return m_registryInfo;}
     bool reviewedEnabled() const;
+    bool catalogBusy() const{return m_catalogPending;}
+    QVariantList catalog() const{return m_catalog;}
+    QString catalogStatus() const{return m_catalogStatus;}
+    Q_INVOKABLE bool scanCatalog(const QUrl &directory);
+    Q_INVOKABLE bool reviewCatalogEntry(const QString &path,const QString &revision);
+    Q_INVOKABLE void clearCatalog();
     Q_INVOKABLE bool setInstalledEnabled(const QString &revision,bool enabled,bool confirmed);
     Q_INVOKABLE bool rollbackInstalled(const QString &revision,const QString &previousRevision,bool confirmed);
     Q_INVOKABLE bool copyResultDraft(TabModel *model,const QString &resultRevision,bool confirmed);
@@ -77,12 +87,17 @@ public:
     static QVariantMap parseVersionedResult(const QByteArray &bytes,int protocol);
 Q_SIGNALS:
     void changed();
+    void catalogChanged();
 private:
     void finish(bool success);
     bool reviewPackage(const QByteArray &bytes);
     void resetResult();
     void rememberRegistry(bool bound);
     bool mayUseReviewedPackage() const;
+    QFutureWatcher<QVariantMap> m_catalogJob;
+    QVariantList m_catalog;
+    QString m_catalogStatus;
+    bool m_catalogPending{},m_catalogDiscard{};
     QProcess m_process;
     QTimer m_timeout;
     std::unique_ptr<QTemporaryDir> m_dir;

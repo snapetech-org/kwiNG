@@ -50,7 +50,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { tmuxControl.close(); webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); resetExtensionGrants(); manifest = []; selection = null; }
+    onClosed: { tmuxControl.close(); webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasm.clearCatalog(); wasmContext.clear(); publisherFingerprint.clear(); resetExtensionGrants(); manifest = []; selection = null; }
     TmuxControlDialog { id: tmuxControl; parent: Controls.Overlay.overlay }
     Dialogs.FolderDialog {
         id: projectPicker
@@ -69,6 +69,11 @@ Controls.Dialog {
         title: KI18n.i18nc("@title:window","Review sandboxed WebAssembly extension")
         nameFilters: ["Extension packages (*.kwiext *.wasm)", "Signed packages (*.kwiext)", "Raw WebAssembly (*.wasm)"]
         onAccepted: { publisherFingerprint.clear(); wasmContext.clear(); dialog.resetExtensionGrants(); wasm.review(selectedFile); consent.checked = false; }
+    }
+    Dialogs.FolderDialog {
+        id: catalogPicker
+        title: KI18n.i18nc("@title:window","Choose a local signed extension folder")
+        onAccepted: { wasm.scanCatalog(selectedFolder); consent.checked=false; }
     }
     Controls.Dialog {
         id:webReview
@@ -477,6 +482,48 @@ Controls.Dialog {
                             onClicked:{publisherFingerprint.clear();wasmContext.clear();dialog.resetExtensionGrants();wasm.loadInstalled(installedExtensions.currentText);consent.checked=false;} }
                         Controls.Button { text:KI18n.i18nc("@action:button","Review file…"); enabled:!wasm.busy; onClicked:wasmPicker.open() }
                     }
+                    RowLayout {
+                        Layout.fillWidth:true
+                        Controls.Button {
+                            text:KI18n.i18nc("@action:button","Browse local extension catalog…")
+                            enabled:!wasm.busy&&!wasm.catalogBusy
+                            onClicked:catalogPicker.open()
+                        }
+                        Controls.BusyIndicator { visible:wasm.catalogBusy; running:wasm.catalogBusy }
+                        Controls.Button {
+                            text:KI18n.i18nc("@action:button","Clear catalog")
+                            visible:!!wasm.catalogStatus
+                            onClicked:wasm.clearCatalog()
+                        }
+                    }
+                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.catalogStatus; text:wasm.catalogStatus
+                        wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+                    RowLayout {
+                        Layout.fillWidth:true; visible:wasm.catalog.length>0
+                        Controls.ComboBox {
+                            id:catalogChoices; Layout.fillWidth:true
+                            model:wasm.catalog; textRole:"title"
+                            Accessible.name:KI18n.i18nc("@info:accessibility","Discovered signed extension")
+                        }
+                        Controls.Button {
+                            text:KI18n.i18nc("@action:button","Review catalog package")
+                            enabled:catalogChoices.currentIndex>=0&&!wasm.busy&&!wasm.catalogBusy
+                            onClicked:{
+                                const row=wasm.catalog[catalogChoices.currentIndex]
+                                publisherFingerprint.clear(); wasmContext.clear(); dialog.resetExtensionGrants()
+                                consent.checked=false; wasm.reviewCatalogEntry(row.path,row.revision)
+                            }
+                        }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:wasm.catalog.length>0&&catalogChoices.currentIndex>=0
+                        text: {
+                            const row=wasm.catalog[catalogChoices.currentIndex]
+                            return row ? KI18n.i18nc("@info","File: %1 · protocol %2\nPublisher fingerprint (untrusted): %3\nPackage SHA-256: %4",row.filename,row.protocol,row.fingerprint,row.revision) : ""
+                        }
+                        wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                    }
+
                     Controls.Button {
                         text:KI18n.i18nc("@action:button","Remove damaged installed entry")
                         visible:installedExtensions.currentText.length>0&&!wasm.revision

@@ -66,14 +66,18 @@ def run_openssl(args):
     return result.stdout
 
 
-def load_manifest(path):
+def decode_manifest(data):
     def unique_fields(pairs):
         record = {}
         for key, value in pairs:
             check(key not in record, "Duplicate manifest field.")
             record[key] = value
         return record
-    return json.loads(read_bounded(path, MAX_PACKAGE), object_pairs_hook=unique_fields)
+    return json.loads(data, object_pairs_hook=unique_fields)
+
+
+def load_manifest(path):
+    return decode_manifest(read_bounded(path, MAX_PACKAGE))
 
 
 def verify(record, expected):
@@ -89,6 +93,25 @@ def verify(record, expected):
                      "-inkey", str(root / "key.der"), "-in", str(root / "transcript"),
                      "-sigfile", str(root / "signature")])
     return expected
+
+
+def inspect_package(path, expected=None):
+    # Hash and parse exactly the same bounded bytes. A valid signature
+    # alone proves integrity, not a verified publisher identity.
+    data = read_bounded(path, MAX_PACKAGE)
+    record = decode_manifest(data)
+    module, public_key, _ = validated_fields(record)
+    publisher = fingerprint(public_key)
+    verify(record, expected if expected is not None else publisher)
+    return {
+        **{key: record[key] for key in ("id", "name", "release", "abi", "capability")},
+        "publisherFingerprint": publisher,
+        "publisherTrust": "fingerprint-matched" if expected is not None else "unverified",
+        "packageSha256": hashlib.sha256(data).hexdigest(),
+        "moduleSha256": hashlib.sha256(module).hexdigest(),
+        "moduleBytes": len(module),
+        "signatureValid": True,
+    }
 
 
 def pack(module_path, private_key, ident, name, release, output, capability=CAPABILITY):
@@ -126,12 +149,18 @@ def main():
     check_package = commands.add_parser("verify")
     check_package.add_argument("--package", required=True)
     check_package.add_argument("--fingerprint", required=True, help="Previously trusted SHA-256 of raw Ed25519 public key")
+    inspect = commands.add_parser("inspect", help="Read signature-checked metadata without executing the package")
+    inspect.add_argument("--package", required=True)
+    inspect.add_argument("--fingerprint", help="Optional previously trusted SHA-256 publisher fingerprint")
     args = parser.parse_args()
     try:
         if args.command == "pack":
             result = pack(args.module, args.private_key, args.id, args.name, args.release, args.output, args.capability)
-        else:
+        elif args.command == "verify":
             result = verify(load_manifest(args.package), args.fingerprint.strip().lower())
+        else:
+            result = json.dumps(inspect_package(args.package, args.fingerprint.strip().lower() if args.fingerprint is not None else None),
+                                sort_keys=True, indent=2)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Package refused: {exc}\n")
     print(result)

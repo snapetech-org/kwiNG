@@ -42,6 +42,14 @@ class SignedPackageTest(unittest.TestCase):
             workflow = package.load_manifest(workflow_file)
             self.assertEqual(package.verify(workflow, expected), expected)
             self.assertEqual(workflow["capability"], package.WORKFLOW_CAPABILITY)
+            info = package.inspect_package(workflow_file)
+            self.assertEqual(info["publisherTrust"], "unverified")
+            self.assertEqual(info["packageSha256"], hashlib.sha256(workflow_file.read_bytes()).hexdigest())
+            self.assertEqual(info["moduleSha256"], hashlib.sha256(wasm.read_bytes()).hexdigest())
+            self.assertEqual(package.inspect_package(workflow_file, expected)["publisherTrust"], "fingerprint-matched")
+            with self.assertRaises(ValueError):
+                package.inspect_package(workflow_file, "0" * 64)
+
             with self.assertRaises(subprocess.SubprocessError):
                 package.verify({**workflow, "capability": package.ACTION_CAPABILITY}, expected)
             with self.assertRaises(FileExistsError):

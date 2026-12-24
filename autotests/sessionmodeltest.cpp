@@ -1479,6 +1479,29 @@ void TabModelTest::liveSandboxExtension()
         QStringLiteral("--name"),QStringLiteral("Workflows"),QStringLiteral("--release"),QStringLiteral("3"),
         QStringLiteral("--capability"),QStringLiteral("explicit-context-actions-v3"),QStringLiteral("--output"),v3Path});
     QVERIFY(v3Maker.waitForFinished(30000));QCOMPARE(v3Maker.exitCode(),0);
+    // A local directory scan is discovery only: valid signatures with
+    // untrusted publisher identities, exact-package review and TOCTOU refusal.
+    QTemporaryDir catalogFolder;QVERIFY(catalogFolder.isValid());
+    const auto discoveredPath=catalogFolder.filePath(QStringLiteral("candidate.kwiext"));
+    QVERIFY(QFile::copy(v3Path,discoveredPath));
+    const auto badCatalogPath=catalogFolder.filePath(QStringLiteral("invalid.kwiext"));
+    QFile badCatalog(badCatalogPath);QVERIFY(badCatalog.open(QIODevice::WriteOnly));
+    QCOMPARE(badCatalog.write("invalid"),qint64(7));badCatalog.close();
+    SandboxExtension discovery;
+    QVERIFY(discovery.scanCatalog(QUrl::fromLocalFile(catalogFolder.path())));
+    QTRY_VERIFY_WITH_TIMEOUT(!discovery.catalogBusy(),5000);
+    QCOMPARE(discovery.catalog().size(),1);QVERIFY(discovery.revision().isEmpty());
+    const auto catalogRow=discovery.catalog().first().toMap();
+    QCOMPARE(catalogRow.value(QStringLiteral("protocol")).toInt(),3);
+    QCOMPARE(catalogRow.value(QStringLiteral("fingerprint")).toString(),fingerprint);
+    const auto catalogRevision=catalogRow.value(QStringLiteral("revision")).toString();
+    const auto catalogPath=catalogRow.value(QStringLiteral("path")).toString();
+    QVERIFY(!discovery.reviewCatalogEntry(catalogPath,QStringLiteral("wrong")));
+    QVERIFY(discovery.reviewCatalogEntry(catalogPath,catalogRevision));
+    QVERIFY(!discovery.publisherVerified());QVERIFY(!discovery.run(discovery.revision(),{},true));
+    QFile swapped(discoveredPath);QVERIFY(swapped.open(QIODevice::Append));QCOMPARE(swapped.write(" "),qint64(1));swapped.close();
+    QVERIFY(!discovery.reviewCatalogEntry(catalogPath,catalogRevision));QVERIFY(discovery.revision().isEmpty());
+    discovery.clearCatalog();QVERIFY(discovery.catalog().isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(v3Path)));QCOMPARE(extension.protocolVersion(),3);
     QVERIFY(extension.verifyPublisher(fingerprint,true));
     QVERIFY(extension.installReviewed(extension.revision(),true));
