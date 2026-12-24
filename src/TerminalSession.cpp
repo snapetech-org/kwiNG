@@ -88,6 +88,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         if (m_recording && !m_recordingPaused && !m_recording->append(bytes)) {
             finishRecording(true);
         }
+        matchOutputRules(bytes);
     });
     connect(this, &Session::gridSizeChanged, this, [this] {
         if (m_recording && !m_recordingPaused && !m_recording->resize(gridSize())) {
@@ -100,6 +101,12 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
         if (state() == State::Closing) {
             setExitWatch(0);
+        }
+        if (state() != State::Running && hasArmedOutputRule()) {
+            for (auto &rule : m_outputRules) rule.armed = false;
+            m_ruleTail.clear();
+            Q_EMIT outputRulesChanged();
+            Q_EMIT iconNameChanged();
         }
     });
 
@@ -186,6 +193,130 @@ void TerminalSession::setExitWatch(int mode)
     if (m_exitWatch != mode) {
         m_exitWatch = mode;
         Q_EMIT exitWatchChanged();
+        Q_EMIT iconNameChanged();
+    }
+}
+
+namespace
+{
+bool validRulePhrase(const QString &phrase)
+{
+    return !phrase.isEmpty() && phrase.toUtf8().size() <= 256 && WorkflowStore::validText(phrase)
+        && !phrase.contains(QLatin1Char('\n')) && !phrase.contains(QLatin1Char('\t'));
+}
+}
+
+bool TerminalSession::hasArmedOutputRule() const
+{
+    for (const auto &rule : m_outputRules) {
+        if (rule.armed) return true;
+    }
+    return false;
+}
+
+QVariantList TerminalSession::outputRules() const
+{
+    if (privatePane()) return {};
+    QVariantList result;
+    for (const auto &rule : m_outputRules) {
+        result.append(QVariantMap{{QStringLiteral("id"), rule.id}, {QStringLiteral("name"), rule.name},
+            {QStringLiteral("phrase"), QString::fromUtf8(rule.phrase)}, {QStringLiteral("repeat"), rule.repeat},
+            {QStringLiteral("armed"), rule.armed}, {QStringLiteral("alerts"), QVariant::fromValue(rule.alerts)},
+            {QStringLiteral("lastMatched"), rule.lastMatched}});
+    }
+    return result;
+}
+
+bool TerminalSession::testOutputRule(const QString &phrase, const QString &sample) const
+{
+    return validRulePhrase(phrase) && sample.size() <= 4096 && sample.toUtf8().contains(phrase.toUtf8());
+}
+
+bool TerminalSession::addOutputRule(const QString &name, const QString &phrase, bool repeat)
+{
+    if (privatePane() || state() != State::Running || m_outputRules.size() >= 8
+        || !WorkflowStore::validName(name) || !validRulePhrase(phrase)) {
+        return false;
+    }
+    m_outputRules.append(OutputRule{.id = QUuid::createUuid().toString(QUuid::WithoutBraces), .name = name,
+        .phrase = phrase.toUtf8(), .repeat = repeat});
+    m_ruleTail.clear();
+    if (!m_ruleClock.isValid()) m_ruleClock.start();
+    Q_EMIT outputRulesChanged();
+    Q_EMIT iconNameChanged();
+    return true;
+}
+
+bool TerminalSession::removeOutputRule(const QString &id)
+{
+    if (privatePane()) return false;
+    if (m_outputRules.removeIf([&](const auto &rule) { return rule.id == id; }) == 0) return false;
+    m_ruleTail.clear();
+    Q_EMIT outputRulesChanged();
+    Q_EMIT iconNameChanged();
+    return true;
+}
+
+bool TerminalSession::armOutputRule(const QString &id, bool enabled)
+{
+    if (privatePane() || (enabled && state() != State::Running)) return false;
+    for (auto &rule : m_outputRules) {
+        if (rule.id == id) {
+            rule.armed = enabled;
+            rule.lastAlert = -1;
+            m_ruleTail.clear();
+            Q_EMIT outputRulesChanged();
+            Q_EMIT iconNameChanged();
+            return true;
+        }
+    }
+    return false;
+}
+
+void TerminalSession::clearOutputRules()
+{
+    m_outputRules.clear();
+    m_ruleTail.clear();
+    m_lastRuleNotification = -1;
+    m_ruleClock.invalidate();
+    Q_EMIT outputRulesChanged();
+    Q_EMIT iconNameChanged();
+}
+
+void TerminalSession::matchOutputRules(const QByteArray &bytes)
+{
+    if (privatePane() || state() != State::Running || !hasArmedOutputRule() || bytes.isEmpty()) return;
+    // Only inspect new stream bytes, with at most a 255-byte overlap.
+    // No regex, command execution, or retention of the matching output.
+    // The PTY normally supplies much smaller chunks. Bound exceptional feeds.
+    constexpr qsizetype maxChunk = 65536;
+    const QByteArray bounded = bytes.first(qMin(maxChunk, bytes.size()));
+    const qsizetype overlap = m_ruleTail.size();
+    QByteArray combined = m_ruleTail + bounded;
+    m_ruleTail = bytes.right(255);
+    if (bytes.size() <= maxChunk && combined.size() < 255) m_ruleTail = combined;
+    else if (bytes.size() <= maxChunk) m_ruleTail = combined.right(255);
+    const qint64 now = m_ruleClock.elapsed();
+    bool changed = false;
+    for (auto &rule : m_outputRules) {
+        if (!rule.armed || (rule.lastAlert >= 0 && now - rule.lastAlert < 5000)) continue;
+        // An occurrence ending entirely in the saved overlap is not a new event.
+        const qsizetype start = qMax<qsizetype>(0, overlap - rule.phrase.size() + 1);
+        if (combined.indexOf(rule.phrase, start) < 0) continue;
+        ++rule.alerts;
+        rule.lastAlert = now;
+        rule.lastMatched = QDateTime::currentDateTime().toString(Qt::ISODate);
+        if (!rule.repeat) rule.armed = false;
+        changed = true;
+    }
+    if (!hasArmedOutputRule()) m_ruleTail.clear();
+    if (changed) {
+        setAttention(true);
+        if (m_lastRuleNotification < 0 || now - m_lastRuleNotification >= 5000) {
+            m_lastRuleNotification = now;
+            Q_EMIT notificationRequested(i18n("Terminal output watch matched"), i18n("A watched phrase appeared in incoming output. Review the pane for details."));
+        }
+        Q_EMIT outputRulesChanged();
         Q_EMIT iconNameChanged();
     }
 }
@@ -377,7 +508,7 @@ QString TerminalSession::iconName() const
         return QStringLiteral("object-locked");
     }
 
-    if (monitorActivity() || monitorSilence() || m_exitWatch != 0) {
+    if (monitorActivity() || monitorSilence() || m_exitWatch != 0 || hasArmedOutputRule()) {
         return QStringLiteral("notifications-symbolic");
     }
 
@@ -469,6 +600,7 @@ void TerminalSession::setPrivatePane(bool enabled)
                 finishRecording(false);
             }
             setExitWatch(0);
+            clearOutputRules();
             if (terminal()) {
                 for (const auto &entry : std::as_const(m_marks)) {
                     removeScrollbackMark(entry.toMap().value(QStringLiteral("id")).toString().toULongLong());
