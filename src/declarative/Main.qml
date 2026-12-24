@@ -2140,7 +2140,37 @@ Kirigami.ApplicationWindow {
                         Controls.ToolTip.text: !root.useLocalMenuBar && menuAction.shortcut ? text + " (" + menuAction.shortcut + ")" : text
 
                         menuComponent: Controls.Menu {
+                            id: applicationMenu
+
                             objectName: "applicationMenu"
+
+                            readonly property ListView menuItems: contentItem as ListView
+
+                            // A hovered row can be partially clipped while scrolling. Keep
+                            // ListView from moving the viewport to reveal it on every hover.
+                            Binding {
+                                target: applicationMenu.menuItems
+                                property: "highlightFollowsCurrentItem"
+                                value: false
+                                when: applicationMenu.menuItems !== null
+                            }
+
+                            // Let Menu handle arrow keys so it can distinguish keyboard
+                            // selection from pointer hover and reveal the selected row.
+                            Binding {
+                                target: applicationMenu.menuItems
+                                property: "keyNavigationEnabled"
+                                value: false
+                                when: applicationMenu.menuItems !== null
+                            }
+
+                            onCurrentIndexChanged: {
+                                const item = itemAt(currentIndex) as Controls.MenuItem;
+                                if (item && (item.focusReason === Qt.TabFocusReason
+                                             || item.focusReason === Qt.BacktabFocusReason)) {
+                                    menuItems?.positionViewAtIndex(currentIndex, ListView.Contain);
+                                }
+                            }
 
                             Controls.MenuItem { action: actionPickerAction }
                             Controls.MenuItem { action: searchPanesAction }

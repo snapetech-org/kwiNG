@@ -877,10 +877,32 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(!window->property("tabBarVisible").toBool());
     QVERIFY(!window->findChild<QQuickItem *>(QStringLiteral("traditionalMenuBar")));
 
+    window->resize(window->width(), window->minimumHeight());
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     auto *menu = window->findChild<QObject *>(QStringLiteral("applicationMenu"));
     QVERIFY(menu);
     QTRY_VERIFY(menu->property("opened").toBool());
+    auto *items = menu->property("contentItem").value<QQuickItem *>();
+    QVERIFY(items);
+    QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
+    const auto start = items->property("contentY").toReal();
+
+    // Menu hover changes currentIndex with OtherFocusReason.
+    QVERIFY(menu->setProperty("currentIndex", 1));
+    const auto partialScroll = start + 10;
+    QVERIFY(items->setProperty("contentY", partialScroll));
+    QVERIFY(menu->setProperty("currentIndex", 0));
+    QCoreApplication::processEvents();
+    QCOMPARE(items->property("contentY").toReal(), partialScroll);
+
+    // Keyboard navigation still scrolls to the active row.
+    QVERIFY(items->setProperty("contentY", start));
+    for (int key = 0; key < 20; ++key) {
+        QTest::keyClick(window, Qt::Key_Down);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(items->property("contentY").toReal() > start, 1000);
     QVERIFY(QMetaObject::invokeMethod(menu, "close"));
     QTRY_VERIFY(!menu->property("visible").toBool());
 }
