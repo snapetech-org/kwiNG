@@ -575,7 +575,7 @@ void TabModelTest::sessionSharingPolicy()
     QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
     auto *session=model.currentSession();
     QTRY_COMPARE(session->state(),Session::State::Running);
-    SessionShare host,guest;
+    SessionShare host,guest,second,third;
     session->setPrivatePane(true);
     QVERIFY(!host.host(&model,true,true));
     session->setPrivatePane(false);
@@ -586,8 +586,22 @@ void TabModelTest::sessionSharingPolicy()
     QVERIFY(guest.join(host.port(),token,true));
     QTRY_VERIFY_WITH_TIMEOUT(host.connected()&&guest.connected(),5000);
     QVERIFY(host.invitation().isEmpty());
+    QVERIFY(host.inviteNext());const auto secondToken=host.invitation();QVERIFY(secondToken!=token);
+    QVERIFY(second.join(host.port(),secondToken,true));
+    QTRY_VERIFY_WITH_TIMEOUT(second.connected()&&host.peerCount()==2,5000);
+    QVERIFY(host.inviteNext());
+    QVERIFY(third.join(host.port(),token,true)); // replayed invitation must fail and not affect the existing guests
+    QTRY_VERIFY_WITH_TIMEOUT(!third.joining(),5000);
+    QVERIFY(guest.connected()&&second.connected());
     session->feed(QByteArray("reviewed-share-marker\r\n"));
     QTRY_VERIFY_WITH_TIMEOUT(guest.output().contains(QStringLiteral("reviewed-share-marker")),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(second.output().contains(QStringLiteral("reviewed-share-marker"))&&guest.hasScreen()&&second.hasScreen(),5000);
+    QVERIFY(guest.screen().width()>0);
+    const auto guests=host.peers();
+    const auto first=std::ranges::find_if(guests,[](const auto &row){return row.toMap().value(QStringLiteral("label")).toString()==QStringLiteral("Guest 2");});
+    QVERIFY(first!=guests.end());QVERIFY(host.revoke(first->toMap().value(QStringLiteral("id")).toString()));
+    QTRY_VERIFY_WITH_TIMEOUT(!second.connected()&&host.peerCount()==1,5000);
+    QVERIFY(guest.connected());
     QVERIFY(!guest.suggest(QStringLiteral("echo fail\n")));
     QVERIFY(guest.suggest(QStringLiteral("echo safe")));
     QTRY_COMPARE(host.pendingDraft(),QStringLiteral("echo safe"));

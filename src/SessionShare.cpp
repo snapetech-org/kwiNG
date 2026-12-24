@@ -1,21 +1,36 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "SessionShare.h"
+#include "ShareFrame.h"
+#include "Frame.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
 #include "WorkflowStore.h"
 #include <KLocalizedString>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMessageAuthenticationCode>
+#include <QCryptographicHash>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QUuid>
 namespace Kwi {
 namespace {
-constexpr qint64 MaxFrame=512*1024;
+constexpr qint64 MaxFrame=2*1024*1024;
+constexpr int MaxPeers=8;
 bool validDraft(const QString &text){return !text.isEmpty()&&text.size()<=2048&&!text.contains(QLatin1Char('\n'))&&!text.contains(QLatin1Char('\t'))&&WorkflowStore::validText(text);}
+bool tokenValid(const QByteArray &s){return s.size()==64&&QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(QString::fromLatin1(s)).hasMatch();}
 bool equal(const QByteArray &a,const QByteArray &b){
     if(a.size()!=64||b.size()!=64)return false;
     unsigned char delta=0;for(qsizetype i=0;i<a.size();++i)delta|=static_cast<unsigned char>(a[i]^b[i]);return delta==0;
+}
+QByteArray nonce(){
+    QByteArray r(32,'\0');
+    for(int i=0;i<32;i+=4){const auto v=QRandomGenerator::system()->generate();for(int j=0;j<4;++j)r[i+j]=char(v>>(j*8));}
+    auto out=r.toHex();r.fill('\0');return out;
+}
+QByteArray proof(const QByteArray &key,const QByteArray &label,const QByteArray &host,const QByteArray &guest){
+    return QMessageAuthenticationCode::hash(label+':'+host+':'+guest,key,QCryptographicHash::Sha256).toHex();
 }
 QString sanitized(QString text){
     for(qsizetype i=0;i<text.size();++i){
@@ -24,113 +39,176 @@ QString sanitized(QString text){
     }
     return text;
 }
+QByteArray value(const QJsonObject &obj,const char *key){return obj.value(QString::fromLatin1(key)).toString().toLatin1();}
 }
 SessionShare::SessionShare(QObject *parent):QObject(parent){
-    m_expiry.setSingleShot(true);m_auth.setSingleShot(true);m_tick.setInterval(1000);
-    connect(&m_expiry,&QTimer::timeout,this,[this]{end(i18n("Sharing invitation expired."));});
+    m_expiry.setSingleShot(true);m_auth.setSingleShot(true);m_tick.setInterval(500);
+    connect(&m_expiry,&QTimer::timeout,this,[this]{end(i18n("Sharing session expired."));});
     connect(&m_auth,&QTimer::timeout,this,[this]{end(i18n("Peer authentication timed out."));});
-    connect(&m_tick,&QTimer::timeout,this,&SessionShare::sample);
+    connect(&m_tick,&QTimer::timeout,this,[this]{sample();});
     connect(&m_server,&QTcpServer::newConnection,this,[this]{
         while(m_server.hasPendingConnections()){
             auto *socket=m_server.nextPendingConnection();
-            if(m_socket||socket->peerAddress()!=QHostAddress::LocalHost){socket->abort();socket->deleteLater();continue;}
-            useSocket(socket);m_auth.start(10000);
+            if(!m_host||m_token.isEmpty()||m_peers.size()>=MaxPeers||socket->peerAddress()!=QHostAddress::LocalHost){socket->abort();socket->deleteLater();continue;}
+            Peer peer;peer.challenge=nonce();m_peers.insert(socket,peer);listenSocket(socket);
+            send(socket,{{QStringLiteral("type"),QStringLiteral("challenge")},{QStringLiteral("nonce"),QString::fromLatin1(peer.challenge)}});
+            QTimer::singleShot(10000,socket,[this,socket]{if(m_peers.contains(socket)&&!m_peers.value(socket).authenticated)drop(socket,i18n("Unauthenticated peer timed out."));});
         }
     });
 }
 SessionShare::~SessionShare(){stop();}
+int SessionShare::peerCount() const{
+    int count=0;for(const auto &peer:m_peers)if(peer.authenticated)++count;return count;
+}
+QVariantList SessionShare::peers() const{
+    QVariantList rows;
+    for(const auto &peer:m_peers)if(peer.authenticated)rows.append(QVariantMap{{QStringLiteral("id"),peer.id},{QStringLiteral("label"),peer.label}});
+    return rows;
+}
+QString SessionShare::pendingPeer() const{return m_pendingPeer?m_peers.value(m_pendingPeer.data()).label:QString{};}
 bool SessionShare::eligible() const{
     return m_model&&m_session&&m_model->indexOf(m_session)>=0&&!m_session->privatePane()
-        &&m_session->state()==Session::State::Running&&!m_session->alternateScreen();
+        &&m_session->state()==Session::State::Running&&(m_alternate||!m_session->alternateScreen());
 }
-bool SessionShare::host(TabModel *model,bool drafts,bool confirmed){
+bool SessionShare::host(TabModel *model,bool drafts,bool confirmed){return hostGraphical(model,drafts,false,confirmed);}
+bool SessionShare::hostGraphical(TabModel *model,bool drafts,bool alternate,bool confirmed){
     if(!confirmed||!model||hosting()||joining())return false;
-    m_model=model;m_session=model->currentSession();m_pane=model->currentPaneId();
-    if(!eligible()||!m_server.listen(QHostAddress::LocalHost,0)){end(i18n("Select a running non-private normal-screen pane; local listener must be available."));return false;}
-    QByteArray random(32,'\0');
-    for(int i=0;i<32;i+=4){const auto value=QRandomGenerator::system()->generate();for(int j=0;j<4;++j)random[i+j]=char(value>>(j*8));}
-    m_token=random.toHex();random.fill('\0');m_host=true;m_drafts=drafts;
+    m_model=model;m_session=model->currentSession();m_pane=model->currentPaneId();m_alternate=alternate;
+    if(!eligible()||!m_server.listen(QHostAddress::LocalHost,0)){end(i18n("Select a running non-private eligible pane; local listener must be available."));return false;}
+    m_host=true;m_drafts=drafts;m_nextPeer=0;
     connect(m_session,&TerminalSession::privatePaneChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked because the pane became private."));});
     connect(m_session,&Session::stateChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked because the pane stopped."));});
-    connect(m_session,&Session::alternateScreenChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked when the alternate screen opened."));});
+    connect(m_session,&Session::alternateScreenChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked when an unapproved alternate screen opened."));});
     connect(m_session,&QObject::destroyed,this,[this]{end(i18n("Shared pane closed."));});
-    m_expiry.start(10*60*1000);m_tick.start();m_message=i18n("Waiting for one peer over localhost or your authenticated SSH tunnel. Expires in ten minutes.");Q_EMIT changed();return true;
+    m_expiry.start(10*60*1000);m_tick.start();return inviteNext();
+}
+bool SessionShare::inviteNext(){
+    if(!m_host||!eligible()||peerCount()>=MaxPeers)return false;
+    m_token.fill('\0');m_token=nonce();
+    m_message=i18n("One new invitation available. Existing guests remain connected; session expires ten minutes after starting.");
+    Q_EMIT changed();return true;
+}
+bool SessionShare::revoke(const QString &id){
+    if(!m_host)return false;
+    for(auto it=m_peers.cbegin();it!=m_peers.cend();++it)if(it->authenticated&&it->id==id){auto *socket=it.key();drop(socket,i18n("A guest's access was revoked."));return true;}
+    return false;
 }
 bool SessionShare::join(int port,const QString &token,bool confirmed){
-    if(!confirmed||hosting()||joining()||port<1||port>65535||!QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(token).hasMatch())return false;
-    m_token=token.toLatin1();auto *socket=new QTcpSocket(this);useSocket(socket);
-    connect(socket,&QTcpSocket::connected,this,[this]{
-        send({{QStringLiteral("type"),QStringLiteral("hello")},{QStringLiteral("token"),QString::fromLatin1(m_token)}});
-        m_token.fill('\0');m_token.clear();
-    });
+    if(!confirmed||hosting()||joining()||port<1||port>65535||!tokenValid(token.toLatin1()))return false;
+    m_token=token.toLatin1();auto *socket=new QTcpSocket(this);m_guest=socket;listenSocket(socket);
     socket->connectToHost(QHostAddress::LocalHost,static_cast<quint16>(port));m_auth.start(10000);
-    m_message=i18n("Connecting to the local forwarding port…");Q_EMIT changed();return true;
+    m_message=i18n("Connecting to the verified local forwarding port…");Q_EMIT changed();return true;
 }
-void SessionShare::useSocket(QTcpSocket *socket){
-    m_socket=socket;socket->setReadBufferSize(MaxFrame+1);
-    connect(socket,&QTcpSocket::readyRead,this,&SessionShare::receive);
-    connect(socket,&QTcpSocket::disconnected,this,[this]{end(i18n("Peer disconnected. Start a new invitation to share again."));});
-    connect(socket,&QTcpSocket::errorOccurred,this,[this](QAbstractSocket::SocketError){end(i18n("Sharing transport failed. Check the local forwarding port and SSH tunnel."));});
+void SessionShare::listenSocket(QTcpSocket *socket){
+    socket->setReadBufferSize(MaxFrame+1);
+    connect(socket,&QTcpSocket::readyRead,this,[this,socket]{receive(socket);});
+    connect(socket,&QTcpSocket::disconnected,this,[this,socket]{drop(socket,i18n("A sharing peer disconnected."));});
+    connect(socket,&QTcpSocket::errorOccurred,this,[this,socket](QAbstractSocket::SocketError){drop(socket,i18n("Sharing transport failed."));});
 }
-bool SessionShare::send(const QVariantMap &frame){
-    if(!m_socket)return false;
+bool SessionShare::send(QTcpSocket *socket,const QVariantMap &frame){
+    if(!socket)return false;
     const auto bytes=QJsonDocument(QJsonObject::fromVariantMap(frame)).toJson(QJsonDocument::Compact)+'\n';
-    if(bytes.size()>MaxFrame||m_socket->bytesToWrite()+bytes.size()>MaxFrame){end(i18n("Peer is too slow or message exceeds the sharing bound."));return false;}
-    return m_socket->write(bytes)==bytes.size();
-}
-void SessionShare::receive(){
-    while(m_socket&&m_socket->canReadLine()){
-        const auto line=m_socket->readLine(MaxFrame+1);
-        if(line.size()>MaxFrame||!line.endsWith('\n')){end(i18n("Invalid sharing frame."));return;}
-        const auto obj=QJsonDocument::fromJson(line).object();const auto type=obj.value(QStringLiteral("type")).toString();
-        if(!m_authenticated){
-            if(m_host&&type==QLatin1String("hello")&&eligible()&&equal(obj.value(QStringLiteral("token")).toString().toLatin1(),m_token)){
-                m_token.fill('\0');m_token.clear();m_authenticated=true;m_auth.stop();m_server.close();
-                if(!send({{QStringLiteral("type"),QStringLiteral("welcome")},{QStringLiteral("drafts"),m_drafts}}))return;
-                m_message=i18n("Authenticated peer connected. Sharing recent text only.");sample();Q_EMIT changed();
-            }else if(!m_host&&type==QLatin1String("welcome")){
-                m_authenticated=true;m_drafts=obj.value(QStringLiteral("drafts")).toBool();m_auth.stop();m_expiry.start(10*60*1000);
-                m_message=i18n("Connected through the local forwarding port. Recent text only.");Q_EMIT changed();
-            }else{end(i18n("Invitation rejected."));return;}
-        }else if(m_host&&type==QLatin1String("draft")&&m_drafts&&eligible()&&m_pending.isEmpty()){
-            const auto draft=obj.value(QStringLiteral("text")).toString();
-            if(!validDraft(draft)){end(i18n("Invalid peer draft."));return;}
-            m_pending=draft;Q_EMIT changed();
-        }else if(!m_host&&type==QLatin1String("output")){
-            const auto text=obj.value(QStringLiteral("text")).toString();
-            if(text.size()>128*1024){end(i18n("Peer output exceeds the sharing limit."));return;}
-            m_output=sanitized(text);Q_EMIT changed();
-        }else if(!m_host&&type==QLatin1String("decision")){
-            m_message=obj.value(QStringLiteral("accepted")).toBool()?i18n("Host pasted the reviewed draft without Enter."):i18n("Host declined the draft.");Q_EMIT changed();
-        }else{end(i18n("Unexpected sharing message."));return;}
+    if(bytes.size()>MaxFrame||socket->bytesToWrite()+bytes.size()>MaxFrame||socket->write(bytes)!=bytes.size()){
+        drop(socket,i18n("A peer was too slow or a frame exceeded its limit."));return false;
     }
-    if(m_socket&&m_socket->bytesAvailable()>=MaxFrame){end(i18n("Sharing frame exceeds the limit."));}
+    return true;
 }
-void SessionShare::sample(){
+void SessionShare::receive(QTcpSocket *socket){
+    while((m_host?m_peers.contains(socket):m_guest==socket)&&socket->canReadLine()){
+        const auto line=socket->readLine(MaxFrame+1);
+        if(line.size()>MaxFrame||!line.endsWith('\n')){drop(socket,i18n("Invalid sharing frame."));return;}
+        const auto obj=QJsonDocument::fromJson(line).object();const auto type=obj.value(QStringLiteral("type")).toString();
+        if(m_host){
+            if(!m_peers.value(socket).authenticated){
+                const auto challenge=m_peers.value(socket).challenge,remote=value(obj,"nonce");
+                if(type!=QLatin1String("hello")||!eligible()||m_token.isEmpty()||!tokenValid(remote)
+                    ||!equal(value(obj,"proof"),proof(m_token,"join/v2",challenge,remote))){
+                    drop(socket,i18n("Invitation rejected."));return;
+                }
+                const auto response=proof(m_token,"host/v2",challenge,remote);
+                m_token.fill('\0');m_token.clear();
+                auto &peer=m_peers[socket];peer.authenticated=true;peer.id=QUuid::createUuid().toString(QUuid::WithoutBraces);peer.label=i18n("Guest %1",++m_nextPeer);peer.challenge.clear();
+                if(!send(socket,{{QStringLiteral("type"),QStringLiteral("welcome")},{QStringLiteral("proof"),QString::fromLatin1(response)},{QStringLiteral("drafts"),m_drafts}}))return;
+                m_message=i18n("%1 authenticated guests. Share another one-time invitation or revoke individual guests.",peerCount());
+                sample(true);Q_EMIT changed();
+            }else if(type==QLatin1String("draft")&&m_drafts&&eligible()){
+                const auto draft=obj.value(QStringLiteral("text")).toString();
+                if(!validDraft(draft)){drop(socket,i18n("Invalid peer draft."));return;}
+                if(!m_pending.isEmpty()){
+                    send(socket,{{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),false}});continue;
+                }
+                m_pending=draft;m_pendingPeer=socket;Q_EMIT changed();
+            }else{drop(socket,i18n("Unexpected guest message."));return;}
+        }else if(!m_authenticated){
+            if(type==QLatin1String("challenge")&&m_hostNonce.isEmpty()&&tokenValid(value(obj,"nonce"))){
+                m_hostNonce=value(obj,"nonce");m_guestNonce=nonce();
+                if(!send(socket,{{QStringLiteral("type"),QStringLiteral("hello")},{QStringLiteral("nonce"),QString::fromLatin1(m_guestNonce)},
+                        {QStringLiteral("proof"),QString::fromLatin1(proof(m_token,"join/v2",m_hostNonce,m_guestNonce))}}))return;
+            }else if(type==QLatin1String("welcome")&&!m_hostNonce.isEmpty()&&tokenValid(m_guestNonce)
+                &&equal(value(obj,"proof"),proof(m_token,"host/v2",m_hostNonce,m_guestNonce))){
+                m_token.fill('\0');m_token.clear();m_hostNonce.clear();m_guestNonce.clear();
+                m_authenticated=true;m_drafts=obj.value(QStringLiteral("drafts")).toBool();m_auth.stop();m_expiry.start(10*60*1000);
+                m_message=i18n("Authenticated host. Read-only graphical terminal stream.");Q_EMIT changed();
+            }else{drop(socket,i18n("Host proof or invitation rejected."));return;}
+        }else if(type==QLatin1String("output")){
+            const auto text=obj.value(QStringLiteral("text")).toString();
+            const auto encoded=value(obj,"png");
+            if(text.size()>128*1024||encoded.size()>1024*1024){drop(socket,i18n("Peer output exceeds the sharing limit."));return;}
+            QImage image;
+            if(!encoded.isEmpty()){
+                const auto png=QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors);
+                image=decodeSharedFrame(png);
+                if(image.isNull()){drop(socket,i18n("Peer supplied an invalid graphical frame."));return;}
+            }
+            m_output=sanitized(text);m_screen=image;Q_EMIT changed();
+        }else if(type==QLatin1String("decision")){
+            m_message=obj.value(QStringLiteral("accepted")).toBool()?i18n("Host pasted the reviewed draft without Enter."):i18n("Host declined the draft or another draft is pending.");Q_EMIT changed();
+        }else{drop(socket,i18n("Unexpected sharing message."));return;}
+    }
+    if((m_host?m_peers.contains(socket):m_guest==socket)&&socket->bytesAvailable()>=MaxFrame)drop(socket,i18n("Sharing frame exceeds the limit."));
+}
+void SessionShare::sample(bool force){
     if(!m_host)return;
     if(!eligible()){end(i18n("Sharing stopped because the selected pane is no longer eligible."));return;}
-    if(!m_authenticated)return;
+    if(!peerCount())return;
     bool complete=false;const auto text=sanitized(m_session->recentHistorySample(complete).right(64*1024));
-    if(text==m_output)return;
-    m_output=text;
-    send({{QStringLiteral("type"),QStringLiteral("output")},{QStringLiteral("text"),text}});
+    GhosttyQt::Frame frame;QImage image;
+    if(m_session->snapshot(frame))image=renderSharedFrame(frame);
+    const auto png=encodeSharedFrame(image);
+    if(!force&&text==m_output&&png==m_lastPng)return;
+    m_output=text;m_lastPng=png;m_screen=png.isEmpty()?QImage{}:image;
+    const QVariantMap data{{QStringLiteral("type"),QStringLiteral("output")},{QStringLiteral("text"),text},{QStringLiteral("png"),QString::fromLatin1(png.toBase64())}};
+    const auto sockets=m_peers.keys();
+    for(auto *socket:sockets)if(m_peers.contains(socket)&&m_peers.value(socket).authenticated)send(socket,data);
     Q_EMIT changed();
 }
 bool SessionShare::suggest(const QString &draft){
-    return !m_host&&m_authenticated&&m_drafts&&validDraft(draft)&&send({{QStringLiteral("type"),QStringLiteral("draft")},{QStringLiteral("text"),draft}});
+    return !m_host&&m_authenticated&&m_drafts&&validDraft(draft)&&send(m_guest,{{QStringLiteral("type"),QStringLiteral("draft")},{QStringLiteral("text"),draft}});
 }
 bool SessionShare::approve(bool accepted){
-    if(!m_host||!m_authenticated||m_pending.isEmpty())return false;
-    const bool sent=accepted&&eligible()&&m_model->currentPaneId()==m_pane&&m_model->pasteDraft(m_pane,m_pending);
-    m_pending.clear();send({{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),sent}});
+    if(!m_host||!m_pendingPeer||m_pending.isEmpty())return false;
+    auto *socket=m_pendingPeer.data();
+    const bool sent=accepted&&m_peers.value(socket).authenticated&&eligible()&&m_model->currentPaneId()==m_pane&&m_model->pasteDraft(m_pane,m_pending);
+    m_pending.clear();m_pendingPeer.clear();send(socket,{{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),sent}});
     m_message=sent?i18n("Approved draft pasted without Enter."):i18n("Draft declined or target changed.");Q_EMIT changed();return sent;
+}
+void SessionShare::drop(QTcpSocket *socket,const QString &reason){
+    if(!socket)return;
+    if(!m_host){if(m_guest==socket)end(reason);return;}
+    if(!m_peers.remove(socket))return;
+    if(m_pendingPeer==socket){m_pendingPeer.clear();m_pending.clear();}
+    socket->disconnect(this);socket->abort();socket->deleteLater();
+    m_message=reason;Q_EMIT changed();
 }
 void SessionShare::end(const QString &reason){
     m_expiry.stop();m_tick.stop();m_auth.stop();m_server.close();
-    if(m_socket){auto *socket=m_socket.data();m_socket.clear();socket->disconnect(this);socket->abort();socket->deleteLater();}
+    for(auto *socket:m_peers.keys()){socket->disconnect(this);socket->abort();socket->deleteLater();}
+    m_peers.clear();
+    if(m_guest){auto *socket=m_guest.data();m_guest.clear();socket->disconnect(this);socket->abort();socket->deleteLater();}
     if(m_session)m_session->disconnect(this);
-    m_session.clear();m_model.clear();m_pane.clear();m_token.fill('\0');m_token.clear();m_pending.clear();m_output.clear();
-    m_host=false;m_authenticated=false;m_drafts=false;m_message=reason;Q_EMIT changed();
+    m_session.clear();m_model.clear();m_pane.clear();m_token.fill('\0');m_token.clear();m_hostNonce.clear();m_guestNonce.clear();
+    m_pendingPeer.clear();m_pending.clear();m_output.clear();m_lastPng.clear();m_screen={};
+    m_host=false;m_authenticated=false;m_drafts=false;m_alternate=false;m_message=reason;Q_EMIT changed();
 }
 void SessionShare::stop(){end(i18n("Sharing stopped. No transcript or invitation is saved."));}
 }

@@ -18,7 +18,7 @@ add_library(kwi-core STATIC
     TeamTransfer.cpp TeamTransfer.h
     TeamSyncClient.cpp TeamSyncClient.h
     ProjectTools.cpp ProjectTools.h
-    SessionShare.cpp SessionShare.h
+    SessionShare.cpp SessionShare.h ShareFrame.cpp ShareFrame.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -131,7 +131,7 @@ if(BUILD_APP)
     list(APPEND kwi_ui_sources
         WindowManager.h WindowManager.cpp
         ui/DesktopWallpaper.h ui/DesktopWallpaper.cpp
-        ui/NativeTabClose.cpp ui/NativeTabClose.h)
+        ui/NativeTabClose.cpp ui/NativeTabClose.h ui/SharedScreenView.cpp ui/SharedScreenView.h)
     set_source_files_properties(
         declarative/+org.kde.desktop/TabCloseButton.qml
         declarative/+org.kde.union/TabCloseButton.qml

@@ -24,7 +24,7 @@ Controls.Dialog {
         Kirigami.InlineMessage {
             Layout.fillWidth: true; visible: true
             type: dialog.sharing.hosting ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
-            text: KI18n.i18nc("@info","Only localhost is accepted. For a remote peer, establish an authenticated SSH port forward first. No Internet listener or relay; no stored transcript. Recent visible and retained text (up to 256 rows) may include credentials. Private panes and alternate screens cannot be shared.")
+            text: KI18n.i18nc("@info","Only localhost is accepted. For a remote peer, establish an authenticated SSH port forward first. No Internet listener or relay; no stored transcript. The graphical viewport and recent retained text (up to 256 rows) can contain credentials and images. Private panes are never shared. Alternate-screen apps require separate consent. Up to eight guests may join using distinct one-time invitations.")
         }
         RowLayout {
             visible: !dialog.sharing.hosting && !dialog.sharing.joining
@@ -33,7 +33,13 @@ Controls.Dialog {
         }
         Controls.CheckBox {
             id: drafts; visible: !dialog.sharing.hosting && !dialog.sharing.joining && hostMode.checked
-            text: KI18n.i18nc("@option:check","Allow peer to suggest single-line drafts")
+            text: KI18n.i18nc("@option:check","Allow guests to suggest single-line drafts")
+            onToggled: consent.checked = false
+        }
+        Controls.CheckBox {
+            id: alternate
+            visible: drafts.visible
+            text: KI18n.i18nc("@option:check","Include alternate-screen apps (editors, TUIs)")
             onToggled: consent.checked = false
         }
         Controls.Label {
@@ -52,7 +58,7 @@ Controls.Dialog {
         }
         Controls.CheckBox {
             id: consent; visible: !dialog.sharing.hosting && !dialog.sharing.joining
-            text: hostMode.checked ? KI18n.i18nc("@option:check","I reviewed the pane and understand recent text is shared")
+            text: hostMode.checked ? KI18n.i18nc("@option:check","I reviewed the pane and understand its graphics and recent text are shared")
                 : KI18n.i18nc("@option:check","I established and verified the SSH tunnel or local peer")
         }
         Controls.Button {
@@ -60,23 +66,59 @@ Controls.Dialog {
             enabled: consent.checked
             text: hostMode.checked ? KI18n.i18nc("@action:button","Start 10-minute invitation") : KI18n.i18nc("@action:button","Join locally")
             onClicked: {
-                if (hostMode.checked) dialog.sharing.host(dialog.sessionModel,drafts.checked,true);
+                if (hostMode.checked) dialog.sharing.hostGraphical(dialog.sessionModel,drafts.checked,alternate.checked,true);
                 else dialog.sharing.join(localPort.value,invite.text,true);
                 invite.clear(); consent.checked = false;
             }
         }
         ColumnLayout {
-            visible: dialog.sharing.hosting && !dialog.sharing.connected
+            visible: dialog.sharing.hosting && dialog.sharing.invitation.length > 0
             Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info","Host loopback port: %1",dialog.sharing.port) }
             Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info","On the peer machine, use your trusted SSH account on this host: ssh -N -L 22222:127.0.0.1:%1 user@host . Join through port 22222. Send the one-time invitation separately.",dialog.sharing.port) }
+                text: KI18n.i18nc("@info","On the peer machine, use your trusted SSH account on this host: ssh -N -L 22222:127.0.0.1:%1 user@host . Join through port 22222. Send a distinct one-time invitation separately to each guest.",dialog.sharing.port) }
             Controls.CheckBox { id: reveal; text: KI18n.i18nc("@option:check","Reveal invitation") }
             Controls.TextField { Layout.fillWidth: true; readOnly: true; selectByMouse: true
                 echoMode: reveal.checked ? TextInput.Normal : TextInput.Password; text: dialog.sharing.invitation
                 Accessible.name: KI18n.i18nc("@info:accessibility","One-time invitation") }
         }
+        RowLayout {
+            visible: dialog.sharing.hosting
+            Controls.Label { text: KI18n.i18nc("@info", "%1 of 8 guests", dialog.sharing.peerCount); Layout.fillWidth: true }
+            Controls.Button { text: KI18n.i18nc("@action:button","New one-time invitation"); enabled: dialog.sharing.peerCount < 8
+                onClicked: { reveal.checked = false; dialog.sharing.inviteNext(); } }
+        }
         Controls.ScrollView {
-            Layout.fillWidth: true; Layout.fillHeight: true; visible: dialog.sharing.connected
+            visible: dialog.sharing.hosting && dialog.sharing.peerCount > 0
+            Layout.fillWidth: true; Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 5, guestList.implicitHeight)
+            contentWidth: availableWidth
+            ColumnLayout {
+                id: guestList; width: parent.width
+                Repeater {
+                    model: dialog.sharing.peers
+                    delegate: RowLayout {
+                        id: guestRow
+                        required property var modelData
+                        Controls.Label { Layout.fillWidth: true; text: guestRow.modelData.label; textFormat: Text.PlainText }
+                        Controls.Button { text: KI18n.i18nc("@action:button","Revoke"); onClicked: dialog.sharing.revoke(guestRow.modelData.id) }
+                    }
+                }
+            }
+        }
+        Controls.TabBar {
+            id: displayMode; Layout.fillWidth: true; visible: dialog.sharing.connected
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Graphical viewport") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Accessible text") }
+        }
+        SharedScreenView {
+            sharing: dialog.sharing
+            Layout.fillWidth: true; Layout.fillHeight: true
+            visible: dialog.sharing.connected && displayMode.currentIndex === 0 && dialog.sharing.hasScreen
+            Accessible.name: KI18n.i18nc("@info:accessibility","Read-only shared terminal; accessible text in adjacent tab")
+            Accessible.role: Accessible.Graphic
+        }
+        Controls.ScrollView {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            visible: dialog.sharing.connected && (displayMode.currentIndex === 1 || !dialog.sharing.hasScreen)
             Controls.TextArea {
                 text: dialog.sharing.output; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                 selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility","Recent shared terminal text")
@@ -89,7 +131,7 @@ Controls.Dialog {
         }
         ColumnLayout {
             visible: dialog.sharing.hosting && dialog.sharing.pendingDraft.length > 0
-            Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info","Incoming draft — review carefully") }
+            Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info","Incoming draft from %1 — review carefully",dialog.sharing.pendingPeer) }
             Controls.TextArea { Layout.fillWidth: true; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere; text: dialog.sharing.pendingDraft }
             RowLayout {
                 Controls.Button { text: KI18n.i18nc("@action:button","Decline"); onClicked: dialog.sharing.approve(false) }
