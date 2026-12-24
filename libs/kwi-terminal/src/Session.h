@@ -515,6 +515,7 @@ public:
     bool send(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
     bool snapshot(GhosttyQt::Frame &frame);
+    [[nodiscard]] quint64 createProgramMark();
     [[nodiscard]] GhosttyQt::Terminal *terminal() const;
     [[nodiscard]] QString selectionText() const;
     [[nodiscard]] QString commandOutput() const;

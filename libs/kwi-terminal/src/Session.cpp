@@ -800,6 +800,11 @@ quint64 Session::createScrollbackMark()
     return m_terminal ? m_terminal->markSelectionOrViewport() : 0;
 }
 
+quint64 Session::createProgramMark()
+{
+    return m_terminal ? m_terminal->markActiveCursor() : 0;
+}
+
 bool Session::scrollbackMarkAvailable(quint64 id) const
 {
     return m_terminal && m_terminal->markAvailable(id);

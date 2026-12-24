@@ -91,7 +91,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             if(oldest.isEmpty())return; // no application mark may displace a user mark
             removeMark(oldest);
         }
-        const auto id=terminal()->markActiveCursor();
+        const auto id=createProgramMark();
         if(!id)return;
         m_marks.append(QVariantMap{{QStringLiteral("id"),QString::number(id)},
             {QStringLiteral("name"),i18n("Application bookmark %1",++m_programMarkSequence)},
