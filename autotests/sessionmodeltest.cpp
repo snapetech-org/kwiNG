@@ -1563,6 +1563,12 @@ void TabModelTest::tmuxControlPolicy()
     const QByteArray layout("$9|@3|%1|0|0|49|24|100|24|1|1|2|3|1|0|0\n"
                             "$9|@3|%2|50|0|50|24|100|24|0|1|0|0|1|0|0\n");
     QCOMPARE(TmuxControl::parseLayout(layout,session).size(),2);
+    const QByteArray extended("$9|@3|%1|0|0|100|24|100|24|1|1|2|3|1|0|0|0|0|0|0||0||||||||Ext 2|csi-u|1\n");
+    const auto negotiated=TmuxControl::parseLayout(extended,session);
+    QCOMPARE(negotiated.size(),1);
+    QCOMPARE(negotiated.first().toMap().value(QStringLiteral("keyMode")).toString(),QStringLiteral("Ext 2"));
+    QCOMPARE(negotiated.first().toMap().value(QStringLiteral("keyFormat")).toString(),QStringLiteral("csi-u"));
+    QVERIFY(negotiated.first().toMap().value(QStringLiteral("inputOff")).toBool());
     QVERIFY(TmuxControl::parseLayout(layout,QStringLiteral("$8")).isEmpty());
     auto invalid=layout;invalid.replace("|50|0|50|24","|48|0|50|24");
     QVERIFY(TmuxControl::parseLayout(invalid,session).isEmpty());
@@ -1674,7 +1680,27 @@ void TabModelTest::liveTmuxControl()
         QVERIFY(interactive.directKey(right,semicolon));
         QVERIFY(interactive.directKey(right,equal));
         QVERIFY(interactive.directKey(right,backslash));
+        const QKeyEvent meta(QEvent::KeyPress,Qt::Key_A,Qt::MetaModifier,QStringLiteral("a"));
+        QVERIFY(!interactive.directKey(right,meta));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_KEYS_HEX_1b3b1b3d1c")),15000);
+        // Exercise actual tmux application-negotiated modes, not a synthetic
+        // encoder. The isolated fixture server may safely change its options.
+        QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("set-option"),QStringLiteral("-s"),QStringLiteral("extended-keys"),QStringLiteral("on")}),0);
+        for(const auto &format:{QStringLiteral("xterm"),QStringLiteral("csi-u")}){
+            QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("set-option"),QStringLiteral("-s"),QStringLiteral("extended-keys-format"),format}),0);
+            QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+keyScript+QStringLiteral("' ")+format));
+            QVERIFY(interactive.directKey(right,enter));
+            const QString label=format==QStringLiteral("xterm")?QStringLiteral("KWI_EXT_XTERM"):QStringLiteral("KWI_EXT_CSIU");
+            QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(label+QStringLiteral("_READY")),10000);
+            QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("keyMode")).toString(),QStringLiteral("Ext 2"),5000);
+            QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("keyFormat")).toString(),format,5000);
+            const QKeyEvent shifted(QEvent::KeyPress,Qt::Key_A,Qt::ControlModifier|Qt::ShiftModifier,QStringLiteral("A"));
+            QVERIFY(interactive.directKey(right,shifted));
+            QVERIFY(interactive.directKey(right,backslash));
+            const QByteArray expected=format==QStringLiteral("xterm")?QByteArray("\x1b[27;6;65~\x1b[27;5;92~"):QByteArray("\x1b[65;6u\x1b[92;5u");
+            QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(label+QStringLiteral("_HEX_")+QString::fromLatin1(expected.toHex())),15000);
+            QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("keyMode")).toString(),QStringLiteral("VT10x"),5000);
+        }
     }
     const auto mouseScript=qEnvironmentVariable("KWI_TMUX_MOUSE_SCRIPT");
     if(!mouseScript.isEmpty()){
@@ -1830,6 +1856,23 @@ void TabModelTest::sessionSharingPolicy()
         else QCOMPARE(pixel,QColor(Qt::black));
     }
     QVERIFY(red&&green&&decorated);
+    // A Kitty virtual-placement placeholder is not a glyph. With a
+    // below-text image, rendering it as text would obscure its pixels.
+    GhosttyQt::Frame graphic;
+    graphic.columns=2;graphic.cellPixels=QSize(10,20);graphic.background=Qt::black;
+    QVector<GhosttyQt::Cell> imageRow(2);
+    imageRow[0].text=QString::fromUcs4(U"\U0010eeee");
+    imageRow[0].flags=GhosttyQt::ImagePlaceholder;
+    imageRow[1].text=QStringLiteral(" ");imageRow[1].defaultBackground=false;imageRow[1].background=qRgb(0,0,255);
+    graphic.rows.append(imageRow);
+    GhosttyQt::ImagePlacement placement;
+    placement.layer=GhosttyQt::ImageLayer::BelowText;placement.cell=QPoint(0,0);placement.gridSize=QSize(1,1);
+    placement.image=QImage(1,1,QImage::Format_RGB32);placement.image.fill(Qt::green);
+    graphic.images.append(placement);
+    const auto graphicPreview=renderSharedFrame(graphic);
+    QCOMPARE(graphicPreview.size(),QSize(20,20));
+    QCOMPARE(graphicPreview.pixelColor(5,10),QColor(Qt::green));
+    QCOMPARE(graphicPreview.pixelColor(15,10),QColor(Qt::blue));
     TerminalSettings settings;
     settings.setDefaultPreset(m_shellPreset);
     TerminalPresets presets{&settings};

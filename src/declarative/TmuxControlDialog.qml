@@ -198,6 +198,20 @@ Controls.Dialog {
                 : KI18n.i18nc("@info", "Read-only control client · select a pane to inspect its live screen or text.")
             wrapMode: Text.WordWrap
         }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: mux.active && (mux.inputCapabilities.keyMode ?? "").length > 0
+            wrapMode: Text.WordWrap
+            text: mux.inputCapabilities.inputOff
+                ? KI18n.i18nc("@info","tmux has disabled input for this pane.")
+                : KI18n.i18nc("@info","Keyboard reporting: %1 · %2", mux.inputCapabilities.keyMode, mux.inputCapabilities.keyFormat || "—")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: mux.active && (mux.inputCapabilities.imageCount ?? 0) > 0
+            text: KI18n.i18nc("@info","%1 live graphics placements. Historical image data is not restored from text captures.",mux.inputCapabilities.imageCount)
+            wrapMode: Text.WordWrap
+        }
         RowLayout {
             visible: mux.active && mux.writable
             Layout.fillWidth: true
@@ -216,7 +230,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 text: mux.directInput
                     ? KI18n.i18nc("@info", "Direct input armed for %1. Focus that pane to type; Ctrl+Shift+Esc releases it. Focus or topology changes release input.", mux.selectedPane)
-                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR, UTF-8 or classic mouse reports (including both wheel axes) to one selected pane. Use Attach for unsupported extended key or graphics protocols.")
+                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR, UTF-8 or classic mouse reports (including both wheel axes) to one selected pane. Extended keys use the pane’s negotiated tmux mode. Use Attach for graphics unavailable through the control stream.")
                 wrapMode: Text.WordWrap
             }
         }

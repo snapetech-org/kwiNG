@@ -87,6 +87,7 @@ struct Frame {
     QPoint cursor{-1, -1};
     bool cursorVisible{false};
     bool cursorBlinking{false};
+    bool hasBlinkingText{false}; // Maintained incrementally by the renderer state producer.
     bool cursorWideTail{false};
     CursorStyle cursorStyle{CursorStyle::Block};
 

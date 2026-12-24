@@ -744,11 +744,7 @@ void TerminalView::updatePolish()
                 Q_EMIT keyboardSelectionChanged();
         }
 
-        m_hasBlinkingText = std::ranges::any_of(std::as_const(m_frame.rows), [](const auto &row) {
-            return std::ranges::any_of(row, [](const auto &cell) {
-                return (cell.flags & GhosttyQt::Blink) && !(cell.flags & GhosttyQt::Invisible);
-            });
-        });
+        m_hasBlinkingText = m_frame.hasBlinkingText;
 
         updateBlinkTimers();
 

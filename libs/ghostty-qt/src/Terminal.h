@@ -176,6 +176,7 @@ public:
     bool snapshot(Frame &frame);
 
     void setScrollbackLines(qint64 lines);
+    void setImageStorageLimit(size_t bytes);
     void setColors(QColor foreground,
                    QColor background,
                    const QVector<QRgb> &palette,

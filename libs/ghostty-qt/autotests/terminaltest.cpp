@@ -860,6 +860,45 @@ private Q_SLOTS:
         }
     }
 
+    void incrementalBlinkingText()
+    {
+        Terminal terminal{12,3};
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(!frame.hasBlinkingText);
+        const auto initialGeneration=frame.generation;
+        Frame second;
+        QVERIFY(terminal.snapshot(second));
+        QCOMPARE(second.generation,initialGeneration);
+        QVERIFY(terminal.feed("\x1b[5mA\x1b[0m\x1b[3;1HB"));
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.hasBlinkingText);
+        QVERIFY(frame.generation>initialGeneration);
+        const auto generation=frame.generation;
+        QVERIFY(terminal.snapshot(second));
+        QCOMPARE(second.generation,generation);
+        QVERIFY(terminal.selectAll());
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.generation>generation);
+        QVERIFY(frame.rows[0][0].flags & Selected);
+        terminal.clearSelection();
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(!(frame.rows[0][0].flags & Selected));
+        // Cursor-only and independent row changes preserve the earlier flag.
+        QVERIFY(terminal.feed("\x1b[2;1HC\x1b[3;3H"));
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.hasBlinkingText);
+        QVERIFY(terminal.feed("\x1b[1;1H\x1b[2K\x1b[5;8mA\x1b[0m"));
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(!frame.hasBlinkingText);
+        QVERIFY(terminal.feed("\x1b[2;1H\x1b[5mD\x1b[0m"));
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.hasBlinkingText);
+        QVERIFY(terminal.feed("\x1b[2J"));
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(!frame.hasBlinkingText);
+    }
+
     // Frames preserve cursor and palette overrides, and grapheme queries report UTF-16 lengths and cell widths.
     void cursorAndPalettePolicy()
     {

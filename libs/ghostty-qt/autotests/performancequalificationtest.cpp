@@ -25,6 +25,31 @@ private Q_SLOTS:
         QVERIFY(history.contains(QStringLiteral("compression-end")));
         QCOMPARE(history.count(QStringLiteral("retained unicode")),12*4096);
     }
+    void repeatedSnapshotsReuseQualifiedFrame() {
+        QElapsedTimer timer;timer.start();
+        Terminal terminal{160,60,1000};
+        const auto startup=timer.nsecsElapsed();
+        QVERIFY(terminal.feed(QByteArray("line with \x1b[5mblink\x1b[0m and unicode 界\r\n").repeated(60)));
+        Frame current;
+        timer.restart();QVERIFY(terminal.snapshot(current));
+        const auto firstFrame=timer.nsecsElapsed();
+        const auto generation=current.generation;
+        QVERIFY(current.hasBlinkingText);
+        timer.restart();
+        for(int i=0;i<5000;++i){
+            Frame consumer;
+            QVERIFY(terminal.snapshot(consumer));
+            QCOMPARE(consumer.generation,generation);
+            QVERIFY(consumer.hasBlinkingText);
+        }
+        const auto cached=timer.nsecsElapsed();
+        QVERIFY(terminal.feed("\x1b[2J"));
+        QVERIFY(terminal.snapshot(current));
+        QVERIFY(current.generation>generation);
+        QVERIFY(!current.hasBlinkingText);
+        qInfo("first terminal %.3f ms; first populated frame %.3f ms; 5000 cached consumer snapshots %.3f ms",
+              startup/1e6,firstFrame/1e6,cached/1e6);
+    }
     void boundedMixedStream() {
         QElapsedTimer timer; timer.start();
         Terminal terminal{120,40,10000};

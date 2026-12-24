@@ -13,7 +13,7 @@ namespace Kwi
 class KWI_TERMINAL_EXPORT ReplayBuffer final
 {
 public:
-    ReplayBuffer(int columns, int rows);
+    ReplayBuffer(int columns, int rows, size_t maxImageBytes=0);
     ~ReplayBuffer();
     [[nodiscard]] bool isValid() const;
     [[nodiscard]] bool feed(QByteArrayView bytes);

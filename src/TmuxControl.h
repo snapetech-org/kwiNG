@@ -11,6 +11,7 @@
 #include <memory>
 
 class QKeyEvent;
+namespace GhosttyQt { struct Frame; }
 #include <QtQmlIntegration/qqmlintegration.h>
 
 namespace Kwi {
@@ -25,6 +26,7 @@ class TmuxControl : public QObject {
     Q_PROPERTY(bool writable READ writable NOTIFY changed)
     Q_PROPERTY(bool copyMode READ copyMode NOTIFY changed)
     Q_PROPERTY(QVariantMap copyState READ copyState NOTIFY changed)
+    Q_PROPERTY(QVariantMap inputCapabilities READ inputCapabilities NOTIFY changed)
     Q_PROPERTY(bool directInput READ directInput NOTIFY changed)
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -47,6 +49,7 @@ public:
     Q_INVOKABLE bool copyModeAction(const QString &action, bool confirmed);
     Q_INVOKABLE bool copyModeSearch(const QString &query, bool backwards, bool regularExpression, bool confirmed);
     QVariantMap copyState() const;
+    QVariantMap inputCapabilities() const;
     bool directInput() const { return !m_directPane.isEmpty(); }
     bool directKey(const QString &paneId, const QKeyEvent &event);
     bool directText(const QString &paneId, const QString &text);
@@ -99,6 +102,7 @@ private:
         std::shared_ptr<ReplayBuffer> replay;
         bool streamDirty{}, streamSinceCapture{}, historyFallback{};
         bool valid{};
+        int imageCount{};
     };
     bool submit(Command kind, const QByteArray &command);
     void receive();
@@ -112,7 +116,7 @@ private:
     bool recoverStreams();
     void streamOutput(const QByteArray &data);
     void repaintStreams();
-    bool renderPane(Pane &pane);
+    bool renderPane(Pane &pane,const GhosttyQt::Frame *captured=nullptr);
     bool directTarget(const QString &id) const;
     bool queueInput(const QString &id, QByteArray command);
     QByteArray guardedInput(const QString &id,const QByteArray &command) const;

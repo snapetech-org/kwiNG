@@ -5,10 +5,11 @@
 
 namespace Kwi
 {
-ReplayBuffer::ReplayBuffer(int columns, int rows)
+ReplayBuffer::ReplayBuffer(int columns, int rows, size_t maxImageBytes)
     : m_terminal(std::make_unique<GhosttyQt::Terminal>(columns, rows, 256))
 {
     // No clipboard write handler, PTY, notification forwarding or links.
+    if(maxImageBytes&&m_terminal->isValid())m_terminal->setImageStorageLimit(maxImageBytes);
 }
 
 ReplayBuffer::~ReplayBuffer() = default;
