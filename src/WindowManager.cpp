@@ -8,6 +8,7 @@
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
+#include "StartupTrace.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
@@ -30,6 +31,7 @@
 #include <QDBusMessage>
 #include <QDebug>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoopLocker>
 #include <QGuiApplication>
@@ -273,6 +275,11 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_folderSync{new ProfileSync(this)}
     , m_accountSync{new AccountProfileSync(this)}
 {
+    const bool traceStartup{StartupTrace::enabled()};
+    QElapsedTimer startupPhase;
+    if (traceStartup) {
+        startupPhase.start();
+    }
     KLocalization::setupLocalizedContext(m_engine.get());
     m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
 
@@ -282,6 +289,9 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
 
     connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
     updatePresetActions();
+    if (traceStartup) {
+        StartupTrace::duration("action-definitions-ready", startupPhase.nsecsElapsed());
+    }
     // Only an explicitly opted-in account may access the keychain at launch.
     // Defer this work until the first shell window can become responsive.
     QTimer::singleShot(1500,this,[this]{
@@ -651,9 +661,22 @@ void WindowManager::disposeWindow(WindowContext *context)
 
 WindowManager::WindowContext *WindowManager::createWindow()
 {
+    const bool traceStartup{StartupTrace::enabled()};
+    QElapsedTimer startupPhase;
+    if (traceStartup) {
+        startupPhase.start();
+    }
     auto *context = new WindowContext{m_settings, m_presets, this};
     QQmlComponent component{m_engine.get()};
+    if (traceStartup) {
+        StartupTrace::duration("window-context-ready", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
     component.loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("Main"));
+    if (traceStartup) {
+        StartupTrace::duration("main-qml-loaded", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
     auto *root = component.createWithInitialProperties({
         {QStringLiteral("appSettings"), QVariant::fromValue(m_settings)},
         {QStringLiteral("terminalPresets"), QVariant::fromValue(m_presets)},
@@ -664,6 +687,9 @@ WindowManager::WindowContext *WindowManager::createWindow()
         {QStringLiteral("continuousProfileSync"), QVariant::fromValue(m_folderSync)},
         {QStringLiteral("accountProfileSync"), QVariant::fromValue(m_accountSync)},
     });
+    if (traceStartup) {
+        StartupTrace::duration("main-qml-created", startupPhase.nsecsElapsed());
+    }
 
     context->window = qobject_cast<QQuickWindow *>(root);
 

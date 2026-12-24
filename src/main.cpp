@@ -10,6 +10,7 @@
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
+#include "StartupTrace.h"
 
 #include <KAboutData>
 #include <KColorSchemeManager>
@@ -25,6 +26,7 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QElapsedTimer>
 #ifdef KWI_EMBEDDED_CLOUD_WEB
 #include <QtWebEngineQuick>
 #endif
@@ -201,6 +203,17 @@ void addInstalledQmlImportPath()
 
 int main(int argc, char **argv)
 {
+    QElapsedTimer startupTimer;
+    startupTimer.start();
+    const bool startupTracing{Kwi::StartupTrace::enabled()};
+    const auto traceStartup = [&](const char *phase) {
+        if (!startupTracing) {
+            return;
+        }
+        Kwi::StartupTrace::elapsed(phase, startupTimer.nsecsElapsed());
+    };
+    traceStartup("process-entry");
+
     // Qt Quick sizes each window's texture atlas after the window, but kwi only puts small icons into it.
     // Qt reads the variables whenever it creates a window, so they stay set.
     // Hardcode the size until Qt has a better solution (QTBUG-150581).
@@ -208,10 +221,13 @@ int main(int argc, char **argv)
     qputenv("QSG_ATLAS_HEIGHT", "512");
 
     QQuickWindow::setDefaultAlphaBuffer(true);
+    traceStartup("quick-defaults");
 #ifdef KWI_EMBEDDED_CLOUD_WEB
     QtWebEngineQuick::initialize();
+    traceStartup("web-engine");
 #endif
     QApplication app{argc, argv};
+    traceStartup("qapplication");
     addInstalledQmlImportPath();
     KirigamiAppDefaults::apply(&app);
     QCoreApplication::setApplicationName(QStringLiteral(KWI_EXECUTABLE));
@@ -222,6 +238,7 @@ int main(int argc, char **argv)
     if (!appearance.hasKey("ColorScheme")) {
         KColorSchemeManager::instance()->activateSchemeId(QStringLiteral("Chocula"));
     }
+    traceStartup("kde-defaults-and-scheme");
 
     Kwi::DesktopIntegration::initializeApplicationIcon();
     KLocalizedString::setApplicationDomain("kwi");
@@ -278,6 +295,7 @@ int main(int argc, char **argv)
     // Handle help/version before forwarding to a running instance.
     parser.process(app);
     about.processCommandLine(&parser);
+    traceStartup("command-line-ready");
     const QString error{commandLineError(parser)};
 
     if (!error.isEmpty()) {
@@ -293,11 +311,13 @@ int main(int argc, char **argv)
 #else
     KDBusService service{KDBusService::Unique | KDBusService::NoExitOnFailure};
 #endif
+    traceStartup("activation-service-ready");
 
     Kwi::TerminalSettings settings{};
     Kwi::TerminalPresets presets{&settings};
     Kwi::TerminalPaletteModel palettes{&settings};
     Kwi::WindowManager windows{&settings, &presets, &palettes};
+    traceStartup("window-manager-ready");
 
     const auto handleActivation=[&](const QStringList &arguments,const QString &directory) {
         if(!parser.parse(arguments)||!commandLineError(parser).isEmpty())return 2;
@@ -317,6 +337,24 @@ int main(int argc, char **argv)
     if (!windows.launch(initialOptions)) {
         return 1;
     }
+    traceStartup("initial-window-and-session-ready");
+
+    bool firstFrameLogged{false};
+    if (startupTracing) {
+        for (auto *window : QGuiApplication::allWindows()) {
+            auto *quickWindow{qobject_cast<QQuickWindow *>(window)};
+            if (!quickWindow) {
+                continue;
+            }
+            QObject::connect(quickWindow, &QQuickWindow::frameSwapped, &app, [&]() {
+                if (firstFrameLogged) {
+                    return;
+                }
+                firstFrameLogged = true;
+                traceStartup("first-frame");
+            }, Qt::SingleShotConnection);
+        }
+    }
 
 #if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
     Kwi::TerminalAutomation automation{windows};
@@ -325,5 +363,6 @@ int main(int argc, char **argv)
     }
 #endif
 
+    traceStartup("event-loop-start");
     return app.exec();
 }

@@ -1110,3 +1110,33 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   Physical screen-reader, compositor, GPU, and native Windows/macOS
   qualification remain open, as do the broader parity rows in the
   [full-scope plan](full-scope-plan.md).
+
+### K01 local performance baseline and startup trace
+
+- On `kspld0` (Arch Linux x86-64), the comparable Xvfb/software-rendered
+  harness completed 80/80 trials: five repetitions of plain, Unicode, styled,
+  and rewrite output for kwiNG, Kitty, Konsole, and xterm. Median
+  startup-to-child / writer throughput / sampled peak process-tree RSS were:
+
+  | Terminal | Startup (ms) | Writer (MiB/s) | Peak RSS (MiB) |
+  | --- | ---: | ---: | ---: |
+  | kwiNG | 428 | 55.9 | 200 |
+  | Kitty | 271 | 87.2 | 220 |
+  | Konsole | 230 | 23.7 | 94 |
+  | xterm | 55 | 34.5 | 11 |
+
+- The latest instrumented build completed another 20 kwiNG trials with median
+  startup of 374 ms, throughput of 58.9 MiB/s, and peak RSS of 200 MiB. These
+  sequential runs do not establish a performance improvement; cache and run
+  order differ. The harness measures child start, writer completion, CPU, and
+  process-tree RSS, not presented-frame latency.
+- `KWI_STARTUP_TRACE=1` now reports process setup, action construction, Main
+  QML load/create, session/tab creation, event-loop entry, and first frame to
+  stderr. Unset or `0` stays silent. A single isolated software-X11 launch
+  measured 57 ms to load Main QML, 148 ms to create it, and 409 ms from process
+  entry to first frame. That makes initial QML construction the next profiling
+  target; no optimization is claimed yet.
+- `perf record` could not open sampling events under this host's
+  `perf_event_paranoid=2` policy. The policy was left unchanged. Native
+  compositor frame latency, a same-hardware comparator run, and a measured
+  startup or memory reduction remain open K01 acceptance work.

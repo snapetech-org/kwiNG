@@ -10,6 +10,7 @@
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
+#include "StartupTrace.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "containers/ContainerInfo.h"
@@ -1395,8 +1396,17 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
 
 bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title,bool sshReconnect)
 {
+    const bool traceStartup{StartupTrace::enabled()};
+    QElapsedTimer startupPhase;
+    if (traceStartup) {
+        startupPhase.start();
+    }
     auto session =
         makeSession(m_settings, m_presets, request, presetName, m_containers, currentSession() ? currentSession()->launchContainerId() : QString{}, hold,sshReconnect);
+    if (traceStartup) {
+        StartupTrace::duration("terminal-session-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
 
     if (!session) {
         return false;
@@ -1405,6 +1415,9 @@ bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName
     auto *tab = new TerminalTab{session.release()};
     tab->setCustomTitle(title);
     adoptTab(tab);
+    if (traceStartup) {
+        StartupTrace::duration("terminal-tab-adopted", startupPhase.nsecsElapsed());
+    }
 
     return true;
 }
