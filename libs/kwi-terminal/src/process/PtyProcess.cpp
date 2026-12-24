@@ -36,6 +36,16 @@ namespace Kwi
 PtyProcess::PtyProcess(QObject *parent)
     : QObject{parent}
 {
+    // Child exit can precede delivery of the tty driver's last flip-buffer
+    // bytes. Wait for EOF or a short quiet interval rather than closing the
+    // master at the first transient FIONREAD==0.
+    m_exitDrainTimer.setSingleShot(true);
+    m_exitDrainTimer.setTimerType(Qt::PreciseTimer);
+    m_exitDrainTimer.setInterval(25);
+    connect(&m_exitDrainTimer,&QTimer::timeout,this,[this]{
+        m_exitDrainQuiet=true;
+        readOutput();
+    });
     m_metadataTimer.setSingleShot(true);
     m_metadataTimer.setInterval(std::chrono::seconds{1});
 
@@ -73,6 +83,9 @@ bool PtyProcess::initialize(std::unique_ptr<ProcessController> controller, int m
     ++m_runGeneration;
     m_process = std::move(controller);
     m_metadataTimer.stop();
+    m_exitDrainTimer.stop();
+    m_readEof=false;
+    m_exitDrainQuiet=false;
     m_ioGeneration = 0;
     m_closing = false;
     m_exitPending = false;
@@ -105,7 +118,7 @@ bool PtyProcess::initialize(std::unique_ptr<ProcessController> controller, int m
 
     connect(device(), &QIODevice::readyRead, this, &PtyProcess::readOutput);
     connect(device(), &QIODevice::bytesWritten, this, &PtyProcess::flushInput);
-    connect(device(), &KPtyDevice::readEof, this, &PtyProcess::readOutput);
+    connect(device(), &KPtyDevice::readEof, this, [this]{m_readEof=true;readOutput();});
     connect(m_process.get(), &ProcessController::transportClosed, this, [this] {
         m_pendingInput.clear();
         m_inputOffset = 0;
@@ -223,6 +236,7 @@ void PtyProcess::readOutput()
     const auto generation = m_runGeneration;
 
     if (!output.isEmpty()) {
+        if (m_exitPending) {m_exitDrainQuiet=false;m_exitDrainTimer.stop();}
         invalidateProcessInfo(false);
 
         Q_EMIT dataReceived(output);
@@ -260,11 +274,21 @@ void PtyProcess::readOutput()
         int available{0};
 
         if (ptyDevice->masterFd() >= 0 && ioctl(ptyDevice->masterFd(), FIONREAD, &available) == 0 && available > 0) {
+            m_exitDrainQuiet=false;
             ptyDevice->setSuspended(false);
-
+            if (!m_exitDrainTimer.isActive()) m_exitDrainTimer.start();
             return;
         }
 
+        // EOF proves there is no more output; otherwise give pending driver
+        // work a bounded opportunity to become readable. Descendants that
+        // keep an inherited slave open do not prevent exit indefinitely.
+        if (ptyDevice->masterFd()>=0 && !m_readEof && !m_exitDrainQuiet) {
+            ptyDevice->setSuspended(false);
+            if (!m_exitDrainTimer.isActive()) m_exitDrainTimer.start();
+            return;
+        }
+        m_exitDrainTimer.stop();
         closeMaster();
         finishExit();
     }
@@ -309,6 +333,7 @@ void PtyProcess::processFinished(int exitCode, QProcess::ExitStatus exitStatus)
     m_exitCode = exitCode;
     m_exitStatus = exitStatus;
     m_exitPending = true;
+    m_exitDrainQuiet=false;
     readOutput();
 }
 
@@ -320,6 +345,7 @@ void PtyProcess::finishExit()
 
     m_exitPending = false;
     m_exitEmitted = true;
+    m_exitDrainTimer.stop();
     m_metadataTimer.stop();
 
     Q_EMIT exited(m_exitCode, m_exitStatus);

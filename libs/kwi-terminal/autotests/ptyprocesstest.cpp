@@ -55,6 +55,7 @@ private Q_SLOTS:
 
     void directCommandsAreForeground_data();
     void directCommandsAreForeground();
+    void drainsOutputBeforeExit_data();
     void drainsOutputBeforeExit();
     void closesStubbornChildAndReaps();
     void destructionReapsChild();
@@ -312,23 +313,35 @@ void PtyProcessTest::directCommandsAreForeground()
 }
 
 // All bytes from a large child write arrive before exit is reported.
+void PtyProcessTest::drainsOutputBeforeExit_data()
+{
+    QTest::addColumn<int>("size");
+    QTest::newRow("one-byte") << 1;
+    QTest::newRow("unaligned") << 65537;
+    QTest::newRow("two-mebibytes") << 2097152;
+    QTest::newRow("two-mebibytes-plus-tail") << 2097153;
+}
+
 void PtyProcessTest::drainsOutputBeforeExit()
 {
+    QFETCH(int,size);
     PtyProcess process;
-    qsizetype received = 0;
+    QByteArray received;
     connect(&process, &PtyProcess::dataReceived, this, [&received](const QByteArray &data) {
-        received += data.size();
+        received += data;
     });
     QSignalSpy exited{&process, &PtyProcess::exited};
     QVERIFY(process.start(testLaunch(QStringLiteral(KWI_TEST_PYTHON),
                                      {QStringLiteral("-c"),
-                                      QStringLiteral("import sys,termios; sys.stdout.buffer.write(b'x'*2097152); "
-                                                     "sys.stdout.buffer.flush(); termios.tcdrain(1)")},
+                                      QStringLiteral("import sys,termios; sys.stdout.buffer.write(b'x'*(%1-1)+b'Z'); "
+                                                     "sys.stdout.buffer.flush(); termios.tcdrain(1)").arg(size)},
                                      QDir::tempPath()),
                           80,
                           24));
     QTRY_COMPARE_WITH_TIMEOUT(exited.size(), 1, 10000);
-    QCOMPARE(received, 2097152);
+    QCOMPARE(received.size(),size);
+    QCOMPARE(received.back(),'Z');
+    QCOMPARE(received.count('x'),size-1);
 }
 
 // Closing a child that ignores hangup and termination escalates to SIGKILL and reaps the native child.

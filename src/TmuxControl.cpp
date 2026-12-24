@@ -20,7 +20,7 @@ namespace Kwi {
 namespace {
 constexpr qsizetype MaxReply = 1024 * 1024;
 constexpr int MaxPanes = 64, MaxWindowCells = 60000, MaxDimension = 300;
-constexpr auto LayoutFormat = "#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}|#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_sgr_flag}|#{pane_mode}|#{mouse_utf8_flag}|#{copy_cursor_x}|#{copy_cursor_y}|#{scroll_position}|#{search_count}|#{search_count_current}|#{selection_present}";
+constexpr auto LayoutFormat = "#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}|#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_sgr_flag}|#{pane_mode}|#{mouse_utf8_flag}|#{copy_cursor_x}|#{copy_cursor_y}|#{scroll_position}|#{search_count}|#{search_count_current}|#{selection_present}|#{selection_active}";
 int number(const QByteArray &value, int max, bool &ok)
 {
     if (value.isEmpty() || value.size() > 6 ||
@@ -328,7 +328,7 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
     for (const auto &line : data.split('\n')) {
         if (line.isEmpty()) continue;
         const auto f = line.split('|');
-        if ((f.size() != 16 && f.size() != 20 && f.size() != 21 && f.size() != 28) || QString::fromLatin1(f[0]) != session) return {};
+        if ((f.size() != 16 && f.size() != 20 && f.size() != 21 && f.size() != 28 && f.size() != 29) || QString::fromLatin1(f[0]) != session) return {};
         const auto window = QString::fromLatin1(f[1]), pane = QString::fromLatin1(f[2]);
         if (!validId(window,u'@') || !validId(pane,u'%') || seen.contains(pane)) return {};
         bool ok = true;
@@ -349,13 +349,14 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
             const auto n=number(f.value(index),maximum,valid);
             return valid?n:-1;
         };
-        const bool mouseUtf8=f.size()==28 && optionalNumber(21,1)==1;
+        const bool mouseUtf8=f.size()>=28 && optionalNumber(21,1)==1;
         const int copyX=copyMode?optionalNumber(22,MaxDimension):-1;
         const int copyY=copyMode?optionalNumber(23,200):-1;
         const int copyScroll=copyMode?optionalNumber(24,1000000):-1;
         const int searchCount=copyMode?optionalNumber(25,1000000):-1;
         const int searchCurrent=copyMode?optionalNumber(26,1000000):-1;
         const int selection=copyMode?optionalNumber(27,1):-1;
+        const int selectionActive=copyMode?optionalNumber(28,1):-1;
         if (!ok || w<1 || h<1 || ww<1 || wh<1 || cx>w || cy>=h || ww*wh>MaxWindowCells) return {};
         seen.insert(pane);
         if (seen.size()>MaxPanes) return {};
@@ -373,7 +374,7 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
             {QStringLiteral("mouseAll"),mouseAll},{QStringLiteral("mouseSgr"),mouseSgr},{QStringLiteral("mouseUtf8"),mouseUtf8},
             {QStringLiteral("copyMode"),copyMode},{QStringLiteral("copyX"),copyX},{QStringLiteral("copyY"),copyY},
             {QStringLiteral("copyScroll"),copyScroll},{QStringLiteral("searchCount"),searchCount},{QStringLiteral("searchCurrent"),searchCurrent},
-            {QStringLiteral("selection"),selection}});
+            {QStringLiteral("selection"),selection},{QStringLiteral("selectionActive"),selectionActive}});
     }
     // Reject overlapping visible panes (a malformed layout must not route
     // input to a visually occluded, different identity).
@@ -618,7 +619,7 @@ QVariantList TmuxControl::panes() const
         // Dynamic cursor/capture state is not part of the topology model.
         info.remove(QStringLiteral("cursorX")); info.remove(QStringLiteral("cursorY")); info.remove(QStringLiteral("cursorVisible"));
         info.remove(QStringLiteral("mouseStandard"));info.remove(QStringLiteral("mouseButton"));info.remove(QStringLiteral("mouseAll"));info.remove(QStringLiteral("mouseSgr"));info.remove(QStringLiteral("mouseUtf8"));
-        for (const auto *key : {"copyX","copyY","copyScroll","searchCount","searchCurrent","selection"})
+        for (const auto *key : {"copyX","copyY","copyScroll","searchCount","searchCurrent","selection","selectionActive"})
             info.remove(QString::fromLatin1(key));
         result.append(info);
     }
@@ -674,7 +675,7 @@ QVariantMap TmuxControl::copyState() const
     const auto it=m_panes.constFind(m_selectedPane);
     if(it==m_panes.cend()||!flag(it->info,"copyMode"))return {};
     QVariantMap state;
-    for(const auto *key:{"copyX","copyY","copyScroll","searchCount","searchCurrent","selection"})
+    for(const auto *key:{"copyX","copyY","copyScroll","searchCount","searchCurrent","selection","selectionActive"})
         state.insert(QString::fromLatin1(key),field(it->info,key));
     state.insert(QStringLiteral("historyFallback"),it->historyFallback);
     state.insert(QStringLiteral("screenAvailable"),it->valid);

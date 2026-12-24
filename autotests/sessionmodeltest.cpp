@@ -1464,10 +1464,13 @@ void TabModelTest::liveTmuxControl()
     QTRY_VERIFY_WITH_TIMEOUT(nativeSearch().startsWith("1|"),5000);
     bool selectSent=false;
     QTRY_VERIFY_WITH_TIMEOUT(selectSent || (selectSent=interactive.copyModeAction(QStringLiteral("begin-selection"),true)),5000);
-    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyState().value(QStringLiteral("selection")).toInt()==1,5000);
+    // Emacs copy mode has an active anchor but no nonempty selection
+    // until the cursor moves. Vi mode may include its anchor immediately.
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyState().value(QStringLiteral("selectionActive")).toInt()==1,5000);
     bool moveSent=false;
     QTRY_VERIFY_WITH_TIMEOUT(moveSent || (moveSent=interactive.copyModeAction(QStringLiteral("cursor-right"),true)),5000);
     QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyState().value(QStringLiteral("selection")).toInt()==1,5000);
     bool copySent=false;
     QTRY_VERIFY_WITH_TIMEOUT(copySent || (copySent=interactive.copyModeAction(QStringLiteral("copy-selection"),true)),5000);
     QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),5000);

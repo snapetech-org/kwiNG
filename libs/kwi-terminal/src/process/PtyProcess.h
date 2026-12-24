@@ -86,6 +86,7 @@ private:
 
     std::unique_ptr<ProcessController> m_process;
     QTimer m_metadataTimer;
+    QTimer m_exitDrainTimer;
     QList<std::function<void()>> m_refreshCallbacks;
     QByteArray m_pendingInput;
     qsizetype m_inputOffset{0};
@@ -97,6 +98,8 @@ private:
     bool m_exitPending{false};
     bool m_readScheduled{false};
     bool m_exitEmitted{false};
+    bool m_readEof{false};
+    bool m_exitDrainQuiet{false};
     bool m_refreshPending{false};
 #endif
 };
