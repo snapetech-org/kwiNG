@@ -855,3 +855,14 @@ trusted signing/installer and authorized relay-host installation gates
 remain separate. The provider and capability backlog still applies; the
 control workspace does not fabricate graphics absent from the stream, or
 claim all tmux/Kitty/Sixel modes are available.
+
+Follow-up: the first combined paste build also exposed a Qt byte-array
+builder conversion in the scoped-target replacement (Linux
+[58b2bd41](https://github.com/snapetech-org/kwiNG/actions/runs/51658670823)).
+The concrete byte-array target fix is at `fc09ea8c`; its
+[Linux run](https://github.com/snapetech-org/kwiNG/actions/runs/51659270887)
+is the current combined code qualification. Locally, all four embedded
+Python fixtures parse, the shell script passes `bash -n`, and isolated
+raw-PTY round trips for classic, xterm extended, CSI-u, and Unicode
+bracketed paste record exactly the expected bytes. These fixture checks
+do not substitute for the live provider round trip.
