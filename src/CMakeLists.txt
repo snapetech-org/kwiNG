@@ -9,6 +9,7 @@ add_library(kwi-core STATIC
     LocalFiles.cpp LocalFiles.h
     LocalSystem.cpp LocalSystem.h
     ConsoleProbe.cpp ConsoleProbe.h
+    ManagedTunnels.cpp ManagedTunnels.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -79,6 +80,7 @@ if(BUILD_APP)
         declarative/LocalSystemDialog.qml
         declarative/WorkflowHelpDialog.qml
         declarative/TabOrganizer.qml
+        declarative/ManagedTunnelDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml

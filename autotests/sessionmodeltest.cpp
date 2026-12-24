@@ -7,6 +7,7 @@
 #include "RecordingStore.h"
 #include "LocalFiles.h"
 #include "LocalSystem.h"
+#include "ManagedTunnels.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -23,6 +24,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QStringList>
 #include <QStringLiteral>
 #include <QTemporaryDir>
@@ -45,6 +47,7 @@ private Q_SLOTS:
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
     void tabOrganizationAndSafeReopen();
+    void managedTunnelLifecycle();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -531,6 +534,68 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.pasteDraft(paneId, draft));
     // The explicit paste must not append Enter and execute the command.
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
+void TabModelTest::managedTunnelLifecycle()
+{
+    QCOMPARE(ManagedTunnels::forwardArguments(QStringLiteral("local"), 2222, QStringLiteral("::1"), 22),
+        (QStringList{QStringLiteral("-L"), QStringLiteral("127.0.0.1:2222:[::1]:22")}));
+    QCOMPARE(ManagedTunnels::forwardArguments(QStringLiteral("reverse"), 4444, QStringLiteral("localhost"), 80),
+        (QStringList{QStringLiteral("-R"), QStringLiteral("127.0.0.1:4444:localhost:80")}));
+    QCOMPARE(ManagedTunnels::forwardArguments(QStringLiteral("socks"), 1080, {}, 0),
+        (QStringList{QStringLiteral("-D"), QStringLiteral("127.0.0.1:1080")}));
+    QVERIFY(ManagedTunnels::forwardArguments(QStringLiteral("reverse"), 1, QStringLiteral("-bad"), 80).isEmpty());
+    QVERIFY(ManagedTunnels::forwardArguments(QStringLiteral("local"), 65536, QStringLiteral("localhost"), 80).isEmpty());
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    QFile script(fixture.filePath(QStringLiteral("ssh")));
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    const QByteArray provider = R"SH(#!/bin/sh
+socket=
+control=
+spec=
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -S) shift; socket="$1";;
+        -O) shift; control="$1";;
+        -L|-R|-D) shift; spec="$1";;
+    esac
+    shift
+done
+[ -n "$socket" ] || exit 10
+if [ "$control" = forward ]; then
+    [ -f "$socket" ] || exit 11
+    case "$spec" in *:9999:*) echo 'fixture refused forward'; exit 12;; esac
+    exit 0
+fi
+: > "$socket"
+exec /bin/sleep 60
+)SH";
+    QCOMPARE(script.write(provider), provider.size());
+    script.close();
+    QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const auto oldPath = qgetenv("PATH");
+    const auto restore = qScopeGuard([oldPath] { qputenv("PATH", oldPath); });
+    qputenv("PATH", fixture.path().toUtf8() + QByteArray(":") + oldPath);
+    ManagedTunnels manager;
+    QVERIFY(manager.available());
+    QVERIFY(!manager.start(QStringLiteral("reverse"), QStringLiteral("fixture"), 2222, QStringLiteral("localhost"), 80, false));
+    QVERIFY(manager.entries().isEmpty());
+    QVERIFY(manager.start(QStringLiteral("local"), QStringLiteral("fixture"), 2222, QStringLiteral("localhost"), 80, false));
+    QVERIFY(!manager.start(QStringLiteral("socks"), QStringLiteral("fixture"), 2222, {}, 0, false));
+    QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 5000);
+    const auto id = manager.entries().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!manager.forget(id));
+    QVERIFY(manager.stop(id));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+    QVERIFY(manager.forget(id));
+    QVERIFY(manager.start(QStringLiteral("local"), QStringLiteral("fixture"), 9999, QStringLiteral("localhost"), 80, false));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+    const auto failed = manager.entries().first().toMap();
+    QVERIFY(!failed.value(QStringLiteral("established")).toBool());
+    QVERIFY(!failed.value(QStringLiteral("reason")).toString().isEmpty());
+    QVERIFY(manager.forget(failed.value(QStringLiteral("id")).toString()));
+    QVERIFY(manager.entries().isEmpty());
 }
 
 void TabModelTest::tabOrganizationAndSafeReopen()
