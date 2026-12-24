@@ -97,6 +97,10 @@ public:
     [[nodiscard]] Q_INVOKABLE bool consoleProviderAvailable(const QString &mode) const;
     [[nodiscard]] Q_INVOKABLE QStringList serialDevices() const;
     [[nodiscard]] Q_INVOKABLE QString serialProvider() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList serialProfiles() const;
+    Q_INVOKABLE bool saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits,
+                                       const QString &parity, const QString &flow, const QString &revision);
+    Q_INVOKABLE bool removeSerialProfile(const QString &name, const QString &revision);
     Q_INVOKABLE bool openMux(const QString &name, bool create);
     Q_INVOKABLE bool openSerial(const QString &device, int baud, int dataBits = 8, int stopBits = 1, const QString &parity = QStringLiteral("n"), const QString &flow = QStringLiteral("n"));
     Q_INVOKABLE bool openTelnet(const QString &host, int port, bool confirmed);

@@ -38,12 +38,37 @@ constexpr qsizetype MaxEntries = 256;
 QString path(Kind kind)
 {
     const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return directory.isEmpty() ? QString{} : QDir(directory).filePath(kind == Kind::Snippets ? QStringLiteral("snippets-v1.json") : QStringLiteral("hosts-v1.json"));
+    QString filename;
+    switch (kind) {
+    case Kind::Snippets: filename = QStringLiteral("snippets-v1.json"); break;
+    case Kind::Hosts: filename = QStringLiteral("hosts-v1.json"); break;
+    case Kind::SerialProfiles: filename = QStringLiteral("serial-profiles-v1.json"); break;
+    }
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
+}
+
+std::optional<QJsonObject> serialProfile(const QString &value)
+{
+    if (value.size() > 512) return std::nullopt;
+    const auto doc = QJsonDocument::fromJson(value.toUtf8());
+    if (!doc.isObject()) return std::nullopt;
+    const auto object = doc.object();
+    if (object.size() != 5 || !object.value(QStringLiteral("parity")).isString()
+        || !object.value(QStringLiteral("flow")).isString()
+        || !serialFramingValid(object.value(QStringLiteral("baud")).toInt(-1),
+            object.value(QStringLiteral("dataBits")).toInt(-1), object.value(QStringLiteral("stopBits")).toInt(-1),
+            object.value(QStringLiteral("parity")).toString(), object.value(QStringLiteral("flow")).toString())) return std::nullopt;
+    return object;
 }
 
 bool validValue(Kind kind, const QString &value)
 {
-    return kind == Kind::Snippets ? validText(value) && !value.trimmed().isEmpty() : validDestination(value);
+    switch (kind) {
+    case Kind::Snippets: return validText(value) && !value.trimmed().isEmpty();
+    case Kind::Hosts: return validDestination(value);
+    case Kind::SerialProfiles: return serialProfile(value).has_value();
+    }
+    return false;
 }
 
 // Distinguish a missing file from a damaged file: never overwrite unreadable data.
@@ -57,7 +82,7 @@ std::optional<QJsonObject> load(Kind kind)
         return QJsonObject{};
     }
     QFile file(name);
-    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxBytes) {
+    if (!QFileInfo(name).isFile() || !file.open(QIODevice::ReadOnly) || file.size() > MaxBytes) {
         return std::nullopt;
     }
     const auto doc = QJsonDocument::fromJson(file.read(MaxBytes + 1));
@@ -88,7 +113,12 @@ std::unique_ptr<QLockFile> lockStore(Kind kind)
 
 QString kindName(Kind kind)
 {
-    return kind == Kind::Snippets ? QStringLiteral("snippets") : QStringLiteral("ssh-hosts");
+    switch (kind) {
+    case Kind::Snippets: return QStringLiteral("snippets");
+    case Kind::Hosts: return QStringLiteral("ssh-hosts");
+    case Kind::SerialProfiles: return QStringLiteral("serial-framing");
+    }
+    return {};
 }
 
 QString portablePath(const QUrl &url)
@@ -97,12 +127,12 @@ QString portablePath(const QUrl &url)
     const QString file = url.toLocalFile();
     if (!QDir::isAbsolutePath(file) || QFileInfo(file).isSymLink()) return {};
     const QString clean = QDir::cleanPath(file);
-    // Never export a portable document over either live application store.
+    // Never export a portable document over a live application store.
     const QFileInfo info(clean);
     const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
     if (canonicalParent.isEmpty()) return {};
     const QString resolved = QDir(canonicalParent).filePath(info.fileName());
-    for (const auto stored : {Kind::Snippets, Kind::Hosts}) {
+    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles}) {
         const QFileInfo internal(path(stored));
         if (!internal.fileName().isEmpty()
             && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
@@ -165,6 +195,7 @@ bool write(Kind kind, const QJsonObject &records)
         return false;
     }
     QSaveFile file(name);
+    file.setDirectWriteFallback(false);
     return file.open(QIODevice::WriteOnly)
         && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
         && file.write(bytes) == bytes.size() && file.commit();
@@ -616,6 +647,54 @@ bool serialFramingValid(int baud, int dataBits, int stopBits, const QString &par
     return baud >= 50 && baud <= 4000000 && dataBits >= 5 && dataBits <= 8 && (stopBits == 1 || stopBits == 2)
         && (parity == QLatin1String("n") || parity == QLatin1String("e") || parity == QLatin1String("o"))
         && (flow == QLatin1String("n") || flow == QLatin1String("x") || flow == QLatin1String("h"));
+}
+
+namespace {
+QString serialRevision(const QString &value)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+}
+
+QVariantList serialProfiles()
+{
+    QVariantList profiles;
+    const auto records = load(Kind::SerialProfiles);
+    if (!records) return profiles;
+    for (auto it = records->constBegin(); it != records->constEnd(); ++it) {
+        const auto value = it.value().toString();
+        auto profile = serialProfile(value)->toVariantMap();
+        profile.insert(QStringLiteral("name"), it.key());
+        profile.insert(QStringLiteral("revision"), serialRevision(value));
+        profiles.append(profile);
+    }
+    return profiles;
+}
+
+bool saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits, const QString &parity,
+                       const QString &flow, const QString &revision)
+{
+    if (!validName(name) || !serialFramingValid(baud, dataBits, stopBits, parity, flow)) return false;
+    const auto lock = lockStore(Kind::SerialProfiles);
+    if (!lock) return false;
+    auto records = load(Kind::SerialProfiles);
+    if (!records) return false;
+    const auto existing = records->value(name);
+    if (existing.isUndefined() ? !revision.isEmpty() : revision != serialRevision(existing.toString())) return false;
+    const QJsonObject profile{{QStringLiteral("baud"), baud}, {QStringLiteral("dataBits"), dataBits},
+        {QStringLiteral("stopBits"), stopBits}, {QStringLiteral("parity"), parity}, {QStringLiteral("flow"), flow}};
+    records->insert(name, QString::fromUtf8(QJsonDocument(profile).toJson(QJsonDocument::Compact)));
+    return write(Kind::SerialProfiles, *records);
+}
+
+bool removeSerialProfile(const QString &name, const QString &revision)
+{
+    const auto lock = lockStore(Kind::SerialProfiles);
+    if (!lock) return false;
+    auto records = load(Kind::SerialProfiles);
+    if (!records || !records->contains(name) || revision != serialRevision(records->value(name).toString())) return false;
+    records->remove(name);
+    return write(Kind::SerialProfiles, *records);
 }
 
 QStringList serialCommand(const QString &device, int baud, int dataBits, int stopBits, const QString &parity, const QString &flow)

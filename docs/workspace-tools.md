@@ -190,6 +190,13 @@ vendor web-console clone.
 
 ### Native serial providers and additional remote editor transports
 
+Named framing profiles store only baud, data bits, stop bits, parity and flow.
+Select **Load saved framing…**, or type a new name and choose **Save New Profile**.
+A loaded profile can be revised with **Update Profile** or removed with the
+adjacent delete control. Refresh to see changes from another window. Loading
+or saving never opens a port; choose the actual serial device separately.
+
+
 Console Tools detects serial character devices on Linux and macOS (including
 macOS call-out devices), or existing COM ports from the native Windows serial
 device map. Linux/macOS use the installed picocom; Windows uses installed Plink

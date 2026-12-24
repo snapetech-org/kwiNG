@@ -365,3 +365,15 @@ labels. A pin does not run the action, bypass its enabled state or change its
 shortcut. Behavior settings can clear the list, including stale removed preset
 IDs. Tests exercise persisted IDs, idempotence, corrupt input and the UI pin
 path without action dispatch.
+
+### Saved serial framing profiles
+
+Console Tools now supports explicitly named reusable serial framing presets
+(baud, data bits, stop bits, parity and flow). Select a profile to populate the
+editable controls; select the actual connected device separately and explicitly
+open the console. Device identifiers, commands and credentials are never saved.
+Store writes are local, bounded, atomic and owner-only; updates/removal check
+against the reviewed revision and damaged stores are preserved. The picker and
+framing controls are scrollable on small screens. Tests check persisted fields,
+stale updates/removal, corruption refusal and UI load without opening a port.
+Actual serial hardware qualification remains separate.

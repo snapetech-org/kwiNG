@@ -251,6 +251,21 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(QMetaObject::invokeMethod(dialog, "togglePin", Q_ARG(QString, QStringLiteral("newTabAction"))));
             QTRY_VERIFY(fixture.settings.palettePins().isEmpty());
         }
+        if (item.first == QLatin1String("consoleToolsAction")) {
+            const auto name=QStringLiteral("Test framing");
+            QVERIFY(model->saveSerialProfile(name, 9600, 7, 2, QStringLiteral("e"), QStringLiteral("x"), {}));
+            auto *mode=dialog->findChild<QObject *>(QStringLiteral("consoleMode"));
+            auto *baud=dialog->findChild<QObject *>(QStringLiteral("serialBaud"));
+            auto *device=dialog->findChild<QObject *>(QStringLiteral("serialDevice"));
+            QVERIFY(mode && baud && device);
+            QVERIFY(mode->setProperty("currentIndex", 1));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "refreshProfiles"));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "loadProfile", Q_ARG(int, 0)));
+            QCOMPARE(baud->property("value").toInt(),9600);
+            QVERIFY(device->property("text").toString().isEmpty());
+            QCOMPARE(model->count(),1);
+            QVERIFY(model->removeSerialProfile(name, model->serialProfiles().first().toMap().value(QStringLiteral("revision")).toString()));
+        }
         if (item.first == QLatin1String("draftAction")) {
             auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
             QVERIFY(editor);

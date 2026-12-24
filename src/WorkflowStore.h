@@ -14,7 +14,7 @@ namespace Kwi::WorkflowStore
 {
 // Store only user-authored text and explicit SSH destinations. No credentials,
 // input history or automatically captured terminal output enter this store.
-enum class Kind { Snippets, Hosts };
+enum class Kind { Snippets, Hosts, SerialProfiles };
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
@@ -44,6 +44,11 @@ constexpr qsizetype MaxText = 16384;
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
 [[nodiscard]] QStringList serialDevices();
+[[nodiscard]] QVariantList serialProfiles();
+// Empty revision creates a new profile; replace/remove must match reviewed data.
+[[nodiscard]] bool saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits,
+                                     const QString &parity, const QString &flow, const QString &revision);
+[[nodiscard]] bool removeSerialProfile(const QString &name, const QString &revision);
 [[nodiscard]] bool serialFramingValid(int baud, int dataBits, int stopBits, const QString &parity, const QString &flow);
 [[nodiscard]] QStringList serialCommand(const QString &device, int baud, int dataBits = 8, int stopBits = 1,
                                        const QString &parity = QStringLiteral("n"), const QString &flow = QStringLiteral("n"));

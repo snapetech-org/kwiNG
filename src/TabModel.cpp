@@ -758,6 +758,20 @@ QStringList TabModel::serialDevices() const
 
 QString TabModel::serialProvider() const { return WorkflowStore::serialProvider(); }
 
+QVariantList TabModel::serialProfiles() const { return WorkflowStore::serialProfiles(); }
+
+bool TabModel::saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits,
+                                 const QString &parity, const QString &flow, const QString &revision)
+{
+    return WorkflowStore::saveSerialProfile(name, baud, dataBits, stopBits, parity, flow, revision);
+}
+
+bool TabModel::removeSerialProfile(const QString &name, const QString &revision)
+{
+    return WorkflowStore::removeSerialProfile(name, revision);
+}
+
+
 bool TabModel::openMux(const QString &name, bool create)
 {
     return launchProvider(WorkflowStore::muxCommand(name, create), i18nc("@title", "tmux: %1", name));
