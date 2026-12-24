@@ -1670,7 +1670,7 @@ void TabModelTest::tmuxControlPolicy()
     // tmux passthrough can arrive split across arbitrary control output
     // notifications. Isolate graphics data from all other wrapped controls.
     ReplayBuffer replay(20,4,4*1024*1024);
-    const auto wrap=[](QByteArray payload){
+    const auto wrap=[](QByteArray payload) -> QByteArray {
         payload.replace("\x1b","\x1b\x1b");
         return QByteArray("\x1bPtmux;")+payload+"\x1b\\";
     };
