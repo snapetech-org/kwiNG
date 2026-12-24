@@ -377,3 +377,15 @@ against the reviewed revision and damaged stores are preserved. The picker and
 framing controls are scrollable on small screens. Tests check persisted fields,
 stale updates/removal, corruption refusal and UI load without opening a port.
 Actual serial hardware qualification remains separate.
+
+### Persistent reviewed output-watch recipes
+
+The output-watch editor can save named user-authored literal rules and reload
+or revise them in another normal pane later, without automatically arming a
+watch. The recipe contains only its name, literal phrase and repeat setting;
+no sample stream, alert count, last match, session identity or command is stored.
+Users explicitly add and arm the reviewed rule against new stream bytes. Private
+panes cannot read, save or remove recipes through their session API. The same
+bounded atomic revision checks prevent stale updates and corrupt-store replacement.
+The existing attention-only behavior and cooldown are unchanged. Tests verify
+privacy, persistence, stale edits and actual UI load without activation.

@@ -43,6 +43,7 @@ QString path(Kind kind)
     case Kind::Snippets: filename = QStringLiteral("snippets-v1.json"); break;
     case Kind::Hosts: filename = QStringLiteral("hosts-v1.json"); break;
     case Kind::SerialProfiles: filename = QStringLiteral("serial-profiles-v1.json"); break;
+    case Kind::OutputWatchRecipes: filename = QStringLiteral("output-watch-recipes-v1.json"); break;
     }
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
 }
@@ -61,12 +62,24 @@ std::optional<QJsonObject> serialProfile(const QString &value)
     return object;
 }
 
+std::optional<QJsonObject> watchRecipe(const QString &value)
+{
+    if (value.size() > 2048) return std::nullopt;
+    const auto doc = QJsonDocument::fromJson(value.toUtf8());
+    if (!doc.isObject()) return std::nullopt;
+    const auto object = doc.object();
+    if (object.size() != 2 || !object.value(QStringLiteral("repeat")).isBool()
+        || !validWatchPhrase(object.value(QStringLiteral("phrase")).toString())) return std::nullopt;
+    return object;
+}
+
 bool validValue(Kind kind, const QString &value)
 {
     switch (kind) {
     case Kind::Snippets: return validText(value) && !value.trimmed().isEmpty();
     case Kind::Hosts: return validDestination(value);
     case Kind::SerialProfiles: return serialProfile(value).has_value();
+    case Kind::OutputWatchRecipes: return watchRecipe(value).has_value();
     }
     return false;
 }
@@ -117,6 +130,7 @@ QString kindName(Kind kind)
     case Kind::Snippets: return QStringLiteral("snippets");
     case Kind::Hosts: return QStringLiteral("ssh-hosts");
     case Kind::SerialProfiles: return QStringLiteral("serial-framing");
+    case Kind::OutputWatchRecipes: return QStringLiteral("output-watch-recipes");
     }
     return {};
 }
@@ -132,7 +146,7 @@ QString portablePath(const QUrl &url)
     const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
     if (canonicalParent.isEmpty()) return {};
     const QString resolved = QDir(canonicalParent).filePath(info.fileName());
-    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles}) {
+    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes}) {
         const QFileInfo internal(path(stored));
         if (!internal.fileName().isEmpty()
             && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
@@ -218,6 +232,12 @@ bool validText(const QString &text)
         }
     }
     return true;
+}
+
+bool validWatchPhrase(const QString &phrase)
+{
+    return !phrase.isEmpty() && phrase.toUtf8().size() <= 256 && validText(phrase)
+        && !phrase.contains(QLatin1Char('\n')) && !phrase.contains(QLatin1Char('\t'));
 }
 
 bool validName(const QString &name)
@@ -650,51 +670,79 @@ bool serialFramingValid(int baud, int dataBits, int stopBits, const QString &par
 }
 
 namespace {
-QString serialRevision(const QString &value)
+QString recipeRevision(const QString &value)
 {
     return QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(), QCryptographicHash::Sha256).toHex());
 }
-}
 
-QVariantList serialProfiles()
+QVariantList namedRecipes(Kind kind)
 {
-    QVariantList profiles;
-    const auto records = load(Kind::SerialProfiles);
-    if (!records) return profiles;
+    QVariantList recipes;
+    const auto records = load(kind);
+    if (!records) return recipes;
     for (auto it = records->constBegin(); it != records->constEnd(); ++it) {
         const auto value = it.value().toString();
-        auto profile = serialProfile(value)->toVariantMap();
-        profile.insert(QStringLiteral("name"), it.key());
-        profile.insert(QStringLiteral("revision"), serialRevision(value));
-        profiles.append(profile);
+        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : watchRecipe(value);
+        if (!decoded) return {};
+        auto recipe = decoded->toVariantMap();
+        recipe.insert(QStringLiteral("name"), it.key());
+        recipe.insert(QStringLiteral("revision"), recipeRevision(value));
+        recipes.append(recipe);
     }
-    return profiles;
+    return recipes;
 }
+
+bool saveRecipe(Kind kind, const QString &name, const QJsonObject &recipe, const QString &revision)
+{
+    const auto value = QString::fromUtf8(QJsonDocument(recipe).toJson(QJsonDocument::Compact));
+    if (!validName(name) || !validValue(kind, value)) return false;
+    const auto lock = lockStore(kind);
+    if (!lock) return false;
+    auto records = load(kind);
+    if (!records) return false;
+    const auto existing = records->value(name);
+    if (existing.isUndefined() ? !revision.isEmpty() : revision != recipeRevision(existing.toString())) return false;
+    records->insert(name, value);
+    return write(kind, *records);
+}
+
+bool removeRecipe(Kind kind, const QString &name, const QString &revision)
+{
+    const auto lock = lockStore(kind);
+    if (!lock) return false;
+    auto records = load(kind);
+    if (!records || !records->contains(name) || revision != recipeRevision(records->value(name).toString())) return false;
+    records->remove(name);
+    return write(kind, *records);
+}
+}
+
+QVariantList serialProfiles() { return namedRecipes(Kind::SerialProfiles); }
 
 bool saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits, const QString &parity,
                        const QString &flow, const QString &revision)
 {
-    if (!validName(name) || !serialFramingValid(baud, dataBits, stopBits, parity, flow)) return false;
-    const auto lock = lockStore(Kind::SerialProfiles);
-    if (!lock) return false;
-    auto records = load(Kind::SerialProfiles);
-    if (!records) return false;
-    const auto existing = records->value(name);
-    if (existing.isUndefined() ? !revision.isEmpty() : revision != serialRevision(existing.toString())) return false;
-    const QJsonObject profile{{QStringLiteral("baud"), baud}, {QStringLiteral("dataBits"), dataBits},
-        {QStringLiteral("stopBits"), stopBits}, {QStringLiteral("parity"), parity}, {QStringLiteral("flow"), flow}};
-    records->insert(name, QString::fromUtf8(QJsonDocument(profile).toJson(QJsonDocument::Compact)));
-    return write(Kind::SerialProfiles, *records);
+    return saveRecipe(Kind::SerialProfiles, name,
+        {{QStringLiteral("baud"), baud}, {QStringLiteral("dataBits"), dataBits},
+         {QStringLiteral("stopBits"), stopBits}, {QStringLiteral("parity"), parity}, {QStringLiteral("flow"), flow}}, revision);
 }
 
 bool removeSerialProfile(const QString &name, const QString &revision)
 {
-    const auto lock = lockStore(Kind::SerialProfiles);
-    if (!lock) return false;
-    auto records = load(Kind::SerialProfiles);
-    if (!records || !records->contains(name) || revision != serialRevision(records->value(name).toString())) return false;
-    records->remove(name);
-    return write(Kind::SerialProfiles, *records);
+    return removeRecipe(Kind::SerialProfiles, name, revision);
+}
+
+QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }
+
+bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision)
+{
+    return saveRecipe(Kind::OutputWatchRecipes, name,
+        {{QStringLiteral("phrase"), phrase}, {QStringLiteral("repeat"), repeat}}, revision);
+}
+
+bool removeOutputWatchRecipe(const QString &name, const QString &revision)
+{
+    return removeRecipe(Kind::OutputWatchRecipes, name, revision);
 }
 
 QStringList serialCommand(const QString &device, int baud, int dataBits, int stopBits, const QString &parity, const QString &flow)

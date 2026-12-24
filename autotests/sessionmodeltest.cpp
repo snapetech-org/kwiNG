@@ -320,6 +320,19 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
     auto *session = model.currentSession();
     QTRY_COMPARE(session->state(), Session::State::Running);
+    const auto recipeName=QStringLiteral("Reusable alert");
+    const auto phrase=QStringLiteral("MATCH");
+    QVERIFY(!session->saveOutputWatchRecipe(recipeName, QStringLiteral("bad\nphrase"), false, {}));
+    QVERIFY(session->saveOutputWatchRecipe(recipeName, phrase, false, {}));
+    const auto recipe=session->outputWatchRecipes().first().toMap();
+    QCOMPARE(recipe.value(QStringLiteral("phrase")).toString(),phrase);
+    QVERIFY(!recipe.contains(QStringLiteral("alerts")));
+    QVERIFY(!recipe.contains(QStringLiteral("lastMatched")));
+    QVERIFY(session->outputRules().isEmpty());
+    QVERIFY(!session->saveOutputWatchRecipe(recipeName, phrase, true, {}));
+    const auto revision=recipe.value(QStringLiteral("revision")).toString();
+    QVERIFY(session->saveOutputWatchRecipe(recipeName, phrase, true, revision));
+    QVERIFY(!session->removeOutputWatchRecipe(recipeName, revision));
     QVERIFY(session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("xMATCHy")));
     QVERIFY(!session->testOutputRule(QStringLiteral("MATCH"), QStringLiteral("match")));
     QVERIFY(session->addOutputRule(QStringLiteral("once"), QStringLiteral("KWI_RULE_MATCH"), false));
@@ -340,6 +353,15 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(!session->addOutputRule(QStringLiteral("private"), QStringLiteral("MATCH"), true));
     session->feed("KWI_RULE_MATCH");
     QCOMPARE(notifications.size(), 1);
+    QVERIFY(session->outputWatchRecipes().isEmpty());
+    QVERIFY(!session->saveOutputWatchRecipe(recipeName, phrase, true, {}));
+    QVERIFY(!session->removeOutputWatchRecipe(recipeName, revision));
+    session->setPrivatePane(false);
+    const auto updated=session->outputWatchRecipes().first().toMap();
+    QVERIFY(updated.value(QStringLiteral("repeat")).toBool());
+    QVERIFY(session->outputRules().isEmpty());
+    QVERIFY(session->removeOutputWatchRecipe(recipeName, updated.value(QStringLiteral("revision")).toString()));
+    QVERIFY(session->outputWatchRecipes().isEmpty());
 }
 
 void TabModelTest::marksAndExitWatch()

@@ -298,13 +298,19 @@ void TerminalSession::setExitWatch(int mode)
     }
 }
 
-namespace
+QVariantList TerminalSession::outputWatchRecipes() const
 {
-bool validRulePhrase(const QString &phrase)
-{
-    return !phrase.isEmpty() && phrase.toUtf8().size() <= 256 && WorkflowStore::validText(phrase)
-        && !phrase.contains(QLatin1Char('\n')) && !phrase.contains(QLatin1Char('\t'));
+    return privatePane() ? QVariantList{} : WorkflowStore::outputWatchRecipes();
 }
+
+bool TerminalSession::saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision)
+{
+    return !privatePane() && WorkflowStore::saveOutputWatchRecipe(name, phrase, repeat, revision);
+}
+
+bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString &revision)
+{
+    return !privatePane() && WorkflowStore::removeOutputWatchRecipe(name, revision);
 }
 
 bool TerminalSession::hasArmedOutputRule() const
@@ -330,13 +336,13 @@ QVariantList TerminalSession::outputRules() const
 
 bool TerminalSession::testOutputRule(const QString &phrase, const QString &sample) const
 {
-    return validRulePhrase(phrase) && sample.size() <= 4096 && sample.toUtf8().contains(phrase.toUtf8());
+    return WorkflowStore::validWatchPhrase(phrase) && sample.size() <= 4096 && sample.toUtf8().contains(phrase.toUtf8());
 }
 
 bool TerminalSession::addOutputRule(const QString &name, const QString &phrase, bool repeat)
 {
     if (privatePane() || state() != State::Running || m_outputRules.size() >= 8
-        || !WorkflowStore::validName(name) || !validRulePhrase(phrase)) {
+        || !WorkflowStore::validName(name) || !WorkflowStore::validWatchPhrase(phrase)) {
         return false;
     }
     m_outputRules.append(OutputRule{.id = QUuid::createUuid().toString(QUuid::WithoutBraces), .name = name,

@@ -251,6 +251,19 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(QMetaObject::invokeMethod(dialog, "togglePin", Q_ARG(QString, QStringLiteral("newTabAction"))));
             QTRY_VERIFY(fixture.settings.palettePins().isEmpty());
         }
+        if (item.first == QLatin1String("outputWatchesAction")) {
+            auto *session=model->currentSession();
+            const auto name=QStringLiteral("Saved alert");
+            const auto phrase=QStringLiteral("test-value");
+            QVERIFY(session->saveOutputWatchRecipe(name, phrase, false, {}));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "refreshRecipes"));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "loadRecipe", Q_ARG(int, 0)));
+            auto *editor=dialog->findChild<QObject *>(QStringLiteral("outputRecipePhrase"));
+            QVERIFY(editor);
+            QCOMPARE(editor->property("text").toString(),phrase);
+            QVERIFY(session->outputRules().isEmpty());
+            QVERIFY(session->removeOutputWatchRecipe(name,session->outputWatchRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
+        }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");
             QVERIFY(model->saveSerialProfile(name, 9600, 7, 2, QStringLiteral("e"), QStringLiteral("x"), {}));

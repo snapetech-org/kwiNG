@@ -14,18 +14,44 @@ Controls.Dialog {
     required property TerminalSession session
     property TerminalSession target: null
     property var rules: []
+    property var recipes: []
+    property var reviewedRecipe: null
     property string message: ""
     property string selectedId: ""
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 39)
-    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 31)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 35)
     title: KI18n.i18nc("@title:window", "Output Watches")
     standardButtons: Controls.Dialog.Close
 
     function refresh(): void {
         rules = target ? target.outputRules() : [];
+    }
+    function refreshRecipes(): void {
+        recipes = target ? target.outputWatchRecipes() : [];
+        recipeBox.currentIndex = -1;
+        reviewedRecipe = null;
+    }
+    function loadRecipe(index: int): void {
+        const recipe = recipes[index];
+        if (!recipe || !target || target.privatePane) return;
+        reviewedRecipe = recipe;
+        nameField.text = recipe.name;
+        phraseField.text = recipe.phrase;
+        repeatWatch.checked = recipe.repeat;
+        testField.clear();
+        message = KI18n.i18nc("@info", "Recipe loaded for review. It is not armed.");
+    }
+    function saveRecipe(): void {
+        if (!target || target.privatePane) return;
+        const name = nameField.text.trim();
+        const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
+        const ok = target.saveOutputWatchRecipe(name, phraseField.text, repeatWatch.checked, revision);
+        if (ok) refreshRecipes();
+        message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
+            : KI18n.i18nc("@info", "Could not save. Check the phrase and name; refresh and review any existing recipe before updating it.");
     }
     onAboutToShow: {
         target = session;
@@ -36,10 +62,14 @@ Controls.Dialog {
         testField.clear();
         repeatWatch.checked = false;
         refresh();
+        refreshRecipes();
     }
     onClosed: {
         target = null;
         rules = [];
+        recipes = [];
+        reviewedRecipe = null;
+        recipeBox.currentIndex = -1;
         selectedId = "";
         nameField.clear();
         phraseField.clear();
@@ -62,7 +92,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch a case-sensitive literal phrase in new terminal stream bytes. Matching may include echoed input and is not a shell-command result. A watch only calls attention to this pane; it cannot execute commands. Repeat alerts are rate limited. Rules and counts are in memory and removed by private mode.")
+            text: KI18n.i18nc("@info", "Watch a case-sensitive literal phrase in new terminal stream bytes. Matching may include echoed input and is not a shell-command result. A watch only calls attention to this pane; it cannot execute commands. Repeat alerts are rate limited. Active rules and alert counts stay in memory and are removed by private mode. Named recipes save only your entered name, phrase and repeat setting; never save secret phrases.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -117,15 +147,62 @@ Controls.Dialog {
                 text: dialog.selectedRule ? dialog.selectedRule.phrase : ""
             }
         }
-        Controls.TextField {
-            id: nameField
+        RowLayout {
             Layout.fillWidth: true
-            maximumLength: 100
-            placeholderText: KI18n.i18nc("@info:placeholder", "Watch name")
-            Accessible.name: placeholderText
+            Controls.ComboBox {
+                id: recipeBox
+                Layout.fillWidth: true
+                model: dialog.recipes
+                textRole: "name"
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Load saved recipe…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Saved output watch recipe")
+                onActivated: dialog.loadRecipe(currentIndex)
+            }
+            Controls.ToolButton {
+                text: KI18n.i18nc("@action:button", "Refresh saved recipes")
+                icon.name: "view-refresh"
+                display: Controls.AbstractButton.IconOnly
+                Accessible.name: text
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: text
+                onClicked: dialog.refreshRecipes()
+            }
+            Controls.ToolButton {
+                text: KI18n.i18nc("@action:button", "Remove selected recipe")
+                icon.name: "edit-delete"
+                display: Controls.AbstractButton.IconOnly
+                enabled: !!dialog.target && !!dialog.reviewedRecipe
+                Accessible.name: text
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: text
+                onClicked: {
+                    const ok = dialog.target.removeOutputWatchRecipe(dialog.reviewedRecipe.name, dialog.reviewedRecipe.revision);
+                    dialog.refreshRecipes();
+                    dialog.message = ok ? KI18n.i18nc("@info", "Recipe removed. Active watches are unchanged.")
+                        : KI18n.i18nc("@info", "Recipe changed or could not be removed. Review the refreshed list.");
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: nameField
+                objectName: "outputRecipeName"
+                Layout.fillWidth: true
+                maximumLength: 100
+                placeholderText: KI18n.i18nc("@info:placeholder", "Watch name")
+                Accessible.name: placeholderText
+            }
+            Controls.Button {
+                text: dialog.reviewedRecipe?.name === nameField.text.trim()
+                    ? KI18n.i18nc("@action:button", "Update Recipe") : KI18n.i18nc("@action:button", "Save New Recipe")
+                enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0 && phraseField.text.length > 0
+                onClicked: dialog.saveRecipe()
+            }
         }
         Controls.TextField {
             id: phraseField
+            objectName: "outputRecipePhrase"
             Layout.fillWidth: true
             maximumLength: 256
             placeholderText: KI18n.i18nc("@info:placeholder", "Literal phrase to find")
@@ -166,6 +243,8 @@ Controls.Dialog {
                         phraseField.clear();
                         testField.clear();
                         repeatWatch.checked = false;
+                        dialog.reviewedRecipe = null;
+                        recipeBox.currentIndex = -1;
                     }
                 }
             }

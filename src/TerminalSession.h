@@ -77,6 +77,9 @@ public:
     [[nodiscard]] int exitWatch() const { return m_exitWatch; }
     void setExitWatch(int mode);
     Q_INVOKABLE QVariantList outputRules() const;
+    Q_INVOKABLE QVariantList outputWatchRecipes() const;
+    Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
+    Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
