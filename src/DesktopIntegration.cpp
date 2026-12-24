@@ -15,6 +15,7 @@
 #include <KWaylandExtras>
 #endif
 #include <KWindowSystem>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QEvent>
 #include <QGuiApplication>
@@ -214,19 +215,50 @@ void DesktopIntegration::setError(const QString &error)
 
 void DesktopIntegration::saveOutput(const QUrl &url, TerminalSession *session)
 {
+    exportOutput(url, session, false, {});
+}
+
+QString DesktopIntegration::selectionExportRevision(TerminalSession *session)
+{
+    if (!session || m_sessions->indexOf(session) < 0) {
+        setError(i18n("This terminal is no longer available."));
+        return {};
+    }
+    const auto selection = session->selectionText().toUtf8();
+    if (selection.isEmpty() || selection.size() > 8 * 1024 * 1024) {
+        setError(i18n("Select nonempty text of at most 8 MiB to export. Use Save Output for larger history."));
+        return {};
+    }
+    return QString::fromLatin1(QCryptographicHash::hash(selection, QCryptographicHash::Sha256).toHex());
+}
+
+void DesktopIntegration::exportOutput(const QUrl &url, TerminalSession *session, bool structured, const QString &selectionRevision)
+{
     if (!session || m_sessions->indexOf(session) < 0) {
         setError(i18n("This terminal is no longer available."));
 
         return;
     }
 
-    if (!url.isLocalFile() || url.toLocalFile().isEmpty()) {
+    if (!url.isLocalFile() || (!url.host().isEmpty() && url.host() != QLatin1String("localhost")) || !QDir::isAbsolutePath(url.toLocalFile())) {
         setError(i18n("Choose a local file to save terminal output."));
 
         return;
     }
 
-    auto *job = new OutputSaveJob{session->terminal(), url.toLocalFile(), this};
+    const auto format = structured ? OutputSaveJob::Format::JsonLines : OutputSaveJob::Format::Text;
+    OutputSaveJob *job = nullptr;
+    if (!selectionRevision.isEmpty()) {
+        const auto selection = session->selectionText().toUtf8();
+        if (selection.isEmpty() || selection.size() > 8 * 1024 * 1024
+            || QString::fromLatin1(QCryptographicHash::hash(selection, QCryptographicHash::Sha256).toHex()) != selectionRevision) {
+            setError(i18n("The selected text changed before export. Select it again and retry."));
+            return;
+        }
+        job = new OutputSaveJob{selection, url.toLocalFile(), format, this};
+    } else {
+        job = new OutputSaveJob{session->terminal(), url.toLocalFile(), format, this};
+    }
     clearError();
 
     connect(job, &KJob::result, this, [this](KJob *finished) {

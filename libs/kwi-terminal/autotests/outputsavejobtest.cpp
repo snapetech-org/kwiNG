@@ -9,6 +9,9 @@
 #include <QByteArray>
 #include <QFile>
 #include <QIODevice>
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QSignalSpy>
 #include <QString>
@@ -36,6 +39,7 @@ public:
 private Q_SLOTS:
     void savesOutput_data();
     void savesOutput();
+    void structuredHistoryAndSelection();
     void preservesDestinationOnFailure();
     void cancellation();
     void ioErrors();
@@ -77,6 +81,61 @@ void OutputSaveJobTest::savesOutput()
     QCOMPARE(job.error(), 0);
     QVERIFY(existing.open(QIODevice::ReadOnly));
     QCOMPARE(existing.readAll(), expected);
+}
+
+void OutputSaveJobTest::structuredHistoryAndSelection()
+{
+    GhosttyQt::Terminal terminal{500, 24, GhosttyQt::Terminal::UnlimitedScrollback};
+    const QByteArray line = QStringLiteral("🙂界é\"\\").toUtf8().repeated(125) + "\r\n";
+    QVERIFY(terminal.feed(line.repeated(400) + "last"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto textPath=dir.filePath(QStringLiteral("plain.txt"));
+    const auto jsonPath=dir.filePath(QStringLiteral("structured.jsonl"));
+    const auto selectionPath=dir.filePath(QStringLiteral("selection.jsonl"));
+    Kwi::OutputSaveJob plain{&terminal,textPath};
+    plain.setAutoDelete(false);
+    QSignalSpy p{&plain,&KJob::result};
+    plain.start();
+    QTRY_VERIFY(!p.isEmpty());
+    QCOMPARE(plain.error(),0);
+    Kwi::OutputSaveJob structured{&terminal,jsonPath,Kwi::OutputSaveJob::Format::JsonLines};
+    structured.setAutoDelete(false);
+    QSignalSpy j{&structured,&KJob::result};
+    structured.start();
+    QTRY_VERIFY(!j.isEmpty());
+    QCOMPARE(structured.error(),0);
+    const auto validate = [](const QByteArray &content, const QString &scope, const QByteArray &expected) {
+        auto lines=content.split('\n');
+        QVERIFY(lines.size()>=3);
+        QVERIFY(lines.takeLast().isEmpty());
+        const auto header=QJsonDocument::fromJson(lines.takeFirst()).object();
+        QCOMPARE(header.value(QStringLiteral("format")).toString(),QStringLiteral("kwing-terminal-output"));
+        QCOMPARE(header.value(QStringLiteral("version")).toInt(),1);
+        QCOMPARE(header.value(QStringLiteral("scope")).toString(),scope);
+        QCOMPARE(header.value(QStringLiteral("timestampMeaning")).toString(),QStringLiteral("export-time-only"));
+        QVERIFY(QDateTime::fromString(header.value(QStringLiteral("exportedAtUtc")).toString(),Qt::ISODateWithMs).isValid());
+        QByteArray restored;
+        int number=0;
+        for (const auto &row:lines) {
+            const auto record=QJsonDocument::fromJson(row).object();
+            QCOMPARE(record.value(QStringLiteral("sequence")).toInt(-1),number++);
+            QVERIFY(record.value(QStringLiteral("text")).isString());
+            restored+=record.value(QStringLiteral("text")).toString().toUtf8();
+        }
+        QCOMPARE(restored,expected);
+    };
+    const auto plainBytes=readFile(textPath);
+    QVERIFY(plainBytes.size()>64*1024);
+    validate(readFile(jsonPath),QStringLiteral("retained-history"),plainBytes);
+    const auto selected=QStringLiteral("selected \"quote\"\n🙂").toUtf8();
+    Kwi::OutputSaveJob selection{selected,selectionPath,Kwi::OutputSaveJob::Format::JsonLines};
+    selection.setAutoDelete(false);
+    QSignalSpy sel{&selection,&KJob::result};
+    selection.start();
+    QTRY_VERIFY(!sel.isEmpty());
+    QCOMPARE(selection.error(),0);
+    validate(readFile(selectionPath),QStringLiteral("selection"),selected);
 }
 
 // Invalidating the history snapshot makes the save fail and preserves the existing file.

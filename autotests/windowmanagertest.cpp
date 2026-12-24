@@ -36,6 +36,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
+#include <QUrl>
 #include <QVariant>
 
 using namespace Kwi;
@@ -369,6 +370,24 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     const auto bId = b->id().toString(QUuid::WithoutBraces);
     QVERIFY(search.selectMatch(aId, false));
     QCOMPARE(a->selectionText(), QStringLiteral("workspace-needle"));
+    // Export exactly this selection and refuse a stale review token.
+    auto *desktop=qobject_cast<DesktopIntegration *>(firstWindow->property("desktopIntegration").value<QObject *>());
+    QVERIFY(desktop);
+    QTemporaryDir exportDir;
+    QVERIFY(exportDir.isValid());
+    const auto revision=desktop->selectionExportRevision(a);
+    QVERIFY(!revision.isEmpty());
+    const auto exportPath=exportDir.filePath(QStringLiteral("selected.jsonl"));
+    desktop->exportOutput(QUrl::fromLocalFile(exportPath),a,true,revision);
+    QTRY_VERIFY(QFile::exists(exportPath));
+    QFile saved(exportPath);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QVERIFY(saved.readAll().contains("workspace-needle"));
+    const auto stalePath=exportDir.filePath(QStringLiteral("stale.txt"));
+    desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
+    QVERIFY(!QFile::exists(stalePath));
+    QVERIFY(!desktop->errorString().isEmpty());
+    desktop->clearError();
     QVERIFY(fixture.manager.focusHistorySession(aId));
     QVERIFY(search.selectMatch(bId, true));
     QCOMPARE(b->selectionText(), QStringLiteral("WORKSPACE-NEEDLE"));

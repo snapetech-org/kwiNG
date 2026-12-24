@@ -50,6 +50,8 @@ public:
     [[nodiscard]] static bool canOpenUrl(const QUrl &url);
     Q_INVOKABLE void openUrl(const QUrl &url);
     Q_INVOKABLE void saveOutput(const QUrl &url, Kwi::TerminalSession *session);
+    Q_INVOKABLE QString selectionExportRevision(Kwi::TerminalSession *session);
+    Q_INVOKABLE void exportOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision);
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
     [[nodiscard]] QString errorString() const;
     Q_INVOKABLE void clearError();

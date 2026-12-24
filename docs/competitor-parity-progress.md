@@ -389,3 +389,17 @@ panes cannot read, save or remove recipes through their session API. The same
 bounded atomic revision checks prevent stale updates and corrupt-store replacement.
 The existing attention-only behavior and cooldown are unchanged. Tests verify
 privacy, persistence, stale edits and actual UI load without activation.
+
+### Structured retained-output and selection export
+
+Save Output As supports the existing atomic streaming text file or ordered
+JSON Lines records with a versioned header and UTC export timestamp. The latter
+preserves the same retained text and explicitly labels the timestamp as export
+time, not when each command ran; chunking preserves UTF-8 boundaries. Save Selected
+Text As exports just the acknowledged selection (up to 8 MiB), with a content
+revision check before file creation. Existing destinations survive failed or
+cancelled saves; symlinks and special files are refused and file permissions
+are restricted to the owner. Tests compare a multi-chunk Unicode structured
+export with the original plain-text streamed export and check selection scope
+and stale selection review. Printing and historical per-line times are not
+introduced by this feature.

@@ -49,6 +49,10 @@ tmux send-keys -t "$control_left" -l "printf '\\033[31mKWI_CONTROL_LEFT\\033[0m\
 tmux send-keys -t "$control_left" Enter
 tmux send-keys -t "$control_right" -l "printf 'KWI_CONTROL_RIGHT\\n'"
 tmux send-keys -t "$control_right" Enter
+# Log only fixture-generated geometry and synthetic captures; this never
+# inspects an existing user's server or history.
+tmux list-panes -s -t "$control_session" -F '#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}'
+tmux capture-pane -p -e -t "$control_left" | head -c 4096 | od -An -tx1
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     KWI_TMUX_CONTROL_SESSION="$control_session" KWI_TMUX_CONTROL_LEFT="$control_left" \
     KWI_TMUX_CONTROL_RIGHT="$control_right" "$binary" liveTmuxControl

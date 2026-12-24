@@ -102,6 +102,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "local_files"; text: KI18n.i18nc("@action", "Browse Local Files…"); icon.name: "folder-open" }
         AC.ActionData { name: "recordings"; text: KI18n.i18nc("@action", "Terminal Recordings…"); icon.name: "media-record" }
         AC.ActionData { name: "save_output"; text: KI18n.i18nc("@action", "Save Output As…"); icon.name: "document-save-as"; defaultShortcut: "Ctrl+Shift+S" }
+        AC.ActionData { name: "save_selected_output"; text: KI18n.i18nc("@action", "Save Selected Text As…"); icon.name: "document-save-as" }
         AC.ActionData { name: "clear_history"; text: KI18n.i18nc("@action", "Clear Scrollback"); icon.name: "edit-clear-history" }
         AC.ActionData { name: "reset_terminal"; text: KI18n.i18nc("@action", "Reset Terminal"); icon.name: "view-refresh"; defaultShortcut: "Ctrl+Shift+K"}
         AC.ActionData { name: "find"; text: KI18n.i18nc("@action", "Find…"); icon.name: "edit-find"; defaultShortcut: "Ctrl+Shift+F" }

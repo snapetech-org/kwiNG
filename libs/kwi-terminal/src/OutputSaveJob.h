@@ -6,6 +6,7 @@
 #include "kwiterminal_export.h"
 
 #include <KJob>
+#include <QByteArray>
 #include <QPointer>
 #include <QString>
 #include <memory>
@@ -25,7 +26,12 @@ class KWI_TERMINAL_EXPORT OutputSaveJob final : public KJob
     Q_OBJECT
 
 public:
+    enum class Format { Text, JsonLines };
     OutputSaveJob(GhosttyQt::Terminal *terminal, const QString &path, QObject *parent = nullptr);
+    OutputSaveJob(GhosttyQt::Terminal *terminal, const QString &path, Format format, QObject *parent = nullptr);
+    // A reviewed selected-text snapshot; unlike a history reader, its contents
+    // remain stable even when the terminal updates during the file write.
+    OutputSaveJob(const QByteArray &selection, const QString &path, Format format, QObject *parent = nullptr);
     ~OutputSaveJob() override;
 
     void start() override;
@@ -36,6 +42,9 @@ protected:
 private:
     std::unique_ptr<GhosttyQt::HistoryReader> m_reader;
     QString m_path;
+    Format m_format{Format::Text};
+    QByteArray m_selection;
+    bool m_selectionOnly{false};
     QPointer<QThread> m_thread;
 };
 }

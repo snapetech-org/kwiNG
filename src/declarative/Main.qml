@@ -263,6 +263,7 @@ Kirigami.ApplicationWindow {
 
     function actionKeywords(action): string {
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
+        if (action === saveOutputAction || action === saveSelectedOutputAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
         if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
@@ -295,7 +296,7 @@ Kirigami.ApplicationWindow {
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
-        if (action === copyAction && !root.terminal?.hasSelection)
+        if ((action === copyAction || action === saveSelectedOutputAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
         if ((action === pasteAction || action === pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
@@ -348,9 +349,10 @@ Kirigami.ApplicationWindow {
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. None of these tools executes a command. The shell may echo pasted values or store them in history.")],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results.")],
+            [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times.")],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Output may contain secrets, so recordings stay local.")],
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch.")],
-            [outputWatchesAction, KI18n.i18nc("@info", "Watch a literal case-sensitive phrase in new stream bytes. Test a sample without arming it, or arm once/repeat with a cooldown. Watches never execute commands.")],
+            [outputWatchesAction, KI18n.i18nc("@info", "Watch a literal case-sensitive phrase in new stream bytes. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output.")],
             [sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control.")],
             [projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers.")],
             [teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate.")],
@@ -392,7 +394,7 @@ Kirigami.ApplicationWindow {
                 paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
-                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
+                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
@@ -1229,6 +1231,22 @@ Kirigami.ApplicationWindow {
 
         onTriggered: {
             saveDialog.targetSession = root.currentSession;
+            saveDialog.selectionRevision = "";
+            saveDialog.open();
+        }
+    }
+
+    Kirigami.Action {
+        id: saveSelectedOutputAction
+        objectName: "saveSelectedOutputAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "save_selected_output"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !!root.terminal?.hasSelection
+        onTriggered: {
+            const revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
+            if (revision.length === 0) return;
+            saveDialog.targetSession = root.currentSession;
+            saveDialog.selectionRevision = revision;
             saveDialog.open();
         }
     }
@@ -1750,6 +1768,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: autoHideTabBarAction }
             Controls.MenuSeparator {}
             Controls.MenuItem { action: saveOutputAction }
+            Controls.MenuItem { action: saveSelectedOutputAction }
             Controls.MenuItem { action: recordingsAction }
             Controls.MenuItem { action: commandTimelineAction }
             Controls.MenuItem { action: paneMarksAction }
@@ -1884,7 +1903,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenu {
                     title: KI18n.i18nc("@title:menu", "Output")
-                    actions: [saveOutputAction, recordingsAction, commandTimelineAction, paneMarksAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, localFilesAction, localSystemAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, outputWatchesAction]
+                    actions: [saveOutputAction, saveSelectedOutputAction, recordingsAction, commandTimelineAction, paneMarksAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, localFilesAction, localSystemAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, outputWatchesAction]
                 }
 
                 Platform.MenuSeparator {}
@@ -2390,6 +2409,7 @@ Kirigami.ApplicationWindow {
                                 Controls.MenuItem {
                                     action: saveOutputAction
                                 }
+                                Controls.MenuItem { action: saveSelectedOutputAction }
                                 Controls.MenuItem { action: recordingsAction }
                                 Controls.MenuItem { action: commandTimelineAction }
                                 Controls.MenuItem { action: paneMarksAction }
@@ -3415,20 +3435,25 @@ Kirigami.ApplicationWindow {
         objectName: "saveOutputDialog"
 
         property var targetSession: null
+        property string selectionRevision: ""
 
-        title: KI18n.i18nc("@title:window", "Save Terminal Output")
+        title: selectionRevision.length > 0 ? KI18n.i18nc("@title:window", "Save Selected Terminal Text")
+            : KI18n.i18nc("@title:window", "Save Terminal Output")
         fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "txt"
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Text files (*.txt)"), KI18n.i18nc("@item:inlistbox", "All files (*)")]
+        defaultSuffix: selectedNameFilter.index === 1 ? "jsonl" : "txt"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Plain text (*.txt)"),
+            KI18n.i18nc("@item:inlistbox", "Structured text, export timestamp (*.jsonl)"), KI18n.i18nc("@item:inlistbox", "All files (*)")]
 
         onAccepted: {
-            root.desktopIntegration.saveOutput(selectedFile, targetSession);
+            root.desktopIntegration.exportOutput(selectedFile, targetSession, selectedNameFilter.index === 1, selectionRevision);
             targetSession = null;
+            selectionRevision = "";
             root.focusTerminal();
         }
 
         onRejected: {
             targetSession = null;
+            selectionRevision = "";
             root.focusTerminal();
         }
     }
