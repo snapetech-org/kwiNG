@@ -16,6 +16,13 @@
 #endif
 #include <KWindowSystem>
 #include <QCryptographicHash>
+#include <QPrintDialog>
+#include <QPrinter>
+#include <QTextDocument>
+#include <QFontDatabase>
+#include <QApplication>
+#include <QDialog>
+#include <QWidget>
 #include <QDir>
 #include <QEvent>
 #include <QGuiApplication>
@@ -216,6 +223,35 @@ void DesktopIntegration::setError(const QString &error)
 void DesktopIntegration::saveOutput(const QUrl &url, TerminalSession *session)
 {
     exportOutput(url, session, false, {});
+}
+
+void DesktopIntegration::printSelectedText(TerminalSession *session,const QString &revision)
+{
+    if (!session || m_sessions->indexOf(session)<0 || session->privatePane() || revision.isEmpty()) {
+        setError(i18n("Print requires a reviewed non-private terminal selection.")); return;
+    }
+    const QString text=session->selectionText();
+    if (text.isEmpty() || text.size()>1024*1024 ||
+        QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(),QCryptographicHash::Sha256).toHex())!=revision) {
+        setError(i18n("Selection changed or exceeds the 1 Mi-character print limit. Select a smaller range and retry.")); return;
+    }
+    QPointer<TerminalSession> target(session);
+    QPointer<DesktopIntegration> self(this);
+    QPrinter printer(QPrinter::HighResolution);
+    QPrintDialog dialog(&printer,QApplication::activeWindow());
+    dialog.setWindowTitle(i18n("Print Selected Terminal Text"));
+    (void)dialog.winId();
+    if (dialog.windowHandle() && m_window) dialog.windowHandle()->setTransientParent(m_window);
+    if (dialog.exec()!=QDialog::Accepted || !self) return;
+    // The native dialog runs a nested event loop. Refuse changed/closed/private
+    // context rather than printing reviewed text to an unexpected destination.
+    if (!target || m_sessions->indexOf(target)<0 || target->privatePane() || target->selectionText()!=text) {
+        setError(i18n("The selected terminal text changed while printing was reviewed. Nothing was sent.")); return;
+    }
+    QTextDocument document;
+    document.setDefaultFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    document.setPlainText(text);
+    document.print(&printer);
 }
 
 QString DesktopIntegration::selectionExportRevision(TerminalSession *session)

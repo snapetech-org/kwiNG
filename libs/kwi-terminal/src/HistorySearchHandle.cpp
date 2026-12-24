@@ -44,6 +44,7 @@ public:
     QString line;
     QVector<QPoint> starts, ends;
     int row{}, rows{};
+    std::optional<std::pair<QPoint,QPoint>> commandRange;
     bool mapped{}, truncated{}, skipping{};
     Status scan{Status::Error};
     qsizetype selected{-1};
@@ -57,8 +58,10 @@ public:
             const auto physical = terminal->historyGridRow(row);
             if (!physical) return scan = Status::Error;
             if (!skipping && line.size() + physical->text.size() <= 65536) {
-                line += physical->text;
                 for (qsizetype i = 0; i < physical->text.size(); ++i) {
+                    if (commandRange && ((row==commandRange->first.y() && physical->firstColumns[i]<commandRange->first.x())
+                        || (row==commandRange->second.y() && physical->lastColumns[i]>commandRange->second.x())))continue;
+                    line += physical->text[i];
                     starts.append({physical->firstColumns[i], row});
                     ends.append({physical->lastColumns[i], row});
                 }
@@ -103,7 +106,7 @@ HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query)
         if (!d->search || !d->search->isValid() || !d->search->setNeedle(query)) d->search.reset();
     }
 }
-HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query, bool regex, bool caseSensitive, bool wholeWord)
+HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query, bool regex, bool caseSensitive, bool wholeWord, bool latestCommand)
     : d(std::make_unique<Private>())
 {
     d->session = session;
@@ -111,6 +114,12 @@ HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query,
     d->mapped = true;
     d->pattern = expression(query, regex, caseSensitive, wholeWord);
     d->rows = d->terminal ? d->terminal->historyGridRows() : 0;
+    if (latestCommand && d->terminal) {
+        d->commandRange=d->terminal->latestCommandRange();
+        if(!d->commandRange)return;
+        d->row=d->commandRange->first.y();
+        d->rows=qMin(d->rows,d->commandRange->second.y()+1);
+    }
     if (d->rows > 0 && !query.isEmpty() && d->pattern.isValid()) d->scan = Status::Running;
 }
 QString HistorySearchHandle::patternError(const QString &query, bool regex, bool caseSensitive, bool wholeWord)

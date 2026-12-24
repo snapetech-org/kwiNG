@@ -10,6 +10,7 @@
 #include <QSize>
 #include <QString>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -30,11 +31,13 @@ constexpr qint64 MaxDuration = 24 * 60 * 60 * 1000;
 struct Event {
     qint64 time{};
     QByteArray output;
+    QString receivedUtc;
     QSize grid;
     bool reset{};
 };
 struct Recording {
     QSize initialGrid;
+    bool wallClock{};
     QVector<Event> events;
     qint64 duration{};
 };
@@ -48,7 +51,7 @@ class Writer final
 public:
     Writer();
     ~Writer();
-    [[nodiscard]] bool start(QSize grid);
+    [[nodiscard]] bool start(QSize grid, bool wallClock = false);
     [[nodiscard]] bool append(const QByteArray &bytes);
     [[nodiscard]] bool resize(QSize grid);
     [[nodiscard]] bool resume(QSize grid);
@@ -63,6 +66,7 @@ private:
     qint64 m_limit{};
     int m_events{};
     bool m_failed{};
+    bool m_wallClock{};
     bool m_reserved{};
 };
 }
@@ -96,6 +100,7 @@ public:
     [[nodiscard]] QString error() const { return m_error; }
     Q_INVOKABLE QVariantList entries() const;
     Q_INVOKABLE bool remove(const QString &id);
+    Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);
     Q_INVOKABLE bool load(const QString &id);
     Q_INVOKABLE void seek(qint64 target);
     Q_INVOKABLE void setPlaying(bool enabled);

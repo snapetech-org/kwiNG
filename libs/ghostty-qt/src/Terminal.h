@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 class QKeyEvent;
 class QMimeData;
@@ -213,6 +214,7 @@ public:
     bool selectAll();
     [[nodiscard]] std::unique_ptr<Search> createSearch();
     [[nodiscard]] int historyGridRows() const;
+    [[nodiscard]] std::optional<std::pair<QPoint,QPoint>> latestCommandRange() const;
     [[nodiscard]] std::optional<HistoryGridRow> historyGridRow(int row) const;
     bool selectHistoryGrid(QPoint first, QPoint last);
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();

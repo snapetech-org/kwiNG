@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import io.github.snapetech_org.kwing
@@ -29,6 +30,21 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
 
     RecordingPlayback { id: player }
+    Dialogs.FileDialog {
+        id: logDestination
+        title: KI18n.i18nc("@title:window", "Export Timestamped Output Log")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "jsonl"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "JSON Lines (*.jsonl)")]
+        property string reviewedId: ""
+        onAccepted: {
+            dialog.message = player.exportLiveLog(reviewedId,selectedFile,true)
+                ? KI18n.i18nc("@info", "Timestamped output log exported.")
+                : KI18n.i18nc("@info", "Log export failed. Choose a new local filename; existing files are never overwritten.")
+            reviewedId = "";
+        }
+        onRejected: reviewedId = ""
+    }
 
     function refresh(): void {
         player.clear();
@@ -78,6 +94,13 @@ Controls.Dialog {
                 onClicked: dialog.targetSession.startRecording()
             }
             Controls.Button {
+                text: KI18n.i18nc("@action:button", "Start Timestamped Log")
+                enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
+                onClicked: dialog.targetSession.startTimestampedLog(true)
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: KI18n.i18nc("@info", "Record new output with UTC receipt timestamps, not historical command times. Export as JSON Lines after stopping.")
+            }
+            Controls.Button {
                 text: dialog.targetSession?.recordingPaused ? KI18n.i18nc("@action:button", "Resume") : KI18n.i18nc("@action:button", "Pause")
                 icon.name: dialog.targetSession?.recordingPaused ? "media-playback-start" : "media-playback-pause"
                 enabled: dialog.targetSession?.recording ?? false
@@ -114,7 +137,7 @@ Controls.Dialog {
             Controls.ComboBox {
                 id: listBox
                 Layout.fillWidth: true
-                model: dialog.records.map(record => record.started + " · " + Math.ceil(record.size / 1024) + " KiB")
+                model: dialog.records.map(record => record.started + " · " + (record.wallClock ? KI18n.i18nc("@info", "Timestamped log") + " · " : "") + Math.ceil(record.size / 1024) + " KiB")
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved recording…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved recordings")
                 onActivated: {
@@ -126,6 +149,11 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Refresh")
                 onClicked: dialog.refresh()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Export Log…")
+                enabled: listBox.currentIndex >= 0 && !!dialog.records[listBox.currentIndex]?.wallClock
+                onClicked: { logDestination.reviewedId = dialog.selectedId; logDestination.open(); }
             }
             Controls.Button {
                 text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion") : KI18n.i18nc("@action:button", "Delete")

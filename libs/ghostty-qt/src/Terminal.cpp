@@ -2121,6 +2121,48 @@ QString Terminal::commandOutput() const
     }
 }
 
+std::optional<std::pair<QPoint,QPoint>> Terminal::latestCommandRange() const
+{
+    d->assertThread();
+    if (isModeEnabled(Mode::AlternateScreen))return {};
+    GhosttySelection search{};
+
+    if (ghostty_terminal_grid_ref(d->terminal, point({d->columns - 1, d->rows - 1}, GHOSTTY_POINT_TAG_ACTIVE), &search.end) != GHOSTTY_SUCCESS)
+        return {};
+
+    search.start = search.end;
+
+    // Find the latest output cell before calling select_output to avoid repeated
+    // history scans when the shell provides no semantic prompt markers.
+    for (;;) {
+        GhosttyCell candidate{0};
+        bool hasText{false};
+        GhosttyCellSemanticContent semantic{GHOSTTY_CELL_SEMANTIC_OUTPUT};
+        const GhosttyCellData keys[] = {GHOSTTY_CELL_DATA_HAS_TEXT, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT};
+        void *values[] = {&hasText, &semantic};
+
+        if (ghostty_grid_ref_cell(&search.end, &candidate) != GHOSTTY_SUCCESS
+            || ghostty_cell_get_multi(candidate, std::size(keys), keys, values, nullptr) != GHOSTTY_SUCCESS)
+            return {};
+
+        if (hasText && semantic == GHOSTTY_CELL_SEMANTIC_OUTPUT) {
+            GhosttySelection selection{};
+
+            GhosttyPointCoordinate first{},last{};
+            if (ghostty_terminal_select_output(d->terminal,&search.end,&selection)!=GHOSTTY_SUCCESS ||
+                ghostty_terminal_point_from_grid_ref(d->terminal,&selection.start,GHOSTTY_POINT_TAG_SCREEN,&first)!=GHOSTTY_SUCCESS ||
+                ghostty_terminal_point_from_grid_ref(d->terminal,&selection.end,GHOSTTY_POINT_TAG_SCREEN,&last)!=GHOSTTY_SUCCESS ||
+                first.y>INT_MAX||last.y>INT_MAX)return {};
+            return std::pair{QPoint(first.x,int(first.y)),QPoint(last.x,int(last.y))};
+        }
+
+        const auto previous = search.end;
+
+        if (ghostty_terminal_selection_adjust(d->terminal, &search, GHOSTTY_SELECTION_ADJUST_LEFT) != GHOSTTY_SUCCESS || sameCell(search.end, previous))
+            return {};
+    }
+}
+
 QString Terminal::linkAt(QPoint cell) const
 {
     d->assertThread();

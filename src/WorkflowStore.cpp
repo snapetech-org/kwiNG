@@ -64,12 +64,20 @@ std::optional<QJsonObject> serialProfile(const QString &value)
 
 std::optional<QJsonObject> watchRecipe(const QString &value)
 {
-    if (value.size() > 2048) return std::nullopt;
+    if (value.size() > 8192) return std::nullopt;
     const auto doc = QJsonDocument::fromJson(value.toUtf8());
     if (!doc.isObject()) return std::nullopt;
     const auto object = doc.object();
-    if (object.size() != 2 || !object.value(QStringLiteral("repeat")).isBool()
-        || !validWatchPhrase(object.value(QStringLiteral("phrase")).toString())) return std::nullopt;
+    if (!object.value(QStringLiteral("repeat")).isBool() || !validWatchPhrase(object.value(QStringLiteral("phrase")).toString()))return std::nullopt;
+    if(object.size()==2)return object;
+    if(object.size()!=4 || !object.value(QStringLiteral("terms")).isArray())return std::nullopt;
+    QStringList terms;
+    for(const auto &term:object.value(QStringLiteral("terms")).toArray()){
+        if(!term.isString())return std::nullopt;
+        terms.append(term.toString());
+    }
+    if(terms.isEmpty()||terms.first()!=object.value(QStringLiteral("phrase")).toString()
+       || !validWatchConditions(terms,object.value(QStringLiteral("mode")).toString()))return std::nullopt;
     return object;
 }
 
@@ -733,6 +741,24 @@ bool removeSerialProfile(const QString &name, const QString &revision)
 }
 
 QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }
+
+bool validWatchConditions(const QStringList &phrases,const QString &mode)
+{
+    if(phrases.isEmpty()||phrases.size()>4 || (mode!=QStringLiteral("any")&&mode!=QStringLiteral("all")&&mode!=QStringLiteral("ordered")))return false;
+    QSet<QString> seen;
+    for(const auto &phrase:phrases){
+        if(!validWatchPhrase(phrase)||seen.contains(phrase))return false;
+        seen.insert(phrase);
+    }
+    return true;
+}
+bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,const QString &mode,bool repeat,const QString &revision)
+{
+    if(!validWatchConditions(phrases,mode))return false;
+    if(phrases.size()==1)return saveOutputWatchRecipe(name,phrases.first(),repeat,revision);
+    return saveRecipe(Kind::OutputWatchRecipes,name,{{QStringLiteral("phrase"),phrases.first()},
+        {QStringLiteral("terms"),QJsonArray::fromStringList(phrases)},{QStringLiteral("mode"),mode},{QStringLiteral("repeat"),repeat}},revision);
+}
 
 bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision)
 {

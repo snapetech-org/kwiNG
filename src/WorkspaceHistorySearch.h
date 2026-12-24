@@ -30,6 +30,7 @@ class WorkspaceHistorySearch : public QObject
     Q_PROPERTY(int total READ total NOTIFY changed)
     Q_PROPERTY(int excluded READ excluded NOTIFY changed)
     Q_PROPERTY(int failed READ failed NOTIFY changed)
+    Q_PROPERTY(int limited READ limited NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList hits READ hits NOTIFY changed)
 public:
@@ -41,11 +42,13 @@ public:
     int total() const;
     int excluded() const;
     int failed() const;
+    int limited() const;
     QVariantList hits() const;
     QString error() const { return m_error; }
 
     Q_INVOKABLE bool start(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query);
     Q_INVOKABLE bool startFiltered(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query, bool regex, bool caseSensitive, bool wholeWord);
+    Q_INVOKABLE bool startCommandFiltered(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query, bool regex, bool caseSensitive, bool wholeWord);
     Q_INVOKABLE QString preview(const QString &id, int index) const;
     Q_INVOKABLE bool selectIndex(const QString &id, int index);
     Q_INVOKABLE void cancel();
@@ -63,7 +66,7 @@ private:
     QTimer m_timer;
     QPointer<WindowManager> m_manager;
     QString m_query, m_error;
-    bool m_mapped{}, m_regex{}, m_case{}, m_word{};
+    bool m_mapped{}, m_regex{}, m_case{}, m_word{}, m_latestCommand{};
     std::vector<std::unique_ptr<Entry>> m_entries;
     std::vector<QMetaObject::Connection> m_connections;
     size_t m_cursor{};

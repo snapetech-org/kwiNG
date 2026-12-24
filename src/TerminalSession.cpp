@@ -116,7 +116,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
         if (state() != State::Running && hasArmedOutputRule()) {
             for (auto &rule : m_outputRules) rule.armed = false;
-            m_ruleTail.clear();
+            resetWatchProgress();
             Q_EMIT outputRulesChanged();
             Q_EMIT iconNameChanged();
         }
@@ -233,20 +233,22 @@ bool TerminalSession::removeCommandResult(const QString &id)
     return true;
 }
 
-bool TerminalSession::startRecording()
+bool TerminalSession::startRecording() { return beginRecording(false); }
+bool TerminalSession::startTimestampedLog(bool confirmed) { return confirmed && beginRecording(true); }
+bool TerminalSession::beginRecording(bool wallClock)
 {
     if (m_recording || privatePane() || state() != State::Running) {
         return false;
     }
     auto writer = std::make_unique<RecordingStore::Writer>();
-    if (!writer->start(gridSize())) {
+    if (!writer->start(gridSize(),wallClock)) {
         m_recordingStatus = i18n("Recording unavailable: check local storage and recording limits.");
         Q_EMIT recordingChanged();
         return false;
     }
     m_recording = std::move(writer);
     m_recordingPaused = false;
-    m_recordingStatus = i18n("Recording incoming terminal output.");
+    m_recordingStatus = wallClock ? i18n("Capturing output with UTC receipt timestamps.") : i18n("Recording incoming terminal output.");
     Q_EMIT recordingChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -313,6 +315,52 @@ bool TerminalSession::removeOutputWatchRecipe(const QString &name, const QString
     return !privatePane() && WorkflowStore::removeOutputWatchRecipe(name, revision);
 }
 
+bool TerminalSession::saveComposedOutputWatchRecipe(const QString &name,const QStringList &terms,const QString &mode,bool repeat,const QString &revision)
+{
+    return !privatePane() && WorkflowStore::saveComposedWatchRecipe(name,terms,mode,repeat,revision);
+}
+namespace {
+constexpr qint64 WatchWindow=4096;
+bool matchConditions(const QList<QByteArray> &terms,const QString &mode,QList<qint64> &starts,QList<qint64> &ends,
+    const QByteArray &data,qsizetype overlap,qint64 base)
+{
+    if(terms.isEmpty())return false;
+    QList<qsizetype> next;
+    for(const auto &term:terms)next.append(data.indexOf(term,qMax(qsizetype(0),overlap-term.size()+1)));
+    // Merge occurrence streams in terminal byte order. Only offsets, not
+    // matched text, are retained for compound conditions across feeds.
+    for(;;){
+        int found=-1;
+        qsizetype end=data.size()+1;
+        for(int i=0;i<next.size();++i)if(next[i]>=0 && next[i]+terms[i].size()<end){
+            found=i;end=next[i]+terms[i].size();
+        }
+        if(found<0)return false;
+        const qint64 start=base+next[found], stop=base+end;
+        next[found]=data.indexOf(terms[found],next[found]+1);
+        if(mode==QStringLiteral("any"))return true;
+        if(mode==QStringLiteral("all")){
+            starts[found]=start;ends[found]=stop;
+            bool complete=true;
+            for(int i=0;i<terms.size();++i)if(starts[i]<0 || stop-starts[i]>WatchWindow){complete=false;break;}
+            if(complete)return true;
+        }else{
+            if(found==0){starts[0]=start;ends[0]=stop;}
+            else if(starts[found-1]>=0 && ends[found-1]<=start && stop-starts[found-1]<=WatchWindow){
+                starts[found]=starts[found-1];ends[found]=stop;
+                if(found==terms.size()-1)return true;
+            }
+            if(terms.size()==1)return true;
+        }
+    }
+}
+QList<QByteArray> watchBytes(const QStringList &terms)
+{
+    QList<QByteArray> result;
+    for(const auto &term:terms)result.append(term.toUtf8());
+    return result;
+}
+}
 bool TerminalSession::hasArmedOutputRule() const
 {
     for (const auto &rule : m_outputRules) {
@@ -326,39 +374,56 @@ QVariantList TerminalSession::outputRules() const
     if (privatePane()) return {};
     QVariantList result;
     for (const auto &rule : m_outputRules) {
+        QStringList terms;
+        for(const auto &term:rule.terms)terms.append(QString::fromUtf8(term));
         result.append(QVariantMap{{QStringLiteral("id"), rule.id}, {QStringLiteral("name"), rule.name},
-            {QStringLiteral("phrase"), QString::fromUtf8(rule.phrase)}, {QStringLiteral("repeat"), rule.repeat},
+            {QStringLiteral("phrase"), terms.value(0)}, {QStringLiteral("terms"),terms}, {QStringLiteral("mode"),rule.mode}, {QStringLiteral("repeat"), rule.repeat},
             {QStringLiteral("armed"), rule.armed}, {QStringLiteral("alerts"), QVariant::fromValue(rule.alerts)},
             {QStringLiteral("lastMatched"), rule.lastMatched}});
     }
     return result;
 }
 
-bool TerminalSession::testOutputRule(const QString &phrase, const QString &sample) const
+bool TerminalSession::testOutputRule(const QString &phrase,const QString &sample) const
 {
-    return WorkflowStore::validWatchPhrase(phrase) && sample.size() <= 4096 && sample.toUtf8().contains(phrase.toUtf8());
+    return testComposedOutputRule({phrase},QStringLiteral("any"),sample);
 }
-
-bool TerminalSession::addOutputRule(const QString &name, const QString &phrase, bool repeat)
+bool TerminalSession::testComposedOutputRule(const QStringList &terms,const QString &mode,const QString &sample) const
 {
-    if (privatePane() || state() != State::Running || m_outputRules.size() >= 8
-        || !WorkflowStore::validName(name) || !WorkflowStore::validWatchPhrase(phrase)) {
-        return false;
-    }
-    m_outputRules.append(OutputRule{.id = QUuid::createUuid().toString(QUuid::WithoutBraces), .name = name,
-        .phrase = phrase.toUtf8(), .repeat = repeat});
-    m_ruleTail.clear();
-    if (!m_ruleClock.isValid()) m_ruleClock.start();
+    if(privatePane() || !WorkflowStore::validWatchConditions(terms,mode) || sample.size()>4096)return false;
+    QList<qint64> starts(terms.size(),-1),ends(terms.size(),-1);
+    return matchConditions(watchBytes(terms),mode,starts,ends,sample.toUtf8(),0,0);
+}
+bool TerminalSession::addOutputRule(const QString &name,const QString &phrase,bool repeat)
+{
+    return addComposedOutputRule(name,{phrase},QStringLiteral("any"),repeat);
+}
+bool TerminalSession::addComposedOutputRule(const QString &name,const QStringList &terms,const QString &mode,bool repeat)
+{
+    if(privatePane() || state()!=State::Running || m_outputRules.size()>=8 ||
+       !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode))return false;
+    m_outputRules.append(OutputRule{.id=QUuid::createUuid().toString(QUuid::WithoutBraces),.name=name,
+        .terms=watchBytes(terms),.mode=mode,.repeat=repeat});
+    resetWatchProgress();
+    if(!m_ruleClock.isValid())m_ruleClock.start();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
     return true;
+}
+void TerminalSession::resetWatchProgress()
+{
+    m_ruleTail.clear();m_ruleBytes=0;
+    for(auto &rule:m_outputRules){
+        rule.starts=QList<qint64>(rule.terms.size(),-1);
+        rule.ends=QList<qint64>(rule.terms.size(),-1);
+    }
 }
 
 bool TerminalSession::removeOutputRule(const QString &id)
 {
     if (privatePane()) return false;
     if (m_outputRules.removeIf([&](const auto &rule) { return rule.id == id; }) == 0) return false;
-    m_ruleTail.clear();
+    resetWatchProgress();
     Q_EMIT outputRulesChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -371,7 +436,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
         if (rule.id == id) {
             rule.armed = enabled;
             rule.lastAlert = -1;
-            m_ruleTail.clear();
+            resetWatchProgress();
             Q_EMIT outputRulesChanged();
             Q_EMIT iconNameChanged();
             return true;
@@ -383,7 +448,7 @@ bool TerminalSession::armOutputRule(const QString &id, bool enabled)
 void TerminalSession::clearOutputRules()
 {
     m_outputRules.clear();
-    m_ruleTail.clear();
+    resetWatchProgress();
     m_lastRuleNotification = -1;
     m_ruleClock.invalidate();
     Q_EMIT outputRulesChanged();
@@ -393,35 +458,34 @@ void TerminalSession::clearOutputRules()
 void TerminalSession::matchOutputRules(const QByteArray &bytes)
 {
     if (privatePane() || state() != State::Running || !hasArmedOutputRule() || bytes.isEmpty()) return;
-    // Only inspect new stream bytes, with at most a 255-byte overlap.
-    // No regex, command execution, or retention of the matching output.
-    // The PTY normally supplies much smaller chunks. Bound exceptional feeds.
-    constexpr qsizetype maxChunk = 65536;
-    const QByteArray bounded = bytes.first(qMin(maxChunk, bytes.size()));
-    const qsizetype overlap = m_ruleTail.size();
-    QByteArray combined = m_ruleTail + bounded;
-    m_ruleTail = bytes.right(255);
-    if (bytes.size() <= maxChunk && combined.size() < 255) m_ruleTail = combined;
-    else if (bytes.size() <= maxChunk) m_ruleTail = combined.right(255);
-    const qint64 now = m_ruleClock.elapsed();
-    bool changed = false;
-    for (auto &rule : m_outputRules) {
-        if (!rule.armed || (rule.lastAlert >= 0 && now - rule.lastAlert < 5000)) continue;
-        // An occurrence ending entirely in the saved overlap is not a new event.
-        const qsizetype start = qMax<qsizetype>(0, overlap - rule.phrase.size() + 1);
-        if (combined.indexOf(rule.phrase, start) < 0) continue;
-        ++rule.alerts;
-        rule.lastAlert = now;
-        rule.lastMatched = QDateTime::currentDateTime().toString(Qt::ISODate);
-        if (!rule.repeat) rule.armed = false;
-        changed = true;
+    constexpr qsizetype maxChunk=65536;
+    const qint64 now=m_ruleClock.elapsed();
+    bool changed=false;
+    // Preserve the small overlap for terms split across PTY packets. Process
+    // every byte, including exceptionally large feeds, in bounded chunks.
+    for(qsizetype offset=0;offset<bytes.size()&&hasArmedOutputRule();offset+=maxChunk){
+        const auto chunk=bytes.mid(offset,maxChunk);
+        const auto overlap=m_ruleTail.size();
+        const auto base=m_ruleBytes-overlap;
+        const QByteArray combined=m_ruleTail+chunk;
+        m_ruleBytes+=chunk.size();
+        m_ruleTail=combined.right(255);
+        for(auto &rule:m_outputRules){
+            if(!rule.armed || (rule.lastAlert>=0&&now-rule.lastAlert<5000))continue;
+            if(!matchConditions(rule.terms,rule.mode,rule.starts,rule.ends,combined,overlap,base))continue;
+            ++rule.alerts;rule.lastAlert=now;
+            rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
+            rule.starts.fill(-1);rule.ends.fill(-1);
+            if(!rule.repeat)rule.armed=false;
+            changed=true;
+        }
     }
-    if (!hasArmedOutputRule()) m_ruleTail.clear();
+    if(!hasArmedOutputRule())resetWatchProgress();
     if (changed) {
         setAttention(true);
         if (m_lastRuleNotification < 0 || now - m_lastRuleNotification >= 5000) {
             m_lastRuleNotification = now;
-            Q_EMIT notificationRequested(i18n("Terminal output watch matched"), i18n("A watched phrase appeared in incoming output. Review the pane for details."));
+            Q_EMIT notificationRequested(i18n("Terminal output watch matched"), i18n("A reviewed output watch matched incoming output. Review the pane for details."));
         }
         Q_EMIT outputRulesChanged();
         Q_EMIT iconNameChanged();

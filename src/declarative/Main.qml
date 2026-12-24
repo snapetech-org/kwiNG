@@ -263,7 +263,7 @@ Kirigami.ApplicationWindow {
 
     function actionKeywords(action): string {
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
-        if (action === saveOutputAction || action === saveSelectedOutputAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
+        if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
         if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
@@ -296,7 +296,7 @@ Kirigami.ApplicationWindow {
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
-        if ((action === copyAction || action === saveSelectedOutputAction) && !root.terminal?.hasSelection)
+        if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
         if ((action === pasteAction || action === pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
@@ -394,7 +394,7 @@ Kirigami.ApplicationWindow {
                 paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
-                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction,
+                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
@@ -1268,6 +1268,19 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: printSelectionAction
+        objectName: "printSelectionAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "print_selection"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane && !!root.terminal?.hasSelection
+        onTriggered: {
+            const revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
+            if (revision.length > 0) root.desktopIntegration.printSelectedText(root.currentSession, revision);
+            root.focusTerminal();
+        }
+    }
+
+    Kirigami.Action {
         id: clearHistoryAction
 
         objectName: "clearHistoryAction"
@@ -1737,6 +1750,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: localFilesAction }
         Controls.MenuItem { action: saveOutputAction }
         Controls.MenuItem { action: saveSelectedOutputAction }
+        Controls.MenuItem { action: printSelectionAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: closeTabAction }
     }
@@ -1963,6 +1977,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: localFilesAction }
                 NativeMenuItem { action: saveOutputAction }
                 NativeMenuItem { action: saveSelectedOutputAction }
+                NativeMenuItem { action: printSelectionAction }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: closeTabAction }
                 NativeMenuItem { action: applicationQuitAction; role: Platform.MenuItem.QuitRole }

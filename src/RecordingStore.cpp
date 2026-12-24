@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QTemporaryFile>
 #include <QStandardPaths>
 #include <QUuid>
 #include <ReplayBuffer.h>
@@ -89,7 +90,7 @@ QVariantList entries()
         }
         result.append(QVariantMap{{QStringLiteral("id"), info.completeBaseName()},
                                   {QStringLiteral("started"), header.value(QStringLiteral("started")).toString()},
-                                  {QStringLiteral("size"), info.size()}});
+                                  {QStringLiteral("size"), info.size()}, {QStringLiteral("wallClock"), header.value(QStringLiteral("wallClock")).toBool()}});
     }
     return result;
 }
@@ -111,6 +112,7 @@ bool read(const QString &id, Recording &recording)
     const auto header = lineObject(file);
     Recording next;
     next.initialGrid = parseGrid(header);
+    next.wallClock = header.value(QStringLiteral("wallClock")).toBool();
     if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(next.initialGrid)) {
         return false;
     }
@@ -128,6 +130,11 @@ bool read(const QString &id, Recording &recording)
                 return false;
             }
             event.output = decoded.decoded;
+            if (next.wallClock) {
+                event.receivedUtc=item.value(QStringLiteral("receivedUtc")).toString();
+                const auto utc=QDateTime::fromString(event.receivedUtc,Qt::ISODateWithMs);
+                if (!utc.isValid() || !event.receivedUtc.endsWith(u'Z'))return false;
+            }
         } else {
             event.grid = parseGrid(item);
             event.reset = item.value(QStringLiteral("reset")).toBool();
@@ -145,7 +152,7 @@ bool read(const QString &id, Recording &recording)
 Writer::Writer() = default;
 Writer::~Writer() { (void)finish(); }
 
-bool Writer::start(QSize grid)
+bool Writer::start(QSize grid,bool wallClock)
 {
     const auto dir = directory();
     if (m_file || !validGrid(grid) || dir.isEmpty() || QFileInfo(dir).isSymLink() || !QDir().mkpath(dir)) {
@@ -163,6 +170,7 @@ bool Writer::start(QSize grid)
         return false;
     }
     m_limit = qMin(MaxFileBytes, MaxTotalBytes - used);
+    m_wallClock=wallClock;
     m_id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_file = std::make_unique<QSaveFile>(path(m_id));
     if (!m_file->open(QIODevice::WriteOnly) || !m_file->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
@@ -170,7 +178,8 @@ bool Writer::start(QSize grid)
         return false;
     }
     const QByteArray header = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
-                                                  {QStringLiteral("started"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+                                                  {QStringLiteral("started"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
+                                                  {QStringLiteral("wallClock"), m_wallClock},
                                                   {QStringLiteral("columns"), grid.width()},
                                                   {QStringLiteral("rows"), grid.height()}}).toJson(QJsonDocument::Compact) + '\n';
     m_written = m_file->write(header);
@@ -209,8 +218,11 @@ bool Writer::event(const QVariantMap &fields)
 
 bool Writer::append(const QByteArray &bytes)
 {
+    const auto received=m_wallClock?QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs):QString();
     for (qsizetype offset = 0; offset < bytes.size(); offset += 65536) {
-        if (!event({{QStringLiteral("b"), QString::fromLatin1(bytes.mid(offset, 65536).toBase64())}})) {
+        QVariantMap fields{{QStringLiteral("b"),QString::fromLatin1(bytes.mid(offset,65536).toBase64())}};
+        if(m_wallClock)fields.insert(QStringLiteral("receivedUtc"),received);
+        if (!event(fields)) {
             return false;
         }
     }
@@ -254,6 +266,33 @@ RecordingPlayback::~RecordingPlayback() = default;
 
 QVariantList RecordingPlayback::entries() const { return RecordingStore::entries(); }
 bool RecordingPlayback::remove(const QString &id) { return RecordingStore::remove(id); }
+bool RecordingPlayback::exportLiveLog(const QString &id,const QUrl &destination,bool confirmed)
+{
+    RecordingStore::Recording recording;
+    const auto filename=destination.toLocalFile();
+    const QFileInfo info(filename);
+    if(!confirmed || !destination.isLocalFile() || filename.isEmpty() || info.exists() || info.isSymLink()
+        || !info.dir().exists() || !RecordingStore::read(id,recording) || !recording.wallClock)return false;
+    // No overwrite, including symlink races. QTemporaryFile creates an
+    // owner-only file in the destination directory and rename refuses an existing target.
+    QTemporaryFile file(info.dir().filePath(QStringLiteral(".kwing-log-XXXXXX")));
+    if(!file.open()||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner))return false;
+    const auto write=[&](const QJsonObject &object){
+        const QByteArray line=QJsonDocument(object).toJson(QJsonDocument::Compact)+'\n';
+        return file.write(line)==line.size();
+    };
+    if(!write({{QStringLiteral("format"),QStringLiteral("kwing-live-output")},{QStringLiteral("version"),1},
+        {QStringLiteral("encoding"),QStringLiteral("base64")},{QStringLiteral("clock"),QStringLiteral("UTC receipt; not command time")}}))return false;
+    for(const auto &event:recording.events)if(!event.output.isEmpty()){
+        if(!write({{QStringLiteral("receivedUtc"),event.receivedUtc},{QStringLiteral("elapsedMs"),event.time},
+            {QStringLiteral("bytes"),QString::fromLatin1(event.output.toBase64())}}))return false;
+    }
+    if(!file.flush())return false;
+    file.close();
+    if(!file.rename(filename))return false;
+    file.setAutoRemove(false);
+    return true;
+}
 
 bool RecordingPlayback::load(const QString &id)
 {

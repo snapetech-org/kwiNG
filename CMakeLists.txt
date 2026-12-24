@@ -66,7 +66,7 @@ if(NOT KWI_NATIVE_PORTABLE_PTY)
 endif()
 
 if(BUILD_APP OR BUILD_KPART)
-    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Widgets Svg)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Widgets Svg PrintSupport)
     find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS KIO Notifications WindowSystem ColorScheme)
     find_package(KF6KirigamiAddons 1.11 REQUIRED)
 endif()

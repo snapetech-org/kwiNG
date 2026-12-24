@@ -56,6 +56,7 @@ public:
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
     Q_INVOKABLE bool startRecording();
+    Q_INVOKABLE bool startTimestampedLog(bool confirmed);
     void setSshReconnect(const TerminalLaunch &launch);
     bool reconnectPending() const {return m_reconnectTimer.isActive();}
     QString reconnectStatus() const {return m_reconnectStatus;}
@@ -80,6 +81,9 @@ public:
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
+    Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
+    Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
+    Q_INVOKABLE bool saveComposedOutputWatchRecipe(const QString &name, const QStringList &terms, const QString &mode, bool repeat, const QString &revision);
     Q_INVOKABLE bool addOutputRule(const QString &name, const QString &phrase, bool repeat);
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
@@ -135,9 +139,11 @@ private:
     void updatePreset(TerminalPreset preset);
     void updateTitleFormat();
     void finishPendingTitle();
+    bool beginRecording(bool wallClock);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
     void clearOutputRules();
+    void resetWatchProgress();
     [[nodiscard]] bool hasArmedOutputRule() const;
 
     const QUuid m_id{QUuid::createUuid()};
@@ -169,7 +175,9 @@ private:
     struct OutputRule {
         QString id;
         QString name;
-        QByteArray phrase;
+        QList<QByteArray> terms;
+        QString mode;
+        QList<qint64> starts, ends;
         bool repeat{};
         bool armed{true};
         quint64 alerts{};
@@ -178,6 +186,7 @@ private:
     };
     QList<OutputRule> m_outputRules;
     QByteArray m_ruleTail;
+    qint64 m_ruleBytes{};
     QElapsedTimer m_ruleClock;
     qint64 m_lastRuleNotification{-1};
 };

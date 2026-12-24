@@ -16,6 +16,7 @@
 #include "ProjectTools.h"
 #include "TmuxControl.h"
 #include <QKeyEvent>
+#include <QDateTime>
 #include "SandboxExtension.h"
 #include "SessionShare.h"
 #include "TeamSyncClient.h"
@@ -221,6 +222,37 @@ void TabModelTest::recordingPrivacyAndReplay()
     player.seek(0);QTRY_VERIFY(!player.busy());QVERIFY(player.hasScreen());
     player.clear();QVERIFY(!player.hasScreen());
     QVERIFY(RecordingStore::remove(id));
+    QVERIFY(!session->startTimestampedLog(true)); // still private
+    session->setPrivatePane(false);
+    QVERIFY(!session->startTimestampedLog(false));
+    QVERIFY(session->startTimestampedLog(true));
+    session->feed("TIMESTAMPED\r\n");
+    session->pauseRecording(true);
+    session->feed("SECRET_PAUSE\r\n");
+    session->stopRecording();
+    const auto log=RecordingStore::entries().first().toMap();
+    QVERIFY(log.value(QStringLiteral("wallClock")).toBool());
+    const auto logId=log.value(QStringLiteral("id")).toString();
+    QVERIFY(RecordingStore::read(logId,data));
+    QVERIFY(data.wallClock);
+    QVERIFY(!data.events.isEmpty());
+    for(const auto &event:data.events)if(!event.output.isEmpty()){
+        QVERIFY(QDateTime::fromString(event.receivedUtc,Qt::ISODateWithMs).isValid());
+        QVERIFY(!event.output.contains("SECRET_PAUSE"));
+    }
+    QTemporaryDir logDir;
+    QVERIFY(logDir.isValid());
+    const auto output=QUrl::fromLocalFile(logDir.filePath(QStringLiteral("output.jsonl")));
+    QVERIFY(!player.exportLiveLog(logId,output,false));
+    QVERIFY(player.exportLiveLog(logId,output,true));
+    QVERIFY(!player.exportLiveLog(logId,output,true));
+    QFile exported(output.toLocalFile());
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    const auto json=exported.readAll();
+    QVERIFY(json.contains("receivedUtc"));
+    QVERIFY(json.contains(QByteArray("TIMESTAMPED\r\n").toBase64()));
+    QVERIFY(!json.contains(QByteArray("SECRET_PAUSE\r\n").toBase64()));
+    QVERIFY(RecordingStore::remove(logId));
 }
 
 void TabModelTest::localSystemSnapshot()
@@ -351,9 +383,26 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QCOMPARE(session->outputRules().at(1).toMap().value(QStringLiteral("alerts")).toULongLong(), 1ULL);
     session->setPrivatePane(true);
     QVERIFY(session->outputRules().isEmpty());
+    session->setPrivatePane(false);
+    QVERIFY(session->testComposedOutputRule({QStringLiteral("alpha"),QStringLiteral("beta")},QStringLiteral("all"),QStringLiteral("beta alpha")));
+    QVERIFY(!session->testComposedOutputRule({QStringLiteral("alpha"),QStringLiteral("beta")},QStringLiteral("ordered"),QStringLiteral("beta alpha")));
+    QVERIFY(session->testComposedOutputRule({QStringLiteral("alpha"),QStringLiteral("beta")},QStringLiteral("ordered"),QStringLiteral("alpha beta")));
+    const QStringList terms{QStringLiteral("alpha"),QStringLiteral("beta")};
+    QVERIFY(session->addComposedOutputRule(QStringLiteral("Compound"),terms,QStringLiteral("ordered"),false));
+    session->feed("al");session->feed("pha ");session->feed("be");session->feed("ta");
+    QCOMPARE(session->outputRules().first().toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!session->outputRules().first().toMap().value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->saveComposedOutputWatchRecipe(QStringLiteral("Compound"),terms,QStringLiteral("all"),true,{}));
+    const auto recipes=session->outputWatchRecipes();
+    const auto found=std::find_if(recipes.cbegin(),recipes.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Compound");});
+    QVERIFY(found!=recipes.cend());
+    QCOMPARE(found->toMap().value(QStringLiteral("mode")).toString(),QStringLiteral("all"));
+    QVERIFY(session->removeOutputWatchRecipe(QStringLiteral("Compound"),found->toMap().value(QStringLiteral("revision")).toString()));
+    session->setPrivatePane(true);
+    QVERIFY(session->outputRules().isEmpty());
     QVERIFY(!session->addOutputRule(QStringLiteral("private"), QStringLiteral("MATCH"), true));
     session->feed("KWI_RULE_MATCH");
-    QCOMPARE(notifications.size(), 1);
+    QCOMPARE(notifications.size(), 2);
     QVERIFY(session->outputWatchRecipes().isEmpty());
     QVERIFY(!session->saveOutputWatchRecipe(recipeName, phrase, true, {}));
     QVERIFY(!session->removeOutputWatchRecipe(recipeName, revision));

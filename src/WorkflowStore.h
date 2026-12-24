@@ -28,6 +28,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validName(const QString &name);
 [[nodiscard]] bool validText(const QString &text);
 [[nodiscard]] bool validWatchPhrase(const QString &phrase);
+[[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
+[[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);
 [[nodiscard]] QVariantList outputWatchRecipes();
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);

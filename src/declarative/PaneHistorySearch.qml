@@ -40,7 +40,9 @@ Controls.Dialog {
         if (queryField.text.length === 0) return;
         if (recent) {
             results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
-        } else if (!fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked)) {
+        } else if (!(commandOnly.checked
+            ? fullSearch.startCommandFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked)
+            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked))) {
             status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
         }
     }
@@ -142,6 +144,14 @@ Controls.Dialog {
             }
         }
 
+        Controls.CheckBox {
+            id: commandOnly
+            visible: !dialog.recent
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@option:check", "Latest marked command output only")
+            Accessible.description: KI18n.i18nc("@info", "Requires shell integration marks. Panes without a marked output range are unavailable.")
+            onToggled: dialog.clearResults()
+        }
         RowLayout {
             Layout.fillWidth: true
             Controls.BusyIndicator { running: !dialog.recent && fullSearch.busy; visible: running; Layout.preferredWidth: Kirigami.Units.gridUnit * 1.5; Layout.preferredHeight: Layout.preferredWidth }
@@ -153,7 +163,7 @@ Controls.Dialog {
                         ? KI18n.i18nc("@info", "%1 matching panes · %2 searched · %3 excluded", dialog.matches.length, dialog.results.searched, dialog.results.excluded) + (dialog.results.limited ? KI18n.i18nc("@info", " · Some output was not sampled") : "")
                         : KI18n.i18nc("@info", "Enter literal text and choose Search."))
                     : (fullSearch.started
-                        ? KI18n.i18nc("@info", "%1 matching panes · %2 searched of %3 · %4 excluded · %5 unavailable", dialog.matches.length, fullSearch.completed, fullSearch.total, fullSearch.excluded, fullSearch.failed) + (fullSearch.busy ? KI18n.i18nc("@info", " · Searching…") : "")
+                        ? KI18n.i18nc("@info", "%1 matching panes · %2 searched of %3 · %4 excluded · %5 unavailable", dialog.matches.length, fullSearch.completed, fullSearch.total, fullSearch.excluded, fullSearch.failed) + (fullSearch.limited ? KI18n.i18nc("@info", " · %1 panes reached search limits", fullSearch.limited) : "") + (fullSearch.busy ? KI18n.i18nc("@info", " · Searching…") : "")
                         : KI18n.i18nc("@info", "Enter literal text and choose Search."))
             }
         }

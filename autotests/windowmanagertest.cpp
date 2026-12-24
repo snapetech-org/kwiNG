@@ -451,6 +451,9 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(!QFile::exists(stalePath));
     QVERIFY(!desktop->errorString().isEmpty());
     desktop->clearError();
+    desktop->printSelectedText(a,QStringLiteral("stale-review"));
+    QVERIFY(!desktop->errorString().isEmpty());
+    desktop->clearError();
     QVERIFY(fixture.manager.focusHistorySession(aId));
     QVERIFY(search.selectMatch(bId, true));
     QCOMPARE(b->selectionText(), QStringLiteral("WORKSPACE-NEEDLE"));
@@ -499,6 +502,16 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(search.preview(aId, 0).isEmpty());
     QVERIFY(!search.selectIndex(aId, 0));
     a->setPrivatePane(false);
+    a->feed("\r\n\x1b]133;A\a$ \x1b]133;B\a command\r\n\x1b]133;C\a older result\r\n\x1b]133;D;0\a"
+            "\x1b]133;A\a$ \x1b]133;B\a command\r\n\x1b]133;C\a latest result\r\n\x1b]133;D;0\a\x1b]133;A\a$ \x1b]133;B\a");
+    QVERIFY(search.startCommandFiltered(&fixture.manager,first,false,QStringLiteral("result"),false,true,false));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(),15000);
+    QCOMPARE(search.failed(),0);
+    QCOMPARE(search.hits().size(),1);
+    QCOMPARE(search.hits().first().toMap().value(QStringLiteral("count")).toInt(),1);
+    QVERIFY(search.preview(aId,0).contains(QStringLiteral("latest")));
+    QVERIFY(search.selectIndex(aId,0));
+    QCOMPARE(a->selectionText(),QStringLiteral("result"));
     search.cancel();
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());

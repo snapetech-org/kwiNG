@@ -52,6 +52,12 @@ int WorkspaceHistorySearch::failed() const
 {
     return int(std::count_if(m_entries.begin(), m_entries.end(), [](const auto &e) { return e->state == Entry::Failed; }));
 }
+int WorkspaceHistorySearch::limited() const
+{
+    return int(std::count_if(m_entries.begin(),m_entries.end(),[](const auto &entry){
+        return entry->state==Entry::Complete && entry->search && entry->search->limited();
+    }));
+}
 QVariantList WorkspaceHistorySearch::hits() const
 {
     QVariantList result;
@@ -72,7 +78,7 @@ void WorkspaceHistorySearch::cancel()
     m_manager.clear();
     m_query.clear();
     m_error.clear();
-    m_mapped = m_regex = m_case = m_word = false;
+    m_mapped = m_regex = m_case = m_word = m_latestCommand = false;
     m_initialExcluded = 0;
     m_cursor = 0;
     m_started = false;
@@ -103,6 +109,12 @@ bool WorkspaceHistorySearch::startFiltered(WindowManager *manager, TabModel *sco
     if (!m_error.isEmpty()) { Q_EMIT changed(); return false; }
     m_mapped = true; m_regex = regex; m_case = caseSensitive; m_word = wholeWord;
     return begin(manager, scope, allWindows, query);
+}
+bool WorkspaceHistorySearch::startCommandFiltered(WindowManager *manager,TabModel *scope,bool allWindows,const QString &query,bool regex,bool caseSensitive,bool wholeWord)
+{
+    if(!startFiltered(manager,scope,allWindows,query,regex,caseSensitive,wholeWord))return false;
+    m_latestCommand=true;
+    return true;
 }
 bool WorkspaceHistorySearch::begin(WindowManager *manager, TabModel *scope, bool allWindows, const QString &query)
 {
@@ -160,7 +172,7 @@ void WorkspaceHistorySearch::advance()
         if (!eligible(entry.session)) { discard(entry); continue; }
         if (!entry.search) {
             entry.search = m_mapped
-                ? std::make_unique<HistorySearchHandle>(entry.session, m_query, m_regex, m_case, m_word)
+                ? std::make_unique<HistorySearchHandle>(entry.session, m_query, m_regex, m_case, m_word, m_latestCommand)
                 : std::make_unique<HistorySearchHandle>(entry.session, m_query);
             if (!entry.search || !entry.search->isValid()) {
                 entry.search.reset();

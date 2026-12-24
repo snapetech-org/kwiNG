@@ -45,7 +45,7 @@ target_include_directories(kwi-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAK
 target_link_libraries(kwi-core
     PUBLIC Qt6::Core Qt6::Gui Qt6::QmlIntegration KF6::ConfigCore KF6::ConfigGui
         KF6::I18n kwi-terminal
-    PRIVATE Qt6::Concurrent Qt6::Network KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+    PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::PrintSupport KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
 if(TARGET kwing-envelope)
     target_link_libraries(kwi-core PRIVATE kwing-envelope)
     target_compile_definitions(kwi-core PRIVATE KWI_HAVE_ENVELOPE)
