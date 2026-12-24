@@ -49,8 +49,9 @@ writer grants for each device; reader tokens cannot modify the revision graph.
 In kwiNG, choose Encrypted Team Workflows → Synchronize all profiles & recover
 devices. Use the identical HTTPS origin and team name on each device (the origin
 is included in routing-key derivation). Keep the long independent recovery
-passphrase in a private password manager/secure offline backup. The passphrase
-and bearer are not persisted by the desktop. Losing the passphrase makes prior
+passphrase in a private password manager/secure offline backup. The passphrase and bearer remain in memory by default; enabling remembered
+account synchronization stores them in the native operating-system keychain,
+not plaintext settings. Losing the passphrase makes prior
 ciphertext unrecoverable; issue a fresh token if a device is lost, revoke the old
 token, and rotate to a new reviewed account if the passphrase was compromised.
 
@@ -81,3 +82,12 @@ backup rather than automatically undoing database changes. Existing certificates
 DNS, ingress, edge proxy and membership grants remain under the operator's
 control. Run the public-proxy and multi-device smoke tests before accepting
 production deployment.
+
+### Routine grant administration
+
+Run the documented `status`, `members`, `audit` and `rotate-member` commands
+from the service host as the database owner. This does not expose an additional
+network administration endpoint. Keep replacement bearer output out of logs and
+shell transcripts, and hand it to the intended device through an approved
+secret channel. See [operator commands](../README.md#local-operator-inventory-and-rotation).
+The bounded local audit is operational metadata, not an immutable compliance log.

@@ -20,10 +20,13 @@ MAX_ITEMS = 256
 MAX_TEAM_BYTES = 64 * 1024 * 1024
 MAX_REVISION = 128 * 1024 + 64
 MAX_REVISIONS = 1024
+MAX_AUDIT_ROWS = 10000
+MAX_ADMIN_PAGE = 200
 REVISION = re.compile(r"kwi-live-a-[0-9a-f]{32}-[0-9a-f]{32}\.kwisync\Z")
 PROFILE_PATH = re.compile(r"/v1/teams/([a-z0-9][a-z0-9-]{0,63})/profile-revisions(?:/(kwi-live-a-[0-9a-f]{32}-[0-9a-f]{32}\.kwisync))?\Z")
 TEAM = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
 ID = re.compile(r"[0-9a-f]{64}\Z")
+MEMBER_ID = re.compile(r"[0-9a-f]{32}\Z")
 TOKEN = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{64})\Z")
 PATH = re.compile(r"/v1/teams/([a-z0-9][a-z0-9-]{0,63})/packages(?:/([0-9a-f]{64}))?\Z")
 
@@ -52,6 +55,11 @@ def initialize(path):
                 team TEXT NOT NULL REFERENCES teams(id), name TEXT NOT NULL,
                 digest TEXT NOT NULL, bytes BLOB NOT NULL,
                 PRIMARY KEY(team,name));
+            CREATE TABLE IF NOT EXISTS audit_events(
+                seq INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL,
+                team TEXT NOT NULL REFERENCES teams(id), kind TEXT NOT NULL,
+                member TEXT, object TEXT, bytes INTEGER);
+            CREATE INDEX IF NOT EXISTS audit_team_seq ON audit_events(team,seq DESC);
         """)
 
 
@@ -75,19 +83,133 @@ def backup(path, destination):
         raise
 
 
+def audit_event(db, team, kind, member=None, object_id=None, size=None):
+    """Bounded local operational metadata, never bearer secrets or plaintext."""
+    cursor = db.execute(
+        "INSERT INTO audit_events(created,team,kind,member,object,bytes) VALUES(?,?,?,?,?,?)",
+        (int(time.time()), team, kind, member, object_id, size))
+    db.execute("DELETE FROM audit_events WHERE seq<=?", (cursor.lastrowid - MAX_AUDIT_ROWS,))
+
+
+def _insert_member(db, team, label, role, days):
+    ident = secrets.token_hex(16)
+    token = ident + "." + secrets.token_hex(32)
+    db.execute("INSERT INTO members(id,team,label,digest,role,expires) VALUES(?,?,?,?,?,?)",
+               (ident, team, label, hashlib.sha256(token.encode()).digest(),
+                role, int(time.time()) + 86400 * days))
+    return token
+
+
 def issue(path, team, label, role, days):
     if not TEAM.fullmatch(team) or role not in ("reader", "writer") or not (1 <= days <= 365):
         raise ValueError("Invalid team, role or lifetime")
-    if not label or len(label) > 80 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 or 0x202A <= ord(ch) <= 0x202E or 0x2066 <= ord(ch) <= 0x2069 for ch in label):
+    if not label or len(label) > 80 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 or ord(ch) in (0x061C, 0x200E, 0x200F) or 0x202A <= ord(ch) <= 0x202E or 0x2066 <= ord(ch) <= 0x2069 for ch in label):
         raise ValueError("A printable member label is required")
-    ident = secrets.token_hex(16)
-    token = ident + "." + secrets.token_hex(32)
     with connection(path) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT OR IGNORE INTO teams VALUES(?)", (team,))
-        db.execute("INSERT INTO members(id,team,label,digest,role,expires) VALUES(?,?,?,?,?,?)",
-                   (ident, team, label, hashlib.sha256(token.encode()).digest(),
-                    role, int(time.time()) + 86400 * days))
+        token = _insert_member(db, team, label, role, days)
+        audit_event(db, team, "member-issued", token.split(".")[0])
     return token
+
+
+def revoke_member(path, ident):
+    if not MEMBER_ID.fullmatch(ident):
+        raise ValueError("Invalid member ID")
+    with connection(path) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT team,revoked FROM members WHERE id=?", (ident,)).fetchone()
+        if not row:
+            raise ValueError("Unknown member")
+        if row[1]:
+            return False
+        db.execute("UPDATE members SET revoked=1 WHERE id=?", (ident,))
+        audit_event(db, row[0], "member-revoked", ident)
+    return True
+
+
+def rotate_member(path, ident, days):
+    """Replace one device bearer atomically; never elevate its role or team."""
+    if not MEMBER_ID.fullmatch(ident) or not 1 <= days <= 365:
+        raise ValueError("Invalid member ID or lifetime")
+    with connection(path) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT team,label,role,revoked FROM members WHERE id=?", (ident,)).fetchone()
+        if not row or row[3]:
+            raise ValueError("Unknown or already revoked member; issue a separately reviewed grant instead")
+        token = _insert_member(db, row[0], row[1], row[2], days)
+        db.execute("UPDATE members SET revoked=1 WHERE id=?", (ident,))
+        audit_event(db, row[0], "member-rotated", ident, token.split(".")[0])
+    return token
+
+
+def _team_exists(db, team):
+    if not TEAM.fullmatch(team) or not db.execute("SELECT 1 FROM teams WHERE id=?", (team,)).fetchone():
+        raise ValueError("Unknown team")
+
+
+def _page_size(limit):
+    if not 1 <= limit <= MAX_ADMIN_PAGE:
+        raise ValueError(f"Page size must be 1–{MAX_ADMIN_PAGE}")
+
+
+def member_inventory(path, team, limit=50, after=None):
+    _page_size(limit)
+    if after is not None and not MEMBER_ID.fullmatch(after):
+        raise ValueError("Invalid member cursor")
+    with connection(path) as db:
+        _team_exists(db, team)
+        rows = db.execute("SELECT id,label,role,expires,revoked FROM members WHERE team=? AND id>? ORDER BY id LIMIT ?",
+                          (team, after or "", limit + 1)).fetchall()
+    now = int(time.time())
+    return {"team": team, "members": [
+        {"id": ident, "label": label, "role": role, "expires": expires,
+         "state": "revoked" if revoked else "expired" if expires <= now else "active"}
+        for ident, label, role, expires, revoked in rows[:limit]],
+        "next": rows[limit - 1][0] if len(rows) > limit else None}
+
+
+def team_status(path, team):
+    with connection(path) as db:
+        _team_exists(db, team)
+        now = int(time.time())
+        members = db.execute("""SELECT
+            coalesce(sum(CASE WHEN revoked=0 AND expires>? THEN 1 ELSE 0 END),0),
+            coalesce(sum(CASE WHEN revoked=0 AND expires<=? THEN 1 ELSE 0 END),0),
+            coalesce(sum(CASE WHEN revoked<>0 THEN 1 ELSE 0 END),0)
+            FROM members WHERE team=?""", (now, now, team)).fetchone()
+        packages = db.execute("SELECT count(*),coalesce(sum(length(bytes)),0) FROM packages WHERE team=?", (team,)).fetchone()
+        revisions = db.execute("SELECT count(*),coalesce(sum(length(bytes)),0) FROM profile_revisions WHERE team=?", (team,)).fetchone()
+        audit = db.execute("SELECT count(*),min(created),max(created) FROM audit_events WHERE team=?", (team,)).fetchone()
+    return {"team": team, "members": dict(zip(("active", "expired", "revoked"), members)),
+            "packages": {"count": packages[0], "bytes": packages[1], "max_count": MAX_ITEMS, "max_bytes": MAX_TEAM_BYTES},
+            "profile_revisions": {"count": revisions[0], "bytes": revisions[1], "max_count": MAX_REVISIONS, "max_bytes": MAX_TEAM_BYTES},
+            "retained_audit": {"count": audit[0], "oldest": audit[1], "latest": audit[2], "global_max_rows": MAX_AUDIT_ROWS}}
+
+
+def audit_inventory(path, team, limit=50, before=None):
+    _page_size(limit)
+    if before is not None and (not isinstance(before, int) or not 1 <= before <= 2**63-1):
+        raise ValueError("Invalid audit cursor")
+    with connection(path) as db:
+        _team_exists(db, team)
+        rows = db.execute("""SELECT seq,created,kind,member,object,bytes FROM audit_events
+            WHERE team=? AND seq<? ORDER BY seq DESC LIMIT ?""", (team, before or 2**63-1, limit+1)).fetchall()
+    fields = ("seq", "created", "kind", "member", "object", "bytes")
+    return {"team": team, "events": [dict(zip(fields, row)) for row in rows[:limit]],
+            "next": rows[limit-1][0] if len(rows)>limit else None}
+
+
+def remove_package(path, team, ident):
+    if not TEAM.fullmatch(team) or not ID.fullmatch(ident):
+        raise ValueError("Invalid package identity")
+    with connection(path) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        _team_exists(db, team)
+        removed = db.execute("DELETE FROM packages WHERE team=? AND id=?", (team, ident)).rowcount
+        if removed:
+            audit_event(db, team, "package-removed", object_id=ident)
+    return bool(removed)
 
 
 def authorize(db, team, token):
@@ -121,6 +243,7 @@ def publish(db, team, token, payload):
         db.rollback()
         return 507, None
     db.execute("INSERT INTO packages VALUES(?,?,?,?,?)", (team, ident, int(time.time()), label, payload))
+    audit_event(db, team, "package-published", token.split(".")[0], ident, len(payload))
     db.commit()
     return 201, ident
 
@@ -144,6 +267,7 @@ def publish_revision(db, team, token, name, payload):
         db.rollback()
         return 507, None
     db.execute("INSERT INTO profile_revisions VALUES(?,?,?,?)", (team, name, digest, payload))
+    audit_event(db, team, "revision-published", token.split(".")[0], digest, len(payload))
     db.commit()
     return 201, digest
 
@@ -346,6 +470,20 @@ def main():
     grant.add_argument("--days", type=int, default=30)
     revoke = sub.add_parser("revoke")
     revoke.add_argument("--member", required=True, help="First 32 hex characters of bearer")
+    rotate = sub.add_parser("rotate-member", help="Atomically revoke a device bearer and issue a replacement with the same team and role")
+    rotate.add_argument("--member", required=True)
+    rotate.add_argument("--days", type=int, default=30)
+    rotate.add_argument("--confirm-revoke", action="store_true", required=True)
+    status = sub.add_parser("status", help="Inspect one team's membership and storage quotas")
+    status.add_argument("--team", required=True)
+    inventory = sub.add_parser("members", help="List non-secret device grant metadata")
+    inventory.add_argument("--team", required=True)
+    inventory.add_argument("--limit", type=int, default=50)
+    inventory.add_argument("--after")
+    audit = sub.add_parser("audit", help="List bounded retained local operational metadata (newest first)")
+    audit.add_argument("--team", required=True)
+    audit.add_argument("--limit", type=int, default=50)
+    audit.add_argument("--before", type=int)
     prune = sub.add_parser("remove-package")
     prune.add_argument("--team", required=True)
     prune.add_argument("--id", required=True)
@@ -359,23 +497,32 @@ def main():
     snapshot.add_argument("--destination", required=True)
     args = parser.parse_args()
     os.umask(0o077)
-    if args.command != "backup":
-        initialize(args.db)
-    if args.command == "issue":
-        print(issue(args.db, args.team, args.label, args.role, args.days))
-    elif args.command == "revoke":
-        with connection(args.db) as db, db:
-            db.execute("UPDATE members SET revoked=1 WHERE id=?", (args.member,))
-    elif args.command == "remove-package":
-        if not TEAM.fullmatch(args.team) or not ID.fullmatch(args.id):
-            parser.error("invalid package identity")
-        with connection(args.db) as db, db:
-            db.execute("DELETE FROM packages WHERE team=? AND id=?", (args.team, args.id))
-    elif args.command == "backup":
-        backup(args.db, args.destination)
-    elif args.command == "serve":
-        with tls_server(args.db, args.host, args.port, args.cert, args.key) as relay:
-            relay.serve_forever()
+    try:
+        if args.command not in ("init", "issue", "serve") and not os.path.isfile(args.db):
+            raise ValueError("Existing relay database is required")
+        if args.command != "backup":
+            initialize(args.db)
+        if args.command == "issue":
+            print(issue(args.db, args.team, args.label, args.role, args.days))
+        elif args.command == "revoke":
+            revoke_member(args.db, args.member)
+        elif args.command == "rotate-member":
+            print(rotate_member(args.db, args.member, args.days))
+        elif args.command == "status":
+            print(json.dumps(team_status(args.db, args.team), indent=2))
+        elif args.command == "members":
+            print(json.dumps(member_inventory(args.db, args.team, args.limit, args.after), indent=2))
+        elif args.command == "audit":
+            print(json.dumps(audit_inventory(args.db, args.team, args.limit, args.before), indent=2))
+        elif args.command == "remove-package":
+            remove_package(args.db, args.team, args.id)
+        elif args.command == "backup":
+            backup(args.db, args.destination)
+        elif args.command == "serve":
+            with tls_server(args.db, args.host, args.port, args.cert, args.key) as relay:
+                relay.serve_forever()
+    except ValueError as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

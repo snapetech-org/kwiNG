@@ -5,9 +5,11 @@ import json
 import os
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import time
 from pathlib import Path
 import server
@@ -38,6 +40,94 @@ class RelayTest(unittest.TestCase):
             with db:
                 db.execute("UPDATE members SET revoked=1 WHERE id=?", (self.writer.split(".")[0],))
             self.assertEqual(server.publish(db, "alpha", self.writer, self.envelope), (403, None))
+
+    def test_operator_inventory_rotation_and_audit(self):
+        old_id = self.writer.split(".")[0]
+        first = server.member_inventory(self.db, "alpha", 1)
+        second = server.member_inventory(self.db, "alpha", 1, first["next"])
+        self.assertIsNone(second["next"])
+        self.assertEqual({first["members"][0]["id"], second["members"][0]["id"]},
+                         {old_id, self.reader.split(".")[0]})
+        self.assertEqual(server.team_status(self.db, "alpha")["members"],
+                         {"active": 2, "expired": 0, "revoked": 0})
+        command = [sys.executable, str(Path(server.__file__)), "--db", self.db]
+        cli_members = subprocess.run(command + ["members", "--team", "alpha"],
+                                     check=True, capture_output=True, text=True)
+        self.assertEqual(json.loads(cli_members.stdout), server.member_inventory(self.db, "alpha"))
+        denied = subprocess.run(command + ["rotate-member", "--member", old_id],
+                                capture_output=True)
+        self.assertNotEqual(denied.returncode, 0)
+        with server.connection(self.db) as db:
+            self.assertEqual(server.authorize(db, "alpha", self.writer), ("Writer", "writer"))
+            db.execute("UPDATE members SET expires=0 WHERE id=?", (old_id,))
+            db.commit()
+        self.assertEqual(server.team_status(self.db, "alpha")["members"]["expired"], 1)
+        replacement = subprocess.run(command + ["rotate-member", "--member", old_id,
+                                     "--days", "2", "--confirm-revoke"],
+                                     check=True, capture_output=True, text=True).stdout.strip()
+        new_id = replacement.split(".")[0]
+        self.assertNotEqual(old_id, new_id)
+        with server.connection(self.db) as db:
+            self.assertIsNone(server.authorize(db, "alpha", self.writer))
+            self.assertIsNone(server.authorize(db, "beta", replacement))
+            self.assertEqual(server.authorize(db, "alpha", replacement), ("Writer", "writer"))
+            self.assertEqual(server.publish(db, "alpha", self.writer, self.envelope), (403, None))
+            code, ident = server.publish(db, "alpha", replacement, self.envelope)
+            self.assertEqual(code, 201)
+            self.assertEqual(server.publish(db, "alpha", replacement, self.envelope), (200, ident))
+            name = "kwi-live-a-" + "a" * 32 + "-" + "b" * 32 + ".kwisync"
+            self.assertEqual(server.publish_revision(db, "alpha", replacement, name, self.envelope), (201, ident))
+            self.assertEqual(server.publish_revision(db, "alpha", replacement, name, self.envelope), (200, ident))
+        self.assertTrue(server.remove_package(self.db, "alpha", ident))
+        self.assertFalse(server.remove_package(self.db, "alpha", ident))
+        self.assertTrue(server.revoke_member(self.db, new_id))
+        self.assertFalse(server.revoke_member(self.db, new_id))
+        with self.assertRaises(ValueError):
+            server.rotate_member(self.db, old_id, 30)
+        status = server.team_status(self.db, "alpha")
+        self.assertEqual(status["members"], {"active": 1, "expired": 0, "revoked": 2})
+        self.assertEqual(status["packages"]["count"], 0)
+        self.assertEqual(status["profile_revisions"]["count"], 1)
+        self.assertEqual(status["profile_revisions"]["bytes"], len(self.envelope))
+        page = server.audit_inventory(self.db, "alpha", 3)
+        events = page["events"]
+        while page["next"]:
+            page = server.audit_inventory(self.db, "alpha", 3, page["next"])
+            events.extend(page["events"])
+        self.assertEqual([e["kind"] for e in events], [
+            "member-revoked", "package-removed", "revision-published", "package-published",
+            "member-rotated", "member-issued", "member-issued"])
+        self.assertEqual((events[4]["member"], events[4]["object"]), (old_id, new_id))
+        self.assertEqual(events[2]["bytes"], len(self.envelope))
+        self.assertEqual(status["retained_audit"]["count"], len(events))
+        self.assertEqual(len(server.audit_inventory(self.db, "beta")["events"]), 1)
+        visible = json.dumps([events, server.member_inventory(self.db, "alpha"), status])
+        for secret in (self.writer, self.reader, replacement, self.other, self.envelope.hex()):
+            self.assertNotIn(secret, visible)
+        for invalid in (0, 201):
+            with self.assertRaises(ValueError):
+                server.member_inventory(self.db, "alpha", invalid)
+        with self.assertRaises(ValueError):
+            server.audit_inventory(self.db, "alpha", before=-1)
+        with self.assertRaises(ValueError):
+            server.team_status(self.db, "missing")
+
+    def test_audit_migration_and_retention(self):
+        with server.connection(self.db) as db, db:
+            db.execute("DROP TABLE audit_events")
+        server.initialize(self.db)
+        self.assertEqual(server.audit_inventory(self.db, "alpha")["events"], [])
+        with server.connection(self.db) as db:
+            self.assertEqual(server.authorize(db, "alpha", self.writer), ("Writer", "writer"))
+        with patch.object(server, "MAX_AUDIT_ROWS", 3):
+            recent = [server.issue(self.db, "alpha", f"Device {i}", "reader", 1)
+                      for i in range(5)]
+            events = server.audit_inventory(self.db, "alpha")["events"]
+            self.assertEqual([event["member"] for event in events],
+                             [token.split(".")[0] for token in recent[-3:][::-1]])
+            with server.connection(self.db) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM audit_events").fetchone()[0], 3)
+                self.assertEqual(server.authorize(db, "alpha", self.reader), ("Reader", "reader"))
 
     def test_online_backup(self):
         with server.connection(self.db) as db:

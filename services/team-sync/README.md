@@ -25,9 +25,10 @@ The issued bearer appears once; enter it into **Encrypted Team Workflows → Tea
 relay**. The origin must be HTTPS and use a certificate verified by the system.
 Use a secure reverse proxy or explicitly configured interface/firewall if the
 relay is reachable remotely. Do not disable TLS certificate verification. Use a
-separate channel for encryption passphrases. Store the bearer in an approved
-credential vault and reenter when connecting; the current client keeps it only
-in memory. Closing the relay dialog clears it.
+separate channel for encryption passphrases. Store the bearer in an approved credential vault. The manual package relay
+dialog keeps it only in memory and clears it on close. The separate account
+synchronization workflow can remember credentials through the native keychain
+when explicitly enabled.
 
 Use `revoke --member <first-32-hex-characters>` to remove future server access,
 or `remove-package --team engineering --id <ciphertext-sha256>` to remove an old
@@ -36,6 +37,37 @@ existing encryption passphrases. Rotate passphrases and issue new packages if a
 member leaves. The server enforces per-team 256-item and 64 MiB quotas, immutable
 content IDs and bounded requests. Archive/prune deliberately. Back up the
 database and certificate using your own protected process.
+
+
+## Local operator inventory and rotation
+
+Run these commands with access to the private relay database, not over HTTP:
+
+```sh
+python3 server.py --db "$DB" status --team engineering
+python3 server.py --db "$DB" members --team engineering --limit 50
+python3 server.py --db "$DB" audit --team engineering --limit 50
+python3 server.py --db "$DB" rotate-member --member DEVICE_ID --days 30 --confirm-revoke
+```
+
+The first three return JSON with counts, quota usage, opaque device IDs,
+roles, expiration times, states and bounded operational events. Use the
+returned `next` cursor as `--after` for member pages or `--before` for
+audit pages. Rotation atomically replaces an active or expired non-revoked
+grant with the same label, team and permission; the old bearer stops
+authorizing requests as soon as the database transaction commits. Transfer the
+replacement bearer securely to the intended device. A deliberately revoked
+device instead needs a separately reviewed grant. Neither replacement nor
+revocation changes the encryption passphrase or erases downloaded ciphertext.
+
+The audit retains up to 10,000 events across all teams, including grant issue,
+rotation, revocation, new ciphertext publication and package removal. Existing
+databases migrate automatically; historical events are not reconstructed.
+Duplicate publications and repeat revocations do not add events. The audit
+does not retain bearer tokens, labels, IPs or plaintext, and is neither
+tamper-evident nor a complete access log. Operators should protect and back up
+the database, monitor quota/retention and use host-level operational monitoring
+where longer or independently protected records are needed.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s . -v

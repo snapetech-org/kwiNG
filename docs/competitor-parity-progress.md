@@ -276,3 +276,13 @@ diagnostic drafts and existing typed-template review. Unknown inputs remain
 unknown, output is not interpolated into commands, and an existing draft is
 never overwritten without consent. This closes the built-in deterministic
 assistance path; optional model-backed advice is a distinct future provider.
+
+### Local relay administration
+
+The production relay now provides paginated local-only device inventory,
+per-team quota status, confirmation-gated atomic bearer rotation and bounded
+operational audit metadata. Schema migration preserves existing grants and
+ciphertext; reader/writer access and team boundaries remain unchanged.
+Service tests cover migration, retention, pagination, expiration, role and
+scope preservation, revocation, idempotency, CLI confirmation and secret
+exclusion. Actual infrastructure installation remains an operator task.
