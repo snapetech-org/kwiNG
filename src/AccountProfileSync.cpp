@@ -25,6 +25,7 @@
 #include "SecureEnvelope.h"
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 #endif
 namespace Kwi {
 namespace {
@@ -63,6 +64,16 @@ bool AccountProfileSync::available() const{
     return true;
 #else
     return false;
+#endif
+}
+QString AccountProfileSync::newRecoveryPassphrase() const{
+#ifdef KWI_HAVE_ENVELOPE
+    QByteArray random(32,'\0');
+    if(RAND_bytes(reinterpret_cast<unsigned char*>(random.data()),int(random.size()))!=1)return {};
+    const auto encoded=QString::fromLatin1(random.toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals));
+    wipe(random);return encoded;
+#else
+    return {};
 #endif
 }
 QString AccountProfileSync::channelFor(const QString &name,const QByteArray &routingKey){
@@ -137,6 +148,7 @@ void AccountProfileSync::received(QNetworkReply *reply){
     reply->deleteLater();if(m_reply!=reply)return;m_reply.clear();
     m_body+=reply->readAll();
     const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if(status==401||status==403){stop();m_message=i18n("Account grant expired or was revoked. Reconnect with an approved device token.");Q_EMIT changed();return;}
     if(m_oversized||m_body.size()>(m_phase==Phase::Download?MaxBox:MaxIndex)||reply->error()!=QNetworkReply::NoError
         ||(status!=200&&status!=201)||reply->attribute(QNetworkRequest::RedirectionTargetAttribute).isValid()){
         failed(i18n("Account relay request refused or interrupted. Check trusted HTTPS, writer membership and storage limits. Pending encrypted revisions remain local."));return;
@@ -186,7 +198,7 @@ QByteArray AccountProfileSync::localBytes(const QString &name) const{
     return NamePattern.match(name).hasMatch()?readFile(QDir(m_directory).filePath(name),MaxBox):QByteArray{};
 }
 void AccountProfileSync::fetchNext(){
-    if(!m_pending.isEmpty()){request(Phase::Download,m_pending.takeFirst());return;}
+    if(!m_pending.isEmpty()){m_message=i18n("Fetching %1 encrypted account revisions…",m_pending.size());request(Phase::Download,m_pending.takeFirst());return;}
     for(auto it=m_remote.cbegin();it!=m_remote.cend();++it)m_receipts.insert(it.key(),it->digest);
     if(!saveReceipts()){failed(i18n("Cannot save account revision acknowledgements."));return;}
     scanCatalog();
@@ -302,6 +314,9 @@ QVariantList AccountProfileSync::profiles() const{
         if(child){detail=child->conflict();status=child->message();choices=child->choices();}
         else{
             status=i18n("Available for device recovery; not imported.");
+            if(m_model&&m_model->teamNames(QStringLiteral("preset")).contains(name)){
+                rows.append(QVariantMap{{QStringLiteral("name"),name},{QStringLiteral("status"),i18n("An existing non-editable profile uses this name. Recovery will not overwrite it.")},{QStringLiteral("detail"),QString{}},{QStringLiteral("choices"),QVariantList{}}});continue;
+            }
             const auto graph=m_catalog.graphs.value(name);QJsonArray docs;
             for(const auto &id:ProfileSync::heads(graph)){
                 docs.append(QJsonObject{{QStringLiteral("revision"),id},{QStringLiteral("preset"),graph.value(id).document}});

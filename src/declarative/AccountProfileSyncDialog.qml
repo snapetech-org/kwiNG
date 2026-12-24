@@ -20,9 +20,9 @@ Controls.Dialog {
     height: Math.min(parent.height-24,Kirigami.Units.gridUnit*36)
     title: KI18n.i18nc("@title:window","Account Profile Sync & Device Recovery")
     standardButtons: Controls.Dialog.Close
-    onClosed: { token.clear(); passphrase.clear(); allowed.checked=false; reviewed.checked=false; }
-    onSelectedNameChanged: reviewed.checked=false
-    onSelectedChanged: reviewed.checked=false
+    onClosed: { token.clear(); passphrase.clear(); reveal.checked=false; allowed.checked=false; reviewed.checked=false; }
+    onSelectedNameChanged: { if(reviewed) reviewed.checked=false; }
+    onSelectedChanged: { if(reviewed) reviewed.checked=false; }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth:true; wrapMode:Text.WordWrap
@@ -56,11 +56,25 @@ Controls.Dialog {
                 onTextChanged:allowed.checked=false
             }
             Controls.Label { text:KI18n.i18nc("@label","Recovery passphrase") }
-            Controls.TextField {
-                id:passphrase; Layout.fillWidth:true; maximumLength:1024; echoMode:TextInput.Password
-                inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText|Qt.ImhHiddenText
-                Accessible.name:KI18n.i18nc("@info:accessibility","Separate long account recovery passphrase")
-                onTextChanged:allowed.checked=false
+            RowLayout {
+                Layout.fillWidth:true
+                Controls.TextField {
+                    id:passphrase; Layout.fillWidth:true; maximumLength:1024; echoMode:reveal.checked?TextInput.Normal:TextInput.Password
+                    inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText|Qt.ImhHiddenText
+                    Accessible.name:KI18n.i18nc("@info:accessibility","Separate long account recovery passphrase")
+                    onTextChanged:allowed.checked=false
+                }
+                Controls.CheckBox { id:reveal; text:KI18n.i18nc("@option:check","Show") }
+                Controls.Button {
+                    text:KI18n.i18nc("@action:button","Generate new")
+                    Accessible.description:KI18n.i18nc("@info","Only for a new empty relay account. Save the generated secret in your private password manager.")
+                    enabled:passphrase.text.length===0 && dialog.sync.available
+                    onClicked:{passphrase.text=dialog.sync.newRecoveryPassphrase();reveal.checked=true;}
+                }
+            }
+            Controls.Label {
+                Layout.columnSpan:2; Layout.fillWidth:true; wrapMode:Text.WordWrap
+                text:KI18n.i18nc("@info","Keep the recovery passphrase in your private password manager. It is not stored by kwiNG; a lost passphrase cannot be recovered from the relay.")
             }
         }
         Controls.CheckBox {
@@ -74,7 +88,7 @@ Controls.Dialog {
                 enabled:dialog.sync.available&&!dialog.folderSyncActive&&!dialog.sync.busy&&allowed.checked&&origin.text.length>0&&account.text.length>0&&token.text.length===97&&passphrase.text.length>=12
                 onClicked:{
                     if (dialog.sync.start(dialog.sessionModel,origin.text.trim(),account.text.trim(),token.text,passphrase.text,true)) {
-                        token.clear();passphrase.clear();allowed.checked=false;
+                        token.clear();passphrase.clear();reveal.checked=false;allowed.checked=false;
                     }
                 }
             }

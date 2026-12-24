@@ -97,3 +97,15 @@ automatically.
 This handoff configures builds and installer automation; actual SDK runners,
 credential enrollment, signed artifacts and clean-machine testing are
 external acceptance gates, not claimed completed just by committing it.
+
+
+### Organization-managed enrollment and physical lab handoff
+The user selected organization-managed enrollment on the existing local agent.
+Do not generate self-signed release certificates. An authorized administrator
+must enroll/verify the trusted Windows CA/provider and the organization's
+Apple Developer ID identity, create the seven scoped organization secrets
+listed above, and attach the approved runners. Run a genuinely signed test
+installer, then perform the clean-machine verification. Record artifact SHA
+and use the executable physical-device record workflow in
+docs/native-qualification.md. Only the local agent/organization can provide
+these approvals, actual signing secrets and physical hardware.

@@ -24,4 +24,8 @@ tmux new-session -d -s kwi-fixture-tmux "printf 'KWI_TMUX_READY\\n'; sleep 120"
 screen -dmS kwi-fixture-screen sh -c "printf 'KWI_SCREEN_READY\\n'; sleep 120"
 timeout 20s zellij attach --create-background kwi-fixture-zellij -- sh -c "printf 'KWI_ZELLIJ_READY\\n'; sleep 120"
 tmux -V; screen --version; zellij --version; git --version
+# Synthetic fixture output helps diagnose upstream protocol changes.
+tmux list-panes -a -F "#{session_id}|#{window_id}|#{pane_id}|#{pane_active}|#{pane_current_command}"
+screen -ls || true
+zellij list-sessions --short --no-formatting
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software KWI_PROVIDER_FIXTURE="$base/project" "$binary" liveProjectProviders

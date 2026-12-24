@@ -112,9 +112,16 @@ QVariantList ProjectTools::parsePanes(const QByteArray &data){
     if(data.size()>Limit)return rows;
     for(const auto &line:data.split('\n')){
         if(line.isEmpty())continue;
-        const auto parts=QString::fromUtf8(line).split(QLatin1Char('\t'));
+        const auto decoded=QString::fromUtf8(line);
+        // tmux may normalize literal tab characters inside format strings.
+        // Use printable separators and split only the fixed identity fields;
+        // the command is display-only and may itself contain a pipe.
+        auto parts=decoded.contains(QLatin1Char('|'))?decoded.split(QLatin1Char('|')):decoded.split(QLatin1Char('\t'));
+        if(parts.size()>5){const auto command=parts.mid(4).join(QLatin1Char('|'));parts=parts.mid(0,4);parts.append(command);}
         if(parts.size()!=5||!token(parts[0],QStringLiteral("^\\$[0-9]{1,12}$"))||!token(parts[1],QStringLiteral("^@[0-9]{1,12}$"))
-            ||!token(parts[2],QStringLiteral("^%[0-9]{1,12}$"))||!safe(parts[4],256))continue;
+            ||!token(parts[2],QStringLiteral("^%[0-9]{1,12}$"))||!token(parts[3],QStringLiteral("^[01]$")))continue;
+        if(parts[4].isEmpty())parts[4]=QStringLiteral("unknown");
+        if(!safe(parts[4],256))continue;
         rows.append(QVariantMap{{QStringLiteral("session"),parts[0]},{QStringLiteral("window"),parts[1]},{QStringLiteral("pane"),parts[2]},
             {QStringLiteral("active"),parts[3]==QLatin1String("1")},{QStringLiteral("command"),parts[4]}});
         if(rows.size()>128)return {};
@@ -150,7 +157,7 @@ bool ProjectTools::openWorkItem(const QString &url,bool confirmed){
     return false;
 }
 bool ProjectTools::mux(){return start(QStringLiteral("tmux"),{QStringLiteral("list-panes"),QStringLiteral("-a"),QStringLiteral("-F"),
-    QStringLiteral("#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_active}\t#{pane_current_command}")},QStringLiteral("tmux"));}
+    QStringLiteral("#{session_id}|#{window_id}|#{pane_id}|#{pane_active}|#{pane_current_command}")},QStringLiteral("tmux"));}
 bool ProjectTools::discoverMux(const QString &provider)
 {
     if(provider==QLatin1String("tmux"))return mux();

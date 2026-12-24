@@ -688,6 +688,9 @@ void TabModelTest::projectIntegrationPolicy()
     QVERIFY(ProjectTools::parseWorkItems(QByteArray("not json"),QStringLiteral("github-pulls")).isEmpty());
     QVERIFY(ProjectTools::parseWorkItems(tracker,QStringLiteral("arbitrary")).isEmpty());
     QCOMPARE(ProjectTools::parsePanes(QByteArray("$1\t@2\t%3\t1\tsh\n")).size(),1);
+    QCOMPARE(ProjectTools::parsePanes(QByteArray("$1|@2|%3|1|sleep\n")).size(),1);
+    QCOMPARE(ProjectTools::parsePanes(QByteArray("$1|@2|%3|1|\n")).size(),1);
+    QVERIFY(ProjectTools::parsePanes(QByteArray("$1|@2|%3|invalid|sleep\n")).isEmpty());
     QVERIFY(ProjectTools::parsePanes(QByteArray("-bad\t@2\t%3\t1\tsh\n")).isEmpty());
     QCOMPARE(ProjectTools::cloudCommand(QStringLiteral("aws"),QStringLiteral("i-12345678"),{}),
         QStringList({QStringLiteral("aws"),QStringLiteral("ssm"),QStringLiteral("start-session"),QStringLiteral("--target"),QStringLiteral("i-12345678")}));
@@ -730,7 +733,7 @@ void TabModelTest::liveProjectProviders()
         QVERIFY(!tools.attachMux(&model,session,false));
         QVERIFY2(tools.attachMux(&model,session,true),qPrintable(provider));
         QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()!=nullptr,5000);
-        const auto marker=QStringLiteral("KWI_")+provider.toUpper()+QStringLiteral("_READY");
+        const QString marker=QStringLiteral("KWI_")+provider.toUpper()+QStringLiteral("_READY");
         QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()->historyText().contains(marker),20000);
         QVERIFY(model.currentSession()->state()==Session::State::Running);
     }

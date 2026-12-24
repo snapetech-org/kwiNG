@@ -124,3 +124,66 @@ and manual screen-reader acceptance remain outstanding.
   integration passed. The Linux Secret Service fixture failed because its
   file-capability launch prevented the daemon from connecting to D-Bus;
   the replacement ambient-capability launch passed in [51512632550](https://github.com/snapetech-org/kwiNG/actions/runs/51512632550). The complete Linux job, including real Secret Service, WASI and SSH/SFTP, passed again in [51593238217](https://github.com/snapetech-org/kwiNG/actions/runs/51593238217) with durable transfer queue recovery.
+
+
+## Native transport measurement, December 24
+The [native qualification matrix](https://github.com/snapetech-org/kwiNG/actions/runs/51595777458)
+passed on Windows, macOS and Linux. Seven measured trials per platform after
+one warmup; each child emitted 1,675,000 payload bytes. The ConPTY grid test
+validates the actual child-side native grid size rather than assuming that the
+console host's cursor-addressed repaint bytes form one uninterrupted string.
+
+| Platform | Startup to ready (ms) | Input to ACK (ms) | Stream to done (ms) | Payload MiB/s | Parent CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux | 18.644 | 1.086 | 113.212 | 14.11 | 105.322 |
+| Windows | 15.469 | 18.596 | 1059.978 | 1.51 | 93.750 |
+| macOS | 7.717 | 5.550 | 303.257 | 5.27 | 26.484 |
+
+These are medians from hosted runners, not controlled identical physical
+machines. The payload rate divides the fixed child payload by median stream
+time; Windows ConPTY may transform bytes. CPU is the test process only.
+Raw evidence artifacts: [Linux](https://github.com/snapetech-org/kwiNG/actions/runs/51595777458/artifacts/17771517502),
+[Windows](https://github.com/snapetech-org/kwiNG/actions/runs/51595777458/artifacts/17771907568),
+[macOS](https://github.com/snapetech-org/kwiNG/actions/runs/51595777458/artifacts/17772221675).
+Do not infer GUI startup, GPU latency, physical energy, or compositor throughput.
+
+## Physical-device acceptance evidence record
+On each of the approved physical test machines, install and test the same
+staged artifact (using NVDA/VoiceOver/Orca as appropriate). Generate a fresh
+record tied to the artifact SHA-256 and exact source revision:
+```sh
+python3 benchmarks/native-qualification-evidence.py prepare --candidate /path/to/installer --build-sha "$BUILD_SHA" --record qualification.json
+```
+The record starts with every result NOT RUN. Set the actual screen reader
+version, scale (normal/enlarged/maximum equivalents and high contrast), host
+and operator observations; exercise all 60 reader/configuration cases and the
+six hardware instrumentation cases described above. Also record actual
+interactive vault consent/denial and clean-machine installer verification.
+Use scrubbed capture references, not raw secret-bearing transcripts.
+```sh
+python3 benchmarks/native-qualification-evidence.py validate --candidate /path/to/installer --build-sha "$BUILD_SHA" --record qualification.json
+```
+Validation rejects missing/duplicate cases, non-pass outcomes, changed
+artifacts and missing measurements. This checks record completeness, not
+the truth of human observations; a responsible reviewer signs off. Do not
+mark hosted runs as physical or substitute automated accessibility unit
+results for screen-reader observations.
+
+## IDE extension evidence
+The [actual VS Code extension-host run](https://github.com/snapetech-org/kwiNG/actions/runs/51595777493)
+passed both project-terminal launch commands using an isolated profile and a
+stand-in argv recorder. The [VSIX](https://github.com/snapetech-org/kwiNG/actions/runs/51595777493/artifacts/17770989860)
+was packaged and uploaded. This qualifies command registration and argument
+handoff; native installed kwiNG launches, VSCodium and remote workspace UI
+remain separate acceptance cases.
+
+
+## Account and sandbox live acceptance
+[Linux run 51595777570](https://github.com/snapetech-org/kwiNG/actions/runs/51595777570)
+passed the actual Qt HTTPS account sync test in three separate fresh
+processes/data directories: seed multiple profiles, restore both on a
+second device and edit one, recover the updated profile on a third device.
+The relay TLS/authorization tests and live Wasmtime environment/preopen,
+fuel, memory and output bound tests passed. The actual SFTP fixture and 16
+terminal tests passed. The overall run failed on real tmux discovery;
+the printable-delimiter parser correction is under follow-up qualification.

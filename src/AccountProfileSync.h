@@ -29,6 +29,7 @@ public:
     QString message() const{return m_message;}
     QVariantList profiles() const;
     static QString channelFor(const QString &name,const QByteArray &routingKey);
+    Q_INVOKABLE QString newRecoveryPassphrase() const;
     Q_INVOKABLE bool start(TabModel *model,const QString &origin,const QString &account,const QString &token,const QString &passphrase,bool confirmed);
     Q_INVOKABLE void poll();
     Q_INVOKABLE bool choose(const QString &name,const QString &revision,bool confirmed);
