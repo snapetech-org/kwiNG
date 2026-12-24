@@ -374,7 +374,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Review source and destination before starting. Transfers are sequential, never request overwrite or resume, and pause on failure. Changed sources are rejected at preflight; check for partial files after cancellation.")
+                    text: KI18n.i18nc("@info", "Review source and destination before starting. Transfers use private staging files and never overwrite the final destination. Pause or retry an interrupted file: existing staged bytes are compared to the source before continuing; all bytes are verified before publishing. Keep this queue open to resume.")
                 }
                 Controls.ScrollView {
                     id: queueScroll
@@ -397,6 +397,11 @@ Controls.Dialog {
                                         font.bold: true
                                     }
                                     Controls.Button {
+                                        visible: !dialog.browser.transferring && transfer.modelData.retryable
+                                        text: KI18n.i18nc("@action:button", "Retry / resume")
+                                        onClicked: dialog.browser.retryTransfer(transfer.modelData.id)
+                                    }
+                                    Controls.Button {
                                         visible: !dialog.browser.transferring
                                         text: KI18n.i18nc("@action:button", "Remove")
                                         onClicked: dialog.browser.remove(transfer.modelData.id)
@@ -404,7 +409,9 @@ Controls.Dialog {
                                 }
                                 Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info", "From: %1", transfer.modelData.source); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
                                 Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info", "To: %1", transfer.modelData.destination); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
-                                Controls.ProgressBar { Layout.fillWidth: true; from: 0; to: 100; value: transfer.modelData.progress }
+                                Controls.Label { Layout.fillWidth: true; visible: transfer.modelData.resumed > 0; text: KI18n.i18nc("@info", "Resumed after verifying %1 bytes", transfer.modelData.resumed); wrapMode: Text.WordWrap }
+                                Controls.Label { Layout.fillWidth: true; visible: transfer.modelData.stage.length > 0 && transfer.modelData.retryable; text: KI18n.i18nc("@info", "Partial: %1", transfer.modelData.stage); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                                Controls.ProgressBar { Layout.fillWidth: true; from: 0; to: 100; value: transfer.modelData.progress; Accessible.name: KI18n.i18nc("@info:accessibility", "Transfer progress") }
                                 Controls.Label { Layout.fillWidth: true; text: transfer.modelData.error; textFormat: Text.PlainText; visible: text.length > 0; wrapMode: Text.WordWrap }
                                 Kirigami.Separator { Layout.fillWidth: true }
                             }
@@ -419,7 +426,7 @@ Controls.Dialog {
                         onClicked: dialog.browser.startQueue()
                     }
                     Controls.Button {
-                        text: KI18n.i18nc("@action:button", "Stop queue")
+                        text: KI18n.i18nc("@action:button", "Pause queue")
                         enabled: dialog.browser.transferring
                         onClicked: dialog.browser.cancelQueue()
                     }

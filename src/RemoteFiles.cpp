@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "RemoteFiles.h"
+#include "ResumableSftp.h"
 #include "WorkflowStore.h"
 #include <KIO/FileCopyJob>
 #include <KIO/Global>
@@ -90,6 +91,7 @@ void RemoteFiles::setAutoReconnect(bool enabled)
 }
 RemoteFiles::~RemoteFiles()
 {
+    if(m_stream)m_stream->cancel();
     kill(m_listing);
     kill(m_preview);
     kill(m_transfer);
@@ -525,7 +527,9 @@ QVariantList RemoteFiles::queue() const
     for (const auto &item : m_queue) {
         out.append(QVariantMap{{QStringLiteral("id"), item.id}, {QStringLiteral("state"), item.state}, {QStringLiteral("error"), item.error},
             {QStringLiteral("source"), display(item.source)}, {QStringLiteral("destination"), display(item.destination)},
-            {QStringLiteral("size"), item.size}, {QStringLiteral("progress"), item.progress}, {QStringLiteral("upload"), item.upload}, {QStringLiteral("directory"), item.directory}});
+            {QStringLiteral("size"), item.size}, {QStringLiteral("progress"), item.progress}, {QStringLiteral("upload"), item.upload}, {QStringLiteral("directory"), item.directory},
+            {QStringLiteral("stage"), item.stage.isEmpty()?QString{}:display(item.stage)}, {QStringLiteral("resumed"),item.resumed},
+            {QStringLiteral("retryable"),!item.directory&&(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))}});
     }
     return out;
 }
@@ -544,6 +548,15 @@ void RemoteFiles::next()
         m_running = false; m_active.clear(); m_message = i18n("Transfer queue finished."); Q_EMIT changed(); return;
     }
     it->state = QStringLiteral("checking");
+    if(!it->directory&&it->stage.isEmpty()){
+        const auto filename=QStringLiteral(".kwing-transfer-")+it->id;
+        if(it->destination.isLocalFile())it->stage=QUrl::fromLocalFile(QFileInfo(it->destination.toLocalFile()).absolutePath()+QLatin1Char('/')+filename);
+        else {
+            auto parent=it->destination;
+            parent.setPath(QFileInfo(parent.path()).path(),QUrl::DecodedMode);
+            it->stage=childUrl(parent,filename);
+        }
+    }
     m_active = it->id;
     const auto item = *it;
     const auto beginCopy = [this, item] {
@@ -567,18 +580,21 @@ void RemoteFiles::next()
             }
             return;
         }
-        // No overwrite or resume flags. Existing destinations must fail; no automatic replacement.
-        auto *job = KIO::file_copy(item.source, item.destination, 0600, KIO::HideProgressInfo);
-        if (item.size >= 0) job->setSourceSize(item.size);
-        m_transfer = job;
-        connect(job, &KJob::percentChanged, this, [this, id = item.id](KJob *, unsigned long percent) {
-            for (auto &row : m_queue) if (row.id == id) row.progress = static_cast<int>(qMin(percent, 100UL));
+        auto *stream=new ResumableSftp(this);
+        m_stream=stream;
+        connect(stream,&ResumableSftp::stageOwned,this,[this,id=item.id]{
+            for(auto &row:m_queue)if(row.id==id)row.stageOwned=true;
             Q_EMIT changed();
         });
-        connect(job, &KJob::result, this, [this](KJob *completed) {
-            m_transfer.clear();
-            finishTransfer(!completed->error(), completed->error() ? completed->errorString() : QString{});
+        connect(stream,&ResumableSftp::progress,this,[this,id=item.id](qint64 bytes,qint64 resumed){
+            for(auto &row:m_queue)if(row.id==id){row.progress=row.size>0?static_cast<int>(qMin(100.0,100.0*double(bytes)/double(row.size))):100;row.resumed=resumed;}
+            Q_EMIT changed();
         });
+        connect(stream,&ResumableSftp::finished,this,[this,stream](bool success,const QString &message){
+            if(m_stream!=stream)return;
+            m_stream=nullptr;stream->deleteLater();finishTransfer(success,message);
+        });
+        stream->start(item.source,item.destination,item.stage,item.size,item.modified,item.upload,item.stageOwned);
         Q_EMIT changed();
     };
     if (item.upload) {
@@ -627,12 +643,12 @@ void RemoteFiles::finishTransfer(bool success, const QString &message)
     for (auto &row : m_queue) if (row.id == m_active) {
         row.state = success ? QStringLiteral("complete") : QStringLiteral("failed");
         row.error = message;
-        if (success) row.progress = 100;
+        if (success) {row.progress = 100;row.stage.clear();row.stageOwned=false;}
     }
     m_active.clear();
     if (!success) {
         m_running = false;
-        m_message = i18n("Queue paused after a failure. Review the destination for partial files before retrying.");
+        m_message = i18n("Queue paused. Retry the same file to verify and resume its private staging bytes; no final file was overwritten.");
     }
     Q_EMIT changed();
     if (success && m_running) QMetaObject::invokeMethod(this, [this] { if (m_running && m_active.isEmpty()) next(); }, Qt::QueuedConnection);
@@ -641,17 +657,33 @@ void RemoteFiles::cancelQueue()
 {
     if (!m_running) return;
     m_running = false;
+    if(m_stream){auto *stream=m_stream;m_stream=nullptr;stream->disconnect(this);stream->cancel();stream->deleteLater();}
     kill(m_transfer);
     for (auto &row : m_queue) if (row.id == m_active) row.state = QStringLiteral("cancelled");
     m_active.clear();
-    m_message = i18n("Queue stopped. The provider may have left a partial file; check the destination.");
+    m_message = i18n("Queue paused. Retry the interrupted file to verify and resume its staging bytes.");
     Q_EMIT changed();
+}
+bool RemoteFiles::retryTransfer(const QString &id)
+{
+    if(m_running||editing()||planning())return false;
+    for(auto &row:m_queue){
+        if(row.id!=id||row.directory||(row.state!=QLatin1String("failed")&&row.state!=QLatin1String("cancelled")))continue;
+        row.state=QStringLiteral("queued");row.error.clear();row.progress=0;row.resumed=0;
+        m_message=i18n("Transfer queued for verified resume. Start the queue to continue.");Q_EMIT changed();return true;
+    }
+    return false;
 }
 bool RemoteFiles::remove(const QString &id)
 {
     if (m_running) return false;
+    QString abandoned;
+    for(const auto &item:m_queue)if(item.id==id&&item.stageOwned&&!item.stage.isEmpty())abandoned=display(item.stage);
     const bool removed = m_queue.removeIf([&](const auto &item) { return item.id == id; }) > 0;
-    if (removed) Q_EMIT changed();
+    if (removed) {
+        if(!abandoned.isEmpty())m_message=i18n("Queue item removed. Its private partial file remains at %1 for explicit cleanup.",abandoned);
+        Q_EMIT changed();
+    }
     return removed;
 }
 void RemoteFiles::disconnectRemote()

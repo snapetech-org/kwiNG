@@ -10,7 +10,7 @@ add_library(kwi-core STATIC
     LocalSystem.cpp LocalSystem.h
     ConsoleProbe.cpp ConsoleProbe.h
     ManagedTunnels.cpp ManagedTunnels.h
-    RemoteFiles.cpp RemoteFiles.h
+    RemoteFiles.cpp RemoteFiles.h ResumableSftp.cpp ResumableSftp.h
     CommandTimeline.cpp CommandTimeline.h
     RemoteSystem.cpp RemoteSystem.h
     SshAgent.cpp SshAgent.h

@@ -861,6 +861,49 @@ void TabModelTest::liveRemoteWorkflows()
     QFile treeFile(treeDownload.filePath(QStringLiteral("tree/nested/child.txt")));
     QVERIFY2(treeFile.open(QIODevice::ReadOnly), qPrintable(files.message()));
     QCOMPARE(treeFile.readAll(), QByteArray("nested\n"));
+    // Interrupt real streaming transfers after a block is acknowledged, then
+    // verify that the resumed offset is nonzero and no final file was exposed.
+    QByteArray large;
+    for(int i=0;i<1024*1024;++i)large.append(char(i%251));
+    QFile big(download.filePath(QStringLiteral("resume.bin")));
+    QVERIFY(big.open(QIODevice::WriteOnly));QCOMPARE(big.write(large),large.size());big.close();
+    QVERIFY(files.navigate(remotePath));QTRY_VERIFY_WITH_TIMEOUT(!files.listing(),15000);
+    QVERIFY(files.queueUpload(QUrl::fromLocalFile(big.fileName())));
+    const auto uploadId=files.queue().last().toMap().value(QStringLiteral("id")).toString();
+    bool paused=false;
+    auto pauseConnection=connect(&files,&RemoteFiles::changed,this,[&]{
+        const auto row=files.queue().last().toMap();
+        if(!paused&&files.transferring()&&row.value(QStringLiteral("progress")).toInt()>0&&row.value(QStringLiteral("progress")).toInt()<100){
+            paused=true;files.cancelQueue();
+        }
+    });
+    QVERIFY(files.startQueue());QTRY_VERIFY_WITH_TIMEOUT(paused&&!files.transferring(),20000);
+    disconnect(pauseConnection);
+    QCOMPARE(files.queue().last().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("cancelled"));
+    QVERIFY(files.navigate(remotePath));QTRY_VERIFY_WITH_TIMEOUT(!files.listing(),15000);QVERIFY(!has(QStringLiteral("resume.bin")));
+    QVERIFY(files.retryTransfer(uploadId));QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(),30000);
+    QCOMPARE(files.queue().last().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("complete"));
+    QVERIFY(files.queue().last().toMap().value(QStringLiteral("resumed")).toLongLong()>0);
+    QVERIFY(files.navigate(remotePath));QTRY_VERIFY_WITH_TIMEOUT(!files.listing(),15000);
+    QTemporaryDir resumed;QVERIFY(resumed.isValid());
+    QVERIFY(files.queueDownload(QStringLiteral("resume.bin"),QUrl::fromLocalFile(resumed.path())));
+    const auto downloadId=files.queue().last().toMap().value(QStringLiteral("id")).toString();
+    paused=false;
+    pauseConnection=connect(&files,&RemoteFiles::changed,this,[&]{
+        const auto row=files.queue().last().toMap();
+        if(!paused&&files.transferring()&&row.value(QStringLiteral("progress")).toInt()>0&&row.value(QStringLiteral("progress")).toInt()<100){
+            paused=true;files.cancelQueue();
+        }
+    });
+    QVERIFY(files.startQueue());QTRY_VERIFY_WITH_TIMEOUT(paused&&!files.transferring(),20000);
+    disconnect(pauseConnection);
+    QVERIFY(!QFileInfo::exists(resumed.filePath(QStringLiteral("resume.bin"))));
+    QVERIFY(files.retryTransfer(downloadId));QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(),30000);
+    QCOMPARE(files.queue().last().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("complete"));
+    QVERIFY(files.queue().last().toMap().value(QStringLiteral("resumed")).toLongLong()>0);
+    QFile roundtrip(resumed.filePath(QStringLiteral("resume.bin")));QVERIFY(roundtrip.open(QIODevice::ReadOnly));QCOMPARE(roundtrip.readAll(),large);
     files.disconnectRemote();
 }
 

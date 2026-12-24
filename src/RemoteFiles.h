@@ -11,6 +11,7 @@
 class KJob;
 namespace Kwi
 {
+class ResumableSftp;
 class RemoteFiles : public QObject
 {
     Q_OBJECT
@@ -65,6 +66,7 @@ public:
     Q_INVOKABLE bool queueDownload(const QString &name, const QUrl &folder);
     Q_INVOKABLE bool queueUpload(const QUrl &file);
     Q_INVOKABLE bool startQueue();
+    Q_INVOKABLE bool retryTransfer(const QString &id);
     Q_INVOKABLE void cancelQueue();
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE void disconnectRemote();
@@ -78,6 +80,9 @@ private:
         qint64 size{-1}, modified{-1};
         int progress{};
         bool directory{};
+        bool stageOwned{};
+        qint64 resumed{};
+        QUrl stage;
     };
     bool browse(const QUrl &url, bool retry = false);
     bool enqueueTree(QList<Transfer> plan);
@@ -92,6 +97,7 @@ private:
     void kill(QPointer<KJob> &job);
     QUrl m_directory;
     QPointer<KJob> m_listing, m_preview, m_transfer, m_edit, m_plan;
+    ResumableSftp *m_stream{};
     QVariantList m_entries;
     QList<Transfer> m_queue;
     QString m_message, m_previewText, m_previewName;
