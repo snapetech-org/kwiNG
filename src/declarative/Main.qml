@@ -400,7 +400,7 @@ Kirigami.ApplicationWindow {
             [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. The marker does not clear shell history, clipboard or already-saved recordings."), "workspace-tools.md#search-and-pane-privacy"],
             [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
         ];
-        const helpDialog = workflowHelpDialog.load() as WorkflowHelpDialog;
+        const helpDialog = workflowHelpDialog.load();
         helpDialog.topics = topics.map(item => ({
             title: item[0].text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             details: item[1], action: item[0], keywords: root.actionKeywords(item[0]), available: item[0].enabled,
@@ -605,7 +605,7 @@ Kirigami.ApplicationWindow {
         icon.name: "view-list-details"
         enabled: root.terminalActionsEnabled
         onTriggered: {
-            const organizer = tabOrganizer.load() as TabOrganizer;
+            const organizer = tabOrganizer.load();
             organizer.targetTab = root.sessionModel.currentTab;
             organizer.open();
         }
@@ -904,7 +904,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "pane_history_search"
         enabled: root.terminalActionsEnabled
         onTriggered: {
-            const historyDialog = paneHistoryDialog.load() as PaneHistorySearch;
+            const historyDialog = paneHistoryDialog.load();
             historyDialog.initialQuery = "";
             historyDialog.open();
         }
@@ -991,7 +991,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "run_macros"
         enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane && !root.currentSession.alternateScreen
-        onTriggered: (draftDialog.load() as CommandDraft).openExecution()
+        onTriggered: (draftDialog.load()).openExecution()
     }
 
     Kirigami.Action {
@@ -1000,7 +1000,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "workspaces"
         enabled: root.terminalActionsEnabled
-        onTriggered: (workspacesDialog.load() as WorkspacesDialog).openWorkspace("")
+        onTriggered: (workspacesDialog.load()).openWorkspace("")
     }
 
     DialogLoader {
@@ -1039,7 +1039,7 @@ Kirigami.ApplicationWindow {
         icon.name: "view-history"
         enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
         onTriggered: {
-            const timelineDialog = commandTimelineDialog.load() as CommandTimelineDialog;
+            const timelineDialog = commandTimelineDialog.load();
             timelineDialog.session = root.currentSession;
             timelineDialog.open();
         }
@@ -1771,7 +1771,7 @@ Kirigami.ApplicationWindow {
     }
 
     function restoreTerminalLayout(): void {
-        (workspacesDialog.load() as WorkspacesDialog).openWorkspace("");
+        (workspacesDialog.load()).openWorkspace("");
     }
 
     Kirigami.PromptDialog {
@@ -2613,7 +2613,7 @@ Kirigami.ApplicationWindow {
                     }
                     allowWorkspaceSearch: true
                     onWorkspaceSearchRequested: {
-                        const historyDialog = paneHistoryDialog.load() as PaneHistorySearch;
+                        const historyDialog = paneHistoryDialog.load();
                         historyDialog.initialQuery = text;
                         historyDialog.open();
                     }
@@ -3049,7 +3049,7 @@ Kirigami.ApplicationWindow {
             text: organizeTabsAction.text
             icon.name: organizeTabsAction.icon.name
             onTriggered: {
-                const organizer = tabOrganizer.load() as TabOrganizer;
+                const organizer = tabOrganizer.load();
                 organizer.targetTab = tabMenu.targetTab;
                 organizer.open();
             }
@@ -3276,7 +3276,7 @@ Kirigami.ApplicationWindow {
                         root.showPassiveNotification(KI18n.i18nc("@info","Runbook changed; reopen the action palette to review it."));
                         return;
                     }
-                    if (!(draftDialog.load() as CommandDraft).openNamedExecution(macro.name,macro.revision))
+                    if (!(draftDialog.load()).openNamedExecution(macro.name,macro.revision))
                         root.showPassiveNotification(KI18n.i18nc("@info","Close the current runbook checkpoint before opening a different named recipe."));
                 } else if (action && action.enabled && root.terminalActionsEnabled) {
                     root.rememberPaletteAction(action);
