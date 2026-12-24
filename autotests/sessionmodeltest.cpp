@@ -6,6 +6,7 @@
 #include "WorkflowStore.h"
 #include "RunbookRunner.h"
 #include "RecordingStore.h"
+#include "ReplayBuffer.h"
 #include "LocalFiles.h"
 #include "LocalSystem.h"
 #include "ManagedTunnels.h"
@@ -1615,6 +1616,34 @@ void TabModelTest::tmuxControlPolicy()
     const auto searchCommand=TmuxControl::searchInputCommand(QStringLiteral("%3"),QStringLiteral("x;#(bad)"),true,false);
     QCOMPARE(searchCommand,QByteArray("send-keys -X -t %3 search-backward-text \"\\170\\073\\043\\050\\142\\141\\144\\051\""));
     QVERIFY(TmuxControl::searchInputCommand(QStringLiteral("%3"),QStringLiteral("a\nb"),true,false).isEmpty());
+    // tmux passthrough can arrive split across arbitrary control output
+    // notifications. Isolate graphics data from all other wrapped controls.
+    ReplayBuffer replay(20,4,4*1024*1024);
+    const auto wrap=[](QByteArray payload){
+        payload.replace("\x1b","\x1b\x1b");
+        return QByteArray("\x1bPtmux;")+payload+"\x1b\\";
+    };
+    QVERIFY(replay.feedTmux(QByteArray("before\r\n")));
+    const QByteArray wrapped=wrap(QByteArray("\x1b_Ga=T,i=1,s=1,v=1,f=32,c=2,r=1;/wAA/w==\x1b\\"));
+    QVERIFY(replay.feedTmux(wrapped,false));
+    GhosttyQt::Frame disabled;
+    QVERIFY(replay.snapshot(disabled));
+    QVERIFY(disabled.images.isEmpty());
+    for(const char byte:wrapped)QVERIFY(replay.feedTmux(QByteArrayView(&byte,1)));
+    GhosttyQt::Frame graphics;
+    QVERIFY(replay.snapshot(graphics));
+    QCOMPARE(graphics.images.size(),1);
+    QCOMPARE(graphics.images.first().image.pixelColor(0,0),QColor(Qt::red));
+    QCOMPARE(graphics.cursor,QPoint(0,1)); // passthrough cannot move the tmux cursor
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b[2J")))); // not a graphic
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b_Ga=T,i=2,t=f,f=100;L3RtcC9ub25leGlzdGVudA==\x1b\\"))));
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b_Ga=T,i=2,f=32,s=1,v=1;")+QByteArray(1024*1024,'A')+"\x1b\\")));
+    QVERIFY(replay.feedTmux(QByteArray("\r\nafter")));
+    QVERIFY(replay.snapshot(graphics));
+    QCOMPARE(graphics.images.size(),1);
+    QVERIFY(replay.historyText().contains(QStringLiteral("before")));
+    QVERIFY(replay.historyText().contains(QStringLiteral("after")));
+    replay.reset();QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
     TmuxControl control;
     QVERIFY(!control.copyModeSearch(QStringLiteral("test"),true,false,true));
     QVERIFY(!control.armDirect(true));
@@ -1710,6 +1739,27 @@ void TabModelTest::liveTmuxControl()
             QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(label+QStringLiteral("_HEX_")+QString::fromLatin1(expected.toHex())),15000);
             QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("keyMode")).toString(),QStringLiteral("VT10x"),5000);
         }
+    }
+    const auto graphicsScript=qEnvironmentVariable("KWI_TMUX_GRAPHICS_SCRIPT");
+    if(!graphicsScript.isEmpty()){
+        QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("set-option"),QStringLiteral("-p"),QStringLiteral("-t"),right,
+            QStringLiteral("allow-passthrough"),QStringLiteral("on")}),0);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("graphicsPassthrough")).toBool(),5000);
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+graphicsScript+QStringLiteral("'")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_READY")),10000);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt()>0,2000);
+        QTest::qWait(700); // survive authoritative capture reconciliation
+        QVERIFY(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt()>0);
+        const auto picture=interactive.image(right);
+        bool green=false;
+        for(int y=0;y<picture.height()&&!green;++y)for(int x=0;x<picture.width();++x){
+            const auto color=picture.pixelColor(x,y);
+            if(color.green()>color.red()+40&&color.green()>color.blue()+40){green=true;break;}
+        }
+        QVERIFY(green);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_DONE")),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
     }
     const auto mouseScript=qEnvironmentVariable("KWI_TMUX_MOUSE_SCRIPT");
     if(!mouseScript.isEmpty()){

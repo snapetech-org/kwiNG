@@ -101,7 +101,17 @@ try:
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, previous)
 PYFIXTURE
+cat > "$base/project/kwi-graphics-fixture.py" <<'PYFIXTURE'
+import os, time
+def wrap(payload):
+    return b"\x1bPtmux;" + payload.replace(b"\x1b", b"\x1b\x1b") + b"\x1b\\"
+# The real provider receives an inline graphic; no files or clipboard.
+os.write(1, b"\x1b[2J\x1b[H" + wrap(b"\x1b_Ga=T,i=76,s=1,v=1,f=32,c=2,r=1,C=1;AP8A/w==\x1b\\") + b"\x1b[2;1HKWI_GRAPHICS_READY")
+time.sleep(4)
+os.write(1, wrap(b"\x1b_Ga=d,d=I,i=76\x1b\\") + b"\r\nKWI_GRAPHICS_DONE\r\n")
+PYFIXTURE
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    KWI_TMUX_GRAPHICS_SCRIPT="$base/project/kwi-graphics-fixture.py" \
     KWI_TMUX_KEY_SCRIPT="$base/project/kwi-key-fixture.py" \
     KWI_TMUX_MOUSE_SCRIPT="$base/project/kwi-mouse-fixture.py" \
     KWI_TMUX_CONTROL_SESSION="$control_session" KWI_TMUX_CONTROL_LEFT="$control_left" \
