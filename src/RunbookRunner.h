@@ -17,7 +17,7 @@ class TerminalSession;
 
 // A window-local executor for explicit, saved local runbooks. The journal
 // records progress only, never commands, filled parameters or transcripts.
-class RunbookRunner final : public QObject {
+class RunbookRunner : public QObject {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(Kwi::TabModel *model READ model WRITE setModel NOTIFY changed)

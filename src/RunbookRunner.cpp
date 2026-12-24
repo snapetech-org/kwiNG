@@ -185,6 +185,7 @@ bool RunbookRunner::open(const QString &name,const QString &revision,const QStri
     if(!QDir().mkpath(QFileInfo(file).absolutePath())||QFileInfo(QFileInfo(file).absolutePath()).isSymLink())
         return reject(i18n("Cannot create the private runbook journal directory."));
     auto lock=std::make_unique<QLockFile>(file+QStringLiteral(".lock"));
+    lock->setStaleLockTime(0); // long-lived checkpoint, never expire an active owner by age
     if(!lock->tryLock(0))return reject(i18n("This runbook is already open in another window or process."));
     const auto all=reviewed.value(QStringLiteral("steps")).toList();
     QJsonArray states;
@@ -227,6 +228,7 @@ bool RunbookRunner::discard(const QString &name,const QString &token,bool confir
     const auto file=journalPath(name);
     if(file.isEmpty()||QFileInfo(file).isSymLink())return false;
     QLockFile lock(file+QStringLiteral(".lock"));
+    lock.setStaleLockTime(0);
     if(!lock.tryLock(0))return false;
     const auto previous=readJournal(file,name);
     if(!previous||digest(previous->bytes)!=token||!QFile::remove(file))return reject(i18n("Checkpoint changed or could not be discarded. Review it again."));
@@ -400,7 +402,8 @@ bool RunbookRunner::resolve(const QString &decision,bool confirmed)
     if(state!=QStringLiteral("failed")&&state!=QStringLiteral("uncertain")&&state!=QStringLiteral("awaiting"))return false;
     const auto target=decision==QStringLiteral("retry")?QStringLiteral("pending"):
         decision==QStringLiteral("done")?QStringLiteral("done"):decision==QStringLiteral("skip")?QStringLiteral("skipped"):QString{};
-    if(target.isEmpty()||!changeState(index,target))return false;
+    const auto previousCode=m_states[index].toObject().value(QStringLiteral("exitCode")).toInt(-1);
+    if(target.isEmpty()||!changeState(index,target,previousCode))return false;
     m_status=i18n("Resolution recorded. No additional step was run.");
     Q_EMIT changed();return true;
 }
