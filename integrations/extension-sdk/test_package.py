@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import package
+
+
+class SignedPackageTest(unittest.TestCase):
+    def test_sign_verify_and_tamper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            key = root / "test-only.pem"
+            wasm = root / "fixture.wasm"
+            output = root / "fixture.kwiext"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
+            wasm.write_bytes(package.MAGIC)
+            expected = package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", output)
+            record = package.load_manifest(output)
+            self.assertEqual(package.verify(record, expected), expected)
+            self.assertEqual(expected, hashlib.sha256(bytes.fromhex(record["publisherKey"])).hexdigest())
+            for field, replacement in [("name", "Replacement"), ("id", "example.changed"),
+                                       ("release", "2"), ("module", "AGFzbQEAAAAA"),
+                                       ("signature", "0" * 128)]:
+                with self.subTest(field=field), self.assertRaises((ValueError, subprocess.SubprocessError)):
+                    package.verify({**record, field: replacement}, expected)
+            with self.assertRaises(ValueError):
+                package.verify(record, "0" * 64)
+            with self.assertRaises(FileExistsError):
+                package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", output)
+            output.write_text('{"version":1,"version":1}')
+            with self.assertRaises(ValueError):
+                package.load_manifest(output)
+            wasm.write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", root / "bad.kwiext")
+
+
+if __name__ == "__main__":
+    unittest.main()

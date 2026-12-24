@@ -692,6 +692,34 @@ void TabModelTest::liveSandboxExtension()
     QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
     QCOMPARE(extension.draft(),QStringLiteral("git status"));
     QCOMPARE(extension.message(),QStringLiteral("fixture"));
+    // Build a real signed package from the exact runnable fixture. The
+    // disposable publisher key is not a distribution or installer credential.
+    QTemporaryDir signedFixture;QVERIFY(signedFixture.isValid());
+    const auto key=signedFixture.filePath(QStringLiteral("fixture.pem"));
+    const auto signedPath=signedFixture.filePath(QStringLiteral("fixture.kwiext"));
+    const auto packageTool=QFINDTESTDATA("../integrations/extension-sdk/package.py");
+    QVERIFY(!packageTool.isEmpty());
+    QCOMPARE(QProcess::execute(QStringLiteral("openssl"),{QStringLiteral("genpkey"),QStringLiteral("-algorithm"),QStringLiteral("ED25519"),QStringLiteral("-out"),key}),0);
+    QProcess maker;
+    maker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),path,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.fixture"),
+        QStringLiteral("--name"),QStringLiteral("Fixture"),QStringLiteral("--release"),QStringLiteral("1"),
+        QStringLiteral("--output"),signedPath});
+    QVERIFY(maker.waitForFinished(30000));QCOMPARE(maker.exitCode(),0);
+    const auto fingerprint=QString::fromLatin1(maker.readAllStandardOutput()).trimmed();QCOMPARE(fingerprint.size(),64);
+    QVERIFY(extension.review(QUrl::fromLocalFile(signedPath)));QVERIFY(extension.signedPackage());
+    QCOMPARE(extension.publisherFingerprint(),fingerprint);QVERIFY(!extension.publisherVerified());
+    QVERIFY(!extension.run(extension.revision(),{},true));
+    QVERIFY(!extension.verifyPublisher(QString(64,QLatin1Char('0')),true));
+    QVERIFY(!extension.verifyPublisher(fingerprint,false));
+    QVERIFY(extension.verifyPublisher(fingerprint,true));QVERIFY(extension.publisherVerified());
+    QVERIFY(extension.run(extension.revision(),QStringLiteral("test"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QCOMPARE(extension.draft(),QStringLiteral("git status"));
+    QFile signedFile(signedPath);QVERIFY(signedFile.open(QIODevice::ReadOnly));
+    auto tampered=signedFile.readAll();signedFile.close();QVERIFY(tampered.contains("Fixture"));tampered.replace("Fixture","Tampered");
+    QVERIFY(signedFile.open(QIODevice::WriteOnly|QIODevice::Truncate));QCOMPARE(signedFile.write(tampered),tampered.size());signedFile.close();
+    QVERIFY(!extension.review(QUrl::fromLocalFile(signedPath)));QVERIFY(extension.revision().isEmpty());
     const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
     QVERIFY(!loop.isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(loop)));
