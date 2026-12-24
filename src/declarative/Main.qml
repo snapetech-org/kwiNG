@@ -134,19 +134,42 @@ Kirigami.ApplicationWindow {
     component PopupLoader: Loader {
         active: false
 
+        property var initialProperties: ({})
+        property var beforeOpen: null
+
         function load(): T.Popup {
-            active = true;
+            if (!active) {
+                if (source.toString().length > 0)
+                    setSource(source, initialProperties);
+                active = true;
+            }
+
+            if (item && beforeOpen)
+                beforeOpen(item);
+
             return item as T.Popup;
         }
     }
 
     component DialogLoader: PopupLoader {
+        id: loader
+
         readonly property T.Dialog dialog: item as T.Dialog
         readonly property bool showing: dialog?.visible ?? false
+        property bool returnFocusOnClose: false
 
         function reject(): void {
             if (showing)
                 dialog.reject();
+        }
+
+        Connections {
+            target: loader.returnFocusOnClose ? loader.item : null
+            ignoreUnknownSignals: true
+
+            function onClosed(): void {
+                root.focusTerminal();
+            }
         }
     }
 
@@ -742,11 +765,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: localSystemDialog
-        sourceComponent: LocalSystemDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("LocalSystemDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -760,11 +784,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: workflowTransferDialog
-        sourceComponent: WorkflowTransferDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("WorkflowTransferDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -778,11 +803,15 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: outputWatchesDialog
-        sourceComponent: OutputWatchesDialog {
-            parent: Controls.Overlay.overlay
-            session: root.currentSession
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("OutputWatchesDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            session: root.currentSession,
+        })
+        beforeOpen: function(loaded) {
+            loaded.session = root.currentSession;
         }
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -796,11 +825,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: localFilesDialog
-        sourceComponent: LocalFilesDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("LocalFilesDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -814,11 +844,15 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: marksDialog
-        sourceComponent: PaneMarksDialog {
-            parent: Controls.Overlay.overlay
-            session: root.currentSession
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("PaneMarksDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            session: root.currentSession,
+        })
+        beforeOpen: function(loaded) {
+            loaded.session = root.currentSession;
         }
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -832,11 +866,15 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: recordingDialog
-        sourceComponent: RecordingDialog {
-            parent: Controls.Overlay.overlay
-            session: root.currentSession
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("RecordingDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            session: root.currentSession,
+        })
+        beforeOpen: function(loaded) {
+            loaded.session = root.currentSession;
         }
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -850,11 +888,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: groupInputDialog
-        sourceComponent: GroupInputDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("GroupInputDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -977,11 +1016,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: consoleToolsDialog
-        sourceComponent: ConsoleTools {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("ConsoleTools.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1015,11 +1055,12 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: remoteSystemDialog
-        sourceComponent: RemoteSystemDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("RemoteSystemDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     property RemoteFiles remoteBrowser: null
@@ -1038,12 +1079,17 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: remoteFilesDialog
-        sourceComponent: RemoteFilesDialog {
-            parent: Controls.Overlay.overlay
-            browser: root.remoteBrowser
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("RemoteFilesDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            browser: root.remoteBrowser,
+            sessionModel: root.sessionModel,
+        })
+        beforeOpen: function(loaded) {
+            loaded.browser = root.remoteBrowser;
+                        loaded.sessionModel = root.sessionModel;
         }
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1056,11 +1102,12 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: sshAgentDialog
-        sourceComponent: SshAgentDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("SshAgentDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1073,11 +1120,12 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: credentialVaultDialog
-        sourceComponent: CredentialVaultDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("CredentialVaultDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1092,14 +1140,21 @@ Kirigami.ApplicationWindow {
     required property AccountProfileSync accountProfileSync
     DialogLoader {
         id: teamTransferDialog
-        sourceComponent: TeamTransferDialog {
-            profileSync: root.continuousProfileSync
-            accountSync: root.accountProfileSync
-            syncModel: root.windowManager.profileSyncModel()
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("TeamTransferDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+            syncModel: root.windowManager.profileSyncModel(),
+            profileSync: root.continuousProfileSync,
+            accountSync: root.accountProfileSync,
+        })
+        beforeOpen: function(loaded) {
+            loaded.sessionModel = root.sessionModel;
+                        loaded.syncModel = root.windowManager.profileSyncModel();
+                        loaded.profileSync = root.continuousProfileSync;
+                        loaded.accountSync = root.accountProfileSync;
         }
+        returnFocusOnClose: true
     }
     Kirigami.Action {
         id: projectToolsAction
@@ -1111,11 +1166,12 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: projectToolsDialog
-        sourceComponent: ProjectToolsDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("ProjectToolsDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
     property SessionShare sessionSharing: null
     Component { id: sessionSharingComponent; SessionShare { objectName: "sessionSharingService" } }
@@ -1132,12 +1188,17 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: sessionShareDialog
-        sourceComponent: SessionShareDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            sharing: root.sessionSharing
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("SessionShareDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+            sharing: root.sessionSharing,
+        })
+        beforeOpen: function(loaded) {
+            loaded.sessionModel = root.sessionModel;
+                        loaded.sharing = root.sessionSharing;
         }
+        returnFocusOnClose: true
     }
     property ManagedTunnels managedTunnels: null
     Component { id: managedTunnelsComponent; ManagedTunnels { objectName: "managedTunnelService" } }
@@ -1155,12 +1216,17 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: managedTunnelDialog
-        sourceComponent: ManagedTunnelDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            manager: root.managedTunnels
-            onClosed: root.focusTerminal()
+        source: Qt.resolvedUrl("ManagedTunnelDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+            manager: root.managedTunnels,
+        })
+        beforeOpen: function(loaded) {
+            loaded.sessionModel = root.sessionModel;
+                        loaded.manager = root.managedTunnels;
         }
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1183,11 +1249,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: sshDialog
-        sourceComponent: SshConnections {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("SshConnections.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
