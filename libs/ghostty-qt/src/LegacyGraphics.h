@@ -6,6 +6,8 @@
 #include <QByteArrayView>
 #include <QColor>
 #include <QSize>
+#include <QList>
+#include <array>
 #include <optional>
 
 namespace GhosttyQt
@@ -16,18 +18,23 @@ namespace GhosttyQt
 class LegacyGraphics
 {
 public:
-    std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background);
+    struct Reply { qsizetype offset{}; QByteArray bytes; };
+    std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
+                                        QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
     void reset();
 private:
-    enum class State { Ground,Escape,OscProbe,DcsProbe,String,StringEscape,Graphics,GraphicsEscape };
-    enum class Kind { File,Multipart,Part,End,Sixel };
+    enum class State { Ground,Escape,CsiProbe,OscProbe,DcsProbe,String,StringEscape,Graphics,GraphicsEscape };
+    enum class Kind { File,Multipart,Part,End,Sixel,CellSize };
     void startGraphics(Kind kind,bool osc);
-    void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background);
+    void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale);
+    void finishCsi(QByteArray &output,QList<Reply> *replies);
     void cancelGraphics();
     State m_state{State::Ground};
     Kind m_kind{Kind::File};
     bool m_osc{},m_discard{},m_multipart{};
-    int m_sixelBackground{};
+    int m_sixelBackground{},m_sixelAspect{2};
+    bool m_privatePalette{true};
+    std::optional<std::array<QRgb,256>> m_sharedPalette;
     QByteArray m_probe,m_payload,m_multipartHeader,m_multipartData;
 };
 }

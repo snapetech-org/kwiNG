@@ -172,7 +172,11 @@ public:
     [[nodiscard]] Error error() const;
 
     bool feed(QByteArrayView bytes);
+    // For reviewed tmux passthrough only: decoded legacy placements may not
+    // independently move the authoritative server-side cursor.
+    bool feedGraphicsPreservingCursor(QByteArrayView bytes);
     bool resize(int columns, int rows, QSize cellPixels = {});
+    void setCellScale(qreal devicePixelRatio);
     bool snapshot(Frame &frame);
 
     void setScrollbackLines(qint64 lines);
@@ -257,6 +261,7 @@ Q_SIGNALS:
     void errorOccurred(GhosttyQt::Terminal::Error error);
 
 private:
+    bool feedImpl(QByteArrayView bytes,bool preserveLegacyCursor);
     friend class Search;
     bool selectSearchMatch(const Search &search, bool forward);
     bool applySearchSelection(const Search &search);

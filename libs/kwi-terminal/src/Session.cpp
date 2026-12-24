@@ -671,6 +671,11 @@ QString Session::foregroundCommandName() const
     return m_process.foregroundProcessName();
 }
 
+void Session::setCellScale(qreal devicePixelRatio)
+{
+    if(m_terminal)m_terminal->setCellScale(devicePixelRatio);
+}
+
 void Session::resize(int columns, int rows, QSize cellPixels)
 {
     columns = qBound(2, columns, 1000);

@@ -511,6 +511,7 @@ public:
     bool attachTeletype(int masterFd);
     void refreshProcessInfo(std::function<void()> completed);
     void resize(int columns, int rows, QSize cellPixels = {});
+    void setCellScale(qreal devicePixelRatio);
     bool send(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
     bool snapshot(GhosttyQt::Frame &frame);

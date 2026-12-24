@@ -763,6 +763,58 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void legacyGraphicsQueriesAndSharedPalette()
+    {
+        Terminal terminal{30,12};
+        QVERIFY(terminal.resize(30,12,{12,24}));
+        terminal.setCellScale(1.5);
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray query("\x1b]1337;ReportCellSize\x07");
+        for(const char byte:query)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b]1337;ReportCellSize=16.00;8.00;1.5\x1b\\"));
+        // Native reply, adapter reply, native reply: wire ordering matters.
+        QVERIFY(terminal.feed("\x1b[?5522$p\x1b[?1070$p\x1b[?5522$p"));
+        QCOMPARE(replies.size(),3);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?5522;0$y"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1070;1$y"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?5522;0$y"));
+        // Multiple private mode values retain native cursor processing.
+        const QByteArray shared("\x1b[?25;1070l\x1b[?1070$p");
+        for(const char byte:shared)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1070;2$y"));
+        // Shared palette changes apply only after successful decoding.
+        QVERIFY(terminal.feed("\x1b[1;1H\x1bP7;1q#1;2;100;0;0~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bP7;1q#1;2;0;100;0!999999~\x1b\\"));
+        QVERIFY(terminal.feed("\x1b[3;1H\x1bP7;1q#1~\x1b\\"));
+        QVERIFY(terminal.feed("\x1b[?1070h\x1b[5;1H\x1bP7;1q#1~\x1b\\"));
+        Frame frame;QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),3);
+        int red=0,blue=0;
+        for(const auto &placement:frame.images){
+            red+=placement.image.pixelColor(0,0)==QColor(Qt::red);
+            blue+=placement.image.pixelColor(0,0)==QColor(0,0,204);
+        }
+        QCOMPARE(red,2);QCOMPARE(blue,1);
+        terminal.reset();
+        QVERIFY(terminal.feed("\x1b[?1070$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1070;1$y"));
+        // P1 legacy ratio, an explicit raster ratio override, and a blank
+        // opaque sixel band all retain a real extent.
+        QVERIFY(terminal.resize(30,12,{2,2}));
+        QVERIFY(terminal.feed("\x1b[1;1H\x1bP2;1q~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.size(),QSize(1,6));
+        // Fit is capped by the viewport (24 physical pixels tall).
+        QCOMPARE(frame.images.first().pixelSize.height(),24);
+        terminal.reset();
+        QVERIFY(terminal.feed("\x1bP7;0q??\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.size(),QSize(2,6));
+        QVERIFY(replies.isEmpty());
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {
