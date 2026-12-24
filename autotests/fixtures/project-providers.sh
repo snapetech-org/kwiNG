@@ -110,7 +110,27 @@ os.write(1, b"\x1b[2J\x1b[H" + wrap(b"\x1b_Ga=T,i=76,s=1,v=1,f=32,c=2,r=1,C=1;AP
 time.sleep(4)
 os.write(1, wrap(b"\x1b_Ga=d,d=I,i=76\x1b\\") + b"\r\nKWI_GRAPHICS_DONE\r\n")
 PYFIXTURE
+cat > "$base/project/kwi-paste-fixture.py" <<'PYFIXTURE'
+import os, select, termios, time, tty
+fd = 0
+previous = termios.tcgetattr(fd)
+data = b""
+try:
+    tty.setraw(fd)
+    os.write(1, b"\x1b[?2004h\r\nKWI_PASTE_READY\r\n")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and len(data) < 256:
+        readable, _, _ = select.select([fd], [], [], 0.25)
+        if readable:
+            data += os.read(fd, 256)
+            if data.endswith(b"\x1b[201~"):
+                break
+    os.write(1, b"\x1b[?2004l\r\nKWI_PASTE_HEX_" + data.hex().encode() + b"\r\n")
+finally:
+    termios.tcsetattr(fd, termios.TCSANOW, previous)
+PYFIXTURE
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    KWI_TMUX_PASTE_SCRIPT="$base/project/kwi-paste-fixture.py" \
     KWI_TMUX_GRAPHICS_SCRIPT="$base/project/kwi-graphics-fixture.py" \
     KWI_TMUX_KEY_SCRIPT="$base/project/kwi-key-fixture.py" \
     KWI_TMUX_MOUSE_SCRIPT="$base/project/kwi-mouse-fixture.py" \

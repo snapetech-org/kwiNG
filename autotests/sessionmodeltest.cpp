@@ -1636,6 +1636,11 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(command,QByteArray("send-keys -l -t %3 -- \"\\141\\073\\042\\044\\303\\251\""));
     QVERIFY(TmuxControl::literalInputCommand(QStringLiteral("%3;kill-server"),QStringLiteral("x")).isEmpty());
     QVERIFY(TmuxControl::literalInputCommand(QStringLiteral("%3"),QStringLiteral("x\ny")).isEmpty());
+    QCOMPARE(TmuxControl::pasteInputCommand(QStringLiteral("%3"),QStringLiteral("x\ny\t")),
+        QByteArray("send-keys -H -t %3 1b 5b 32 30 30 7e 78 0a 79 09 1b 5b 32 30 31 7e"));
+    QVERIFY(TmuxControl::pasteInputCommand(QStringLiteral("%3"),QStringLiteral("x\x1b[201~y")).isEmpty());
+    QVERIFY(TmuxControl::pasteInputCommand(QStringLiteral("%3"),QStringLiteral("x\ry")).isEmpty());
+    QVERIFY(TmuxControl::pasteInputCommand(QStringLiteral("%3"),QString(2050,u'x')).isEmpty());
     QVERIFY(TmuxControl::keyInputCommand(QStringLiteral("%3"),QStringLiteral("Enter; kill-server")).isEmpty());
     QCOMPARE(TmuxControl::keyInputCommand(QStringLiteral("%3"),QStringLiteral("Enter")),QByteArray("send-keys -t %3 Enter"));
     bool decoded=false;
@@ -1808,6 +1813,26 @@ void TabModelTest::liveTmuxControl()
         QVERIFY(green);
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_DONE")),10000);
         QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
+    }
+    const auto pasteScript=qEnvironmentVariable("KWI_TMUX_PASTE_SCRIPT");
+    if(!pasteScript.isEmpty()){
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+pasteScript+QStringLiteral("'")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_PASTE_READY")),10000);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend()&&interactive.inputCapabilities().value(QStringLiteral("bracketedPaste")).toBool(),10000);
+        const QString paste=QStringLiteral("first\nsecond\t雪");
+        QVERIFY(!interactive.pasteText(right,paste,false));
+        QVERIFY(!interactive.pasteText(left,paste,true));
+        QVERIFY(!interactive.pasteText(right,QStringLiteral("x\x1b[201~y"),true));
+        QVERIFY(interactive.pasteText(right,paste,true));
+        const QByteArray expected=QByteArray("\x1b[200~")+paste.toUtf8()+"\x1b[201~";
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_PASTE_HEX_")),15000);
+        QVERIFY2(interactive.selectedText().contains(QStringLiteral("KWI_PASTE_HEX_")+QString::fromLatin1(expected.toHex())),
+            qPrintable(interactive.selectedText().right(1000)));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend()&&!interactive.inputCapabilities().value(QStringLiteral("bracketedPaste")).toBool(),5000);
+        QVERIFY(!interactive.pasteText(right,paste,true));
+        QVERIFY(interactive.armDirect(true));
     }
     const auto mouseScript=qEnvironmentVariable("KWI_TMUX_MOUSE_SCRIPT");
     if(!mouseScript.isEmpty()){

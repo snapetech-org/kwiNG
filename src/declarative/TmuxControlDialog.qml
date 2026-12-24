@@ -24,6 +24,7 @@ Controls.Dialog {
     property string reviewedPane: ""
     property string feedback: ""
     function resetInput(): void {
+        pasteReview.close();
         reviewedPane = mux.selectedPane;
         consent.checked = false;
         draft.clear();
@@ -36,12 +37,14 @@ Controls.Dialog {
         target: mux
         function onChanged(): void {
             if (dialog.reviewedPane !== mux.selectedPane || !mux.active) dialog.resetInput();
+            if (pasteReview.visible && !mux.inputCapabilities.bracketedPaste) pasteConsent.checked = false;
         }
         function onLayoutChanged(): void {
             // Review the new topology before sending any draft, even if the
             // selected pane ID survived. Preserve the unsent draft itself.
             consent.checked = false;
             copyConsent.checked = false;
+            if (pasteReview.visible) pasteConsent.checked = false;
         }
     }
 
@@ -53,7 +56,7 @@ Controls.Dialog {
     }
 
     onAboutToShow: { enableInput.checked = false; attachConsent.checked = false; resetInput(); }
-    onClosed: { mux.stop(); resetInput(); sessionId = ""; }
+    onClosed: { pasteReview.close(); mux.stop(); resetInput(); sessionId = ""; }
 
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
@@ -367,6 +370,22 @@ Controls.Dialog {
                 }
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: mux.active && mux.writable && !mux.copyMode
+            Controls.Button {
+                text: KI18n.i18nc("@action:button","Review multiline paste…")
+                enabled: mux.canSend && !!mux.inputCapabilities.bracketedPaste
+                onClicked: pasteReview.open()
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: mux.inputCapabilities.bracketedPaste
+                    ? KI18n.i18nc("@info","The foreground application requests bracketed paste.")
+                    : KI18n.i18nc("@info","Multiline paste is available only when the foreground application requests bracketed paste.")
+            }
+        }
         Flow {
             Layout.fillWidth: true
             visible: mux.active && mux.writable && !mux.copyMode
@@ -397,4 +416,70 @@ Controls.Dialog {
         }
         Item { Layout.fillHeight: true; visible: !mux.active }
     }
+    Controls.Dialog {
+        id: pasteReview
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 40)
+        height: Math.min(parent.height - 24, Kirigami.Units.gridUnit * 27)
+        title: KI18n.i18nc("@title:window","Review bracketed paste")
+        standardButtons: Controls.Dialog.Cancel
+        property string targetPane: ""
+        onAboutToShow: {
+            targetPane = mux.selectedPane
+            pasteDraft.clear()
+            pasteStatus.text = ""
+            pasteConsent.checked = false
+        }
+        onClosed: { pasteDraft.clear(); pasteConsent.checked = false; targetPane = "" }
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info","Review exact text for tmux pane %1. The foreground program must still request bracketed paste. No shared paste buffer is created and no Enter is appended.",pasteReview.targetPane)
+            }
+            Controls.ScrollView {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                contentWidth: availableWidth
+                Controls.TextArea {
+                    id: pasteDraft
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    font.family: "monospace"
+                    placeholderText: KI18n.i18nc("@info:placeholder","Type or paste multiline text for review")
+                    Accessible.name: placeholderText
+                    onTextChanged: pasteConsent.checked = false
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: pasteDraft.length > 0 && mux.pasteByteCount(pasteDraft.text) === 0
+                    ? KI18n.i18nc("@info","Use up to 2,048 UTF-8 bytes; line feeds and tabs are allowed, other control characters are refused.")
+                    : KI18n.i18nc("@info","%1 / 2,048 UTF-8 bytes",mux.pasteByteCount(pasteDraft.text))
+            }
+            Controls.Label {
+                id: pasteStatus
+                Layout.fillWidth: true
+                visible: text.length > 0
+                wrapMode: Text.WordWrap
+            }
+            Controls.CheckBox {
+                id: pasteConsent
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check","I reviewed the exact text and selected pane")
+            }
+            Controls.Button {
+                enabled: pasteConsent.checked && mux.canSend && mux.selectedPane === pasteReview.targetPane
+                    && !!mux.inputCapabilities.bracketedPaste && mux.pasteByteCount(pasteDraft.text) > 0
+                text: KI18n.i18nc("@action:button","Send bracketed paste")
+                onClicked: {
+                    if (mux.pasteText(pasteReview.targetPane, pasteDraft.text, true)) pasteReview.close()
+                    else { pasteConsent.checked = false; pasteStatus.text = KI18n.i18nc("@info","Paste refused. Review the active pane and mode."); }
+                }
+            }
+        }
+    }
+
 }
