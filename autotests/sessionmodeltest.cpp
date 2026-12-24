@@ -1839,6 +1839,10 @@ void TabModelTest::liveTmuxControl()
             qPrintable(interactive.selectedText().right(1000)));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend()&&!interactive.inputCapabilities().value(QStringLiteral("bracketedPaste")).toBool(),5000);
         QVERIFY(!interactive.pasteText(right,paste,true));
+        QVERIFY(interactive.sendText(right,QStringLiteral("q"),true));
+        // The disabled-mode fixture receives only the reviewed single byte.
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_PASTE_AFTER_71")),10000);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
         QVERIFY(interactive.armDirect(true));
     }
     const auto mouseScript=qEnvironmentVariable("KWI_TMUX_MOUSE_SCRIPT");

@@ -126,6 +126,17 @@ try:
             if data.endswith(b"\x1b[201~"):
                 break
     os.write(1, b"\x1b[?2004l\r\nKWI_PASTE_HEX_" + data.hex().encode() + b"\r\n")
+    # Stay in this foreground program so the interactive shell cannot
+    # immediately request bracketed paste again during the disable test.
+    after = b""
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline and len(after) < 256:
+        readable, _, _ = select.select([fd], [], [], 0.25)
+        if readable:
+            after += os.read(fd, 256 - len(after))
+            if after.endswith(b"q"):
+                break
+    os.write(1, b"\r\nKWI_PASTE_AFTER_" + after.hex().encode() + b"\r\n")
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, previous)
 PYFIXTURE
