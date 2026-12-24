@@ -225,13 +225,19 @@ void ApplicationTest::actionPicker()
 
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    // SearchDialog clears its field and takes focus at the end of the opening transition.
+    QTRY_VERIFY(picker->property("opened").toBool());
     typeText(window, "new tab");
+    QTRY_COMPARE(picker->property("text").toString(), QStringLiteral("new tab"));
+    QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_COMPARE(sessions->count(), 2);
     QTRY_VERIFY(sessions->currentSession() != first);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
 
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(picker->property("opened").toBool());
     typeText(window, "no such action");
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));

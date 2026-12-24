@@ -975,6 +975,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     auto *popupWindow = items->window();
     QVERIFY(popupWindow);
     QVERIFY(popupWindow != window);
+    QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
     QTRY_VERIFY(popupWindow->height() > window->height());
     QVERIFY(popupWindow->screen());
     QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
@@ -989,9 +990,33 @@ void WindowManagerTest::applicationMenuStaysVisible()
         QVERIFY2(action && action->property("enabled").toBool(), name);
     }
 
-    // Independently exercise scrolling when the menu needs a smaller viewport.
-    QVERIFY(menu->setProperty("height", window->height()));
-    QTRY_VERIFY(items->height() <= window->height());
+    QQuickItem *first = nullptr;
+    QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 0)));
+    QVERIFY(first && first->isEnabled());
+    QTest::mouseClick(items->window(), Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(picker->property("visible").toBool());
+    QVERIFY(!window->property("terminalActionsEnabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(picker, "close"));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(button, "click"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    popupWindow = items->window();
+    QVERIFY(popupWindow && popupWindow != window);
+    QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
+
+    // Exercise the actual screen-limited viewport. Only constrain menus that
+    // would otherwise fit in full on this display.
+    if (items->property("contentHeight").toReal() <= items->height()) {
+        QVERIFY(menu->setProperty("height", window->height()));
+        QTRY_VERIFY(items->height() <= window->height());
+    }
+    QSignalSpy frames(popupWindow, &QQuickWindow::frameSwapped);
+    popupWindow->update();
+    QTRY_VERIFY(!frames.isEmpty());
     QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
     QVERIFY(items->property("interactive").toBool());
     const auto start = items->property("contentY").toReal();
@@ -1005,10 +1030,10 @@ void WindowManagerTest::applicationMenuStaysVisible()
     const auto wheelResult = QStringLiteral("Wheel offset immediately: %1 px, after %2 ms: %3 px")
                                  .arg(afterNotch - start).arg(settleTimer.elapsed()).arg(settled - start);
     QVERIFY2(afterNotch > start && afterNotch == settled, qPrintable(wheelResult));
-    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -1), QPoint(0, -12), Qt::NoModifier, Qt::ScrollUpdate);
-    QCOMPARE(items->property("contentY").toReal(), afterNotch + 12);
-    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -1), QPoint(0, -12), Qt::NoModifier, Qt::ScrollMomentum);
-    QCOMPARE(items->property("contentY").toReal(), afterNotch + 12);
+    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, 1), QPoint(0, 12), Qt::NoModifier, Qt::ScrollUpdate);
+    QCOMPARE(items->property("contentY").toReal(), qMax(start, afterNotch - 12));
+    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, 1), QPoint(0, 12), Qt::NoModifier, Qt::ScrollMomentum);
+    QCOMPARE(items->property("contentY").toReal(), qMax(start, afterNotch - 12));
     for (int step = 0; step < 20 && !items->property("atYEnd").toBool(); ++step) {
         const auto previous = items->property("contentY").toReal();
         QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));
@@ -1030,27 +1055,13 @@ void WindowManagerTest::applicationMenuStaysVisible()
 
     // Keyboard navigation still scrolls to the active row.
     QVERIFY(items->setProperty("contentY", start));
-    for (int key = 0; key < 20; ++key) {
+    const auto count = menu->property("count").toInt();
+    for (int key = 0; key < count && items->property("contentY").toReal() <= start; ++key) {
         QTest::keyClick(popupWindow, Qt::Key_Down);
     }
     QTRY_VERIFY_WITH_TIMEOUT(items->property("contentY").toReal() > start, 1000);
     QTest::keyClick(popupWindow, Qt::Key_Escape);
     QTRY_VERIFY(!menu->property("visible").toBool());
-
-    QVERIFY(QMetaObject::invokeMethod(button, "click"));
-    QTRY_VERIFY(menu->property("opened").toBool());
-    QVERIFY(items->setProperty("contentY", start));
-    QQuickItem *first = nullptr;
-    QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 0)));
-    QVERIFY(first && first->isEnabled());
-    QTest::mouseClick(items->window(), Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());
-    QTRY_VERIFY(!menu->property("visible").toBool());
-    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
-    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
-    QTRY_VERIFY(picker->property("visible").toBool());
-    QVERIFY(!window->property("terminalActionsEnabled").toBool());
-    QVERIFY(QMetaObject::invokeMethod(picker, "close"));
-    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
 }
 
 void WindowManagerTest::traditionalMenuAutoHides()
