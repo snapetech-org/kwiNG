@@ -142,6 +142,14 @@ struct MouseEvent {
     QSizeF size{};
 };
 
+// A physical row with UTF-16 offsets mapped back to actual terminal cells.
+struct HistoryGridRow {
+    QString text;
+    QVector<int> firstColumns;
+    QVector<int> lastColumns;
+    bool wraps{};
+};
+
 class Terminal final : public QObject
 {
     Q_OBJECT
@@ -204,6 +212,9 @@ public:
     void clearSelection();
     bool selectAll();
     [[nodiscard]] std::unique_ptr<Search> createSearch();
+    [[nodiscard]] int historyGridRows() const;
+    [[nodiscard]] std::optional<HistoryGridRow> historyGridRow(int row) const;
+    bool selectHistoryGrid(QPoint first, QPoint last);
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();
     [[nodiscard]] std::unique_ptr<HistoryReader> createRecentHistoryReader(uint32_t maxRows);
 

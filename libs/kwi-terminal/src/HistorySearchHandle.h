@@ -13,7 +13,12 @@ class KWI_TERMINAL_EXPORT HistorySearchHandle final {
 public:
     enum class Status { Running, FeedRequired, Complete, Error };
     explicit HistorySearchHandle(Session *session, const QString &query);
+    HistorySearchHandle(Session *session, const QString &query, bool regex, bool caseSensitive, bool wholeWord);
     ~HistorySearchHandle();
+    static QString patternError(const QString &query, bool regex, bool caseSensitive, bool wholeWord);
+    [[nodiscard]] bool limited() const;
+    [[nodiscard]] QString preview(qsizetype index) const;
+    [[nodiscard]] bool selectIndex(qsizetype index);
     [[nodiscard]] bool isValid() const;
     [[nodiscard]] Status status() const;
     [[nodiscard]] qsizetype count() const;

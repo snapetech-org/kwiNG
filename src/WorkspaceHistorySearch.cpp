@@ -58,7 +58,7 @@ QVariantList WorkspaceHistorySearch::hits() const
     for (const auto &e : m_entries) {
         if (e->state != Entry::Complete || e->count == 0 || !eligible(e->session)) continue;
         result.append(QVariantMap{{QStringLiteral("id"), e->id}, {QStringLiteral("window"), e->window},
-            {QStringLiteral("label"), e->session->title()}, {QStringLiteral("count"), qint64(e->count)}});
+            {QStringLiteral("label"), e->session->title()}, {QStringLiteral("count"), qint64(e->count)}, {QStringLiteral("limited"), e->search && e->search->limited()}});
     }
     return result;
 }
@@ -71,6 +71,8 @@ void WorkspaceHistorySearch::cancel()
     m_entries.clear();
     m_manager.clear();
     m_query.clear();
+    m_error.clear();
+    m_mapped = m_regex = m_case = m_word = false;
     m_initialExcluded = 0;
     m_cursor = 0;
     m_started = false;
@@ -92,6 +94,18 @@ void WorkspaceHistorySearch::schedule()
 bool WorkspaceHistorySearch::start(WindowManager *manager, TabModel *scope, bool allWindows, const QString &query)
 {
     cancel();
+    return begin(manager, scope, allWindows, query);
+}
+bool WorkspaceHistorySearch::startFiltered(WindowManager *manager, TabModel *scope, bool allWindows, const QString &query, bool regex, bool caseSensitive, bool wholeWord)
+{
+    cancel();
+    m_error = HistorySearchHandle::patternError(query, regex, caseSensitive, wholeWord);
+    if (!m_error.isEmpty()) { Q_EMIT changed(); return false; }
+    m_mapped = true; m_regex = regex; m_case = caseSensitive; m_word = wholeWord;
+    return begin(manager, scope, allWindows, query);
+}
+bool WorkspaceHistorySearch::begin(WindowManager *manager, TabModel *scope, bool allWindows, const QString &query)
+{
     if (!manager || (!allWindows && !scope) || query.isEmpty() || query.size() > 256 ||
         std::any_of(query.cbegin(), query.cend(), [](QChar c) { return c.category() == QChar::Other_Control; })) return false;
     m_manager = manager;
@@ -121,6 +135,7 @@ bool WorkspaceHistorySearch::start(WindowManager *manager, TabModel *scope, bool
             const bool wasComplete = entry->state == Entry::Complete;
             entry->state = Entry::Pending;
             entry->dirty = true;
+            if (m_mapped) entry->search.reset();
             entry->count = 0;
             if (wasComplete) Q_EMIT changed();
             schedule();
@@ -144,7 +159,9 @@ void WorkspaceHistorySearch::advance()
         if (entry.state != Entry::Pending) continue;
         if (!eligible(entry.session)) { discard(entry); continue; }
         if (!entry.search) {
-            entry.search = std::make_unique<HistorySearchHandle>(entry.session, m_query);
+            entry.search = m_mapped
+                ? std::make_unique<HistorySearchHandle>(entry.session, m_query, m_regex, m_case, m_word)
+                : std::make_unique<HistorySearchHandle>(entry.session, m_query);
             if (!entry.search || !entry.search->isValid()) {
                 entry.search.reset();
                 entry.state = Entry::Failed;
@@ -171,6 +188,25 @@ void WorkspaceHistorySearch::advance()
     }
     Q_EMIT changed();
     schedule();
+}
+
+QString WorkspaceHistorySearch::preview(const QString &id, int index) const
+{
+    for (const auto &entry : m_entries) {
+        if (entry->id == id && entry->state == Entry::Complete && !entry->dirty && entry->search
+            && eligible(entry->session) && m_manager && m_manager->historySearchContains(entry->session))
+            return entry->search->preview(index);
+    }
+    return {};
+}
+bool WorkspaceHistorySearch::selectIndex(const QString &id, int index)
+{
+    for (const auto &entry : m_entries) {
+        if (entry->id == id && entry->state == Entry::Complete && !entry->dirty && entry->search
+            && eligible(entry->session) && m_manager && m_manager->historySearchContains(entry->session))
+            return entry->search->selectIndex(index) && entry->search->applySelection();
+    }
+    return false;
 }
 
 bool WorkspaceHistorySearch::selectMatch(const QString &id, bool newest)

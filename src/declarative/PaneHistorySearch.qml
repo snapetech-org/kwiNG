@@ -40,12 +40,12 @@ Controls.Dialog {
         if (queryField.text.length === 0) return;
         if (recent) {
             results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
-        } else if (!fullSearch.start(windowManager, sessionModel, scope.currentIndex === 0, queryField.text)) {
-            status = KI18n.i18nc("@info", "Enter a nonempty literal search without control characters.");
+        } else if (!fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked)) {
+            status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
         }
     }
-    function choose(entry: var, newest: bool): void {
-        if (!recent && !fullSearch.selectMatch(entry.id, newest)) {
+    function choose(entry: var, newest: bool, index: int): void {
+        if (!recent && !(index >= 0 ? fullSearch.selectIndex(entry.id, index) : fullSearch.selectMatch(entry.id, newest))) {
             status = KI18n.i18nc("@info", "The match changed or is no longer available. Search again to refresh the results.");
             return;
         }
@@ -88,7 +88,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             text: dialog.recent
                 ? KI18n.i18nc("@info", "Case and whole-word filters use a recent snapshot (256 rows and 128 KiB per pane, up to 16 panes).")
-                : KI18n.i18nc("@info", "Search the complete retained scrollback and screen, using the native terminal's literal matching (ASCII case-folded; other characters exact). Open the exact newest or oldest match. Counts update as output changes.")
+                : KI18n.i18nc("@info", "Find literal text or regular expressions in retained output, including soft-wrapped lines. Choose a numbered occurrence to preview and open its exact cells. Expressions match within logical lines.")
             wrapMode: Text.WordWrap
         }
         Controls.Label {
@@ -124,7 +124,6 @@ Controls.Dialog {
         }
 
         RowLayout {
-            visible: dialog.recent
             Controls.CheckBox {
                 id: caseSensitive
                 text: KI18n.i18nc("@option:check", "Match case")
@@ -133,6 +132,12 @@ Controls.Dialog {
             Controls.CheckBox {
                 id: wholeWord
                 text: KI18n.i18nc("@option:check", "Whole word")
+                onToggled: dialog.clearResults()
+            }
+            Controls.CheckBox {
+                id: regex
+                visible: !dialog.recent
+                text: KI18n.i18nc("@option:check", "Regular expression")
                 onToggled: dialog.clearResults()
             }
         }
@@ -183,28 +188,41 @@ Controls.Dialog {
                             Layout.fillWidth: true
                             text: dialog.recent
                                 ? (hit.modelData.count >= 500 ? KI18n.i18nc("@info", "500 or more matches in sampled output") : KI18n.i18ncp("@info", "%1 match in sampled output", "%1 matches in sampled output", hit.modelData.count))
-                                : KI18n.i18ncp("@info", "%1 exact literal match", "%1 exact literal matches", hit.modelData.count)
+                                : KI18n.i18ncp("@info", "%1 indexed match", "%1 indexed matches", hit.modelData.count) + (hit.modelData.limited ? KI18n.i18nc("@info", " · Search limit reached; partial results") : "")
                             textFormat: Text.PlainText
                         }
                         Controls.Label {
-                            visible: dialog.recent
                             Layout.fillWidth: true
                             wrapMode: Text.WrapAnywhere
                             textFormat: Text.PlainText
-                            text: dialog.recent ? TextFormatting.escapeBidiControls(hit.modelData.preview ?? "") : ""
+                            text: dialog.recent ? TextFormatting.escapeBidiControls(hit.modelData.preview ?? "")
+                                : TextFormatting.escapeBidiControls(fullSearch.preview(hit.modelData.id, occurrence.value - 1))
                         }
                         RowLayout {
                             Layout.fillWidth: true
+                            Controls.SpinBox {
+                                id: occurrence
+                                visible: !dialog.recent
+                                from: 1
+                                to: hit.modelData.count
+                                editable: true
+                                Accessible.name: KI18n.i18nc("@label:spinbox", "Match number, oldest first")
+                            }
+                            Controls.Button {
+                                visible: !dialog.recent
+                                text: KI18n.i18nc("@action:button", "Open match")
+                                onClicked: dialog.choose(hit.modelData, false, occurrence.value - 1)
+                            }
                             Controls.Button {
                                 text: dialog.recent ? KI18n.i18nc("@action:button", "Open Find") : KI18n.i18nc("@action:button", "Newest match")
                                 Accessible.description: TextFormatting.escapeBidiControls(hit.modelData.label)
-                                onClicked: dialog.choose(hit.modelData, true)
+                                onClicked: dialog.choose(hit.modelData, true, -1)
                             }
                             Controls.Button {
                                 visible: !dialog.recent && hit.modelData.count > 1
                                 text: KI18n.i18nc("@action:button", "Oldest match")
                                 Accessible.description: TextFormatting.escapeBidiControls(hit.modelData.label)
-                                onClicked: dialog.choose(hit.modelData, false)
+                                onClicked: dialog.choose(hit.modelData, false, -1)
                             }
                         }
                     }

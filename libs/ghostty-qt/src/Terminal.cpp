@@ -1870,6 +1870,84 @@ bool Terminal::selectAll()
     return ghostty_terminal_select_all(d->terminal, &selection) == GHOSTTY_SUCCESS && d->setSelection(&selection);
 }
 
+int Terminal::historyGridRows() const
+{
+    d->assertThread();
+    GhosttyTerminalScrollbar scrollbar{};
+    if (!isValid() || isModeEnabled(Mode::AlternateScreen)
+        || ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scrollbar) != GHOSTTY_SUCCESS
+        || scrollbar.total > INT_MAX) return 0;
+    return int(scrollbar.total);
+}
+
+std::optional<HistoryGridRow> Terminal::historyGridRow(int y) const
+{
+    d->assertThread();
+    if (y < 0 || y >= historyGridRows()) return std::nullopt;
+    GhosttyGridRef reference{};
+    GhosttyRow row{};
+    bool graphemes{};
+    HistoryGridRow result;
+    if (ghostty_terminal_grid_ref(d->terminal, point({0, y}, GHOSTTY_POINT_TAG_SCREEN), &reference) != GHOSTTY_SUCCESS
+        || ghostty_grid_ref_row(&reference, &row) != GHOSTTY_SUCCESS
+        || ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &result.wraps) != GHOSTTY_SUCCESS
+        || ghostty_row_get(row, GHOSTTY_ROW_DATA_GRAPHEME, &graphemes) != GHOSTTY_SUCCESS) return std::nullopt;
+    result.text.reserve(d->columns);
+    result.firstColumns.reserve(d->columns);
+    result.lastColumns.reserve(d->columns);
+    for (int x = 0; x < d->columns; ++x) {
+        reference.x = uint16_t(x);
+        GhosttyCell cell{};
+        GhosttyCellWide wide{};
+        uint32_t cp{};
+        const GhosttyCellData keys[] = {GHOSTTY_CELL_DATA_WIDE, GHOSTTY_CELL_DATA_CODEPOINT};
+        void *values[] = {&wide, &cp};
+        if (ghostty_grid_ref_cell(&reference, &cell) != GHOSTTY_SUCCESS
+            || ghostty_cell_get_multi(cell, std::size(keys), keys, values, nullptr) != GHOSTTY_SUCCESS) return std::nullopt;
+        if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD || wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) continue;
+        const int end = wide == GHOSTTY_CELL_WIDE_WIDE ? qMin(x + 1, int(d->columns) - 1) : x;
+        QString glyph;
+        if (cp && graphemes) {
+            // Use the native formatter for rows containing combining clusters.
+            // The cell selection preserves the entire cluster, not just its base.
+            GhosttySelection selection{reference, reference, false};
+            glyph = formattedText(d->terminal, &selection);
+        }
+        if (glyph.isEmpty()) {
+            const char32_t scalar = cp ? char32_t(cp) : U' ';
+            glyph = QString::fromUcs4(&scalar, 1);
+        }
+        result.text += glyph;
+        for (qsizetype i = 0; i < glyph.size(); ++i) {
+            result.firstColumns.append(x);
+            result.lastColumns.append(end);
+        }
+    }
+    if (!result.wraps) {
+        while (result.text.endsWith(u' ')) {
+            result.text.chop(1);
+            result.firstColumns.removeLast();
+            result.lastColumns.removeLast();
+        }
+    }
+    return result;
+}
+
+bool Terminal::selectHistoryGrid(QPoint first, QPoint last)
+{
+    d->assertThread();
+    const int rows = historyGridRows();
+    if (first.x() < 0 || first.x() >= d->columns || last.x() < 0 || last.x() >= d->columns
+        || first.y() < 0 || last.y() < first.y() || last.y() >= rows
+        || (first.y() == last.y() && first.x() > last.x())) return false;
+    GhosttySelection selection{};
+    if (ghostty_terminal_grid_ref(d->terminal, point(first, GHOSTTY_POINT_TAG_SCREEN), &selection.start) != GHOSTTY_SUCCESS
+        || ghostty_terminal_grid_ref(d->terminal, point(last, GHOSTTY_POINT_TAG_SCREEN), &selection.end) != GHOSTTY_SUCCESS) return false;
+    scrollTo(quint64(first.y()));
+    d->resetGesture();
+    return d->setSelection(&selection);
+}
+
 std::unique_ptr<Search> Terminal::createSearch()
 {
     d->assertThread();

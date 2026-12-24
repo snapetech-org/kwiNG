@@ -424,6 +424,29 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(!search.selectMatch(aId, true)); // dirty count is not an anchor
     QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 15000);
     QCOMPARE(search.hits().constFirst().toMap().value(QStringLiteral("count")).toInt(), 2);
+    // Filter the same complete history, including rows well outside the viewport.
+    b->feed("Case42 case42 Case43 otherCase44\r\n");
+    QVERIFY(search.startFiltered(&fixture.manager, first, true, QStringLiteral("Case[0-9]+"), true, true, true));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 15000);
+    QCOMPARE(search.failed(), 0);
+    QCOMPARE(search.hits().size(), 1);
+    QCOMPARE(search.hits().constFirst().toMap().value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(search.preview(bId, 0).contains(QStringLiteral("Case42")));
+    QVERIFY(search.selectIndex(bId, 1));
+    QCOMPARE(b->selectionText(), QStringLiteral("Case43"));
+    QVERIFY(search.selectIndex(bId, 0));
+    QCOMPARE(b->selectionText(), QStringLiteral("Case42"));
+    QVERIFY(!search.startFiltered(&fixture.manager, first, true, QStringLiteral("["), true, false, false));
+    QVERIFY(!search.error().isEmpty());
+    QVERIFY(search.startFiltered(&fixture.manager, first, false, QStringLiteral("WORKSPACE-NEEDLE"), false, false, true));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 15000);
+    QCOMPARE(search.hits().constFirst().toMap().value(QStringLiteral("count")).toInt(), 2);
+    QVERIFY(search.selectIndex(aId, 0));
+    QCOMPARE(a->selectionText(), QStringLiteral("workspace-needle"));
+    a->setPrivatePane(true);
+    QVERIFY(search.preview(aId, 0).isEmpty());
+    QVERIFY(!search.selectIndex(aId, 0));
+    a->setPrivatePane(false);
     search.cancel();
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());
