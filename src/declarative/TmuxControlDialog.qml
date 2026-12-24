@@ -216,6 +216,29 @@ Controls.Dialog {
                 wrapMode: Text.WordWrap
             }
         }
+        Flow {
+            Layout.fillWidth: true
+            visible: mux.active && mux.writable && !mux.directInput
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Button {
+                text: mux.copyMode ? KI18n.i18nc("@action:button", "Exit tmux copy mode") : KI18n.i18nc("@action:button", "Enter tmux copy mode")
+                enabled: !mux.busy && (mux.copyMode || mux.canSend)
+                onClicked: mux.copyModeAction(mux.copyMode ? "cancel" : "enter",true)
+            }
+            Repeater {
+                model: [{key:"history-top",label:KI18n.i18nc("@action:button","History top")},
+                    {key:"page-up",label:KI18n.i18nc("@action:button","Page up")},
+                    {key:"page-down",label:KI18n.i18nc("@action:button","Page down")},
+                    {key:"history-bottom",label:KI18n.i18nc("@action:button","History bottom")}]
+                delegate: Controls.Button {
+                    required property var modelData
+                    visible: mux.copyMode
+                    enabled: !mux.busy
+                    text: modelData.label
+                    onClicked: mux.copyModeAction(modelData.key,true)
+                }
+            }
+        }
         Controls.CheckBox {
             id: consent
             visible: mux.active && mux.writable

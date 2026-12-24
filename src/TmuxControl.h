@@ -23,6 +23,7 @@ class TmuxControl : public QObject {
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool writable READ writable NOTIFY changed)
+    Q_PROPERTY(bool copyMode READ copyMode NOTIFY changed)
     Q_PROPERTY(bool directInput READ directInput NOTIFY changed)
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -41,6 +42,8 @@ public:
     bool busy() const { return m_active && m_pending != Command::None; }
     bool writable() const { return m_writable; }
     bool canSend() const;
+    bool copyMode() const;
+    Q_INVOKABLE bool copyModeAction(const QString &action, bool confirmed);
     bool directInput() const { return !m_directPane.isEmpty(); }
     bool directKey(const QString &paneId, const QKeyEvent &event);
     bool directText(const QString &paneId, const QString &text);
@@ -80,7 +83,7 @@ Q_SIGNALS:
     void layoutChanged();
     void selectionChanged();
 private:
-    enum class Command { None, Attach, Layout, Capture, Input };
+    enum class Command { None, Attach, Layout, Capture, Input, ConditionalInput };
     struct Pane {
         QVariantMap info;
         QImage image;
@@ -119,6 +122,6 @@ private:
     QHash<QString, Pane> m_panes;
     QVariantList m_windows;
     QStringList m_order, m_captureQueue;
-    bool m_active{}, m_writable{}, m_attached{}, m_inputReady{}, m_layoutDirty{};
+    bool m_active{}, m_writable{}, m_attached{}, m_inputReady{}, m_layoutDirty{}, m_conditionalChild{};
 };
 }

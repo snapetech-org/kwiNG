@@ -53,6 +53,26 @@ tmux send-keys -t "$control_right" Enter
 # inspects an existing user's server or history.
 tmux list-panes -s -t "$control_session" -F '#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}'
 tmux capture-pane -p -e -t "$control_left" | od -An -tx1
+cat > "$base/project/kwi-mouse-fixture.py" <<'PYFIXTURE'
+import os, select, termios, time, tty
+fd = 0
+previous = termios.tcgetattr(fd)
+data = b""
+try:
+    tty.setraw(fd)
+    os.write(1, b"\x1b[?1000h\x1b[?1006h\r\nKWI_MOUSE_READY\r\n")
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline and len(data) < 128:
+        readable, _, _ = select.select([fd], [], [], 0.25)
+        if readable:
+            data += os.read(fd, 128 - len(data))
+            if data.endswith(b"M"):
+                break
+    os.write(1, b"\x1b[?1000l\x1b[?1006l\r\nKWI_MOUSE_HEX_" + data.hex().encode() + b"\r\n")
+finally:
+    termios.tcsetattr(fd, termios.TCSANOW, previous)
+PYFIXTURE
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    KWI_TMUX_MOUSE_SCRIPT="$base/project/kwi-mouse-fixture.py" \
     KWI_TMUX_CONTROL_SESSION="$control_session" KWI_TMUX_CONTROL_LEFT="$control_left" \
     KWI_TMUX_CONTROL_RIGHT="$control_right" "$binary" liveTmuxControl

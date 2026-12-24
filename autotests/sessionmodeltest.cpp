@@ -1267,6 +1267,31 @@ void TabModelTest::liveTmuxControl()
     QVERIFY(interactive.directKey(right,enter));
     QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_DIRECT_LIVE")),15000);
     QVERIFY(interactive.directInput());
+    const auto mouseScript=qEnvironmentVariable("KWI_TMUX_MOUSE_SCRIPT");
+    if(!mouseScript.isEmpty()){
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+mouseScript+QStringLiteral("'")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_MOUSE_READY")),10000);
+        // The fixture sends actual DECSET mouse enable, then reads the
+        // terminal bytes. No mock report or callback is used.
+        bool mouseSent=false;
+        QTRY_VERIFY_WITH_TIMEOUT(mouseSent || (mouseSent=interactive.directMouse(right,QPointF(0.1,0.1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier,0)),5000);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.active() && interactive.selectedText().contains(QStringLiteral("KWI_MOUSE_HEX_1b5b3c30")),12000);
+        QVERIFY2(interactive.active(),qPrintable(interactive.status()));
+    }
+    interactive.disarmDirect();
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
+    QVERIFY(!interactive.copyModeAction(QStringLiteral("enter"),false));
+    QVERIFY(interactive.copyModeAction(QStringLiteral("enter"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),10000);
+    QVERIFY(!interactive.sendKey(right,QStringLiteral("Enter"),true));
+    bool pageSent=false;
+    QTRY_VERIFY_WITH_TIMEOUT(pageSent || (pageSent=interactive.copyModeAction(QStringLiteral("page-up"),true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.busy(),10000);
+    bool cancelSent=false;
+    QTRY_VERIFY_WITH_TIMEOUT(cancelSent || (cancelSent=interactive.copyModeAction(QStringLiteral("cancel"),true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!interactive.copyMode()&&interactive.canSend(),10000);
+    QVERIFY(interactive.armDirect(true));
     // A real external topology change must reconcile to the new layout without
     // selecting an unrelated pane or mutating other clients.
     QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("split-window"),QStringLiteral("-v"),
