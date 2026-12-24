@@ -4,6 +4,7 @@
 #pragma once
 
 #include "RecordingStore.h"
+#include "CommandTimeline.h"
 #include "settings/LaunchSettings.h"
 #include "settings/TerminalPresets.h"
 
@@ -36,6 +37,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool activityOnce READ activityOnce WRITE setActivityOnce NOTIFY onceChanged)
     Q_PROPERTY(bool silenceOnce READ silenceOnce WRITE setSilenceOnce NOTIFY onceChanged)
     Q_PROPERTY(int exitWatch READ exitWatch WRITE setExitWatch NOTIFY exitWatchChanged)
+    Q_PROPERTY(bool commandTracking READ commandTracking NOTIFY commandTimelineChanged)
+    Q_PROPERTY(bool commandFailureWatch READ commandFailureWatch WRITE setCommandFailureWatch NOTIFY commandTimelineChanged)
+    Q_PROPERTY(bool commandOutputCapture READ commandOutputCapture NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -47,6 +51,17 @@ public:
     [[nodiscard]] bool recordingPaused() const { return m_recordingPaused; }
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
     Q_INVOKABLE bool startRecording();
+    [[nodiscard]] bool commandTracking() const { return m_commands.enabled(); }
+    [[nodiscard]] bool commandOutputCapture() const { return m_commands.captureOutput(); }
+    [[nodiscard]] bool commandFailureWatch() const { return m_commandFailureWatch; }
+    void setCommandFailureWatch(bool watch);
+    Q_INVOKABLE bool startCommandTracking(bool captureOutput);
+    Q_INVOKABLE void stopCommandTracking();
+    Q_INVOKABLE void clearCommandTimeline();
+    [[nodiscard]] Q_INVOKABLE QVariantList commandResults() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap commandResultPreview(const QString &id) const;
+    Q_INVOKABLE bool renameCommandResult(const QString &id, const QString &label);
+    Q_INVOKABLE bool removeCommandResult(const QString &id);
     Q_INVOKABLE void pauseRecording(bool pause);
     Q_INVOKABLE void stopRecording();
     // 0 disabled, 1 any process exit, 2 successful exit, 3 unsuccessful exit.
@@ -98,6 +113,7 @@ Q_SIGNALS:
     void privatePaneChanged();
     void onceChanged();
     void recordingChanged();
+    void commandTimelineChanged();
     void exitWatchChanged();
     void outputRulesChanged();
 
@@ -129,6 +145,8 @@ private:
     bool m_recordingPaused{false};
     QString m_recordingStatus;
     QVariantList m_marks;
+    CommandTimeline m_commands;
+    bool m_commandFailureWatch{};
     int m_exitWatch{};
     struct OutputRule {
         QString id;

@@ -210,6 +210,7 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("workspacesAction"), QStringLiteral("workspacesDialog")},
         {QStringLiteral("sshAction"), QStringLiteral("sshConnections")},
         {QStringLiteral("consoleToolsAction"), QStringLiteral("consoleTools")},
+        {QStringLiteral("commandTimelineAction"), QStringLiteral("commandTimelineDialog")},
         {QStringLiteral("remoteFilesAction"), QStringLiteral("remoteFilesDialog")},
         {QStringLiteral("managedTunnelAction"), QStringLiteral("managedTunnelDialog")},
         {QStringLiteral("organizeTabsAction"), QStringLiteral("tabOrganizer")},
@@ -224,6 +225,7 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY2(dialog, qPrintable(item.second));
         QTRY_VERIFY(dialog->property("visible").toBool());
         QVERIFY(!model->currentSession()->recording());
+        QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
         if (item.first == QLatin1String("draftAction")) {
             auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));

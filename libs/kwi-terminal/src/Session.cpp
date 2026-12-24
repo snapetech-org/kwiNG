@@ -991,6 +991,7 @@ void Session::clearScrollback()
     }
 
     m_terminal->clearScrollback();
+    Q_EMIT historyDiscarded();
 
     Q_EMIT m_events.historyChanged();
 }
@@ -1003,6 +1004,7 @@ void Session::resetTerminal()
 
     const bool wasAlternateScreen{alternateScreen()};
     m_terminal->reset();
+    Q_EMIT historyDiscarded();
     updateProgress();
 
     if (alternateScreen() != wasAlternateScreen) {

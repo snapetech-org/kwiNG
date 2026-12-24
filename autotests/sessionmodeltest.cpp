@@ -9,6 +9,7 @@
 #include "LocalSystem.h"
 #include "ManagedTunnels.h"
 #include "RemoteFiles.h"
+#include "CommandTimeline.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -50,6 +51,7 @@ private Q_SLOTS:
     void tabOrganizationAndSafeReopen();
     void managedTunnelLifecycle();
     void remoteFileUrlAndQueuePolicy();
+    void commandTimelineSemantics();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -538,6 +540,70 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
 }
 
+void TabModelTest::commandTimelineSemantics()
+{
+    CommandTimeline timeline;
+    bool failed = false;
+    QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed));
+    timeline.start(true);
+    QVERIFY(!timeline.feed(QByteArray("\x1b]133;C\a"), QSize(80, 24), failed)); // Require a prompt.
+    QVERIFY(!timeline.feed(QByteArray("\x1bPignored\x1b]133;A\a\x1b\\") , QSize(80, 24), failed));
+    QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\x1b"), QSize(80, 24), failed));
+    QVERIFY(timeline.feed(QByteArray("\\\x1b]133;B\a typed secret\r\n\x1b]133;C\aresult\r\n\x1b]133;D;7"), QSize(80, 24), failed));
+    QVERIFY(!failed);
+    QVERIFY(timeline.entries().first().toMap().value(QStringLiteral("running")).toBool());
+    QVERIFY(timeline.feed(QByteArray("\x1b\\") , QSize(80, 24), failed));
+    QVERIFY(failed);
+    QCOMPARE(timeline.entries().size(), 1);
+    auto result = timeline.entries().first().toMap();
+    QCOMPARE(result.value(QStringLiteral("status")).toInt(), 7);
+    QVERIFY(!result.value(QStringLiteral("running")).toBool());
+    const auto id = result.value(QStringLiteral("id")).toString();
+    auto preview = timeline.preview(id);
+    QVERIFY(preview.value(QStringLiteral("ok")).toBool());
+    const auto output = preview.value(QStringLiteral("text")).toString();
+    QVERIFY(output.contains(QStringLiteral("result")));
+    QVERIFY(!output.contains(QStringLiteral("typed secret")));
+    QVERIFY(timeline.rename(id, QStringLiteral("Build failed")));
+    QVERIFY(timeline.remove(id));
+    QVERIFY(timeline.entries().isEmpty());
+    const QByteArray bulk = QByteArray("\x1b]133;A\a\x1b]133;C\a") + QByteArray(CommandTimeline::MaxOutputBytes + 1024, 'x') + QByteArray("\x1b]133;D;0\a");
+    QVERIFY(timeline.feed(bulk, QSize(80, 24), failed));
+    result = timeline.entries().first().toMap();
+    QVERIFY(result.value(QStringLiteral("truncated")).toBool());
+    QCOMPARE(result.value(QStringLiteral("bytes")).toLongLong(), CommandTimeline::MaxOutputBytes);
+    timeline.stop();
+    timeline.start(false);
+    QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\aabc\x1b]133;D;0\a"), QSize(80, 24), failed));
+    result = timeline.entries().first().toMap();
+    QVERIFY(!result.value(QStringLiteral("captured")).toBool());
+    QCOMPARE(result.value(QStringLiteral("bytes")).toInt(), 0);
+    QVERIFY(!timeline.preview(result.value(QStringLiteral("id")).toString()).value(QStringLiteral("ok")).toBool());
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QVERIFY(session->startCommandTracking(true));
+    session->setCommandFailureWatch(true);
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
+    QCOMPARE(session->commandResults().size(), 1);
+    QVERIFY(!session->commandFailureWatch());
+    QVERIFY(session->attention());
+    session->clearScrollback();
+    QVERIFY(session->commandResults().isEmpty());
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\atest\x1b]133;D;0\a"));
+    QCOMPARE(session->commandResults().size(), 1);
+    session->setPrivatePane(true);
+    QVERIFY(!session->commandTracking());
+    QVERIFY(session->commandResults().isEmpty());
+    QVERIFY(!session->startCommandTracking(true));
+    model.closeAll(true);
+}
+
 void TabModelTest::remoteFileUrlAndQueuePolicy()
 {
     const auto root = RemoteFiles::directoryUrl(QStringLiteral("user@host"), 2222, QStringLiteral("/srv/data"));
@@ -608,7 +674,8 @@ exec /bin/sleep 60
     QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
     const auto oldPath = qgetenv("PATH");
     const auto restore = qScopeGuard([oldPath] { qputenv("PATH", oldPath); });
-    qputenv("PATH", fixture.path().toUtf8() + QByteArray(":") + oldPath);
+    const QByteArray providerPath = fixture.path().toUtf8() + QByteArray(":") + oldPath;
+    qputenv("PATH", providerPath);
     ManagedTunnels manager;
     QVERIFY(manager.available());
     QVERIFY(!manager.start(QStringLiteral("reverse"), QStringLiteral("fixture"), 2222, QStringLiteral("localhost"), 80, false));

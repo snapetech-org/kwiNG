@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !commandTimelineDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -260,6 +260,7 @@ Kirigami.ApplicationWindow {
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
+        if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
         if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
@@ -283,7 +284,7 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
-        if ((action === outputWatchesAction || action === paneMarksAction) && root.currentSession.privatePane)
+        if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if (action === copyAction && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
@@ -334,6 +335,7 @@ Kirigami.ApplicationWindow {
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells.")],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
             [draftAction, KI18n.i18nc("@info", "Review text before paste. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. Values are not saved; the shell may echo them or store them in history.")],
+            [commandTimelineAction, KI18n.i18nc("@info", "Opt into shell-reported command timelines with duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory; shell marks are not verified process status.")],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review a recording on an isolated renderer; no PTY is attached during playback. Output may contain secrets, so recordings stay local.")],
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch.")],
             [outputWatchesAction, KI18n.i18nc("@info", "Watch a literal case-sensitive phrase in new stream bytes. Test a sample without arming it, or arm once/repeat with a cooldown. Watches never execute commands.")],
@@ -374,7 +376,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, localSystemAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, localSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
@@ -882,6 +884,23 @@ Kirigami.ApplicationWindow {
         id: consoleToolsDialog
         parent: Controls.Overlay.overlay
         sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
+    }
+
+    Kirigami.Action {
+        id: commandTimelineAction
+        objectName: "commandTimelineAction"
+        text: KI18n.i18nc("@action:inmenu", "Command Timeline…")
+        icon.name: "view-history"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
+        onTriggered: {
+            commandTimelineDialog.session = root.currentSession;
+            commandTimelineDialog.open();
+        }
+    }
+    CommandTimelineDialog {
+        id: commandTimelineDialog
+        parent: Controls.Overlay.overlay
         onClosed: root.focusTerminal()
     }
 
@@ -1536,6 +1555,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuSeparator {}
             Controls.MenuItem { action: saveOutputAction }
             Controls.MenuItem { action: recordingsAction }
+            Controls.MenuItem { action: commandTimelineAction }
             Controls.MenuItem { action: paneMarksAction }
             Controls.MenuItem { action: outputWatchesAction }
             Controls.MenuItem { action: localFilesAction }
@@ -1661,7 +1681,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenu {
                     title: KI18n.i18nc("@title:menu", "Output")
-                    actions: [saveOutputAction, recordingsAction, paneMarksAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, localFilesAction, localSystemAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, outputWatchesAction]
+                    actions: [saveOutputAction, recordingsAction, commandTimelineAction, paneMarksAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, localFilesAction, localSystemAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, outputWatchesAction]
                 }
 
                 Platform.MenuSeparator {}
@@ -2086,6 +2106,7 @@ Kirigami.ApplicationWindow {
                                     action: saveOutputAction
                                 }
                                 Controls.MenuItem { action: recordingsAction }
+                                Controls.MenuItem { action: commandTimelineAction }
                                 Controls.MenuItem { action: paneMarksAction }
                                 Controls.MenuItem { action: outputWatchesAction }
                                 Controls.MenuItem { action: localFilesAction }

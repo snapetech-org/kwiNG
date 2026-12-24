@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#pragma once
+#include <QByteArray>
+#include <QElapsedTimer>
+#include <QSize>
+#include <QVariantList>
+
+namespace Kwi
+{
+// Independent, opt-in interpretation of OSC 133 terminal-supplied markers.
+// No hook injection, keystrokes, persistence, or command execution.
+class CommandTimeline
+{
+public:
+    static constexpr qsizetype MaxOutputBytes = 32768;
+    static constexpr int MaxResults = 32;
+    void start(bool captureOutput);
+    void stop();
+    void clear();
+    [[nodiscard]] bool enabled() const { return m_enabled; }
+    [[nodiscard]] bool captureOutput() const { return m_capture; }
+    bool feed(const QByteArray &bytes, QSize grid, bool &failed);
+    [[nodiscard]] QVariantList entries() const;
+    [[nodiscard]] QVariantMap preview(const QString &id) const;
+    bool rename(const QString &id, const QString &label);
+    bool remove(const QString &id);
+private:
+    enum class Parse { Ground, Escape, Osc, OscEscape, OtherString, OtherEscape };
+    struct Result {
+        QString id, created, label;
+        QSize grid;
+        QByteArray output;
+        qint64 duration{-1};
+        qsizetype streamBytes{};
+        int status{-1};
+        bool running{true}, captured{}, truncated{};
+    };
+    void resetParser();
+    bool marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed);
+    void finish(int status);
+    void append(char byte);
+    void removeMarker(qsizetype length);
+    QList<Result> m_results;
+    QElapsedTimer m_clock;
+    Parse m_parse{Parse::Ground};
+    QByteArray m_token;
+    qsizetype m_oscLength{};
+    bool m_overflow{}, m_seenPrompt{}, m_enabled{}, m_capture{};
+};
+}

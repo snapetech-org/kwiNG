@@ -89,6 +89,17 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             finishRecording(true);
         }
         matchOutputRules(bytes);
+        if (!privatePane() && commandTracking()) {
+            bool failed = false;
+            const bool changed = m_commands.feed(bytes, gridSize(), failed);
+            if (failed && m_commandFailureWatch) {
+                m_commandFailureWatch = false;
+                setAttention(true);
+                Q_EMIT notificationRequested(i18n("Watched shell command failed"), i18n("The shell reported a nonzero command result. Open the Command Timeline to review it."));
+                Q_EMIT iconNameChanged();
+            }
+            if (changed || failed) Q_EMIT commandTimelineChanged();
+        }
     });
     connect(this, &Session::gridSizeChanged, this, [this] {
         if (m_recording && !m_recordingPaused && !m_recording->resize(gridSize())) {
@@ -96,6 +107,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
     connect(this, &Session::stateChanged, this, [this] {
+        if (state() != State::Running && commandTracking()) stopCommandTracking();
         if (state() != State::Running && m_recording) {
             finishRecording(false);
         }
@@ -110,6 +122,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
 
+    connect(this, &Session::historyDiscarded, this, &TerminalSession::clearCommandTimeline);
     connect(this, &Session::exited, this, [this](int code) {
         const int watch = m_exitWatch;
         setExitWatch(0);
@@ -130,6 +143,55 @@ TerminalSession::~TerminalSession()
     if (m_recording) {
         (void)m_recording->finish();
     }
+}
+
+bool TerminalSession::startCommandTracking(bool captureOutput)
+{
+    if (privatePane() || state() != State::Running || commandTracking()) return false;
+    m_commands.start(captureOutput);
+    Q_EMIT commandTimelineChanged();
+    Q_EMIT iconNameChanged();
+    return true;
+}
+void TerminalSession::stopCommandTracking()
+{
+    m_commands.stop();
+    m_commandFailureWatch = false;
+    Q_EMIT commandTimelineChanged();
+    Q_EMIT iconNameChanged();
+}
+void TerminalSession::clearCommandTimeline()
+{
+    m_commands.clear();
+    Q_EMIT commandTimelineChanged();
+}
+void TerminalSession::setCommandFailureWatch(bool watch)
+{
+    watch = watch && !privatePane() && commandTracking();
+    if (m_commandFailureWatch == watch) return;
+    m_commandFailureWatch = watch;
+    Q_EMIT commandTimelineChanged();
+    Q_EMIT iconNameChanged();
+}
+QVariantList TerminalSession::commandResults() const
+{
+    return privatePane() ? QVariantList{} : m_commands.entries();
+}
+QVariantMap TerminalSession::commandResultPreview(const QString &id) const
+{
+    return privatePane() ? QVariantMap{{QStringLiteral("ok"), false}} : m_commands.preview(id);
+}
+bool TerminalSession::renameCommandResult(const QString &id, const QString &label)
+{
+    if (privatePane() || !m_commands.rename(id, label)) return false;
+    Q_EMIT commandTimelineChanged();
+    return true;
+}
+bool TerminalSession::removeCommandResult(const QString &id)
+{
+    if (privatePane() || !m_commands.remove(id)) return false;
+    Q_EMIT commandTimelineChanged();
+    return true;
 }
 
 bool TerminalSession::startRecording()
@@ -508,10 +570,11 @@ QString TerminalSession::iconName() const
         return QStringLiteral("object-locked");
     }
 
-    if (monitorActivity() || monitorSilence() || m_exitWatch != 0 || hasArmedOutputRule()) {
+    if (m_commandFailureWatch || monitorActivity() || monitorSilence() || m_exitWatch != 0 || hasArmedOutputRule()) {
         return QStringLiteral("notifications-symbolic");
     }
 
+    if (commandTracking()) return QStringLiteral("view-history");
     return isFinished() ? QStringLiteral("dialog-ok-apply") : QString{};
 }
 
@@ -601,6 +664,8 @@ void TerminalSession::setPrivatePane(bool enabled)
             }
             setExitWatch(0);
             clearOutputRules();
+            stopCommandTracking();
+            clearCommandTimeline();
             if (terminal()) {
                 for (const auto &entry : std::as_const(m_marks)) {
                     removeScrollbackMark(entry.toMap().value(QStringLiteral("id")).toString().toULongLong());
