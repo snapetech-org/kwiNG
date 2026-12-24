@@ -518,6 +518,24 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(search.preview(aId,0).contains(QStringLiteral("latest")));
     QVERIFY(search.selectIndex(aId,0));
     QCOMPARE(a->selectionText(),QStringLiteral("result"));
+    QVERIFY(search.startCommandRangeFiltered(&fixture.manager,first,false,QStringLiteral("result"),false,true,false,2));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(),15000);
+    QCOMPARE(search.failed(),0);
+    QCOMPARE(search.hits().size(),1);
+    QCOMPARE(search.hits().first().toMap().value(QStringLiteral("count")).toInt(),1);
+    QVERIFY(search.preview(aId,0).contains(QStringLiteral("older")));
+    QVERIFY(search.selectIndex(aId,0));
+    QCOMPARE(a->selectionText(),QStringLiteral("result"));
+    QVERIFY(!search.startCommandRangeFiltered(&fixture.manager,first,false,QStringLiteral("result"),false,true,false,101));
+    // Exact indexing must preserve wide and combining cells, not normalize the
+    // match into a nearby occurrence or select only the scalar base.
+    const QString unicode = QStringLiteral("café e\u0301 界");
+    b->feed(QByteArray("\r\n")+unicode.toUtf8()+QByteArray("\r\n"));
+    QVERIFY(search.startFiltered(&fixture.manager,first,true,unicode,false,true,false));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(),15000);
+    QCOMPARE(search.hits().size(),1);
+    QVERIFY(search.selectIndex(bId,0));
+    QCOMPARE(b->selectionText(),unicode);
     search.cancel();
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());

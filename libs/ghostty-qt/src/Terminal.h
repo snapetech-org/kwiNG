@@ -214,7 +214,7 @@ public:
     bool selectAll();
     [[nodiscard]] std::unique_ptr<Search> createSearch();
     [[nodiscard]] int historyGridRows() const;
-    [[nodiscard]] std::optional<std::pair<QPoint,QPoint>> latestCommandRange() const;
+    [[nodiscard]] std::optional<std::pair<QPoint,QPoint>> latestCommandRange(int newestIndex = 1) const;
     [[nodiscard]] std::optional<HistoryGridRow> historyGridRow(int row) const;
     bool selectHistoryGrid(QPoint first, QPoint last);
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();

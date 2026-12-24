@@ -448,13 +448,14 @@ hardware, deployment or external-provider qualification.
   within soft-wrapped logical lines, exact indexed occurrence selection and
   plain-text contextual preview. The native literal search facade remains
   available. Incoming output or terminal geometry changes invalidate mapped
-  anchors; private/alternate-screen panes are excluded immediately. The latest
-  native shell-marked command-output range is an explicit optional scope;
+  anchors; private/alternate-screen panes are excluded immediately. The selected
+  native shell-marked command-output range is an explicit optional scope (up
+  to 100 retained ranges counted newest-first independently per pane);
   unmarked/unavailable panes are reported, not guessed. A 65,536 UTF-16-unit
   logical-line and 50,000 indexed-hit per-pane limit or regex resource limit
   yields an explicit partial-results indication; zero-length matches are
-  excluded. Arbitrary historical command-range selection beyond the latest
-  marked output remains additional scope.
+  excluded. The backwards command-range walk also bounds inspected gap cells
+  and refuses overlapping, missing or unavailable marks.
 - **tmux (K33):** per-selected-window isolated replay buffers decode live
   octal-escaped control notifications, with coalesced rendering and bounded
   authoritative capture reconciliation, without touching process metadata,
@@ -527,3 +528,7 @@ Physical NVDA, VoiceOver and Orca qualification, native trusted installers,
 serial hardware, authenticated providers, comparative native GPU/hardware
 measurements and approved existing-host relay deployment remain external
 gates. The full expanded capability backlog is not a claim of complete parity.
+
+- [Linux at 538010d9](https://github.com/snapetech-org/kwiNG/actions/runs/51640858300)
+  completed successfully, including a real foreground SGR mouse fixture,
+  direct keystrokes and native copy-mode navigation.

@@ -106,7 +106,7 @@ HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query)
         if (!d->search || !d->search->isValid() || !d->search->setNeedle(query)) d->search.reset();
     }
 }
-HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query, bool regex, bool caseSensitive, bool wholeWord, bool latestCommand)
+HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query, bool regex, bool caseSensitive, bool wholeWord, int commandOrdinal)
     : d(std::make_unique<Private>())
 {
     d->session = session;
@@ -114,8 +114,8 @@ HistorySearchHandle::HistorySearchHandle(Session *session, const QString &query,
     d->mapped = true;
     d->pattern = expression(query, regex, caseSensitive, wholeWord);
     d->rows = d->terminal ? d->terminal->historyGridRows() : 0;
-    if (latestCommand && d->terminal) {
-        d->commandRange=d->terminal->latestCommandRange();
+    if (commandOrdinal > 0 && d->terminal) {
+        d->commandRange=d->terminal->latestCommandRange(commandOrdinal);
         if(!d->commandRange)return;
         d->row=d->commandRange->first.y();
         d->rows=qMin(d->rows,d->commandRange->second.y()+1);

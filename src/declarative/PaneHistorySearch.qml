@@ -41,7 +41,7 @@ Controls.Dialog {
         if (recent) {
             results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
         } else if (!(commandOnly.checked
-            ? fullSearch.startCommandFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked)
+            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked, commandOrdinal.value)
             : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked))) {
             status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
         }
@@ -144,13 +144,31 @@ Controls.Dialog {
             }
         }
 
-        Controls.CheckBox {
-            id: commandOnly
+        RowLayout {
             visible: !dialog.recent
             Layout.fillWidth: true
-            text: KI18n.i18nc("@option:check", "Latest marked command output only")
-            Accessible.description: KI18n.i18nc("@info", "Requires shell integration marks. Panes without a marked output range are unavailable.")
-            onToggled: dialog.clearResults()
+            Controls.CheckBox {
+                id: commandOnly
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "Marked command output only")
+                Accessible.description: KI18n.i18nc("@info", "Requires shell integration marks. Panes without the requested retained output range are unavailable.")
+                onToggled: dialog.clearResults()
+            }
+            Controls.SpinBox {
+                id: commandOrdinal
+                visible: commandOnly.checked
+                from: 1
+                to: 100
+                editable: true
+                Accessible.name: KI18n.i18nc("@label:spinbox", "Marked command number from newest")
+                onValueModified: dialog.clearResults()
+            }
+        }
+        Controls.Label {
+            visible: !dialog.recent && commandOnly.checked
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Choose 1 for the latest marked output, 2 for the previous, and so on, separately for each pane. Older unavailable ranges are never guessed.")
         }
         RowLayout {
             Layout.fillWidth: true

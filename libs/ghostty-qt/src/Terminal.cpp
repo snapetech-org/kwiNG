@@ -2131,46 +2131,55 @@ QString Terminal::commandOutput() const
     }
 }
 
-std::optional<std::pair<QPoint,QPoint>> Terminal::latestCommandRange() const
+std::optional<std::pair<QPoint,QPoint>> Terminal::latestCommandRange(int newestIndex) const
 {
     d->assertThread();
-    if (isModeEnabled(Mode::AlternateScreen))return {};
+    if (newestIndex < 1 || newestIndex > 100 || isModeEnabled(Mode::AlternateScreen)) return {};
     GhosttySelection search{};
-
     if (ghostty_terminal_grid_ref(d->terminal, point({d->columns - 1, d->rows - 1}, GHOSTTY_POINT_TAG_ACTIVE), &search.end) != GHOSTTY_SUCCESS)
         return {};
-
     search.start = search.end;
 
-    // Find the latest output cell before calling select_output to avoid repeated
-    // history scans when the shell provides no semantic prompt markers.
-    for (;;) {
-        GhosttyCell candidate{0};
-        bool hasText{false};
+    const auto before = [&] {
+        const auto previous = search.end;
+        return ghostty_terminal_selection_adjust(d->terminal, &search, GHOSTTY_SELECTION_ADJUST_LEFT) == GHOSTTY_SUCCESS
+            && !sameCell(search.end, previous);
+    };
+    const auto earlier = [](QPoint left, QPoint right) {
+        return left.y() < right.y() || (left.y() == right.y() && left.x() < right.x());
+    };
+    std::optional<QPoint> laterStart;
+    // Bound the synchronous scan of gaps between semantic ranges. Native
+    // output selection skips each entire range; never count an overlapping
+    // range or approximate an unavailable historical result.
+    for (int inspected = 0; inspected < 300000; ++inspected) {
+        GhosttyCell candidate{};
+        bool hasText{};
         GhosttyCellSemanticContent semantic{GHOSTTY_CELL_SEMANTIC_OUTPUT};
         const GhosttyCellData keys[] = {GHOSTTY_CELL_DATA_HAS_TEXT, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT};
         void *values[] = {&hasText, &semantic};
-
         if (ghostty_grid_ref_cell(&search.end, &candidate) != GHOSTTY_SUCCESS
             || ghostty_cell_get_multi(candidate, std::size(keys), keys, values, nullptr) != GHOSTTY_SUCCESS)
             return {};
 
         if (hasText && semantic == GHOSTTY_CELL_SEMANTIC_OUTPUT) {
             GhosttySelection selection{};
-
-            GhosttyPointCoordinate first{},last{};
-            if (ghostty_terminal_select_output(d->terminal,&search.end,&selection)!=GHOSTTY_SUCCESS ||
-                ghostty_terminal_point_from_grid_ref(d->terminal,&selection.start,GHOSTTY_POINT_TAG_SCREEN,&first)!=GHOSTTY_SUCCESS ||
-                ghostty_terminal_point_from_grid_ref(d->terminal,&selection.end,GHOSTTY_POINT_TAG_SCREEN,&last)!=GHOSTTY_SUCCESS ||
-                first.y>INT_MAX||last.y>INT_MAX)return {};
-            return std::pair{QPoint(first.x,int(first.y)),QPoint(last.x,int(last.y))};
+            GhosttyPointCoordinate first{}, last{};
+            if (ghostty_terminal_select_output(d->terminal, &search.end, &selection) != GHOSTTY_SUCCESS
+                || ghostty_terminal_point_from_grid_ref(d->terminal, &selection.start, GHOSTTY_POINT_TAG_SCREEN, &first) != GHOSTTY_SUCCESS
+                || ghostty_terminal_point_from_grid_ref(d->terminal, &selection.end, GHOSTTY_POINT_TAG_SCREEN, &last) != GHOSTTY_SUCCESS
+                || first.y > INT_MAX || last.y > INT_MAX) return {};
+            const auto firstPoint = QPoint(first.x, int(first.y));
+            const auto lastPoint = QPoint(last.x, int(last.y));
+            if (earlier(lastPoint, firstPoint) || (laterStart && !earlier(lastPoint, *laterStart))) return {};
+            if (--newestIndex == 0) return std::pair{firstPoint, lastPoint};
+            laterStart = firstPoint;
+            search.start = search.end = selection.start;
         }
 
-        const auto previous = search.end;
-
-        if (ghostty_terminal_selection_adjust(d->terminal, &search, GHOSTTY_SELECTION_ADJUST_LEFT) != GHOSTTY_SUCCESS || sameCell(search.end, previous))
-            return {};
+        if (!before()) return {};
     }
+    return {};
 }
 
 QString Terminal::linkAt(QPoint cell) const

@@ -49,6 +49,7 @@ public:
     Q_INVOKABLE bool start(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query);
     Q_INVOKABLE bool startFiltered(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query, bool regex, bool caseSensitive, bool wholeWord);
     Q_INVOKABLE bool startCommandFiltered(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query, bool regex, bool caseSensitive, bool wholeWord);
+    Q_INVOKABLE bool startCommandRangeFiltered(Kwi::WindowManager *manager, Kwi::TabModel *scope, bool allWindows, const QString &query, bool regex, bool caseSensitive, bool wholeWord, int commandOrdinal);
     Q_INVOKABLE QString preview(const QString &id, int index) const;
     Q_INVOKABLE bool selectIndex(const QString &id, int index);
     Q_INVOKABLE void cancel();
@@ -66,7 +67,8 @@ private:
     QTimer m_timer;
     QPointer<WindowManager> m_manager;
     QString m_query, m_error;
-    bool m_mapped{}, m_regex{}, m_case{}, m_word{}, m_latestCommand{};
+    bool m_mapped{}, m_regex{}, m_case{}, m_word{};
+    int m_commandOrdinal{};
     std::vector<std::unique_ptr<Entry>> m_entries;
     std::vector<QMetaObject::Connection> m_connections;
     size_t m_cursor{};
