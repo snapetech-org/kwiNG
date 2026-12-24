@@ -12,6 +12,7 @@
 #include "CommandTimeline.h"
 #include "RemoteSystem.h"
 #include "SshAgent.h"
+#include "CredentialVault.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -62,6 +63,7 @@ private Q_SLOTS:
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
     void sshAgentPolicy();
+    void credentialVaultPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -548,6 +550,19 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.pasteDraft(paneId, draft));
     // The explicit paste must not append Enter and execute the command.
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
+void TabModelTest::credentialVaultPolicy()
+{
+    QVERIFY(CredentialVault::validLabel(QStringLiteral("Build server")));
+    QVERIFY(!CredentialVault::validLabel(QStringLiteral("bad\nlabel")));
+    QVERIFY(CredentialVault::validSecret(QStringLiteral("literal password & symbols")));
+    QVERIFY(!CredentialVault::validSecret(QStringLiteral("password\nexecute")));
+    CredentialVault vault;
+    QVERIFY(!vault.store(QStringLiteral("not saved"), QStringLiteral("not sent"), false));
+    QVERIFY(!vault.remove(QStringLiteral("not removed"), false));
+    QVERIFY(!vault.paste(QStringLiteral("not read"), nullptr, QStringLiteral("id"), true));
+    QVERIFY(!vault.busy());
 }
 
 void TabModelTest::sshAgentPolicy()

@@ -14,6 +14,7 @@ add_library(kwi-core STATIC
     CommandTimeline.cpp CommandTimeline.h
     RemoteSystem.cpp RemoteSystem.h
     SshAgent.cpp SshAgent.h
+    CredentialVault.cpp CredentialVault.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -32,7 +33,14 @@ target_include_directories(kwi-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAK
 target_link_libraries(kwi-core
     PUBLIC Qt6::Core Qt6::Gui Qt6::QmlIntegration KF6::ConfigCore KF6::ConfigGui
         KF6::I18n kwi-terminal
-    PRIVATE KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+    PRIVATE Qt6::Concurrent KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+if(WIN32)
+    target_link_libraries(kwi-core PRIVATE Advapi32)
+elseif(APPLE)
+    find_library(KWI_SECURITY_FRAMEWORK Security REQUIRED)
+    find_library(KWI_COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+    target_link_libraries(kwi-core PRIVATE "${KWI_SECURITY_FRAMEWORK}" "${KWI_COREFOUNDATION_FRAMEWORK}")
+endif()
 target_compile_definitions(kwi-core PRIVATE TRANSLATION_DOMAIN="kwi")
 
 set_target_properties(kwi-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -89,6 +97,7 @@ if(BUILD_APP)
         declarative/CommandTimelineDialog.qml
         declarative/RemoteSystemDialog.qml
         declarative/SshAgentDialog.qml
+        declarative/CredentialVaultDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml
