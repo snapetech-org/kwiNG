@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !commandTimelineDialog.visible && !remoteSystemDialog.visible && !sshAgentDialog.visible && !credentialVaultDialog.visible && !teamTransferDialog.visible && !projectToolsDialog.visible && !sessionShareDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -366,12 +366,13 @@ Kirigami.ApplicationWindow {
             [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. The marker does not clear shell history, clipboard or already-saved recordings.")],
             [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P.")]
         ];
-        workflowHelpDialog.topics = topics.map(item => ({
+        const helpDialog = workflowHelpDialog.load() as WorkflowHelpDialog;
+        helpDialog.topics = topics.map(item => ({
             title: item[0].text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             details: item[1], action: item[0], keywords: root.actionKeywords(item[0]), available: item[0].enabled,
             reason: root.actionUnavailableReason(item[0])
         }));
-        workflowHelpDialog.open();
+        helpDialog.open();
     }
 
     function showActionPicker(): void {
@@ -550,16 +551,19 @@ Kirigami.ApplicationWindow {
         icon.name: "view-list-details"
         enabled: root.terminalActionsEnabled
         onTriggered: {
-            tabOrganizer.targetTab = root.sessionModel.currentTab;
-            tabOrganizer.open();
+            const organizer = tabOrganizer.load() as TabOrganizer;
+            organizer.targetTab = root.sessionModel.currentTab;
+            organizer.open();
         }
     }
 
-    TabOrganizer {
+    DialogLoader {
         id: tabOrganizer
-        sessionModel: root.sessionModel
-        parent: Controls.Overlay.overlay
-        onClosed: root.focusTerminal()
+        sourceComponent: TabOrganizer {
+            sessionModel: root.sessionModel
+            parent: Controls.Overlay.overlay
+            onClosed: root.focusTerminal()
+        }
     }
 
     PaneActions {
@@ -702,14 +706,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "local_system"
         enabled: root.terminalActionsEnabled
-        onTriggered: localSystemDialog.open()
+        onTriggered: localSystemDialog.load().open()
     }
 
-    LocalSystemDialog {
+    DialogLoader {
         id: localSystemDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: LocalSystemDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -718,14 +724,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "workflow_transfer"
         enabled: root.terminalActionsEnabled
-        onTriggered: workflowTransferDialog.open()
+        onTriggered: workflowTransferDialog.load().open()
     }
 
-    WorkflowTransferDialog {
+    DialogLoader {
         id: workflowTransferDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: WorkflowTransferDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -734,14 +742,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "output_watches"
         enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-        onTriggered: outputWatchesDialog.open()
+        onTriggered: outputWatchesDialog.load().open()
     }
 
-    OutputWatchesDialog {
+    DialogLoader {
         id: outputWatchesDialog
-        parent: Controls.Overlay.overlay
-        session: root.currentSession
-        onClosed: root.focusTerminal()
+        sourceComponent: OutputWatchesDialog {
+            parent: Controls.Overlay.overlay
+            session: root.currentSession
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -750,14 +760,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "local_files"
         enabled: root.terminalActionsEnabled
-        onTriggered: localFilesDialog.open()
+        onTriggered: localFilesDialog.load().open()
     }
 
-    LocalFilesDialog {
+    DialogLoader {
         id: localFilesDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: LocalFilesDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -766,14 +778,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "pane_marks"
         enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-        onTriggered: marksDialog.open()
+        onTriggered: marksDialog.load().open()
     }
 
-    PaneMarksDialog {
+    DialogLoader {
         id: marksDialog
-        parent: Controls.Overlay.overlay
-        session: root.currentSession
-        onClosed: root.focusTerminal()
+        sourceComponent: PaneMarksDialog {
+            parent: Controls.Overlay.overlay
+            session: root.currentSession
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -782,14 +796,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "recordings"
         enabled: root.terminalActionsEnabled
-        onTriggered: recordingDialog.open()
+        onTriggered: recordingDialog.load().open()
     }
 
-    RecordingDialog {
+    DialogLoader {
         id: recordingDialog
-        parent: Controls.Overlay.overlay
-        session: root.currentSession
-        onClosed: root.focusTerminal()
+        sourceComponent: RecordingDialog {
+            parent: Controls.Overlay.overlay
+            session: root.currentSession
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -798,14 +814,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "group_input"
         enabled: root.terminalActionsEnabled && !!root.currentSession
-        onTriggered: groupInputDialog.open()
+        onTriggered: groupInputDialog.load().open()
     }
 
-    GroupInputDialog {
+    DialogLoader {
         id: groupInputDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: GroupInputDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -815,8 +833,9 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "pane_history_search"
         enabled: root.terminalActionsEnabled
         onTriggered: {
-            paneHistoryDialog.initialQuery = "";
-            paneHistoryDialog.open();
+            const historyDialog = paneHistoryDialog.load() as PaneHistorySearch;
+            historyDialog.initialQuery = "";
+            historyDialog.open();
         }
     }
 
@@ -855,20 +874,22 @@ Kirigami.ApplicationWindow {
         onTriggered: root.currentSession.silenceOnce = !root.currentSession.silenceOnce
     }
 
-    PaneHistorySearch {
+    DialogLoader {
         id: paneHistoryDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
-        onPaneChosen: (paneId, query) => {
-            if (root.sessionModel.activatePaneId(paneId)) {
-                Qt.callLater(() => {
-                    if (workspace.activeContent && root.sessionModel.currentPaneId() === paneId) {
-                        workspace.activeContent.searchText = query;
-                        root.showFind();
-                        root.search(true);
-                    }
-                });
+        sourceComponent: PaneHistorySearch {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+            onPaneChosen: (paneId, query) => {
+                if (root.sessionModel.activatePaneId(paneId)) {
+                    Qt.callLater(() => {
+                        if (workspace.activeContent && root.sessionModel.currentPaneId() === paneId) {
+                            workspace.activeContent.searchText = query;
+                            root.showFind();
+                            root.search(true);
+                        }
+                    });
+                }
             }
         }
     }
@@ -879,7 +900,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "command_draft"
         enabled: root.terminalActionsEnabled && !!root.currentSession
-        onTriggered: draftDialog.open()
+        onTriggered: draftDialog.load().open()
     }
 
     Kirigami.Action {
@@ -888,14 +909,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "workspaces"
         enabled: root.terminalActionsEnabled
-        onTriggered: workspacesDialog.openWorkspace("")
+        onTriggered: (workspacesDialog.load() as WorkspacesDialog).openWorkspace("")
     }
 
-    WorkspacesDialog {
+    DialogLoader {
         id: workspacesDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: WorkspacesDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -904,14 +927,16 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "console_tools"
         enabled: root.terminalActionsEnabled
-        onTriggered: consoleToolsDialog.open()
+        onTriggered: consoleToolsDialog.load().open()
     }
 
-    ConsoleTools {
+    DialogLoader {
         id: consoleToolsDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: ConsoleTools {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -921,15 +946,18 @@ Kirigami.ApplicationWindow {
         icon.name: "view-history"
         enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
         onTriggered: {
-            commandTimelineDialog.session = root.currentSession;
-            commandTimelineDialog.open();
+            const timelineDialog = commandTimelineDialog.load() as CommandTimelineDialog;
+            timelineDialog.session = root.currentSession;
+            timelineDialog.open();
         }
     }
-    CommandTimelineDialog {
+    DialogLoader {
         id: commandTimelineDialog
-        sessionModel: root.sessionModel
-        parent: Controls.Overlay.overlay
-        onClosed: root.focusTerminal()
+        sourceComponent: CommandTimelineDialog {
+            sessionModel: root.sessionModel
+            parent: Controls.Overlay.overlay
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -938,13 +966,15 @@ Kirigami.ApplicationWindow {
         text: KI18n.i18nc("@action:inmenu", "Remote Linux System…")
         icon.name: "network-server"
         enabled: root.terminalActionsEnabled
-        onTriggered: remoteSystemDialog.open()
+        onTriggered: remoteSystemDialog.load().open()
     }
-    RemoteSystemDialog {
+    DialogLoader {
         id: remoteSystemDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: RemoteSystemDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     RemoteFiles { id: remoteBrowser }
@@ -955,14 +985,16 @@ Kirigami.ApplicationWindow {
         text: remoteBrowser.transferring ? KI18n.i18nc("@action:inmenu", "Remote Files (transferring)…")
             : KI18n.i18nc("@action:inmenu", "Remote Files (SFTP)…")
         enabled: root.terminalActionsEnabled
-        onTriggered: remoteFilesDialog.open()
+        onTriggered: remoteFilesDialog.load().open()
     }
-    RemoteFilesDialog {
+    DialogLoader {
         id: remoteFilesDialog
-        parent: Controls.Overlay.overlay
-        browser: remoteBrowser
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: RemoteFilesDialog {
+            parent: Controls.Overlay.overlay
+            browser: remoteBrowser
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -971,13 +1003,15 @@ Kirigami.ApplicationWindow {
         text: KI18n.i18nc("@action:inmenu", "SSH Key Agent…")
         icon.name: "dialog-password"
         enabled: root.terminalActionsEnabled
-        onTriggered: sshAgentDialog.open()
+        onTriggered: sshAgentDialog.load().open()
     }
-    SshAgentDialog {
+    DialogLoader {
         id: sshAgentDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: SshAgentDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -986,13 +1020,15 @@ Kirigami.ApplicationWindow {
         text: KI18n.i18nc("@action:inmenu", "Credential Vault…")
         icon.name: "password-show-off"
         enabled: root.terminalActionsEnabled
-        onTriggered: credentialVaultDialog.open()
+        onTriggered: credentialVaultDialog.load().open()
     }
-    CredentialVaultDialog {
+    DialogLoader {
         id: credentialVaultDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: CredentialVaultDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -1001,17 +1037,19 @@ Kirigami.ApplicationWindow {
         text: continuousProfileSync.active || accountProfileSync.active ? KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows (sync active)…") : KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows…")
         icon.name: "document-encrypt"
         enabled: root.terminalActionsEnabled
-        onTriggered: teamTransferDialog.open()
+        onTriggered: teamTransferDialog.load().open()
     }
     ProfileSync { id: continuousProfileSync }
     AccountProfileSync { id: accountProfileSync }
-    TeamTransferDialog {
+    DialogLoader {
         id: teamTransferDialog
-        profileSync: continuousProfileSync
-        accountSync: accountProfileSync
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: TeamTransferDialog {
+            profileSync: continuousProfileSync
+            accountSync: accountProfileSync
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
     Kirigami.Action {
         id: projectToolsAction
@@ -1019,13 +1057,15 @@ Kirigami.ApplicationWindow {
         text: KI18n.i18nc("@action:inmenu", "Projects, Consoles & Extensions…")
         icon.name: "folder-development"
         enabled: root.terminalActionsEnabled
-        onTriggered: projectToolsDialog.open()
+        onTriggered: projectToolsDialog.load().open()
     }
-    ProjectToolsDialog {
+    DialogLoader {
         id: projectToolsDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: ProjectToolsDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
     SessionShare { id: sessionSharing }
     Kirigami.Action {
@@ -1034,14 +1074,16 @@ Kirigami.ApplicationWindow {
         text: sessionSharing.hosting || sessionSharing.joining ? KI18n.i18nc("@action:inmenu", "Session Sharing (active)…") : KI18n.i18nc("@action:inmenu", "Secure Session Sharing…")
         icon.name: "network-workgroup"
         enabled: root.terminalActionsEnabled
-        onTriggered: sessionShareDialog.open()
+        onTriggered: sessionShareDialog.load().open()
     }
-    SessionShareDialog {
+    DialogLoader {
         id: sessionShareDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        sharing: sessionSharing
-        onClosed: root.focusTerminal()
+        sourceComponent: SessionShareDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            sharing: sessionSharing
+            onClosed: root.focusTerminal()
+        }
     }
     ManagedTunnels { id: managedTunnels }
     Kirigami.Action {
@@ -1051,14 +1093,16 @@ Kirigami.ApplicationWindow {
         text: managedTunnels.activeCount > 0 ? KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels (%1 active)…", managedTunnels.activeCount)
             : KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels…")
         enabled: root.terminalActionsEnabled
-        onTriggered: managedTunnelDialog.open()
+        onTriggered: managedTunnelDialog.load().open()
     }
-    ManagedTunnelDialog {
+    DialogLoader {
         id: managedTunnelDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        manager: managedTunnels
-        onClosed: root.focusTerminal()
+        sourceComponent: ManagedTunnelDialog {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            manager: managedTunnels
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -1067,21 +1111,25 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "ssh_connections"
         enabled: root.terminalActionsEnabled
-        onTriggered: sshDialog.open()
+        onTriggered: sshDialog.load().open()
     }
 
-    CommandDraft {
+    DialogLoader {
         id: draftDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: CommandDraft {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
-    SshConnections {
+    DialogLoader {
         id: sshDialog
-        parent: Controls.Overlay.overlay
-        sessionModel: root.sessionModel
-        onClosed: root.focusTerminal()
+        sourceComponent: SshConnections {
+            parent: Controls.Overlay.overlay
+            sessionModel: root.sessionModel
+            onClosed: root.focusTerminal()
+        }
     }
 
     Kirigami.Action {
@@ -1090,7 +1138,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "session_details"
         enabled: root.terminalActionsEnabled && !!root.currentSession
-        onTriggered: detailsDialog.open()
+        onTriggered: detailsDialog.load().open()
     }
 
     Kirigami.Action {
@@ -1502,13 +1550,15 @@ Kirigami.ApplicationWindow {
         onTriggered: root.showWorkflowHelp()
     }
 
-    WorkflowHelpDialog {
+    DialogLoader {
         id: workflowHelpDialog
-        parent: Controls.Overlay.overlay
-        onClosed: root.focusTerminal()
-        onOpenTool: action => Qt.callLater(() => {
-            if (action && action.enabled && root.terminalActionsEnabled) action.trigger();
-        })
+        sourceComponent: WorkflowHelpDialog {
+            parent: Controls.Overlay.overlay
+            onClosed: root.focusTerminal()
+            onOpenTool: action => Qt.callLater(() => {
+                if (action && action.enabled && root.terminalActionsEnabled) action.trigger();
+            })
+        }
     }
 
     Kirigami.Action {
@@ -1540,7 +1590,7 @@ Kirigami.ApplicationWindow {
     }
 
     function restoreTerminalLayout(): void {
-        workspacesDialog.openWorkspace("");
+        (workspacesDialog.load() as WorkspacesDialog).openWorkspace("");
     }
 
     Kirigami.PromptDialog {
@@ -2439,7 +2489,7 @@ Kirigami.ApplicationWindow {
                     type: Kirigami.MessageType.Warning
                     text: sessionSharing.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and recent text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
                     actions: [
-                        Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.open() },
+                        Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.load().open() },
                         Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: sessionSharing.stop() }
                     ]
                 }
@@ -2470,8 +2520,9 @@ Kirigami.ApplicationWindow {
                     }
                     allowWorkspaceSearch: true
                     onWorkspaceSearchRequested: {
-                        paneHistoryDialog.initialQuery = text;
-                        paneHistoryDialog.open();
+                        const historyDialog = paneHistoryDialog.load() as PaneHistorySearch;
+                        historyDialog.initialQuery = text;
+                        historyDialog.open();
                     }
                     onCloseRequested: root.hideFind()
                 }
@@ -2905,8 +2956,9 @@ Kirigami.ApplicationWindow {
             text: organizeTabsAction.text
             icon.name: organizeTabsAction.icon.name
             onTriggered: {
-                tabOrganizer.targetTab = tabMenu.targetTab;
-                tabOrganizer.open();
+                const organizer = tabOrganizer.load() as TabOrganizer;
+                organizer.targetTab = tabMenu.targetTab;
+                organizer.open();
             }
         }
 
@@ -3140,44 +3192,46 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Controls.Dialog {
+    DialogLoader {
         id: detailsDialog
-        objectName: "sessionDetails"
-        parent: Controls.Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        title: KI18n.i18nc("@title:window", "Session Details")
-        standardButtons: Controls.Dialog.Close
-        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
-        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 22)
-        onOpened: root.currentSession?.refreshProcessInfo()
-        onClosed: root.focusTerminal()
-        Controls.ScrollView {
-            anchors.fill: parent
-            Controls.TextArea {
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.Wrap
-                textFormat: TextEdit.PlainText
-                Accessible.name: KI18n.i18nc("@info:accessibility", "Session details")
-                text: {
-                    const session = root.currentSession;
-                    if (!session)
-                        return KI18n.i18nc("@info", "Session closed.");
-                    return [
-                        KI18n.i18nc("@info", "Title: %1", session.title),
-                        KI18n.i18nc("@info", "Preset: %1", session.currentPresetName),
-                        KI18n.i18nc("@info", "Local account: %1", session.localUserName + "@" + session.localHostName),
-                        KI18n.i18nc("@info", "SSH process: %1", session.hasSshInfo ? session.sshUserName + "@" + session.sshHostName + ":" + session.sshPort : KI18n.i18nc("@info", "Not detected")),
-                        KI18n.i18nc("@info", "Reported directory: %1", session.workingDirectory),
-                        KI18n.i18nc("@info", "Program: %1", session.launchedProgramName),
-                        KI18n.i18nc("@info", "Foreground process: %1", session.foregroundCommandName),
-                        KI18n.i18nc("@info", "Local process ID: %1", session.processId),
-                        KI18n.i18nc("@info", "Grid: %1 × %2", session.gridSize.width, session.gridSize.height),
-                        KI18n.i18nc("@info", "Scrollback limit: %1 lines", session.scrollbackLines),
-                        KI18n.i18nc("@info", "Input: %1", session.readOnly ? KI18n.i18nc("@info", "Read-only") : KI18n.i18nc("@info", "Enabled")),
-                        KI18n.i18nc("@info", "SSH metadata describes the local client process, not verified remote identity.")
-                    ].join("\n");
+        sourceComponent: Controls.Dialog {
+            objectName: "sessionDetails"
+            parent: Controls.Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: KI18n.i18nc("@title:window", "Session Details")
+            standardButtons: Controls.Dialog.Close
+            width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
+            height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 22)
+            onOpened: root.currentSession?.refreshProcessInfo()
+            onClosed: root.focusTerminal()
+            Controls.ScrollView {
+                anchors.fill: parent
+                Controls.TextArea {
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Session details")
+                    text: {
+                        const session = root.currentSession;
+                        if (!session)
+                            return KI18n.i18nc("@info", "Session closed.");
+                        return [
+                            KI18n.i18nc("@info", "Title: %1", session.title),
+                            KI18n.i18nc("@info", "Preset: %1", session.currentPresetName),
+                            KI18n.i18nc("@info", "Local account: %1", session.localUserName + "@" + session.localHostName),
+                            KI18n.i18nc("@info", "SSH process: %1", session.hasSshInfo ? session.sshUserName + "@" + session.sshHostName + ":" + session.sshPort : KI18n.i18nc("@info", "Not detected")),
+                            KI18n.i18nc("@info", "Reported directory: %1", session.workingDirectory),
+                            KI18n.i18nc("@info", "Program: %1", session.launchedProgramName),
+                            KI18n.i18nc("@info", "Foreground process: %1", session.foregroundCommandName),
+                            KI18n.i18nc("@info", "Local process ID: %1", session.processId),
+                            KI18n.i18nc("@info", "Grid: %1 × %2", session.gridSize.width, session.gridSize.height),
+                            KI18n.i18nc("@info", "Scrollback limit: %1 lines", session.scrollbackLines),
+                            KI18n.i18nc("@info", "Input: %1", session.readOnly ? KI18n.i18nc("@info", "Read-only") : KI18n.i18nc("@info", "Enabled")),
+                            KI18n.i18nc("@info", "SSH metadata describes the local client process, not verified remote identity.")
+                        ].join("\n");
+                    }
                 }
             }
         }
