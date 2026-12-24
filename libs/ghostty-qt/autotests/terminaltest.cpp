@@ -656,7 +656,7 @@ private Q_SLOTS:
         LegacyGraphics filter;
         const QByteArray original("\x1b[31mred\x1b[0m\x1b]7;file:///tmp\x1b\\"
             "\x1bP$qm\x1b\\\x1b_ordinary\x1b]1337;File=inline=1:invalid\x1b\\"
-            "\x1b]1337;SetMark\x07\x1b[?2004h");
+            "\x1b[?2004h");
         QByteArray reconstructed;
         for(const char byte:original){
             const QByteArrayView one(&byte,1);

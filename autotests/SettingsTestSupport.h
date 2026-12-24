@@ -10,4 +10,5 @@ inline void resetSettingsDefaults(Kwi::TerminalSettings &settings)
     settings.resetAppearanceDefaults();
     settings.resetTerminalDefaults();
     settings.resetBehaviorDefaults();
+    settings.setGettingStartedTourSeen(true);
 }

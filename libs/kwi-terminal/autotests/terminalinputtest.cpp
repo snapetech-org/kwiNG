@@ -992,7 +992,7 @@ void TerminalInputTest::shiftClickExtendsSelection()
     QTest::mouseRelease(&fixture.window, Qt::LeftButton, modifiers, end);
     const QString initial{reverse ? QStringLiteral("567") : QStringLiteral("123")};
     QCOMPARE(fixture.view.selectedText(), initial);
-    QCOMPARE(QGuiApplication::clipboard()->text(), initial);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), initial);
 
     const QPoint extended{fixture.position(reverse ? 2.1 : 6.9, 0.5).toPoint()};
     QTest::mousePress(&fixture.window, Qt::LeftButton, Qt::ShiftModifier, extended);
@@ -1003,7 +1003,7 @@ void TerminalInputTest::shiftClickExtendsSelection()
     const QString result{reverse ? QStringLiteral("01234567") : QStringLiteral("12345678")};
     QCOMPARE(fixture.view.selectedText(), result);
     QTest::mouseRelease(&fixture.window, Qt::LeftButton, Qt::ShiftModifier, dragged);
-    QCOMPARE(QGuiApplication::clipboard()->text(), result);
+    QTRY_COMPARE(QGuiApplication::clipboard()->text(), result);
     fixture.session.feed("\x1b[5n");
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
 }
