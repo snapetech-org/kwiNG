@@ -90,6 +90,7 @@ public:
     static QByteArray literalInputCommand(const QString &paneId, const QString &text);
     static QByteArray pasteInputCommand(const QString &paneId,const QString &text);
     static QByteArray keyInputCommand(const QString &paneId, const QString &key);
+    static bool sameCaptureCells(const GhosttyQt::Frame &capture, const GhosttyQt::Frame &live);
     static QByteArray styledGrid(const QByteArray &capture, int columns, int rows, int cursorX, int cursorY, bool cursorVisible);
     static QVariantList parseLayout(const QByteArray &data, const QString &session);
 Q_SIGNALS:
@@ -104,7 +105,7 @@ private:
         QString text;
         QByteArray capture;
         std::shared_ptr<ReplayBuffer> replay;
-        bool streamDirty{}, streamSinceCapture{}, historyFallback{};
+        bool streamDirty{}, streamSinceCapture{}, historyFallback{}, reconcileDeferred{};
         bool valid{};
         int imageCount{};
     };

@@ -1776,6 +1776,15 @@ void TabModelTest::tmuxControlPolicy()
     QVERIFY(TmuxControl::styledGrid(QByteArray("\x1b]52;c;YQ==\x07\n"),20,2,0,0,true).isEmpty());
     QVERIFY(TmuxControl::styledGrid(QByteArray("one\ntwo\nthree\n"),20,2,0,0,true).isEmpty());
     QVERIFY(TmuxControl::styledGrid(QByteArray("one\n"),20,2,20,0,true).isEmpty());
+    GhosttyQt::Frame capture,streamed;
+    capture.rows={{GhosttyQt::Cell{},GhosttyQt::Cell{}}};streamed.rows=capture.rows;
+    streamed.rows[0][0].text=QStringLiteral(" ");streamed.rows[0][0].prompt=true;
+    capture.cursor=QPoint(0,0);streamed.cursor=QPoint(1,0);
+    QVERIFY(TmuxControl::sameCaptureCells(capture,streamed));
+    streamed.rows[0][1].background=qRgb(255,0,0);
+    QVERIFY(!TmuxControl::sameCaptureCells(capture,streamed));
+    streamed.rows=capture.rows;streamed.rows[0][0].text=QStringLiteral("changed");
+    QVERIFY(!TmuxControl::sameCaptureCells(capture,streamed));
     const auto command=TmuxControl::literalInputCommand(QStringLiteral("%3"),QStringLiteral("a;\"$é"));
     QCOMPARE(command,QByteArray("send-keys -l -t %3 -- \"\\141\\073\\042\\044\\303\\251\""));
     QVERIFY(TmuxControl::literalInputCommand(QStringLiteral("%3;kill-server"),QStringLiteral("x")).isEmpty());
@@ -1945,6 +1954,11 @@ void TabModelTest::liveTmuxControl()
         QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+graphicsScript+QStringLiteral("'")));
         QVERIFY(interactive.directKey(right,enter));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_READY")),10000);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
+        QVERIFY(interactive.directText(right,QStringLiteral("g")));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_DRAWN")),10000);
         QTRY_VERIFY_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt()>0,2000);
         QTest::qWait(700); // survive authoritative capture reconciliation
         QVERIFY(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt()>0);
@@ -1955,11 +1969,18 @@ void TabModelTest::liveTmuxControl()
             if(color.green()>color.red()+40&&color.green()>color.blue()+40){green=true;break;}
         }
         QVERIFY(green);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
+        QVERIFY(interactive.directText(right,QStringLiteral("q")));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_DONE")),10000);
         QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
     }
     const auto pasteScript=qEnvironmentVariable("KWI_TMUX_PASTE_SCRIPT");
     if(!pasteScript.isEmpty()){
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
         QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+pasteScript+QStringLiteral("'")));
         QVERIFY(interactive.directKey(right,enter));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_PASTE_READY")),10000);

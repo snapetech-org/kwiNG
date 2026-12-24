@@ -421,7 +421,7 @@ bool TmuxControl::applyLayout(const QByteArray &data)
         if(previous!=m_panes.cend() && itemId(previous->info,"window")==window &&
             field(previous->info,"width")==field(info,"width") && field(previous->info,"height")==field(info,"height")) {
             pane.image=previous->image; pane.text=previous->text; pane.valid=previous->valid;
-            pane.replay=previous->replay; pane.capture=previous->capture; pane.imageCount=previous->imageCount; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture; pane.historyFallback=previous->historyFallback;
+            pane.replay=previous->replay; pane.capture=previous->capture; pane.imageCount=previous->imageCount; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture; pane.historyFallback=previous->historyFallback; pane.reconcileDeferred=previous->reconcileDeferred;
         }
         next.insert(id,std::move(pane));
         if(flag(info,"windowActive")) currentWindow=window;
@@ -476,6 +476,25 @@ QByteArray TmuxControl::styledGrid(const QByteArray &capture, int columns, int r
     result+="\x1b[?7h";
     return result;
 }
+bool TmuxControl::sameCaptureCells(const GhosttyQt::Frame &capture,const GhosttyQt::Frame &live)
+{
+    if(capture.rows.size()!=live.rows.size())return false;
+    for(qsizetype y=0;y<capture.rows.size();++y){
+        if(capture.rows[y].size()!=live.rows[y].size())return false;
+        for(qsizetype x=0;x<capture.rows[y].size();++x){
+            const auto &left=capture.rows[y][x],&right=live.rows[y][x];
+            if(left==right)continue;
+            auto normalized=right;
+            // Prompt tags and whether a visually blank cell was emitted
+            // as an explicit space are not represented reliably by captures.
+            normalized.prompt=left.prompt;
+            if(left.width==1&&right.width==1&&(left.text.isEmpty()||left.text==QLatin1String(" "))&&
+                (right.text.isEmpty()||right.text==QLatin1String(" ")))normalized.text=left.text;
+            if(normalized!=left)return false;
+        }
+    }
+    return true;
+}
 bool TmuxControl::applyCapture(const QByteArray &data)
 {
     auto it=m_panes.find(m_capturePane);
@@ -493,26 +512,26 @@ bool TmuxControl::applyCapture(const QByteArray &data)
     auto terminal=std::make_shared<ReplayBuffer>(columns,rows,ControlPaneImageBudget);
     GhosttyQt::Frame frame, live;
     if(!terminal->isValid()||!terminal->feed(bytes)||!terminal->snapshot(frame))return false;
-    // Keep a live renderer (including mode and image state) when its visible
-    // cells agree with the authoritative server. A divergence is reconciled
-    // from the capture instead of compounding an incomplete initial stream.
-    const auto sameGrid=[](const GhosttyQt::Frame &a,const GhosttyQt::Frame &b) {
-        if(a.rows.size()!=b.rows.size()||a.cursor!=b.cursor||a.cursorVisible!=b.cursorVisible)return false;
-        for(qsizetype y=0;y<a.rows.size();++y){
-            if(a.rows[y].size()!=b.rows[y].size())return false;
-            for(qsizetype x=0;x<a.rows[y].size();++x)
-                {
-                    const auto &left=a.rows[y][x],&right=b.rows[y][x];
-                    if(left==right)continue;
-                    // OSC prompt metadata is absent from tmux text captures;
-                    // it cannot invalidate otherwise matching streamed graphics.
-                    auto normalized=left;normalized.prompt=right.prompt;
-                    if(normalized!=right)return false;
-                }
-        }
-        return true;
-    };
-    const bool keepStream=it->replay&&!flag(info,"inMode")&&it->replay->snapshot(live)&&sameGrid(frame,live);
+    // Layout cursor metadata and capture-pane are distinct provider queries.
+    // They can describe different instants while an application is writing.
+    // A live image cannot be recovered from a text capture, so do not erase
+    // it because that earlier cursor sample differs from an otherwise equal
+    // live grid. Copy mode must always honor its authoritative capture.
+    const bool hasLive=it->replay&&!flag(info,"inMode")&&it->replay->snapshot(live);
+    const bool graphicState=hasLive&&(!live.images.isEmpty()||it->replay->pendingTmuxGraphic());
+    const bool cellsMatch=hasLive&&sameCaptureCells(frame,live);
+    const bool keepStream=cellsMatch&&(graphicState||(frame.cursor==live.cursor&&frame.cursorVisible==live.cursorVisible));
+    // A capture can also race a fragmented passthrough packet or fresh output.
+    // Defer at most one reconciliation cycle, then recover from a persistent
+    // mismatch. Never invent image pixels or carry them onto a changed grid.
+    if(!keepStream&&graphicState&&!it->reconcileDeferred&&
+        (it->streamSinceCapture||it->replay->pendingTmuxGraphic())){
+        it->reconcileDeferred=true;
+        const bool rendered=renderPane(*it,&live);
+        if(rendered)Q_EMIT changed();
+        return rendered;
+    }
+    it->reconcileDeferred=false;
     if(!keepStream)it->replay=std::move(terminal);
     it->capture=signature;
     it->streamSinceCapture=false;
@@ -577,7 +596,7 @@ void TmuxControl::invalidateStream(const QString &id)
     auto it=m_panes.find(id);
     if(it!=m_panes.end()){
         it->valid=false;it->image={};it->text.clear();it->replay.reset();it->capture.clear();
-        it->streamDirty=false;it->streamSinceCapture=false;
+        it->streamDirty=false;it->streamSinceCapture=false;it->reconcileDeferred=false;
     }
     m_layoutDirty=true;m_inputReady=false;disarmDirect();
     m_status=i18n("Recovering a paused tmux stream. Input is disabled until a fresh capture.");

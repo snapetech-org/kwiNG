@@ -21,6 +21,7 @@ public:
     // Incrementally unwrap only bounded direct-data Kitty graphics in tmux
     // DCS passthrough. Other wrapped terminal controls are deliberately ignored.
     [[nodiscard]] bool feedTmux(QByteArrayView bytes,bool allowGraphics=true);
+    [[nodiscard]] bool pendingTmuxGraphic() const { return m_tmuxWrapped || !m_tmuxCandidate.isEmpty(); }
     [[nodiscard]] bool resize(int columns, int rows);
     void reset();
     [[nodiscard]] QString historyText() const;

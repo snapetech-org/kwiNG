@@ -102,13 +102,23 @@ finally:
     termios.tcsetattr(fd, termios.TCSANOW, previous)
 PYFIXTURE
 cat > "$base/project/kwi-graphics-fixture.py" <<'PYFIXTURE'
-import os, time
+import os, select, termios, tty
 def wrap(payload):
     return b"\x1bPtmux;" + payload.replace(b"\x1b", b"\x1b\x1b") + b"\x1b\\"
-# The real provider receives an inline graphic; no files or clipboard.
-os.write(1, b"\x1b[2J\x1b[H" + wrap(b"\x1b_Ga=T,i=76,s=1,v=1,f=32,c=2,r=1,C=1;AP8A/w==\x1b\\") + b"\x1b[2;1HKWI_GRAPHICS_READY")
-time.sleep(4)
-os.write(1, wrap(b"\x1b_Ga=d,d=I,i=76\x1b\\") + b"\r\nKWI_GRAPHICS_DONE\r\n")
+def wait_for(expected):
+    if not select.select([0], [], [], 15)[0] or os.read(0, 1) != expected:
+        raise RuntimeError("graphics fixture input mismatch")
+previous = termios.tcgetattr(0)
+try:
+    tty.setraw(0)
+    os.write(1, b"\r\nKWI_GRAPHICS_READY\r\n")
+    wait_for(b"g")
+    # The real provider receives inline media, not files or clipboard.
+    os.write(1, b"\x1b[2J\x1b[H" + wrap(b"\x1b_Ga=T,i=76,s=1,v=1,f=32,c=2,r=1,C=1;AP8A/w==\x1b\\") + b"\x1b[2;1HKWI_GRAPHICS_DRAWN")
+    wait_for(b"q")
+    os.write(1, wrap(b"\x1b_Ga=d,d=I,i=76\x1b\\") + b"\r\nKWI_GRAPHICS_DONE\r\n")
+finally:
+    termios.tcsetattr(0, termios.TCSANOW, previous)
 PYFIXTURE
 cat > "$base/project/kwi-paste-fixture.py" <<'PYFIXTURE'
 import os, select, termios, time, tty
