@@ -11,6 +11,7 @@ import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
+    objectName: "workflowTransferDialog"
     required property TabModel sessionModel
     readonly property bool hosts: kindBox.currentIndex === 1
     property var localEntries: []
@@ -114,9 +115,10 @@ Controls.Dialog {
                 : KI18n.i18nc("@info", "%1 local entry(s). Choose a document to review imported values.", dialog.localEntries.length)
             wrapMode: Text.WordWrap
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            columns: dialog.width >= Kirigami.Units.gridUnit * 34 ? 2 : 1
             Controls.ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -156,7 +158,8 @@ Controls.Dialog {
             }
             Controls.ScrollView {
                 visible: dialog.detail !== null
-                Layout.preferredWidth: dialog.width * 0.50
+                Layout.preferredWidth: dialog.width >= Kirigami.Units.gridUnit * 34 ? dialog.width * 0.50 : -1
+                Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
                 ColumnLayout {
@@ -190,9 +193,10 @@ Controls.Dialog {
                 }
             }
         }
-        RowLayout {
+        GridLayout {
             visible: !!dialog.revision.length
             Layout.fillWidth: true
+            columns: dialog.width >= Kirigami.Units.gridUnit * 36 ? 3 : 1
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Select New Only")
                 onClicked: dialog.selectedNames = dialog.incoming.filter(entry => entry.status === "new").map(entry => entry.name)

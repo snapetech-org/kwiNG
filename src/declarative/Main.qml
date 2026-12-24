@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -256,6 +256,101 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Recency is deliberately per-window and transient. No command or query is recorded.
+    property var recentPaletteActions: []
+
+    function actionKeywords(action): string {
+        if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
+        if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
+        if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
+        if (action === draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command");
+        if (action === workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
+        if (action === localFilesAction) return KI18n.i18nc("@info:keywords", "file manager folder browse preview edit");
+        if (action === localSystemAction) return KI18n.i18nc("@info:keywords", "diagnostics resources memory disk process cpu");
+        if (action === consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
+        if (action === sshAction) return KI18n.i18nc("@info:keywords", "ssh sftp hosts server mosh tunnel proxy");
+        if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
+        if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
+        if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
+        if (action === privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
+        if (action === workflowHelpAction) return KI18n.i18nc("@info:keywords", "guide documentation tutorial tips how to");
+        return "";
+    }
+
+    function actionUnavailableReason(action): string {
+        if (action.enabled) return "";
+        if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        if ((action === outputWatchesAction || action === paneMarksAction) && root.currentSession.privatePane)
+            return KI18n.i18nc("@info:status", "Unavailable in a private pane");
+        if (action === copyAction && !root.terminal?.hasSelection)
+            return KI18n.i18nc("@info:status", "Select terminal text first");
+        if ((action === pasteAction || action === pasteSelectionAction) && root.currentSession.readOnly)
+            return KI18n.i18nc("@info:status", "Pane is read-only");
+        if ((action === pasteAction || action === pasteSelectionAction || action === activityOnceAction || action === silenceOnceAction) && !root.currentSession.active)
+            return KI18n.i18nc("@info:status", "Requires a running process");
+        if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === detachTabAction) && root.sessionModel.count < 2)
+            return KI18n.i18nc("@info:status", "Requires more than one tab");
+        if (action === findNextAction || action === findPreviousAction)
+            return KI18n.i18nc("@info:status", "Enter a search in the Find bar first");
+        return KI18n.i18nc("@info:status", "Unavailable in this context");
+    }
+
+    function rankPalette(entries: var, query: string): var {
+        const needle = query.toLocaleLowerCase().trim();
+        const words = needle.length ? needle.split(/\s+/) : [];
+        const results = [];
+        for (let index = 0; index < entries.length; ++index) {
+            const entry = entries[index];
+            const label = entry.label.toLocaleLowerCase();
+            const terms = (entry.description + " " + entry.keywords).toLocaleLowerCase();
+            const haystack = label + " " + terms;
+            if (!words.every(word => haystack.includes(word))) continue;
+            const recent = recentPaletteActions.indexOf(entry.action);
+            let score = (entry.available ? 4 : 0) + (recent >= 0 ? 9 - recent : 0);
+            if (needle.length) {
+                if (label === needle || entry.shortcut.toLocaleLowerCase() === needle) score += 100;
+                else if (label.startsWith(needle)) score += 50;
+                else if (label.includes(needle)) score += 25;
+                for (const word of words) {
+                    if (label.split(/\s+/).some(part => part.startsWith(word))) score += 9;
+                    else if (label.includes(word)) score += 4;
+                }
+            }
+            results.push({entry: entry, score: score, index: index});
+        }
+        results.sort((a, b) => b.score - a.score || a.index - b.index);
+        return results.map(result => result.entry);
+    }
+
+    function rememberPaletteAction(action): void {
+        recentPaletteActions = [action].concat(recentPaletteActions.filter(previous => !!previous && previous !== action)).slice(0, 8);
+    }
+
+    function showWorkflowHelp(): void {
+        const topics = [
+            [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
+            [draftAction, KI18n.i18nc("@info", "Review text before paste. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. Values are not saved; the shell may echo them or store them in history.")],
+            [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review a recording on an isolated renderer; no PTY is attached during playback. Output may contain secrets, so recordings stay local.")],
+            [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch.")],
+            [outputWatchesAction, KI18n.i18nc("@info", "Watch a literal case-sensitive phrase in new stream bytes. Test a sample without arming it, or arm once/repeat with a cooldown. Watches never execute commands.")],
+            [sshAction, KI18n.i18nc("@info", "Choose a destination, terminal, SFTP, Mosh or local tunnel. The installed client owns authentication and verification. Discovered configuration aliases do not prove a server's identity.")],
+            [consoleToolsAction, KI18n.i18nc("@info", "Discover tmux sessions or enter a name, configure recognized Linux serial devices, or explicitly opt in to an unencrypted Telnet console. Install missing providers separately.")],
+            [localFilesAction, KI18n.i18nc("@info", "Browse the local machine, preview bounded UTF-8 files, copy paths, and open a new local shell in a folder. The inline editor checks whether the original changed before replacing it.")],
+            [localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics.")],
+            [workflowTransferAction, KI18n.i18nc("@info", "Export snippets or SSH bookmarks as local JSON. Review imported values and select exactly what should be added or replaced. Import does not run commands.")],
+            [paneHistoryAction, KI18n.i18nc("@info", "Search a bounded recent-history snapshot across panes in this window. Open a result in that pane's Find bar. Private panes and alternate screens are excluded.")],
+            [groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded.")],
+            [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. The marker does not clear shell history, clipboard or already-saved recordings.")],
+            [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P.")]
+        ];
+        workflowHelpDialog.topics = topics.map(item => ({
+            title: item[0].text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
+            details: item[1], action: item[0], keywords: root.actionKeywords(item[0]), available: item[0].enabled,
+            reason: root.actionUnavailableReason(item[0])
+        }));
+        workflowHelpDialog.open();
+    }
+
     function showActionPicker(): void {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
@@ -276,14 +371,17 @@ Kirigami.ApplicationWindow {
                 monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, paneMarksAction, localFilesAction, outputWatchesAction, workflowTransferAction, localSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
-                aboutAction, reportBugAction, applicationQuitAction]]
+                workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
         ];
         dialog.entries = groups.flatMap(group => group[1].filter(action => action.visible).map(action => ({
             action: action,
             label: action.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             description: [group[0], action.shortcut ? String(action.shortcut) : "",
                 action.checkable && action.checked ? KI18n.i18nc("@info:status", "On") : "",
-                !action.enabled ? KI18n.i18nc("@info:status", "Unavailable in this context") : ""].filter(value => value).join(" · "),
+                root.actionUnavailableReason(action),
+                recentPaletteActions.includes(action) ? KI18n.i18nc("@info:status", "Recent") : ""].filter(value => value).join(" · "),
+            shortcut: action.shortcut ? String(action.shortcut) : "",
+            keywords: root.actionKeywords(action),
             available: action.enabled
         })));
         dialog.open();
@@ -1195,6 +1293,24 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: workflowHelpAction
+        objectName: "workflowHelpAction"
+        AC.ActionCollection.collection: "org.kde.globalactions"
+        AC.ActionCollection.action: "workflow_help"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.showWorkflowHelp()
+    }
+
+    WorkflowHelpDialog {
+        id: workflowHelpDialog
+        parent: Controls.Overlay.overlay
+        onClosed: root.focusTerminal()
+        onOpenTool: action => Qt.callLater(() => {
+            if (action && action.enabled && root.terminalActionsEnabled) action.trigger();
+        })
+    }
+
+    Kirigami.Action {
         id: aboutAction
 
         objectName: "aboutAction"
@@ -1408,6 +1524,7 @@ Kirigami.ApplicationWindow {
 
             Controls.MenuItem { action: actionPickerAction }
             Controls.MenuItem { action: sessionDetailsAction }
+            Controls.MenuItem { action: workflowHelpAction }
             Controls.MenuItem { action: aboutAction }
             Controls.MenuItem { action: reportBugAction }
         }
@@ -1517,6 +1634,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenuItem { action: actionPickerAction }
                 NativeMenuItem { action: sessionDetailsAction }
+                NativeMenuItem { action: workflowHelpAction }
                 NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
                 NativeMenuItem { action: reportBugAction }
             }
@@ -1982,6 +2100,7 @@ Kirigami.ApplicationWindow {
                                 action: notificationsAction
                             }
 
+                            Controls.MenuItem { action: workflowHelpAction }
                             Controls.MenuItem {
                                 action: aboutAction
                             }
@@ -2669,8 +2788,7 @@ Kirigami.ApplicationWindow {
         height: Math.min(Kirigami.Units.gridUnit * 24, parent.height - topMargin - bottomMargin)
         searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action or shortcut…")
         emptyText: KI18n.i18nc("@info", "No matching actions.")
-        model: entries.filter(entry => text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
-            (entry.label + " " + entry.description).toLocaleLowerCase().includes(word)))
+        model: root.rankPalette(entries, text)
 
         function choose(entry): void {
             if (entry.available) {
@@ -2704,8 +2822,10 @@ Kirigami.ApplicationWindow {
             root.focusTerminal();
             // Recheck the actual action after the modal shortcut guard is released.
             Qt.callLater(() => {
-                if (action && action.enabled && root.terminalActionsEnabled)
+                if (action && action.enabled && root.terminalActionsEnabled) {
+                    root.rememberPaletteAction(action);
                     action.trigger();
+                }
             });
         }
     }

@@ -130,6 +130,7 @@ public:
 private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
+    void workflowDialogs();
     void privatePaneAutomation();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
@@ -189,6 +190,52 @@ void WindowManagerTest::compactTabGeometry()
     QTRY_VERIFY(tab(0)->width() < sidebarWidth && tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->height() > 0);
     QCOMPARE(tab(0)->height(), tab(1)->height());
+}
+
+void WindowManagerTest::workflowDialogs()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model && model->currentSession());
+    const QList<QPair<QString, QString>> dialogs{
+        {QStringLiteral("draftAction"), QStringLiteral("commandDraft")},
+        {QStringLiteral("recordingsAction"), QStringLiteral("recordingDialog")},
+        {QStringLiteral("paneMarksAction"), QStringLiteral("paneMarksDialog")},
+        {QStringLiteral("outputWatchesAction"), QStringLiteral("outputWatchesDialog")},
+        {QStringLiteral("localFilesAction"), QStringLiteral("localFilesDialog")},
+        {QStringLiteral("localSystemAction"), QStringLiteral("localSystemDialog")},
+        {QStringLiteral("workflowTransferAction"), QStringLiteral("workflowTransferDialog")},
+        {QStringLiteral("workspacesAction"), QStringLiteral("workspacesDialog")},
+        {QStringLiteral("sshAction"), QStringLiteral("sshConnections")},
+        {QStringLiteral("consoleToolsAction"), QStringLiteral("consoleTools")},
+        {QStringLiteral("workflowHelpAction"), QStringLiteral("workflowHelpDialog")},
+    };
+    for (const auto &item : dialogs) {
+        auto *action = window->findChild<QObject *>(item.first);
+        QVERIFY2(action, qPrintable(item.first));
+        QTRY_VERIFY(action->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        auto *dialog = window->findChild<QObject *>(item.second);
+        QVERIFY2(dialog, qPrintable(item.second));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(!model->currentSession()->recording());
+        QCOMPARE(model->count(), 1);
+        if (item.first == QLatin1String("draftAction")) {
+            auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
+            QVERIFY(editor);
+            QVERIFY(editor->setProperty("text", QStringLiteral("printf %s {{value}}")));
+            QTRY_VERIFY(dialog->property("unresolved").toBool());
+            QVERIFY(QMetaObject::invokeMethod(dialog, "beginParameters"));
+            QTRY_VERIFY(dialog->property("filling").toBool());
+            QVERIFY(QMetaObject::invokeMethod(dialog, "setParameter", Q_ARG(int, 0), Q_ARG(QString, QStringLiteral("a b"))));
+            QTRY_VERIFY(dialog->property("reviewed").toBool());
+            QCOMPARE(dialog->property("finalText").toString(), QStringLiteral("printf %s 'a b'"));
+        }
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
 }
 
 void WindowManagerTest::privatePaneAutomation()

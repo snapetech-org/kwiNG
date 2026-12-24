@@ -10,6 +10,7 @@ AC.ActionCollectionManager {
     standardCollection.text: KI18n.i18nc("@title:group", "Application")
     standardCollection.actions: [
         AC.StandardActionData { standardAction: AC.StandardActionData.ConfigureNotifications },
+        AC.ActionData { name: "workflow_help"; text: KI18n.i18nc("@action", "Workspace Tools Help…"); icon.name: "help-contents" },
         AC.ActionData { name: "menu"; text: KI18n.i18nc("@action", "Application Menu"); icon.name: "application-menu"; defaultShortcut: "Shift+F10" },
         AC.ActionData { name: "quit"; text: KI18n.i18nc("@action", "Quit"); icon.name: "window-close"; defaultShortcut: "Ctrl+Shift+Q" }
     ]

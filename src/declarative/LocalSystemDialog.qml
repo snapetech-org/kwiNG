@@ -10,6 +10,7 @@ import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
+    objectName: "localSystemDialog"
     required property TabModel sessionModel
     property var snapshot: ({processes: []})
     property string message: ""

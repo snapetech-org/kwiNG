@@ -10,6 +10,7 @@ import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
+    objectName: "localFilesDialog"
     required property TabModel sessionModel
     property var directory: ({ok: false, path: "", parent: "", entries: [], truncated: false})
     property var selected: null
@@ -85,8 +86,9 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info", "Browse files on this machine, not the remote SSH host or container. Preview regular UTF-8 files up to 128 KiB. Editing is explicit and checks for external changes.")
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
+            columns: dialog.width >= Kirigami.Units.gridUnit * 34 ? 4 : 2
             Controls.Button {
                 icon.name: "go-up"
                 text: KI18n.i18nc("@action:button", "Up")
@@ -128,9 +130,10 @@ Controls.Dialog {
                 onToggled: if (dialog.directory.ok) dialog.navigate(dialog.directory.path)
             }
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            columns: dialog.width >= Kirigami.Units.gridUnit * 35 ? 2 : 1
             Controls.ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -172,7 +175,8 @@ Controls.Dialog {
             }
             Controls.ScrollView {
                 visible: dialog.preview !== null
-                Layout.preferredWidth: dialog.width * 0.49
+                Layout.preferredWidth: dialog.width >= Kirigami.Units.gridUnit * 35 ? dialog.width * 0.49 : -1
+                Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
                 Controls.TextArea {
@@ -194,8 +198,9 @@ Controls.Dialog {
             visible: !!dialog.selected
             text: dialog.selected ? TextFormatting.escapeBidiControls(dialog.selected.path) : ""
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
+            columns: dialog.width >= Kirigami.Units.gridUnit * 40 ? 5 : 2
             Controls.Button {
                 text: dialog.selected?.directory ? KI18n.i18nc("@action:button", "Open Folder") : KI18n.i18nc("@action:button", "Preview")
                 enabled: !dialog.dirty && !!dialog.selected && (dialog.selected.directory || dialog.selected.previewable)

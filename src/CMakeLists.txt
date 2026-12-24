@@ -77,6 +77,7 @@ if(BUILD_APP)
         declarative/OutputWatchesDialog.qml
         declarative/WorkflowTransferDialog.qml
         declarative/LocalSystemDialog.qml
+        declarative/WorkflowHelpDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml

@@ -10,6 +10,7 @@ import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
+    objectName: "paneMarksDialog"
     required property TerminalSession session
     property TerminalSession target: null
     property var entries: []

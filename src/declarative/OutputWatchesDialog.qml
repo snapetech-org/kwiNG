@@ -10,6 +10,7 @@ import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
+    objectName: "outputWatchesDialog"
     required property TerminalSession session
     property TerminalSession target: null
     property var rules: []
