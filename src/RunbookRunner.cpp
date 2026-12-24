@@ -16,6 +16,7 @@
 #include <QLockFile>
 #include <QSaveFile>
 #include <QRegularExpression>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QUuid>
 #include <optional>
@@ -554,6 +555,15 @@ bool RunbookRunner::performInternal(int index)
 #endif
     const auto previous=m_model->currentPaneId();
     QMap<QString,std::optional<QString>> environment;
+    // Reserve the runbook input namespace. An earlier parent shell or desktop
+    // launcher may have exported stale values, including names not declared
+    // by this recipe. Remove those before applying the reviewed bindings.
+    for(auto name:QProcessEnvironment::systemEnvironment().keys()){
+#ifdef Q_OS_WIN
+        name=name.toUpper(); // Native environment names are case-insensitive.
+#endif
+        if(name.startsWith(QStringLiteral("KWI_INPUT_")))environment.insert(name,std::nullopt);
+    }
     // Do not interpolate values into executable text. Shell scripts explicitly
     // reference the variables as data (e.g. "$KWI_INPUT_TARGET").
     const auto declared=step.value(QStringLiteral("inputs")).toMap();

@@ -515,12 +515,19 @@ void TabModelTest::runbookParametersAndParallel()
     QTemporaryDir dir;QVERIFY(dir.isValid());
     QVERIFY(model.launchTab({.directory=dir.path()}));
     QTRY_COMPARE(model.currentSession()->state(),Session::State::Running);
+    const bool inheritedInputPresent=qEnvironmentVariableIsSet("KWI_INPUT_UNDECLARED");
+    const auto inheritedInput=qgetenv("KWI_INPUT_UNDECLARED");
+    const auto restoreInput=qScopeGuard([&]{
+        if(inheritedInputPresent)qputenv("KWI_INPUT_UNDECLARED",inheritedInput);
+        else qunsetenv("KWI_INPUT_UNDECLARED");
+    });
+    QVERIFY(qputenv("KWI_INPUT_UNDECLARED","stale-parent-input"));
     const auto step=[](const QString &id,const QString &kind,const QString &text,const QStringList &requiresSteps){
         return QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("label"),id},{QStringLiteral("kind"),kind},
             {QStringLiteral("text"),text},{QStringLiteral("requires"),requiresSteps}};
     };
     auto slow=step(QStringLiteral("slow"),QStringLiteral("wait"),QStringLiteral("2"),{});
-    auto fast=step(QStringLiteral("fast"),QStringLiteral("command"),QStringLiteral("test \"$KWI_INPUT_COUNT\" = 42 && test \"$KWI_INPUT_CONFIRM\" = true && test -d \"$KWI_INPUT_TARGET\" && printf '%s' \"$KWI_INPUT_VALUE\" > result"),{});
+    auto fast=step(QStringLiteral("fast"),QStringLiteral("command"),QStringLiteral("test \"$KWI_INPUT_COUNT\" = 42 && test \"$KWI_INPUT_CONFIRM\" = true && test -d \"$KWI_INPUT_TARGET\" && test -z \"${KWI_INPUT_UNDECLARED+x}\" && printf '%s' \"$KWI_INPUT_VALUE\" > result"),{});
     const QVariantMap declarations{{QStringLiteral("VALUE"),QStringLiteral("text")},{QStringLiteral("COUNT"),QStringLiteral("integer")},
         {QStringLiteral("CONFIRM"),QStringLiteral("boolean")},{QStringLiteral("TARGET"),QStringLiteral("path")}};
     fast.insert(QStringLiteral("inputs"),declarations);
@@ -589,7 +596,7 @@ void TabModelTest::runbookParametersAndParallel()
     // running. Recovery must retain the later success and never replay.
     const QString recovery=name+QStringLiteral(" recovery");
     auto longDelay=slow;longDelay.insert(QStringLiteral("text"),QStringLiteral("15"));
-    auto immediate=step(QStringLiteral("immediate"),QStringLiteral("command"),QStringLiteral("exit 0"),{});
+    auto immediate=step(QStringLiteral("immediate"),QStringLiteral("command"),QStringLiteral("test -z \"${KWI_INPUT_UNDECLARED+x}\""),{});
     QVERIFY(model.saveMacroRecipe(recovery,{longDelay,immediate},{}));
     for(const auto &entry:model.macroRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==recovery)
         revision=entry.toMap().value(QStringLiteral("revision")).toString();

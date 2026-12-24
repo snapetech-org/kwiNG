@@ -44,6 +44,9 @@ selects the reviewed revision and never starts it.
   Review runtime values before opening the journal. The command reads only
   its declared values through `KWI_INPUT_NAME` environment variables, e.g.
   `"$KWI_INPUT_TARGET"` in POSIX sh or `$env:KWI_INPUT_TARGET` in PowerShell.
+  Reserved input variables inherited from the desktop process are removed before
+  applying the reviewed bindings. A Flatpak host-only environment unknown to
+  the desktop process is not a clean-room shell environment.
   Values are never interpolated into executable text. Treat values as data;
   never eval them. They may be visible to child processes or command output.
 - In **Step execution options**, enable explicit prerequisites to convert an
