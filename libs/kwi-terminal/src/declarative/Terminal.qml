@@ -179,7 +179,7 @@ FocusScope {
             target: root.session
 
             function onGridSizeChanged(): void {
-                sizeHint.text = i18nc("@info:tooltip", "Size: %1 × %2", session.gridSize.width, session.gridSize.height);
+                sizeHint.text = translations.i18nc("@info:tooltip", "Size: %1 × %2", session.gridSize.width, session.gridSize.height);
                 sizeHintClearTimer.restart();
             }
         }
