@@ -237,3 +237,14 @@ implemented. Native and JS validation reject option injection, unknown runtime
 types and remote path traversal; the extension requires exact runtime scope and
 container identity instead of inferring them from opaque remote authorities.
 Actual hardware/provider qualification remains independent.
+
+### Read-only graphical replay and sharing controls
+
+Recording playback renders a bounded colour/style/image viewport from the isolated
+emulator alongside accessible text, with adjustable playback rate. Sharing now
+defaults to viewport-only in the UI; retained history is a separate opt-in.
+Each peer's draft-suggestion grant can be changed independently, and host pause
+cancels outstanding invitations/drafts and stops transmission. Resume explicitly
+reviews the current viewport and never resumes retained-history transmission.
+Automated policy tests cover pause, revocation, independent grants, viewport-only
+resume, graphical playback and rate validation.

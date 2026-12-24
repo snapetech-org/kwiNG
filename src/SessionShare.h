@@ -30,6 +30,8 @@ class SessionShare : public QObject {
     Q_PROPERTY(QVariantList peers READ peers NOTIFY changed)
     Q_PROPERTY(QString pendingPeer READ pendingPeer NOTIFY changed)
     Q_PROPERTY(bool hasScreen READ hasScreen NOTIFY changed)
+    Q_PROPERTY(bool paused READ paused NOTIFY changed)
+    Q_PROPERTY(bool includesHistory READ includesHistory NOTIFY changed)
 public:
     explicit SessionShare(QObject *parent=nullptr);
     ~SessionShare() override;
@@ -46,9 +48,14 @@ public:
     QVariantList peers() const;
     QString pendingPeer() const;
     bool hasScreen() const {return !m_screen.isNull();}
+    bool paused() const {return m_paused;}
+    bool includesHistory() const {return m_history;}
     const QImage &screen() const {return m_screen;}
     Q_INVOKABLE bool host(TabModel *model,bool drafts,bool confirmed);
     Q_INVOKABLE bool hostGraphical(TabModel *model,bool drafts,bool alternate,bool confirmed);
+    Q_INVOKABLE bool hostWithScope(TabModel *model,bool drafts,bool alternate,bool history,bool confirmed);
+    Q_INVOKABLE bool setPaused(bool paused,bool confirmed);
+    Q_INVOKABLE bool setGuestDrafts(const QString &id,bool allowed,bool confirmed);
     Q_INVOKABLE bool inviteNext();
     Q_INVOKABLE bool revoke(const QString &id);
     Q_INVOKABLE bool join(int port,const QString &token,bool confirmed);
@@ -57,7 +64,7 @@ public:
     Q_INVOKABLE void stop();
 Q_SIGNALS: void changed();
 private:
-    struct Peer { QByteArray challenge; QString id,label; bool authenticated{}; };
+    struct Peer { QByteArray challenge; QString id,label; bool authenticated{},drafts{}; };
     bool eligible() const;
     void listenSocket(QTcpSocket *socket);
     void receive(QTcpSocket *socket);
@@ -75,6 +82,6 @@ private:
     QImage m_screen;
     QString m_message,m_output,m_pending,m_pane;
     int m_nextPeer{};
-    bool m_host{},m_authenticated{},m_drafts{},m_alternate{};
+    bool m_host{},m_authenticated{},m_drafts{},m_alternate{},m_paused{},m_history{};
 };
 }

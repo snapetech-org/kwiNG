@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QObject>
 #include <QSize>
 #include <QString>
@@ -71,6 +72,8 @@ class RecordingPlayback : public QObject
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString text READ text NOTIFY changed)
+    Q_PROPERTY(bool hasScreen READ hasScreen NOTIFY changed)
+    Q_PROPERTY(qreal speed READ speed WRITE setSpeed NOTIFY changed)
     Q_PROPERTY(qint64 duration READ duration NOTIFY changed)
     Q_PROPERTY(qint64 position READ position NOTIFY changed)
     Q_PROPERTY(bool playing READ playing NOTIFY changed)
@@ -81,6 +84,10 @@ public:
     explicit RecordingPlayback(QObject *parent = nullptr);
     ~RecordingPlayback() override;
     [[nodiscard]] QString text() const { return m_text; }
+    [[nodiscard]] bool hasScreen() const { return !m_screen.isNull(); }
+    [[nodiscard]] const QImage &screen() const { return m_screen; }
+    [[nodiscard]] qreal speed() const { return m_speed; }
+    void setSpeed(qreal speed);
     [[nodiscard]] qint64 duration() const { return m_recording.duration; }
     [[nodiscard]] qint64 position() const { return m_position; }
     [[nodiscard]] bool playing() const { return m_playing; }
@@ -103,6 +110,8 @@ private:
     QTimer m_timer;
     QElapsedTimer m_clock;
     QString m_text;
+    QImage m_screen;
+    qreal m_speed{1.0};
     QString m_error;
     qsizetype m_cursor{};
     qint64 m_position{};

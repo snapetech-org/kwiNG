@@ -11,8 +11,15 @@ void SharedScreenView::setSharing(SessionShare *sharing){
     if(m_sharing){connect(m_sharing,&SessionShare::changed,this,&SharedScreenView::refresh);connect(m_sharing,&QObject::destroyed,this,[this]{m_sharing.clear();refresh();});}
     Q_EMIT sharingChanged();refresh();
 }
+void SharedScreenView::setPlayback(RecordingPlayback *playback){
+    if(m_playback==playback)return;
+    if(m_playback)m_playback->disconnect(this);
+    m_playback=playback;
+    if(m_playback){connect(m_playback,&RecordingPlayback::changed,this,&SharedScreenView::refresh);connect(m_playback,&QObject::destroyed,this,[this]{m_playback.clear();refresh();});}
+    Q_EMIT playbackChanged();refresh();
+}
 void SharedScreenView::refresh(){
-    {QMutexLocker guard(&m_lock);m_image=m_sharing?m_sharing->screen():QImage{};}
+    {QMutexLocker guard(&m_lock);m_image=m_playback?m_playback->screen():m_sharing?m_sharing->screen():QImage{};}
     update();
 }
 void SharedScreenView::paint(QPainter *p){

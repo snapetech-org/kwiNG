@@ -17,4 +17,5 @@ bool ReplayBuffer::feed(QByteArrayView bytes) { return m_terminal->feed(bytes); 
 bool ReplayBuffer::resize(int columns, int rows) { return m_terminal->resize(columns, rows); }
 void ReplayBuffer::reset() { m_terminal->reset(); }
 QString ReplayBuffer::historyText() const { return m_terminal->historyText(); }
+bool ReplayBuffer::snapshot(GhosttyQt::Frame &frame) { return m_terminal->snapshot(frame); }
 }

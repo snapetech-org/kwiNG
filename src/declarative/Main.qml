@@ -2488,7 +2488,7 @@ Kirigami.ApplicationWindow {
                     Layout.fillWidth: true
                     visible: sessionSharing.hosting || sessionSharing.joining
                     type: Kirigami.MessageType.Warning
-                    text: sessionSharing.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and recent text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
+                    text: sessionSharing.paused ? KI18n.i18nc("@info","Session sharing paused — no new screen or text is being sent") : sessionSharing.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
                     actions: [
                         Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.load().open() },
                         Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: sessionSharing.stop() }

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "RecordingStore.h"
+#include "ShareFrame.h"
+#include <Frame.h>
 
 #include <KLocalizedString>
 #include <QDateTime>
@@ -270,7 +272,7 @@ bool RecordingPlayback::resetRenderer()
     const auto grid = m_recording.initialGrid;
     m_terminal = std::make_unique<ReplayBuffer>(grid.width(), grid.height());
     // No PTY, reply handlers, clipboard handler, notification handler, or link
-    // dispatch is connected to this separate terminal. Only text is displayed.
+    // dispatch is connected to this separate terminal. A bounded read-only viewport and accessible text are displayed.
     if (!m_terminal->isValid()) {
         m_terminal.reset();
         return false;
@@ -278,6 +280,8 @@ bool RecordingPlayback::resetRenderer()
     m_cursor = 0;
     m_position = 0;
     m_text.clear();
+    GhosttyQt::Frame frame;
+    m_screen=m_terminal->snapshot(frame)?renderSharedFrame(frame):QImage{};
     return true;
 }
 
@@ -292,6 +296,7 @@ void RecordingPlayback::clear()
     m_playing = false;
     m_busy = false;
     m_text.clear();
+    m_screen={};
     m_error.clear();
     Q_EMIT changed();
 }
@@ -334,6 +339,14 @@ void RecordingPlayback::setPlaying(bool enabled)
     Q_EMIT changed();
 }
 
+void RecordingPlayback::setSpeed(qreal speed)
+{
+    if(speed!=0.5&&speed!=1.0&&speed!=2.0&&speed!=4.0)return;
+    if(m_speed==speed)return;
+    if(m_playing){m_playStart=m_position;m_clock.restart();}
+    m_speed=speed;Q_EMIT changed();
+}
+
 void RecordingPlayback::tick()
 {
     if (!loaded()) {
@@ -341,7 +354,7 @@ void RecordingPlayback::tick()
         return;
     }
     if (m_playing) {
-        m_target = qMin(duration(), m_playStart + m_clock.elapsed());
+        m_target = qMin(duration(), m_playStart + qint64(m_clock.elapsed()*m_speed));
     }
     QElapsedTimer budget;
     budget.start();
@@ -371,7 +384,11 @@ void RecordingPlayback::tick()
             m_timer.stop();
         }
     }
-    m_text = m_terminal->historyText();
+    if(steps>0||m_screen.isNull()){
+        m_text = m_terminal->historyText();
+        GhosttyQt::Frame frame;
+        m_screen=m_terminal->snapshot(frame)?renderSharedFrame(frame):QImage{};
+    }
     Q_EMIT changed();
 }
 }

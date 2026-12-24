@@ -33,6 +33,21 @@ QByteArray proof(const QByteArray &key,const QByteArray &label,const QByteArray 
     const QByteArray data=label+':'+host+':'+guest;
     return QMessageAuthenticationCode::hash(data,key,QCryptographicHash::Sha256).toHex();
 }
+QString visibleText(const GhosttyQt::Frame &frame){
+    QString text;
+    for(const auto &row:frame.rows){
+        QString line;
+        for(const auto &cell:row){
+            if(cell.width==0)continue;
+            if(cell.flags&GhosttyQt::Invisible||cell.text.isEmpty())line+=QString(qBound(1,int(cell.width),2),QLatin1Char(' '));
+            else line+=cell.text.left(64);
+            if(text.size()+line.size()>65535)return text;
+        }
+        while(line.endsWith(QLatin1Char(' ')))line.chop(1);
+        text+=line+QLatin1Char('\n');
+    }
+    return text;
+}
 QString sanitized(QString text){
     for(qsizetype i=0;i<text.size();++i){
         const auto c=text.at(i).unicode();
@@ -50,7 +65,7 @@ SessionShare::SessionShare(QObject *parent):QObject(parent){
     connect(&m_server,&QTcpServer::newConnection,this,[this]{
         while(m_server.hasPendingConnections()){
             auto *socket=m_server.nextPendingConnection();
-            if(!m_host||m_token.isEmpty()||m_peers.size()>=MaxPeers||socket->peerAddress()!=QHostAddress::LocalHost){socket->abort();socket->deleteLater();continue;}
+            if(!m_host||m_paused||m_token.isEmpty()||m_peers.size()>=MaxPeers||socket->peerAddress()!=QHostAddress::LocalHost){socket->abort();socket->deleteLater();continue;}
             Peer peer;peer.challenge=nonce();m_peers.insert(socket,peer);listenSocket(socket);
             send(socket,{{QStringLiteral("type"),QStringLiteral("challenge")},{QStringLiteral("nonce"),QString::fromLatin1(peer.challenge)}});
             QTimer::singleShot(10000,socket,[this,socket]{if(m_peers.contains(socket)&&!m_peers.value(socket).authenticated)drop(socket,i18n("Unauthenticated peer timed out."));});
@@ -63,7 +78,7 @@ int SessionShare::peerCount() const{
 }
 QVariantList SessionShare::peers() const{
     QVariantList rows;
-    for(const auto &peer:m_peers)if(peer.authenticated)rows.append(QVariantMap{{QStringLiteral("id"),peer.id},{QStringLiteral("label"),peer.label}});
+    for(const auto &peer:m_peers)if(peer.authenticated)rows.append(QVariantMap{{QStringLiteral("id"),peer.id},{QStringLiteral("label"),peer.label},{QStringLiteral("drafts"),peer.drafts}});
     return rows;
 }
 QString SessionShare::pendingPeer() const{return m_pendingPeer?m_peers.value(m_pendingPeer.data()).label:QString{};}
@@ -72,9 +87,10 @@ bool SessionShare::eligible() const{
         &&m_session->state()==Session::State::Running&&(m_alternate||!m_session->alternateScreen());
 }
 bool SessionShare::host(TabModel *model,bool drafts,bool confirmed){return hostGraphical(model,drafts,false,confirmed);}
-bool SessionShare::hostGraphical(TabModel *model,bool drafts,bool alternate,bool confirmed){
+bool SessionShare::hostGraphical(TabModel *model,bool drafts,bool alternate,bool confirmed){return hostWithScope(model,drafts,alternate,true,confirmed);}
+bool SessionShare::hostWithScope(TabModel *model,bool drafts,bool alternate,bool history,bool confirmed){
     if(!confirmed||!model||hosting()||joining())return false;
-    m_model=model;m_session=model->currentSession();m_pane=model->currentPaneId();m_alternate=alternate;
+    m_model=model;m_session=model->currentSession();m_pane=model->currentPaneId();m_alternate=alternate;m_history=history;
     if(!eligible()||!m_server.listen(QHostAddress::LocalHost,0)){end(i18n("Select a running non-private eligible pane; local listener must be available."));return false;}
     m_host=true;m_drafts=drafts;m_nextPeer=0;
     connect(m_session,&TerminalSession::privatePaneChanged,this,[this]{if(!eligible())end(i18n("Sharing revoked because the pane became private."));});
@@ -84,9 +100,43 @@ bool SessionShare::hostGraphical(TabModel *model,bool drafts,bool alternate,bool
     m_expiry.start(10*60*1000);m_tick.start();return inviteNext();
 }
 bool SessionShare::inviteNext(){
-    if(!m_host||!eligible()||peerCount()>=MaxPeers)return false;
+    if(!m_host||m_paused||!eligible()||peerCount()>=MaxPeers)return false;
     m_token.fill('\0');m_token=nonce();
     m_message=i18n("One new invitation available. Existing guests remain connected; session expires ten minutes after starting.");
+    Q_EMIT changed();return true;
+}
+bool SessionShare::setGuestDrafts(const QString &id,bool allowed,bool confirmed){
+    if(!confirmed||!m_host||!eligible()||m_paused)return false;
+    for(auto it=m_peers.begin();it!=m_peers.end();++it){
+        if(!it->authenticated||it->id!=id)continue;
+        auto *socket=it.key();it->drafts=allowed;
+        if(!allowed&&m_pendingPeer==socket){m_pending.clear();m_pendingPeer.clear();
+            if(!send(socket,{{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),false}}))return false;}
+        const bool ok=send(socket,{{QStringLiteral("type"),QStringLiteral("permissions")},{QStringLiteral("drafts"),allowed}});
+        if(ok)m_message=allowed?i18n("This guest may suggest drafts. Every paste still requires host approval."):i18n("This guest is now view-only.");
+        Q_EMIT changed();return ok;
+    }
+    return false;
+}
+bool SessionShare::setPaused(bool paused,bool confirmed){
+    if(!confirmed||!m_host||!eligible()||paused==m_paused)return false;
+    m_paused=paused;
+    if(paused){
+        // No retained history after resuming: it could contain paused output.
+        // The current viewport may still contain it, so resume requires review.
+        m_history=false;m_token.fill('\0');m_token.clear();
+        if(m_pendingPeer){auto *socket=m_pendingPeer.data();m_pending.clear();m_pendingPeer.clear();
+            send(socket,{{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),false}});}
+        m_output.clear();m_screen={};m_lastPng.clear();
+    }
+    const auto sockets=m_peers.keys();
+    for(auto *socket:sockets){
+        if(!m_peers.contains(socket))continue;
+        if(!m_peers.value(socket).authenticated){if(paused)drop(socket,i18n("Invitation cancelled by pause."));continue;}
+        send(socket,{{QStringLiteral("type"),QStringLiteral("pause")},{QStringLiteral("paused"),paused}});
+    }
+    m_message=paused?i18n("Sharing paused. No new screen or text is sent. Resume will share only the current viewport."):i18n("Sharing resumed with viewport-only text; retained history is no longer sent.");
+    if(!paused)sample(true);
     Q_EMIT changed();return true;
 }
 bool SessionShare::revoke(const QString &id){
@@ -122,17 +172,20 @@ void SessionShare::receive(QTcpSocket *socket){
         if(m_host){
             if(!m_peers.value(socket).authenticated){
                 const auto challenge=m_peers.value(socket).challenge,remote=value(obj,"nonce");
-                if(type!=QLatin1String("hello")||!eligible()||m_token.isEmpty()||!tokenValid(remote)
+                if(type!=QLatin1String("hello")||m_paused||!eligible()||m_token.isEmpty()||!tokenValid(remote)
                     ||!equal(value(obj,"proof"),proof(m_token,"join/v2",challenge,remote))){
                     drop(socket,i18n("Invitation rejected."));return;
                 }
                 const auto response=proof(m_token,"host/v2",challenge,remote);
                 m_token.fill('\0');m_token.clear();
-                auto &peer=m_peers[socket];peer.authenticated=true;peer.id=QUuid::createUuid().toString(QUuid::WithoutBraces);peer.label=i18n("Guest %1",++m_nextPeer);peer.challenge.clear();
-                if(!send(socket,{{QStringLiteral("type"),QStringLiteral("welcome")},{QStringLiteral("proof"),QString::fromLatin1(response)},{QStringLiteral("drafts"),m_drafts}}))return;
+                auto &peer=m_peers[socket];peer.authenticated=true;peer.drafts=m_drafts;peer.id=QUuid::createUuid().toString(QUuid::WithoutBraces);peer.label=i18n("Guest %1",++m_nextPeer);peer.challenge.clear();
+                if(!send(socket,{{QStringLiteral("type"),QStringLiteral("welcome")},{QStringLiteral("proof"),QString::fromLatin1(response)},{QStringLiteral("drafts"),peer.drafts}}))return;
                 m_message=i18n("%1 authenticated guests. Share another one-time invitation or revoke individual guests.",peerCount());
                 sample(true);Q_EMIT changed();
-            }else if(type==QLatin1String("draft")&&m_drafts&&eligible()){
+            }else if(type==QLatin1String("draft")){
+                if(m_paused||!m_peers.value(socket).drafts||!eligible()){
+                    send(socket,{{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),false}});continue;
+                }
                 const auto draft=obj.value(QStringLiteral("text")).toString();
                 if(!validDraft(draft)){drop(socket,i18n("Invalid peer draft."));return;}
                 if(!m_pending.isEmpty()){
@@ -151,7 +204,13 @@ void SessionShare::receive(QTcpSocket *socket){
                 m_authenticated=true;m_drafts=obj.value(QStringLiteral("drafts")).toBool();m_auth.stop();m_expiry.start(10*60*1000);
                 m_message=i18n("Authenticated host. Read-only graphical terminal stream.");Q_EMIT changed();
             }else{drop(socket,i18n("Host proof or invitation rejected."));return;}
-        }else if(type==QLatin1String("output")){
+        }else if(type==QLatin1String("permissions")&&obj.value(QStringLiteral("drafts")).isBool()){
+            m_drafts=obj.value(QStringLiteral("drafts")).toBool();
+            m_message=m_drafts?i18n("Host allows draft suggestions for review."):i18n("Host changed your access to view-only.");Q_EMIT changed();
+        }else if(type==QLatin1String("pause")&&obj.value(QStringLiteral("paused")).isBool()){
+            m_paused=obj.value(QStringLiteral("paused")).toBool();m_output.clear();m_screen={};
+            m_message=m_paused?i18n("Host paused the stream."):i18n("Host resumed the current viewport.");Q_EMIT changed();
+        }else if(type==QLatin1String("output")&&!m_paused){
             const auto text=obj.value(QStringLiteral("text")).toString();
             const auto encoded=value(obj,"png");
             if(text.size()>128*1024||encoded.size()>1024*1024){drop(socket,i18n("Peer output exceeds the sharing limit."));return;}
@@ -171,10 +230,12 @@ void SessionShare::receive(QTcpSocket *socket){
 void SessionShare::sample(bool force){
     if(!m_host)return;
     if(!eligible()){end(i18n("Sharing stopped because the selected pane is no longer eligible."));return;}
-    if(!peerCount())return;
-    bool complete=false;const auto text=sanitized(m_session->recentHistorySample(complete).right(64*1024));
+    if(m_paused||!peerCount())return;
     GhosttyQt::Frame frame;QImage image;
-    if(m_session->snapshot(frame))image=renderSharedFrame(frame);
+    const bool snap=m_session->snapshot(frame);
+    if(snap)image=renderSharedFrame(frame);
+    bool complete=false;
+    const QString text=sanitized(m_history?m_session->recentHistorySample(complete).right(64*1024):(snap?visibleText(frame):QString{}));
     const auto png=encodeSharedFrame(image);
     if(!force&&text==m_output&&png==m_lastPng)return;
     m_output=text;m_lastPng=png;m_screen=png.isEmpty()?QImage{}:image;
@@ -184,12 +245,12 @@ void SessionShare::sample(bool force){
     Q_EMIT changed();
 }
 bool SessionShare::suggest(const QString &draft){
-    return !m_host&&m_authenticated&&m_drafts&&validDraft(draft)&&send(m_guest,{{QStringLiteral("type"),QStringLiteral("draft")},{QStringLiteral("text"),draft}});
+    return !m_host&&m_authenticated&&!m_paused&&m_drafts&&validDraft(draft)&&send(m_guest,{{QStringLiteral("type"),QStringLiteral("draft")},{QStringLiteral("text"),draft}});
 }
 bool SessionShare::approve(bool accepted){
     if(!m_host||!m_pendingPeer||m_pending.isEmpty())return false;
     auto *socket=m_pendingPeer.data();
-    const bool sent=accepted&&m_peers.value(socket).authenticated&&eligible()&&m_model->currentPaneId()==m_pane&&m_model->pasteDraft(m_pane,m_pending);
+    const bool sent=accepted&&!m_paused&&m_peers.value(socket).authenticated&&m_peers.value(socket).drafts&&eligible()&&m_model->currentPaneId()==m_pane&&m_model->pasteDraft(m_pane,m_pending);
     m_pending.clear();m_pendingPeer.clear();send(socket,{{QStringLiteral("type"),QStringLiteral("decision")},{QStringLiteral("accepted"),sent}});
     m_message=sent?i18n("Approved draft pasted without Enter."):i18n("Draft declined or target changed.");Q_EMIT changed();return sent;
 }
@@ -209,7 +270,7 @@ void SessionShare::end(const QString &reason){
     if(m_session)m_session->disconnect(this);
     m_session.clear();m_model.clear();m_pane.clear();m_token.fill('\0');m_token.clear();m_hostNonce.clear();m_guestNonce.clear();
     m_pendingPeer.clear();m_pending.clear();m_output.clear();m_lastPng.clear();m_screen={};
-    m_host=false;m_authenticated=false;m_drafts=false;m_alternate=false;m_message=reason;Q_EMIT changed();
+    m_host=false;m_authenticated=false;m_drafts=false;m_alternate=false;m_paused=false;m_history=false;m_message=reason;Q_EMIT changed();
 }
 void SessionShare::stop(){end(i18n("Sharing stopped. No transcript or invitation is saved."));}
 }

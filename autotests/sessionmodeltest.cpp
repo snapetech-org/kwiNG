@@ -211,7 +211,11 @@ void TabModelTest::recordingPrivacyAndReplay()
     QTRY_VERIFY(!player.busy());
     QVERIFY(player.text().contains(QStringLiteral("AFTER_RESUME")));
     QVERIFY(!player.text().contains(QStringLiteral("NOT_RECORDED")));
-    player.clear();
+    QVERIFY(player.hasScreen());QVERIFY(player.screen().width()>0);
+    player.setSpeed(2.0);QCOMPARE(player.speed(),2.0);
+    player.setSpeed(17.0);QCOMPARE(player.speed(),2.0);
+    player.seek(0);QTRY_VERIFY(!player.busy());QVERIFY(player.hasScreen());
+    player.clear();QVERIFY(!player.hasScreen());
     QVERIFY(RecordingStore::remove(id));
 }
 
@@ -1118,7 +1122,31 @@ void TabModelTest::sessionSharingPolicy()
     QVERIFY(guest.screen().width()>0);
     const auto guests=host.peers();
     const auto first=std::ranges::find_if(guests,[](const auto &row){return row.toMap().value(QStringLiteral("label")).toString()==QStringLiteral("Guest 2");});
-    QVERIFY(first!=guests.end());QVERIFY(host.revoke(first->toMap().value(QStringLiteral("id")).toString()));
+    QVERIFY(first!=guests.end());
+    const auto secondId=first->toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(second.suggest(QStringLiteral("second draft")));
+    QTRY_COMPARE(host.pendingDraft(),QStringLiteral("second draft"));
+    QVERIFY(!host.setGuestDrafts(secondId,false,false));
+    QVERIFY(host.setGuestDrafts(secondId,false,true));
+    QTRY_VERIFY(!second.draftsAllowed());
+    QVERIFY(host.pendingDraft().isEmpty());
+    QVERIFY(!second.suggest(QStringLiteral("refused")));
+    QVERIFY(guest.draftsAllowed());
+    QVERIFY(host.setGuestDrafts(secondId,true,true));QTRY_VERIFY(second.draftsAllowed());
+    QVERIFY(!host.setPaused(true,false));
+    QVERIFY(host.setPaused(true,true));
+    QTRY_VERIFY(guest.paused()&&second.paused());
+    QVERIFY(!guest.hasScreen()&&guest.output().isEmpty());
+    QVERIFY(host.invitation().isEmpty());QVERIFY(!host.inviteNext());
+    QVERIFY(!guest.suggest(QStringLiteral("paused")));
+    session->feed(QByteArray("paused-private-marker\r\n"));
+    QTest::qWait(600);QVERIFY(guest.output().isEmpty());
+    // Host explicitly reviews/clears the current viewport before resume.
+    session->feed(QByteArray("\x1b[2J\x1b[Hresumed-visible-marker"));
+    QVERIFY(host.setPaused(false,true));QVERIFY(!host.includesHistory());
+    QTRY_VERIFY(!guest.paused()&&guest.output().contains(QStringLiteral("resumed-visible-marker")));
+    QVERIFY(!guest.output().contains(QStringLiteral("paused-private-marker")));
+    QVERIFY(host.revoke(secondId));
     QTRY_VERIFY_WITH_TIMEOUT(!second.connected()&&host.peerCount()==1,5000);
     QVERIFY(guest.connected());
     QVERIFY(!guest.suggest(QStringLiteral("echo fail\n")));

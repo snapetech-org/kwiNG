@@ -18,13 +18,13 @@ Controls.Dialog {
     height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 35)
     title: KI18n.i18nc("@title:window","Secure Session Sharing")
     standardButtons: Controls.Dialog.Close
-    onAboutToShow: { consent.checked = false; invite.clear(); reveal.checked = false; draft.clear(); }
-    onClosed: { invite.clear(); reveal.checked = false; consent.checked = false; draft.clear(); }
+    onAboutToShow: { consent.checked = false; resumeConsent.checked=false; invite.clear(); reveal.checked = false; draft.clear(); if(!sharing.hosting&&!sharing.joining){drafts.checked=false;alternate.checked=false;history.checked=false;} }
+    onClosed: { invite.clear(); reveal.checked = false; consent.checked = false; resumeConsent.checked=false; draft.clear(); }
     contentItem: ColumnLayout {
         Kirigami.InlineMessage {
             Layout.fillWidth: true; visible: true
             type: dialog.sharing.hosting ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
-            text: KI18n.i18nc("@info","Only localhost is accepted. For a remote peer, establish an authenticated SSH port forward first. No Internet listener or relay; no stored transcript. The graphical viewport and recent retained text (up to 256 rows) can contain credentials and images. Private panes are never shared. Alternate-screen apps require separate consent. Up to eight guests may join using distinct one-time invitations.")
+            text: KI18n.i18nc("@info","Only localhost is accepted. For a remote peer, establish an authenticated SSH port forward first. No Internet listener or relay; no stored transcript. The graphical viewport and optionally retained text (up to 256 rows) can contain credentials and images. Private panes are never shared. Alternate-screen apps require separate consent. Up to eight guests may join using distinct one-time invitations.")
         }
         RowLayout {
             visible: !dialog.sharing.hosting && !dialog.sharing.joining
@@ -33,7 +33,7 @@ Controls.Dialog {
         }
         Controls.CheckBox {
             id: drafts; visible: !dialog.sharing.hosting && !dialog.sharing.joining && hostMode.checked
-            text: KI18n.i18nc("@option:check","Allow guests to suggest single-line drafts")
+            text: KI18n.i18nc("@option:check","Allow single-line draft suggestions for new guests (adjust per guest)")
             onToggled: consent.checked = false
         }
         Controls.CheckBox {
@@ -41,6 +41,11 @@ Controls.Dialog {
             visible: drafts.visible
             text: KI18n.i18nc("@option:check","Include alternate-screen apps (editors, TUIs)")
             onToggled: consent.checked = false
+        }
+        Controls.CheckBox {
+            id:history; visible:drafts.visible
+            text:KI18n.i18nc("@option:check","Include retained terminal history (not just current viewport)")
+            onToggled:consent.checked=false
         }
         Controls.Label {
             Layout.fillWidth: true; visible: drafts.visible; wrapMode: Text.WordWrap
@@ -58,7 +63,7 @@ Controls.Dialog {
         }
         Controls.CheckBox {
             id: consent; visible: !dialog.sharing.hosting && !dialog.sharing.joining
-            text: hostMode.checked ? KI18n.i18nc("@option:check","I reviewed the pane and understand its graphics and recent text are shared")
+            text: hostMode.checked ? KI18n.i18nc("@option:check","I reviewed the pane and selected what to share")
                 : KI18n.i18nc("@option:check","I established and verified the SSH tunnel or local peer")
         }
         Controls.Button {
@@ -66,7 +71,7 @@ Controls.Dialog {
             enabled: consent.checked
             text: hostMode.checked ? KI18n.i18nc("@action:button","Start 10-minute invitation") : KI18n.i18nc("@action:button","Join locally")
             onClicked: {
-                if (hostMode.checked) dialog.sharing.hostGraphical(dialog.sessionModel,drafts.checked,alternate.checked,true);
+                if (hostMode.checked) dialog.sharing.hostWithScope(dialog.sessionModel,drafts.checked,alternate.checked,history.checked,true);
                 else dialog.sharing.join(localPort.value,invite.text,true);
                 invite.clear(); consent.checked = false;
             }
@@ -84,8 +89,20 @@ Controls.Dialog {
         RowLayout {
             visible: dialog.sharing.hosting
             Controls.Label { text: KI18n.i18nc("@info", "%1 of 8 guests", dialog.sharing.peerCount); Layout.fillWidth: true }
-            Controls.Button { text: KI18n.i18nc("@action:button","New one-time invitation"); enabled: dialog.sharing.peerCount < 8
+            Controls.Button { text: KI18n.i18nc("@action:button","Pause stream"); visible:!dialog.sharing.paused; onClicked:dialog.sharing.setPaused(true,true) }
+            Controls.Button { text: KI18n.i18nc("@action:button","New one-time invitation"); enabled: dialog.sharing.peerCount < 8 && !dialog.sharing.paused
                 onClicked: { reveal.checked = false; dialog.sharing.inviteNext(); } }
+        }
+        Controls.CheckBox {
+            id:resumeConsent
+            visible:dialog.sharing.hosting&&dialog.sharing.paused
+            text:KI18n.i18nc("@option:check","I reviewed the current viewport for resumed sharing (no retained history)")
+            onVisibleChanged:checked=false
+        }
+        Controls.Button {
+            visible:resumeConsent.visible; enabled:resumeConsent.checked
+            text:KI18n.i18nc("@action:button","Resume viewport sharing")
+            onClicked:{dialog.sharing.setPaused(false,true);resumeConsent.checked=false;}
         }
         Controls.ScrollView {
             visible: dialog.sharing.hosting && dialog.sharing.peerCount > 0
@@ -99,6 +116,11 @@ Controls.Dialog {
                         id: guestRow
                         required property var modelData
                         Controls.Label { Layout.fillWidth: true; text: guestRow.modelData.label; textFormat: Text.PlainText }
+                        Controls.Button {
+                            text:guestRow.modelData.drafts?KI18n.i18nc("@action:button","Make view-only"):KI18n.i18nc("@action:button","Allow draft suggestions")
+                            enabled:!dialog.sharing.paused
+                            onClicked:dialog.sharing.setGuestDrafts(guestRow.modelData.id,!guestRow.modelData.drafts,true)
+                        }
                         Controls.Button { text: KI18n.i18nc("@action:button","Revoke"); onClicked: dialog.sharing.revoke(guestRow.modelData.id) }
                     }
                 }
@@ -112,20 +134,20 @@ Controls.Dialog {
         SharedScreenView {
             sharing: dialog.sharing
             Layout.fillWidth: true; Layout.fillHeight: true
-            visible: dialog.sharing.connected && displayMode.currentIndex === 0 && dialog.sharing.hasScreen
+            visible: dialog.sharing.connected && !dialog.sharing.paused && displayMode.currentIndex === 0 && dialog.sharing.hasScreen
             Accessible.name: KI18n.i18nc("@info:accessibility","Read-only shared terminal; accessible text in adjacent tab")
             Accessible.role: Accessible.Graphic
         }
         Controls.ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true
-            visible: dialog.sharing.connected && (displayMode.currentIndex === 1 || !dialog.sharing.hasScreen)
+            visible: dialog.sharing.connected && !dialog.sharing.paused && (displayMode.currentIndex === 1 || !dialog.sharing.hasScreen)
             Controls.TextArea {
                 text: dialog.sharing.output; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                 selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility","Recent shared terminal text")
             }
         }
         RowLayout {
-            visible: dialog.sharing.connected && dialog.sharing.joining && dialog.sharing.draftsAllowed
+            visible: dialog.sharing.connected && dialog.sharing.joining && dialog.sharing.draftsAllowed && !dialog.sharing.paused
             Controls.TextField { id: draft; Layout.fillWidth: true; maximumLength: 2048; placeholderText: KI18n.i18nc("@info:placeholder","Suggest a draft for host review"); Accessible.name: placeholderText }
             Controls.Button { text: KI18n.i18nc("@action:button","Suggest"); enabled: draft.text.length > 0; onClicked: { if(dialog.sharing.suggest(draft.text)) draft.clear(); } }
         }
@@ -138,7 +160,9 @@ Controls.Dialog {
                 Controls.Button { text: KI18n.i18nc("@action:button","Paste reviewed draft only"); onClicked: dialog.sharing.approve(true) }
             }
         }
-        Item { Layout.fillHeight: true; visible: !dialog.sharing.connected }
+        Controls.Label { Layout.fillWidth:true; visible:dialog.sharing.paused; wrapMode:Text.WordWrap
+            text:KI18n.i18nc("@info","Stream paused. Previously received content cannot be recalled. Resume only after reviewing the current screen.") }
+        Item { Layout.fillHeight: true; visible: !dialog.sharing.connected || dialog.sharing.paused }
         RowLayout {
             Controls.Label { Layout.fillWidth: true; text: dialog.sharing.message; textFormat: Text.PlainText; wrapMode: Text.WordWrap }
             Controls.Button { visible: dialog.sharing.hosting || dialog.sharing.joining; text: KI18n.i18nc("@action:button","Stop sharing"); onClicked: dialog.sharing.stop() }

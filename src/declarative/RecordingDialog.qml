@@ -105,7 +105,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Read-only replay (plain terminal text; no process, links or clipboard effects). Resuming after a pause resets the replay screen.")
+            text: KI18n.i18nc("@info", "Read-only graphical viewport and accessible text; no process, links or clipboard effects. Resuming after a recording pause resets the replay screen.")
             wrapMode: Text.WordWrap
         }
 
@@ -144,9 +144,24 @@ Controls.Dialog {
             }
         }
 
+        Controls.TabBar {
+            id:replayMode
+            Layout.fillWidth:true
+            visible:player.loaded
+            Controls.TabButton { text:KI18n.i18nc("@title:tab","Graphical viewport") }
+            Controls.TabButton { text:KI18n.i18nc("@title:tab","Accessible text") }
+        }
+        SharedScreenView {
+            playback:player
+            Layout.fillWidth:true; Layout.fillHeight:true
+            visible:player.loaded&&player.hasScreen&&replayMode.currentIndex===0
+            Accessible.name:KI18n.i18nc("@info:accessibility","Read-only recorded terminal viewport; text available in adjacent tab")
+            Accessible.role:Accessible.Graphic
+        }
         Controls.ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible:!player.loaded||!player.hasScreen||replayMode.currentIndex===1
             Controls.TextArea {
                 id: replayText
                 objectName: "recordingPlaybackText"
@@ -184,6 +199,12 @@ Controls.Dialog {
                 }
             }
             Controls.Label { text: dialog.timeLabel(player.position) + " / " + dialog.timeLabel(player.duration) }
+            Controls.ComboBox {
+                model:["0.5×","1×","2×","4×"]; currentIndex:1
+                enabled:player.loaded
+                Accessible.name:KI18n.i18nc("@info:accessibility","Replay speed")
+                onActivated:player.speed=[0.5,1.0,2.0,4.0][currentIndex]
+            }
             Controls.BusyIndicator { running: player.busy; visible: running; Layout.preferredWidth: Kirigami.Units.gridUnit * 2; Layout.preferredHeight: Kirigami.Units.gridUnit * 2 }
         }
 

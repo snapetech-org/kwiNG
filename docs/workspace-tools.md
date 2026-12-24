@@ -203,3 +203,22 @@ on Windows and Dev Container workspaces using an explicit Docker context or
 Podman connection and exact running container ID. All remote directory fields
 are literal validated POSIX paths. See the extension README for provider
 requirements and commands.
+
+### Graphical recording playback and sharing controls
+
+Terminal Recordings has a read-only graphical viewport (terminal cells, colours,
+styles, cursor and supported images) plus selectable accessible text, timeline
+seeking and 0.5×/1×/2×/4× replay. It uses the existing isolated emulator; no PTY,
+clipboard writes, links or shell commands are connected. The bounded display
+is not a pixel-exact reproduction of the original font, theme or window.
+
+Session Sharing defaults to the visible viewport rather than retained history.
+Opt into history before hosting if desired. Set draft-suggestion permission
+per connected guest; any revoked pending draft is discarded. Pause cancels
+outstanding invitations and proposals, stops new screen/text frames and blanks
+compatible viewers. Resume requires the host to review the current viewport,
+and shares viewport-only text for the remainder of that session. Previously
+received content cannot be recalled; if the current viewport contains paused
+output, review/clear it before resuming. Private panes still revoke the session.
+New pause and permission messages require updated desktop guests; old clients
+that cannot interpret new messages disconnect rather than receiving further data.
