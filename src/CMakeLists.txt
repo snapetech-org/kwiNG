@@ -16,6 +16,8 @@ add_library(kwi-core STATIC
     SshAgent.cpp SshAgent.h
     CredentialVault.cpp CredentialVault.h
     TeamTransfer.cpp TeamTransfer.h
+    ProjectTools.cpp ProjectTools.h
+    SessionShare.cpp SessionShare.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -34,7 +36,7 @@ target_include_directories(kwi-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAK
 target_link_libraries(kwi-core
     PUBLIC Qt6::Core Qt6::Gui Qt6::QmlIntegration KF6::ConfigCore KF6::ConfigGui
         KF6::I18n kwi-terminal
-    PRIVATE Qt6::Concurrent KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+    PRIVATE Qt6::Concurrent Qt6::Network KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
 if(TARGET kwing-envelope)
     target_link_libraries(kwi-core PRIVATE kwing-envelope)
     target_compile_definitions(kwi-core PRIVATE KWI_HAVE_ENVELOPE)
@@ -104,6 +106,8 @@ if(BUILD_APP)
         declarative/SshAgentDialog.qml
         declarative/CredentialVaultDialog.qml
         declarative/TeamTransferDialog.qml
+        declarative/ProjectToolsDialog.qml
+        declarative/SessionShareDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml

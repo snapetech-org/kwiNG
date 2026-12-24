@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#pragma once
+#include <QObject>
+#include <QProcess>
+#include <QTimer>
+#include <QUrl>
+#include <QVariantList>
+#include <QtQmlIntegration/qqmlintegration.h>
+Q_MOC_INCLUDE("TabModel.h")
+namespace Kwi {
+class TabModel;
+class ProjectTools : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+    Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString mode READ mode NOTIFY changed)
+    Q_PROPERTY(QVariantList extensions READ extensions NOTIFY changed)
+public:
+    explicit ProjectTools(QObject *parent=nullptr);
+    bool busy() const { return m_process.state()!=QProcess::NotRunning; }
+    QVariantList rows() const { return m_rows; }
+    QString message() const { return m_message; }
+    QString mode() const { return m_mode; }
+    QVariantList extensions() const;
+    static QVariantList parseWorktrees(const QByteArray &data);
+    static QVariantList parsePanes(const QByteArray &data);
+    static QVariantList parseExtension(const QByteArray &data);
+    static QStringList cloudCommand(const QString &provider,const QString &target,const QString &group);
+    Q_INVOKABLE bool inspect(const QUrl &folder);
+    Q_INVOKABLE bool mux();
+    Q_INVOKABLE bool focusMux(const QString &pane,bool confirmed);
+    Q_INVOKABLE bool attachMux(TabModel *model,const QString &session,bool confirmed);
+    Q_INVOKABLE bool openProject(TabModel *model,const QString &path,const QString &editor,bool confirmed);
+    Q_INVOKABLE bool openCloud(TabModel *model,const QString &provider,const QString &target,const QString &group,bool confirmed);
+    Q_INVOKABLE bool openCloudWeb(const QString &provider,bool confirmed);
+    Q_INVOKABLE QVariantList reviewExtension(const QUrl &file);
+    Q_INVOKABLE bool installExtension(const QString &revision,bool confirmed);
+    Q_INVOKABLE bool removeExtension(const QString &id,bool confirmed);
+    Q_INVOKABLE bool invokeExtension(TabModel *model,const QString &extension,const QString &action,const QString &revision,bool confirmed);
+    Q_INVOKABLE void cancel();
+Q_SIGNALS: void changed();
+private:
+    bool start(const QString &binary,const QStringList &args,const QString &mode);
+    bool reject(const QString &message);
+    QProcess m_process;
+    QTimer m_timeout;
+    QByteArray m_bytes,m_review;
+    QVariantList m_rows;
+    QString m_message,m_mode;
+    bool m_aborted{};
+};
+}

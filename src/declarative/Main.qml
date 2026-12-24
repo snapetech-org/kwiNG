@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !commandTimelineDialog.visible && !remoteSystemDialog.visible && !sshAgentDialog.visible && !credentialVaultDialog.visible && !teamTransferDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !commandTimelineDialog.visible && !remoteSystemDialog.visible && !sshAgentDialog.visible && !credentialVaultDialog.visible && !teamTransferDialog.visible && !projectToolsDialog.visible && !sessionShareDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -273,6 +273,8 @@ Kirigami.ApplicationWindow {
         if (action === localSystemAction) return KI18n.i18nc("@info:keywords", "diagnostics resources memory disk process cpu");
         if (action === consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
         if (action === managedTunnelAction) return KI18n.i18nc("@info:keywords", "SSH forward reverse socks tunnel port lifecycle");
+        if (action === sessionShareAction) return KI18n.i18nc("@info:keywords","secure share collaboration invite session viewer SSH");
+        if (action === projectToolsAction) return KI18n.i18nc("@info:keywords","git worktree IDE project tmux panes cloud AWS Azure Kubernetes extensions");
         if (action === teamTransferAction) return KI18n.i18nc("@info:keywords","encrypted sync team shared folder collaboration export import profile");
         if (action === credentialVaultAction) return KI18n.i18nc("@info:keywords", "credential vault password keychain secret private paste");
         if (action === sshAgentAction) return KI18n.i18nc("@info:keywords", "SSH key agent identity fingerprint password passphrase lock unlock lifetime");
@@ -346,6 +348,8 @@ Kirigami.ApplicationWindow {
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review a recording on an isolated renderer; no PTY is attached during playback. Output may contain secrets, so recordings stay local.")],
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch.")],
             [outputWatchesAction, KI18n.i18nc("@info", "Watch a literal case-sensitive phrase in new stream bytes. Test a sample without arming it, or arm once/repeat with a cooldown. Watches never execute commands.")],
+            [sessionShareAction, KI18n.i18nc("@info","Share recent terminal text with one authenticated peer through your SSH tunnel; revoke by stopping or making the pane private.")],
+            [projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees and tmux panes, open provider cloud consoles and review declarative extensions.")],
             [teamTransferAction, KI18n.i18nc("@info","Review and encrypt individual presets, layouts, snippets and hosts for shared-folder synchronization; review incoming conflicts before applying.")],
             [credentialVaultAction, KI18n.i18nc("@info", "Store a credential in the system keychain, or retrieve it for a reviewed private pane. No clipboard or plaintext fallback.")],
             [sshAgentAction, KI18n.i18nc("@info", "Inspect the existing SSH agent's public fingerprints, then explicitly add/remove a key or lock/unlock the shared agent in a private terminal. kwiNG does not store passphrases or key material.")],
@@ -387,7 +391,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, localSystemAction, remoteSystemAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
@@ -1005,6 +1009,36 @@ Kirigami.ApplicationWindow {
         sessionModel: root.sessionModel
         onClosed: root.focusTerminal()
     }
+    Kirigami.Action {
+        id: projectToolsAction
+        objectName: "projectToolsAction"
+        text: KI18n.i18nc("@action:inmenu", "Projects, Consoles & Extensions…")
+        icon.name: "folder-development"
+        enabled: root.terminalActionsEnabled
+        onTriggered: projectToolsDialog.open()
+    }
+    ProjectToolsDialog {
+        id: projectToolsDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
+    }
+    SessionShare { id: sessionSharing }
+    Kirigami.Action {
+        id: sessionShareAction
+        objectName: "sessionShareAction"
+        text: sessionSharing.hosting || sessionSharing.joining ? KI18n.i18nc("@action:inmenu", "Session Sharing (active)…") : KI18n.i18nc("@action:inmenu", "Secure Session Sharing…")
+        icon.name: "network-workgroup"
+        enabled: root.terminalActionsEnabled
+        onTriggered: sessionShareDialog.open()
+    }
+    SessionShareDialog {
+        id: sessionShareDialog
+        parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        sharing: sessionSharing
+        onClosed: root.focusTerminal()
+    }
     ManagedTunnels { id: managedTunnels }
     Kirigami.Action {
         id: managedTunnelAction
@@ -1620,6 +1654,8 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: draftAction }
             Controls.MenuItem { action: workflowTransferAction }
             Controls.MenuItem { action: teamTransferAction }
+            Controls.MenuItem { action: projectToolsAction }
+            Controls.MenuItem { action: sessionShareAction }
             Controls.MenuItem { action: privatePaneAction }
             Controls.MenuItem { action: pasteSelectionAction }
             Controls.MenuItem { action: selectAllAction }
@@ -1717,6 +1753,9 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: sshAction }
                 NativeMenuItem { action: sshAgentAction }
                 NativeMenuItem { action: credentialVaultAction }
+                NativeMenuItem { action: teamTransferAction }
+                NativeMenuItem { action: projectToolsAction }
+                NativeMenuItem { action: sessionShareAction }
                 NativeMenuItem { action: managedTunnelAction }
                 NativeMenuItem { action: remoteFilesAction }
                 NativeMenuItem { action: remoteSystemAction }
@@ -2054,6 +2093,8 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: draftAction }
                             Controls.MenuItem { action: workflowTransferAction }
             Controls.MenuItem { action: teamTransferAction }
+            Controls.MenuItem { action: projectToolsAction }
+            Controls.MenuItem { action: sessionShareAction }
                             Controls.MenuItem { action: sshAction }
                             Controls.MenuItem { action: sshAgentAction }
             Controls.MenuItem { action: credentialVaultAction }
@@ -2385,6 +2426,17 @@ Kirigami.ApplicationWindow {
                             text: KI18n.i18nc("@action", "Stop and Save")
                             onTriggered: if (root.currentSession) root.currentSession.stopRecording()
                         }
+                    ]
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: sessionSharing.hosting || sessionSharing.joining
+                    type: Kirigami.MessageType.Warning
+                    text: sessionSharing.hosting ? KI18n.i18nc("@info", "Session sharing active — recent terminal text may be visible to a peer") : KI18n.i18nc("@info", "Connected to a shared terminal")
+                    actions: [
+                        Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.open() },
+                        Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: sessionSharing.stop() }
                     ]
                 }
 

@@ -114,6 +114,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
+    bool launchReviewedProvider(const QStringList &args,const QString &title);
     bool launchTab(const LaunchRequest &request, const QString &presetName = {}, bool hold = false, const QString &title = {});
     void adoptSession(TerminalSession *session, int index = -1);
     void adoptTab(TerminalTab *tab, int index = -1);

@@ -13,6 +13,8 @@
 #include "RemoteSystem.h"
 #include "SshAgent.h"
 #include "CredentialVault.h"
+#include "ProjectTools.h"
+#include "SessionShare.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -64,6 +66,8 @@ private Q_SLOTS:
     void liveRemoteWorkflows();
     void sshAgentPolicy();
     void credentialVaultPolicy();
+    void projectIntegrationPolicy();
+    void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -464,6 +468,55 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(!model.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
 }
 
+void TabModelTest::projectIntegrationPolicy()
+{
+    QByteArray worktrees;
+    for(const auto &field : {QByteArray("worktree /tmp/project"),QByteArray("HEAD 123"),QByteArray("branch refs/heads/main"),QByteArray{}}) {
+        worktrees += field; worktrees += '\0';
+    }
+    QCOMPARE(ProjectTools::parseWorktrees(worktrees).size(),1);
+    QCOMPARE(ProjectTools::parsePanes(QByteArray("$1\t@2\t%3\t1\tsh\n")).size(),1);
+    QVERIFY(ProjectTools::parsePanes(QByteArray("-bad\t@2\t%3\t1\tsh\n")).isEmpty());
+    QVERIFY(ProjectTools::cloudCommand(QStringLiteral("aws"),QStringLiteral("i-12345678"),{}).size()==4);
+    QVERIFY(ProjectTools::cloudCommand(QStringLiteral("gcp"),QStringLiteral("--help"),QStringLiteral("zone")).isEmpty());
+    const QByteArray good(R"({"version":1,"id":"test","name":"Test","actions":[{"id":"one","label":"Draft","type":"draft","value":"printf test"}]})");
+    QCOMPARE(ProjectTools::parseExtension(good).size(),1);
+    auto unsafe=good;unsafe.replace("printf test","line\\nsecond");
+    QVERIFY(ProjectTools::parseExtension(unsafe).isEmpty());
+    const QByteArray url(R"({"version":1,"id":"test","name":"Test","actions":[{"id":"one","label":"Link","type":"https","value":"file:///tmp/test"}]})");
+    QVERIFY(ProjectTools::parseExtension(url).isEmpty());
+}
+void TabModelTest::sessionSharingPolicy()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QVERIFY(model.launchTab({.directory=QDir::tempPath()}));
+    auto *session=model.currentSession();
+    QTRY_COMPARE(session->state(),Session::State::Running);
+    SessionShare host,guest;
+    session->setPrivatePane(true);
+    QVERIFY(!host.host(&model,true,true));
+    session->setPrivatePane(false);
+    QVERIFY(!host.host(&model,true,false));
+    QVERIFY(host.host(&model,true,true));
+    const auto token=host.invitation();
+    QCOMPARE(token.size(),64);
+    QVERIFY(guest.join(host.port(),token,true));
+    QTRY_VERIFY_WITH_TIMEOUT(host.connected()&&guest.connected(),5000);
+    QVERIFY(host.invitation().isEmpty());
+    session->feed(QByteArray("reviewed-share-marker\r\n"));
+    QTRY_VERIFY_WITH_TIMEOUT(guest.output().contains(QStringLiteral("reviewed-share-marker")),5000);
+    QVERIFY(!guest.suggest(QStringLiteral("echo fail\n")));
+    QVERIFY(guest.suggest(QStringLiteral("echo safe")));
+    QTRY_COMPARE(host.pendingDraft(),QStringLiteral("echo safe"));
+    QVERIFY(!host.approve(false));
+    QVERIFY(host.pendingDraft().isEmpty());
+    session->setPrivatePane(true);
+    QTRY_VERIFY(!host.hosting()&&!guest.connected());
+    model.closeAll(true);
+}
 void TabModelTest::workflowStoreAndDraftPolicy()
 {
     TerminalSettings settings;

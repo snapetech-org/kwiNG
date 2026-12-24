@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
+import org.kde.ki18n
+import org.kde.kirigami as Kirigami
+import io.github.snapetech_org.kwing
+Controls.Dialog {
+    id: dialog
+    objectName: "projectToolsDialog"
+    required property TabModel sessionModel
+    ProjectTools { id: tools }
+    property var selection: null
+    property var manifest: []
+    property string status: ""
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 44)
+    height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 32)
+    title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
+    standardButtons: Controls.Dialog.Close
+    onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
+    onClosed: { tools.cancel(); manifest = []; selection = null; }
+    Dialogs.FolderDialog {
+        id: projectPicker
+        title: KI18n.i18nc("@title:window","Choose a local Git working directory")
+        onAccepted: { dialog.selection = null; consent.checked = false; tools.inspect(selectedFolder); }
+    }
+    Dialogs.FileDialog {
+        id: extensionPicker
+        title: KI18n.i18nc("@title:window","Review a declarative extension manifest")
+        nameFilters: ["JSON (*.json)"]
+        onAccepted: { dialog.manifest = tools.reviewExtension(selectedFile); consent.checked = false;
+            dialog.status = dialog.manifest.length ? "" : KI18n.i18nc("@info","Invalid or unsupported extension manifest."); }
+    }
+    contentItem: ColumnLayout {
+        Controls.TabBar {
+            id: tabs; Layout.fillWidth: true
+            onCurrentIndexChanged: { dialog.selection = null; consent.checked = false; dialog.status = ""; }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Projects") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","tmux") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Cloud") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab","Extensions") }
+        }
+        StackLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true; currentIndex: tabs.currentIndex
+            ColumnLayout {
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Discover Git worktrees without changing the repository. Open a fresh shell, local file browser or installed IDE at the exact reviewed path.") }
+                Controls.Button { text: KI18n.i18nc("@action:button","Choose Git repository…"); enabled: !tools.busy; onClicked: projectPicker.open() }
+                Controls.ScrollView {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    ListView {
+                        clip: true; model: tools.mode === "git" ? tools.rows : []
+                        delegate: Controls.ItemDelegate {
+                            required property var modelData
+                            width: ListView.view.width; highlighted: dialog.selection?.path === modelData.path
+                            text: (modelData.branch ?? "") + "\n" + modelData.path
+                            onClicked: { dialog.selection = modelData; consent.checked = false; }
+                        }
+                    }
+                }
+                RowLayout {
+                    Controls.ComboBox { id: editor; Layout.fillWidth: true; model: ["shell","files","code","codium","kate","idea"]; Accessible.name: KI18n.i18nc("@info:accessibility","Open with"); onActivated: consent.checked = false }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Open reviewed worktree"); enabled: !!dialog.selection?.path && consent.checked
+                        onClicked: { if (tools.openProject(dialog.sessionModel,dialog.selection.path,editor.currentText,true)) { consent.checked = false; dialog.close(); }
+                            else dialog.status = KI18n.i18nc("@info","Could not open the selected project."); } }
+                }
+            }
+            ColumnLayout {
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Inspect the local tmux server by stable session/window/pane IDs. Attaching opens another client; focusing a pane can change the view in existing clients.") }
+                Controls.Button { text: KI18n.i18nc("@action:button","Discover panes"); enabled: !tools.busy; onClicked: { dialog.selection = null; consent.checked = false; tools.mux(); } }
+                Controls.ScrollView {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    ListView {
+                        model: tools.mode === "tmux" ? tools.rows : []; clip: true
+                        delegate: Controls.ItemDelegate {
+                            required property var modelData
+                            width: ListView.view.width; highlighted: dialog.selection?.pane === modelData.pane
+                            text: modelData.session + " / " + modelData.window + " / " + modelData.pane + " · " + modelData.command + (modelData.active ? " · active" : "")
+                            onClicked: { dialog.selection = modelData; consent.checked = false; }
+                        }
+                    }
+                }
+                RowLayout {
+                    Controls.Button { text: KI18n.i18nc("@action:button","Focus selected pane"); enabled: !!dialog.selection?.pane && consent.checked && !tools.busy
+                        onClicked: { tools.focusMux(dialog.selection.pane,true); consent.checked = false; dialog.selection = null; } }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Attach session"); enabled: !!dialog.selection?.session && consent.checked
+                        onClicked: { if (tools.attachMux(dialog.sessionModel,dialog.selection.session,true)) dialog.close(); } }
+                }
+            }
+            ColumnLayout {
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Use an installed provider's authentication and current account or Kubernetes context. kwiNG does not collect cloud tokens or bypass provider access controls.") }
+                Controls.ComboBox { id: provider; Layout.fillWidth: true; textRole: "label"; valueRole: "value"
+                    model: [{label:"AWS Systems Manager",value:"aws"},{label:"Azure SSH",value:"azure"},{label:"Google Compute SSH",value:"gcp"},{label:"Kubernetes shell",value:"kube"}]
+                    onActivated: { target.clear(); group.clear(); consent.checked = false; } }
+                Controls.TextField { id: target; Layout.fillWidth: true; placeholderText: provider.currentValue === "aws" ? "i-… / mi-…" : provider.currentValue === "kube" ? "Pod name" : "VM name"
+                    Accessible.name: placeholderText; onTextChanged: consent.checked = false }
+                Controls.TextField { id: group; visible: provider.currentValue !== "aws"; Layout.fillWidth: true
+                    placeholderText: provider.currentValue === "azure" ? "Resource group" : provider.currentValue === "gcp" ? "Zone" : "Namespace"
+                    Accessible.name: placeholderText; onTextChanged: consent.checked = false }
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: provider.currentValue === "aws" ? "aws ssm start-session --target " + target.text
+                    : provider.currentValue === "azure" ? "az ssh vm --resource-group " + group.text + " --name " + target.text
+                    : provider.currentValue === "gcp" ? "gcloud compute ssh " + target.text + " --zone " + group.text
+                    : "kubectl exec -it -n " + group.text + " " + target.text + " -- sh"; textFormat: Text.PlainText }
+                RowLayout {
+                    Controls.Button { text: KI18n.i18nc("@action:button","Launch interactive console"); enabled: consent.checked && target.text.length > 0
+                        onClicked: { if (tools.openCloud(dialog.sessionModel,provider.currentValue,target.text,group.text,true)) dialog.close();
+                            else dialog.status = KI18n.i18nc("@info","Invalid target or missing provider executable."); } }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Open official web console"); visible: provider.currentValue !== "kube"; enabled: consent.checked
+                        onClicked: { tools.openCloudWeb(provider.currentValue,true); consent.checked = false; } }
+                }
+                Item { Layout.fillHeight: true }
+            }
+            ColumnLayout {
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Version 1 extensions are reviewed JSON actions. They can copy a single-line command draft or open a reviewed HTTPS link. No arbitrary plugin code, background invocation, credentials or direct terminal writes.") }
+                Controls.Button { text: KI18n.i18nc("@action:button","Review extension manifest…"); onClicked: extensionPicker.open() }
+                Controls.ScrollView {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    ListView {
+                        clip: true; model: dialog.manifest.length ? dialog.manifest : tools.extensions
+                        delegate: Controls.ItemDelegate {
+                            required property var modelData
+                            width: ListView.view.width; highlighted: dialog.selection?.extension === modelData.extension && dialog.selection?.id === modelData.id
+                            id: extensionRow
+                            contentItem: Controls.Label { text: extensionRow.modelData.name + " · " + extensionRow.modelData.label + "\n" + extensionRow.modelData.type + ": " + extensionRow.modelData.value; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                            onClicked: { dialog.selection = modelData; consent.checked = false; }
+                        }
+                    }
+                }
+                RowLayout {
+                    Controls.Button { text: KI18n.i18nc("@action:button","Cancel review"); visible: dialog.manifest.length > 0; onClicked: { dialog.manifest = []; dialog.selection = null; consent.checked = false; } }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Install or update reviewed extension"); visible: dialog.manifest.length > 0; enabled: consent.checked
+                        onClicked: { if (tools.installExtension(dialog.manifest[0].revision,true)) { dialog.manifest = []; dialog.selection = null; consent.checked = false; } } }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Invoke reviewed action"); visible: !dialog.manifest.length; enabled: !!dialog.selection && consent.checked
+                        onClicked: { if (tools.invokeExtension(dialog.sessionModel,dialog.selection.extension,dialog.selection.id,dialog.selection.revision,true)) dialog.status = KI18n.i18nc("@info","Action requested. Drafts are copied, never executed."); consent.checked = false; } }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Remove extension"); visible: !dialog.manifest.length; enabled: !!dialog.selection && consent.checked
+                        onClicked: { tools.removeExtension(dialog.selection.extension,true); dialog.selection = null; consent.checked = false; } }
+                }
+            }
+        }
+        Controls.CheckBox { id: consent; text: KI18n.i18nc("@option:check","I reviewed the target and requested action") }
+        Controls.Label { Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.WordWrap; text: dialog.status || tools.message }
+    }
+}

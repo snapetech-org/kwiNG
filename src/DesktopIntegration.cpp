@@ -11,7 +11,9 @@
 #include <KLocalizedString>
 #include <KNotification>
 #include <KSandbox>
+#ifdef Q_OS_LINUX
 #include <KWaylandExtras>
+#endif
 #include <KWindowSystem>
 #include <QDir>
 #include <QEvent>
@@ -285,11 +287,13 @@ void DesktopIntegration::launchHostCommand(const QString &program, const QString
         job->start();
     };
 
+#ifdef Q_OS_LINUX
     if (m_window && KWindowSystem::isPlatformWayland()) {
         KWaylandExtras::xdgActivationToken(m_window, {}).then(this, launch);
-    } else {
-        launch({});
+        return;
     }
+#endif
+    launch({});
 }
 
 bool DesktopIntegration::canOpenUrl(const QUrl &url)

@@ -1,0 +1,206 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "ProjectTools.h"
+#include "TabModel.h"
+#include "WorkflowStore.h"
+#include <KLocalizedString>
+#include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
+namespace Kwi {
+namespace {
+const auto Store=QStringLiteral("extensions/v1/");
+constexpr qsizetype Limit=128*1024;
+bool token(const QString &s,const QString &pattern){return QRegularExpression(pattern).match(s).hasMatch();}
+bool safe(const QString &s,qsizetype max){return !s.isEmpty()&&s.size()<=max&&WorkflowStore::validText(s)&&!s.contains(QLatin1Char('\n'))&&!s.contains(QLatin1Char('\t'));}
+QString canonical(const QString &path){const QFileInfo info(path);return info.isAbsolute()&&info.isDir()?info.canonicalFilePath():QString{};}
+QString revision(const QByteArray &bytes){return QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());}
+bool https(const QString &text){const QUrl url(text,QUrl::StrictMode);return url.isValid()&&url.scheme()==QLatin1String("https")&&!url.host().isEmpty()&&url.userInfo().isEmpty()&&text.size()<=2048&&safe(text,2048);}
+}
+ProjectTools::ProjectTools(QObject *parent):QObject(parent)
+{
+    m_timeout.setSingleShot(true);
+    m_process.setStandardErrorFile(QProcess::nullDevice());
+    connect(&m_timeout,&QTimer::timeout,this,[this]{m_aborted=true;m_message=i18n("Provider timed out.");m_process.kill();});
+    connect(&m_process,&QProcess::readyReadStandardOutput,this,[this]{
+        m_bytes+=m_process.readAllStandardOutput();
+        if(m_bytes.size()>Limit){m_aborted=true;m_message=i18n("Provider output exceeded its limit.");m_process.kill();}
+    });
+    connect(&m_process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if(e==QProcess::FailedToStart){m_timeout.stop();reject(i18n("Provider could not start."));}
+    });
+    connect(&m_process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
+        m_timeout.stop();m_bytes+=m_process.readAllStandardOutput();
+        if(!m_aborted&&code==0&&status==QProcess::NormalExit&&m_bytes.size()<=Limit){
+            if(m_mode==QLatin1String("git"))m_rows=parseWorktrees(m_bytes);
+            else if(m_mode==QLatin1String("tmux"))m_rows=parsePanes(m_bytes);
+            m_message=m_mode==QLatin1String("focus")?i18n("Pane focus requested. Existing clients may see the change."):i18n("%1 reviewed entries.",m_rows.size());
+        } else if(!m_aborted)m_message=i18n("Provider returned no usable result. Check installation, repository or server.");
+        m_bytes.clear();Q_EMIT changed();
+    });
+}
+bool ProjectTools::reject(const QString &message){m_message=message;Q_EMIT changed();return false;}
+bool ProjectTools::start(const QString &binary,const QStringList &args,const QString &mode){
+    if(busy())return false;
+    const auto path=QStandardPaths::findExecutable(binary);
+    if(path.isEmpty())return reject(i18n("Install %1 to use this integration.",binary));
+    m_mode=mode;m_bytes.clear();m_rows.clear();m_aborted=false;m_message=i18n("Requesting provider information…");
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"),QStringLiteral("0"));
+    env.remove(QStringLiteral("GIT_DIR"));env.remove(QStringLiteral("GIT_WORK_TREE"));env.remove(QStringLiteral("GIT_CONFIG_COUNT"));
+    m_process.setProcessEnvironment(env);
+    m_process.start(path,args,QIODevice::ReadOnly);m_timeout.start(5000);Q_EMIT changed();return true;
+}
+QVariantList ProjectTools::parseWorktrees(const QByteArray &data){
+    QVariantList rows;QVariantMap row;
+    if(data.size()>Limit||!data.endsWith('\0'))return {};
+    for(const auto &field:data.split('\0')){
+        if(field.isEmpty()){
+            if(row.contains(QStringLiteral("path"))){rows.append(row);if(rows.size()>128)return {};}
+            row.clear();continue;
+        }
+        const auto line=QString::fromUtf8(field);
+        if(line.startsWith(QLatin1String("worktree "))){
+            const auto path=line.mid(9);
+            if(!safe(path,4096)||!QFileInfo(path).isAbsolute()||!row.isEmpty())return {};
+            row.insert(QStringLiteral("path"),path);
+        }else if(line.startsWith(QLatin1String("branch "))&&safe(line.mid(7),512))row.insert(QStringLiteral("branch"),line.mid(7));
+        else if(line==QLatin1String("detached"))row.insert(QStringLiteral("branch"),QStringLiteral("detached"));
+        else if(line.startsWith(QLatin1String("locked")))row.insert(QStringLiteral("locked"),true);
+        else if(line.startsWith(QLatin1String("prunable")))row.insert(QStringLiteral("prunable"),true);
+    }
+    return rows;
+}
+QVariantList ProjectTools::parsePanes(const QByteArray &data){
+    QVariantList rows;
+    if(data.size()>Limit)return rows;
+    for(const auto &line:data.split('\n')){
+        if(line.isEmpty())continue;
+        const auto parts=QString::fromUtf8(line).split(QLatin1Char('\t'));
+        if(parts.size()!=5||!token(parts[0],QStringLiteral("^\\$[0-9]{1,12}$"))||!token(parts[1],QStringLiteral("^@[0-9]{1,12}$"))
+            ||!token(parts[2],QStringLiteral("^%[0-9]{1,12}$"))||!safe(parts[4],256))continue;
+        rows.append(QVariantMap{{QStringLiteral("session"),parts[0]},{QStringLiteral("window"),parts[1]},{QStringLiteral("pane"),parts[2]},
+            {QStringLiteral("active"),parts[3]==QLatin1String("1")},{QStringLiteral("command"),parts[4]}});
+        if(rows.size()>128)return {};
+    }
+    return rows;
+}
+bool ProjectTools::inspect(const QUrl &folder){
+    const auto path=folder.isLocalFile()&&folder.host().isEmpty()?canonical(folder.toLocalFile()):QString{};
+    return !path.isEmpty()&&start(QStringLiteral("git"),{QStringLiteral("-C"),path,QStringLiteral("worktree"),QStringLiteral("list"),QStringLiteral("--porcelain"),QStringLiteral("-z")},QStringLiteral("git"));
+}
+bool ProjectTools::mux(){return start(QStringLiteral("tmux"),{QStringLiteral("list-panes"),QStringLiteral("-a"),QStringLiteral("-F"),
+    QStringLiteral("#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_active}\t#{pane_current_command}")},QStringLiteral("tmux"));}
+bool ProjectTools::focusMux(const QString &pane,bool confirmed){
+    if(!confirmed||m_mode!=QLatin1String("tmux"))return false;
+    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("pane")).toString()==pane)
+        return start(QStringLiteral("tmux"),{QStringLiteral("select-pane"),QStringLiteral("-t"),pane},QStringLiteral("focus"));
+    return false;
+}
+bool ProjectTools::attachMux(TabModel *model,const QString &session,bool confirmed){
+    if(!model||!confirmed||m_mode!=QLatin1String("tmux"))return false;
+    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("session")).toString()==session)
+        return model->launchReviewedProvider({QStringLiteral("tmux"),QStringLiteral("attach-session"),QStringLiteral("-t"),session},i18n("tmux %1",session));
+    return false;
+}
+bool ProjectTools::openProject(TabModel *model,const QString &path,const QString &editor,bool confirmed){
+    if(!confirmed||!model||m_mode!=QLatin1String("git"))return false;
+    bool found=false;
+    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("path")).toString()==path)found=true;
+    const auto dir=canonical(path);
+    if(!found||dir.isEmpty()||dir!=QDir::cleanPath(path))return reject(i18n("The reviewed worktree path changed."));
+    if(editor==QLatin1String("shell"))return model->openLocalShell(dir);
+    if(editor==QLatin1String("files"))return QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    if(!QStringList{QStringLiteral("code"),QStringLiteral("codium"),QStringLiteral("kate"),QStringLiteral("idea")}.contains(editor))return false;
+    const auto binary=QStandardPaths::findExecutable(editor);
+    return binary.isEmpty()?reject(i18n("The selected editor is not installed or not on PATH.")):QProcess::startDetached(binary,{dir},dir);
+}
+QStringList ProjectTools::cloudCommand(const QString &provider,const QString &target,const QString &group){
+    if(provider==QLatin1String("aws")&&token(target,QStringLiteral("^(i|mi)-[a-f0-9]{8,32}$")))
+        return {QStringLiteral("aws"),QStringLiteral("ssm"),QStringLiteral("start-session"),QStringLiteral("--target"),target};
+    const auto valid=[](const QString &v){return token(v,QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"));};
+    if(!valid(target)||!valid(group))return {};
+    if(provider==QLatin1String("azure"))return {QStringLiteral("az"),QStringLiteral("ssh"),QStringLiteral("vm"),QStringLiteral("--resource-group"),group,QStringLiteral("--name"),target};
+    if(provider==QLatin1String("gcp"))return {QStringLiteral("gcloud"),QStringLiteral("compute"),QStringLiteral("ssh"),target,QStringLiteral("--zone"),group};
+    if(provider==QLatin1String("kube"))return {QStringLiteral("kubectl"),QStringLiteral("exec"),QStringLiteral("-it"),QStringLiteral("-n"),group,target,QStringLiteral("--"),QStringLiteral("sh")};
+    return {};
+}
+bool ProjectTools::openCloud(TabModel *model,const QString &provider,const QString &target,const QString &group,bool confirmed){
+    if(!confirmed||!model)return false;
+    const auto args=cloudCommand(provider,target,group);
+    return !args.isEmpty()&&model->launchReviewedProvider(args,i18n("Cloud console: %1",target));
+}
+bool ProjectTools::openCloudWeb(const QString &provider,bool confirmed){
+    if(!confirmed)return false;
+    const QHash<QString,QUrl> urls{{QStringLiteral("aws"),QUrl(QStringLiteral("https://console.aws.amazon.com/cloudshell/home"))},
+        {QStringLiteral("azure"),QUrl(QStringLiteral("https://shell.azure.com/"))},{QStringLiteral("gcp"),QUrl(QStringLiteral("https://shell.cloud.google.com/"))}};
+    return urls.contains(provider)&&QDesktopServices::openUrl(urls.value(provider));
+}
+QVariantList ProjectTools::parseExtension(const QByteArray &data){
+    if(data.isEmpty()||data.size()>Limit)return {};
+    const auto doc=QJsonDocument::fromJson(data).object();
+    const auto id=doc.value(QStringLiteral("id")).toString(), name=doc.value(QStringLiteral("name")).toString();
+    const auto actions=doc.value(QStringLiteral("actions")).toArray();
+    if(doc.value(QStringLiteral("version")).toInt()!=1||!token(id,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$"))
+        ||!safe(name,80)||actions.isEmpty()||actions.size()>24)return {};
+    QVariantList result;QStringList seen;
+    for(const auto &entry:actions){
+        const auto row=entry.toObject();const auto action=row.value(QStringLiteral("id")).toString(),label=row.value(QStringLiteral("label")).toString(),
+            type=row.value(QStringLiteral("type")).toString(),value=row.value(QStringLiteral("value")).toString();
+        if(!token(action,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$"))||seen.contains(action)||!safe(label,120)
+            ||(type==QLatin1String("draft")?!safe(value,2048):type==QLatin1String("https")?!https(value):true))return {};
+        seen.append(action);result.append(QVariantMap{{QStringLiteral("extension"),id},{QStringLiteral("name"),name},{QStringLiteral("id"),action},
+            {QStringLiteral("label"),label},{QStringLiteral("type"),type},{QStringLiteral("value"),value},{QStringLiteral("revision"),revision(data)}});
+    }
+    return result;
+}
+QVariantList ProjectTools::extensions() const{
+    QSettings settings;settings.beginGroup(Store);QVariantList out;int count=0;
+    for(const auto &key:settings.childKeys()){
+        if(++count>64)break;
+        const auto rows=parseExtension(settings.value(key).toByteArray());
+        if(!rows.isEmpty()&&rows.first().toMap().value(QStringLiteral("extension")).toString()==key)out.append(rows);
+    }
+    return out;
+}
+QVariantList ProjectTools::reviewExtension(const QUrl &url){
+    m_review.clear();const QFileInfo info(url.toLocalFile());
+    if(!url.isLocalFile()||!url.host().isEmpty()||!info.isFile()||info.isSymLink()||info.size()>Limit)return {};
+    QFile file(info.absoluteFilePath());if(!file.open(QIODevice::ReadOnly))return {};
+    const auto data=file.read(Limit+1);const auto rows=parseExtension(data);
+    if(!rows.isEmpty())m_review=data;return rows;
+}
+bool ProjectTools::installExtension(const QString &rev,bool confirmed){
+    const auto rows=parseExtension(m_review);
+    if(!confirmed||rows.isEmpty()||revision(m_review)!=rev)return false;
+    QSettings settings;settings.beginGroup(Store);
+    const auto id=rows.first().toMap().value(QStringLiteral("extension")).toString();
+    if(settings.childKeys().size()>=64&&!settings.contains(id))return false;
+    settings.setValue(id,m_review);settings.sync();m_review.clear();Q_EMIT changed();return settings.status()==QSettings::NoError;
+}
+bool ProjectTools::removeExtension(const QString &id,bool confirmed){
+    if(!confirmed||!token(id,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$")))return false;
+    QSettings settings;settings.beginGroup(Store);settings.remove(id);settings.sync();Q_EMIT changed();return settings.status()==QSettings::NoError;
+}
+bool ProjectTools::invokeExtension(TabModel *model,const QString &ext,const QString &action,const QString &rev,bool confirmed){
+    if(!confirmed||!model)return false;
+    for(const auto &entry:extensions()){
+        const auto row=entry.toMap();
+        if(row.value(QStringLiteral("extension")).toString()!=ext||row.value(QStringLiteral("id")).toString()!=action||row.value(QStringLiteral("revision")).toString()!=rev)continue;
+        const auto value=row.value(QStringLiteral("value")).toString();
+        if(row.value(QStringLiteral("type")).toString()==QLatin1String("https"))return QDesktopServices::openUrl(QUrl(value));
+        // Explicitly copy the reviewed single-line draft rather than executing or injecting terminal input.
+        return model->copyDraft(value);
+    }
+    return false;
+}
+void ProjectTools::cancel(){if(busy()){m_aborted=true;m_process.kill();}m_review.clear();}
+}

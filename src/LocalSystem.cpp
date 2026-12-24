@@ -18,6 +18,13 @@
 #include <algorithm>
 #ifdef Q_OS_LINUX
 #include <unistd.h>
+#elif defined(Q_OS_WIN)
+#define NOMINMAX
+#include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#include <cstdlib>
 #endif
 
 namespace Kwi::LocalSystem
@@ -122,6 +129,26 @@ QVariantMap snapshot(const QString &directory, qint64 panePid, qint64 foreground
             return a.value(QStringLiteral("rss")).toLongLong() > b.value(QStringLiteral("rss")).toLongLong();
         });
     }
+#elif defined(Q_OS_WIN)
+    Q_UNUSED(panePid); Q_UNUSED(foregroundPid);
+    MEMORYSTATUSEX memory{};
+    memory.dwLength=sizeof(memory);
+    if(GlobalMemoryStatusEx(&memory)) {
+        memTotal=static_cast<qint64>(memory.ullTotalPhys);
+        memAvailable=static_cast<qint64>(memory.ullAvailPhys);
+    }
+#elif defined(Q_OS_MACOS)
+    Q_UNUSED(panePid); Q_UNUSED(foregroundPid);
+    uint64_t total{};size_t length=sizeof(total);
+    if(sysctlbyname("hw.memsize",&total,&length,nullptr,0)==0)memTotal=static_cast<qint64>(total);
+    const auto host=mach_host_self();
+    vm_statistics64_data_t vm{};mach_msg_type_number_t count=HOST_VM_INFO64_COUNT;
+    vm_size_t page{};
+    if(host_page_size(host,&page)==KERN_SUCCESS && host_statistics64(host,HOST_VM_INFO64,reinterpret_cast<host_info64_t>(&vm),&count)==KERN_SUCCESS)
+        memAvailable=static_cast<qint64>(page)*static_cast<qint64>(vm.free_count+vm.inactive_count);
+    mach_port_deallocate(mach_task_self(),host);
+    double averages[3]{};
+    if(getloadavg(averages,3)==3)load=QStringLiteral("%1 / %2 / %3").arg(averages[0],0,'f',2).arg(averages[1],0,'f',2).arg(averages[2],0,'f',2);
 #else
     Q_UNUSED(panePid);
     Q_UNUSED(foregroundPid);

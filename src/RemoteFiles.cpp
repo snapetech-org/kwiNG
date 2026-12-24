@@ -21,7 +21,7 @@
 #include <QStringDecoder>
 #include <QUuid>
 #include <algorithm>
-#include <sys/stat.h>
+
 
 namespace Kwi
 {
@@ -42,7 +42,7 @@ bool safePath(const QString &path)
 }
 bool regular(const KIO::UDSEntry &entry)
 {
-    return !entry.isLink() && (entry.numberValue(KIO::UDSEntry::UDS_FILE_TYPE) & S_IFMT) == S_IFREG;
+    return !entry.isLink() && (entry.numberValue(KIO::UDSEntry::UDS_FILE_TYPE) & 0170000) == 0100000;
 }
 bool sameVersion(const KIO::UDSEntry &entry, qint64 size, qint64 modified)
 {
@@ -194,7 +194,7 @@ bool RemoteFiles::browse(const QUrl &url, bool retry)
             m_message = completed->errorString();
             // Only retry read-only directory requests after transport failures.
             if (m_retryEnabled && !m_running && m_attempts < 3
-                && (completed->error() == KIO::ERR_CONNECTION_BROKEN || completed->error() == KIO::ERR_COULD_NOT_CONNECT
+                && (completed->error() == KIO::ERR_CONNECTION_BROKEN || completed->error() == KIO::ERR_CANNOT_CONNECT
                     || completed->error() == KIO::ERR_SERVER_TIMEOUT)) {
                 const int seconds = 1 << m_attempts++;
                 m_message = i18n("Connection lost. Retrying the directory in %1 seconds (attempt %2 of 3).", seconds, m_attempts);

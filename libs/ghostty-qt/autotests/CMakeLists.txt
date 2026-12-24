@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
 # SPDX-License-Identifier: BSD-2-Clause
 
-ecm_add_tests(terminaltest.cpp searchtest.cpp historytest.cpp
+ecm_add_tests(terminaltest.cpp searchtest.cpp historytest.cpp performancequalificationtest.cpp
     NAME_PREFIX ghostty-qt-
     LINK_LIBRARIES ghostty-qt Qt6::Test
     TEST_NAMES_VAR ghostty_tests)

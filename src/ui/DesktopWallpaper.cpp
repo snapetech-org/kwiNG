@@ -4,7 +4,9 @@
 #include "DesktopWallpaper.h"
 
 #include <KDirWatch>
+#ifdef Q_OS_LINUX
 #include <KWaylandExtras>
+#endif
 #include <KWindowSystem>
 #include <QCoreApplication>
 #include <QDBusArgument>
@@ -288,9 +290,11 @@ void DesktopWallpaper::trackWindow(QQuickWindow *window)
     }
     if (m_window) {
         disconnect(m_window, &QWindow::visibleChanged, this, &DesktopWallpaper::tagWindow);
+#ifdef Q_OS_LINUX
         if (m_window->handle()) {
             KWaylandExtras::setXdgToplevelTag(m_window, {});
         }
+#endif
     }
     m_window = window;
     if (window) {
@@ -301,9 +305,11 @@ void DesktopWallpaper::trackWindow(QQuickWindow *window)
 
 void DesktopWallpaper::tagWindow()
 {
+#ifdef Q_OS_LINUX
     if (m_window && m_window->isVisible()) {
         KWaylandExtras::setXdgToplevelTag(m_window, m_path);
     }
+#endif
 }
 
 void DesktopWallpaper::SetViewport(const QString &layout)

@@ -681,6 +681,8 @@ bool TabModel::removeSshHost(const QString &name)
     return WorkflowStore::remove(WorkflowStore::Kind::Hosts, name);
 }
 
+bool TabModel::launchReviewedProvider(const QStringList &args,const QString &title) { return launchProvider(args,title); }
+
 bool TabModel::launchProvider(QStringList command, const QString &title)
 {
     if (command.isEmpty()) {
