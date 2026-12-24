@@ -1302,6 +1302,11 @@ void TabModelTest::sandboxExtensionPolicy()
         QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-composed-watch","label":"Watch","value":"{}"}]})"),
         QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-serial-profile","label":"Serial","value":"{}"}]})")})
         QVERIFY(SandboxExtension::parseVersionedResult(invalid,4).isEmpty());
+    // Duplicate JSON keys, including Unicode escapes that decode to the
+    // same name, cannot be accepted under a different parser interpretation.
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"version":4,"message":"ambiguous"})"),4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"facts":[{"label":"One","l\u0061bel":"Two","value":"a"}]})"),4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-serial-profile","label":"Serial","value":"{\"baud\":9600,\"baud\":115200,\"dataBits\":8,\"stopBits\":1,\"parity\":\"n\",\"flow\":\"n\"}"}]})"),4).isEmpty());
     const auto result=SandboxExtension::parseResult(valid,true);
     QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
     QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
@@ -1353,7 +1358,13 @@ void TabModelTest::liveSandboxExtension()
     QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
     QCOMPARE(extension.draft(),QStringLiteral("git status"));
     QFile signedFile(signedPath);QVERIFY(signedFile.open(QIODevice::ReadOnly));
-    auto tampered=signedFile.readAll();signedFile.close();QVERIFY(tampered.contains("Fixture"));tampered.replace("Fixture","Tampered");
+    auto tampered=signedFile.readAll();signedFile.close();
+    auto ambiguous=tampered;QVERIFY(ambiguous.endsWith('}'));ambiguous.chop(1);ambiguous+=",\"name\":\"Fixture\"}";
+    const auto ambiguousPath=signedFixture.filePath(QStringLiteral("ambiguous.kwiext"));
+    QFile ambiguousFile(ambiguousPath);QVERIFY(ambiguousFile.open(QIODevice::WriteOnly));
+    QCOMPARE(ambiguousFile.write(ambiguous),ambiguous.size());ambiguousFile.close();
+    QVERIFY(!extension.review(QUrl::fromLocalFile(ambiguousPath)));QVERIFY(extension.revision().isEmpty());
+    QVERIFY(tampered.contains("Fixture"));tampered.replace("Fixture","Tampered");
     QVERIFY(signedFile.open(QIODevice::WriteOnly|QIODevice::Truncate));QCOMPARE(signedFile.write(tampered),tampered.size());signedFile.close();
     QVERIFY(!extension.review(QUrl::fromLocalFile(signedPath)));QVERIFY(extension.revision().isEmpty());
 

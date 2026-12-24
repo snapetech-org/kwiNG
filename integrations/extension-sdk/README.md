@@ -209,3 +209,9 @@ for runbook graph semantics, platform paths, and actual destination/revision
 checks. The tool does not need a running kwiNG instance. Unit tests and actual
 Wasmtime fixture tests are included in `test_package.py` (live tests require
 Wasmtime and WABT).
+
+The desktop rejects duplicate JSON object names including escape-equivalent
+names, in package manifests, registry records, returned result objects and
+nested workflow values. This avoids differing interpretations between an
+author's tools and the actual installed extension. The native parser also
+bounds object nesting and key counts.

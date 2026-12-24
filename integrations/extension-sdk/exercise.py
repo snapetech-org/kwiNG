@@ -245,7 +245,7 @@ def main():
         metadata = package.decode_manifest(package.read_bounded(args.metadata_file, 4096).decode("utf-8")) if args.metadata_file else None
         result = exercise(args.package, args.fingerprint, context, args.grant,
                           pane=args.pane, metadata=metadata, runtime=args.runtime)
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, RecursionError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Extension refused: {error}\n")
     print(json.dumps(result, ensure_ascii=True, indent=2))
 

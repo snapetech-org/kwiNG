@@ -1060,3 +1060,9 @@ granted versus withheld proposals without any host-side dispatch. Structural
 and live sandbox fixtures cover request/privacy boundaries and runtime
 fuel, memory and output limits. The desktop remains authoritative for
 actual workflow and target validation.
+
+The native extension parser now rejects duplicate or escape-equivalent JSON
+object names in signed packages, registry records, responses and nested
+workflow values, aligning review with the SDK's strict parsing. It also
+reserializes only canonical host-generated pane metadata after the reviewed
+snapshot matches, rather than trusting caller-supplied variant types.
