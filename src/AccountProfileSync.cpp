@@ -264,7 +264,8 @@ void AccountProfileSync::request(Phase phase,const QString &name,const QByteArra
     req.setTransferTimeout(15000);
     m_phase=phase;m_name=name;m_body.clear();m_oversized=false;
     if(phase==Phase::Upload)req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/octet-stream"));
-    auto *reply=phase==Phase::Upload?m_network.post(req,payload):m_network.get(req);
+    if(!m_network)m_network=new QNetworkAccessManager(this);
+    auto *reply=phase==Phase::Upload?m_network->post(req,payload):m_network->get(req);
     m_reply=reply;reply->setReadBufferSize(MaxIndex+1);
     connect(reply,&QNetworkReply::sslErrors,this,[reply](const QList<QSslError>&){reply->abort();});
     connect(reply,&QNetworkReply::readyRead,this,[this,reply]{

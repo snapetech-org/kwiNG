@@ -74,7 +74,8 @@ bool TeamSyncClient::start(Operation operation,const QUrl &url,const QByteArray 
     request.setTransferTimeout(15000);
     if(operation==Operation::Publish)request.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/octet-stream"));
     m_operation=operation;m_bytes.clear();m_oversized=false;
-    auto *reply=operation==Operation::Publish?m_network.post(request,bytes):m_network.get(request);
+    if(!m_network)m_network=new QNetworkAccessManager(this);
+    auto *reply=operation==Operation::Publish?m_network->post(request,bytes):m_network->get(request);
     m_reply=reply;reply->setReadBufferSize(MaxEnvelope+1);
     connect(reply,&QNetworkReply::sslErrors,this,[reply](const QList<QSslError> &){reply->abort();});
     connect(reply,&QNetworkReply::readyRead,this,[this,reply]{

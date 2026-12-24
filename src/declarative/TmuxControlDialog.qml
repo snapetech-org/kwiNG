@@ -216,7 +216,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 text: mux.directInput
                     ? KI18n.i18nc("@info", "Direct input armed for %1. Focus that pane to type; Ctrl+Shift+Esc releases it. Focus or topology changes release input.", mux.selectedPane)
-                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR, UTF-8 or classic mouse reports to one selected pane.")
+                    : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR, UTF-8 or classic mouse reports (including both wheel axes) to one selected pane. Use Attach for unsupported extended key or graphics protocols.")
                 wrapMode: Text.WordWrap
             }
         }

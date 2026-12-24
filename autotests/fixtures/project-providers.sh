@@ -61,7 +61,7 @@ data = b""
 mode = sys.argv[1] if len(sys.argv) > 1 else "sgr"
 classic = mode == "classic"
 utf8 = mode == "utf8"
-label = b"KWI_CLASSIC" if classic else b"KWI_UTF8" if utf8 else b"KWI_MOUSE"
+label = b"KWI_CLASSIC" if classic else b"KWI_UTF8" if utf8 else b"KWI_HORIZONTAL" if mode == "horizontal" else b"KWI_MOUSE"
 try:
     tty.setraw(fd)
     os.write(1, b"\x1b[?1000h" + (b"\x1b[?1006l\x1b[?1005l" if classic else b"\x1b[?1006l\x1b[?1005h" if utf8 else b"\x1b[?1006h") + b"\r\n" + label + b"_READY\r\n")

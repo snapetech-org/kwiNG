@@ -47,6 +47,7 @@ void TmuxPaneView::inputMethodEvent(QInputMethodEvent *event)
 }
 void TmuxPaneView::focusOutEvent(QFocusEvent *event)
 {
+    m_wheelRemainder={};
     if(m_control&&m_control->selectedPane()==m_id)m_control->disarmDirect();
     QQuickPaintedItem::focusOutEvent(event);
 }
@@ -78,8 +79,23 @@ void TmuxPaneView::hoverMoveEvent(QHoverEvent *event)
 }
 void TmuxPaneView::wheelEvent(QWheelEvent *event)
 {
-    if(inputFocused() && event->angleDelta().y()!=0)
-        m_control->directMouse(m_id,normalized(event->position()),Qt::NoButton,Qt::NoButton,event->modifiers(),0,event->angleDelta().y());
+    if(inputFocused()){
+        // Qt reports eighths of a degree; accumulate high-resolution
+        // wheels and preserve both axes. Bound one event's queue contribution.
+        const auto delta=event->angleDelta();
+        m_wheelRemainder+=QPoint(qBound(-480,delta.x(),480),qBound(-480,delta.y(),480));
+        for(bool horizontal:{false,true}){
+            int &remainder=horizontal?m_wheelRemainder.rx():m_wheelRemainder.ry();
+            int count=0;
+            while(qAbs(remainder)>=120&&count++<4){
+                const int direction=remainder>0?1:-1;
+                remainder-=direction*120;
+                if(!m_control->directMouse(m_id,normalized(event->position()),Qt::NoButton,Qt::NoButton,event->modifiers(),0,direction,horizontal)){
+                    m_wheelRemainder={};break;
+                }
+            }
+        }
+    }else m_wheelRemainder={};
     event->accept();
 }
 void TmuxPaneView::setControl(TmuxControl *control)
@@ -96,10 +112,11 @@ void TmuxPaneView::setControl(TmuxControl *control)
 void TmuxPaneView::setPaneId(const QString &id)
 {
     if(m_id==id)return;
-    m_id=id;refresh();Q_EMIT paneIdChanged();
+    m_wheelRemainder={};m_id=id;refresh();Q_EMIT paneIdChanged();
 }
 void TmuxPaneView::refresh()
 {
+    if(!inputFocused())m_wheelRemainder={};
     const auto image=m_control?m_control->image(m_id):QImage{};
     {QMutexLocker locker(&m_lock);if(image.cacheKey()==m_image.cacheKey())return;m_image=image;}
     update(); Q_EMIT imageChanged();

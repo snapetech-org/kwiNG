@@ -84,7 +84,7 @@ private:
     bool loadReceipts();
     QByteArray localBytes(const QString &name) const;
     QPointer<TabModel> m_model;
-    QNetworkAccessManager m_network;
+    QNetworkAccessManager *m_network{}; // allocated only for an explicitly started network request
     QPointer<QNetworkReply> m_reply;
     QTimer m_timer;
     QFutureWatcher<Catalog> m_scan;

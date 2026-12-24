@@ -288,11 +288,12 @@ void TmuxControl::reply(bool success, QByteArray result)
         refresh();
         break;
     case Command::ConditionalInput:
-        if(result.trimmed()=="KWI_COPY_MODE_CHANGED"||result.trimmed()=="KWI_MOUSE_MODE_CHANGED"){
+        if(result.trimmed()=="KWI_COPY_MODE_CHANGED"||result.trimmed()=="KWI_MOUSE_MODE_CHANGED"||result.trimmed()=="KWI_INPUT_MODE_CHANGED"){
             m_inputReady=false;
             disarmDirect();
             m_status=result.trimmed()=="KWI_COPY_MODE_CHANGED"
                 ?i18n("Copy mode changed before dispatch. Review the current pane.")
+                :result.trimmed()=="KWI_INPUT_MODE_CHANGED" ? i18n("The pane entered another mode before input dispatch. Unsent input was discarded.")
                 :i18n("The foreground program stopped requesting mouse reports. Unsent input was discarded.");
             Q_EMIT changed();
             refresh();break;
@@ -748,9 +749,17 @@ bool TmuxControl::queueInput(const QString &id,QByteArray command)
     const QByteArray original=QByteArray("-t ")+id.toLatin1()+" ";
     const QByteArray scoped=QByteArray("-t ")+scopedTarget(id)+" ";
     command.replace(original,scoped);
+    if(!command.startsWith("if-shell -F "))command=guardedInput(id,command);
     m_inputQueue.enqueue(std::move(command));
     if(!busy())drainInput();
     return true;
+}
+QByteArray TmuxControl::guardedInput(const QString &id,const QByteArray &command) const
+{
+    // Polls can become stale between UI review and actual server dispatch.
+    // A key or literal paste must never turn into a copy-mode action.
+    return "if-shell -F -t "+scopedTarget(id)+" '#{==:#{pane_in_mode},0}' { "+command+
+        " } { display-message -p KWI_INPUT_MODE_CHANGED }";
 }
 bool TmuxControl::drainInput()
 {
@@ -827,7 +836,7 @@ bool TmuxControl::directKey(const QString &id,const QKeyEvent &event)
     return queueInput(id,"send-keys -t "+id.toLatin1()+" -- "+key);
 }
 bool TmuxControl::directMouse(const QString &id,QPointF position,Qt::MouseButton button,Qt::MouseButtons buttons,
-    Qt::KeyboardModifiers modifiers,int action,int wheel)
+    Qt::KeyboardModifiers modifiers,int action,int wheel,bool horizontal)
 {
     if(!directTarget(id)||!std::isfinite(position.x())||!std::isfinite(position.y())||action<0||action>2)return false;
     const auto info=m_panes.value(id).info;
@@ -837,7 +846,7 @@ bool TmuxControl::directMouse(const QString &id,QPointF position,Qt::MouseButton
     if(action==2)button=buttons.testFlag(Qt::LeftButton)?Qt::LeftButton:buttons.testFlag(Qt::MiddleButton)?Qt::MiddleButton:
                            buttons.testFlag(Qt::RightButton)?Qt::RightButton:Qt::NoButton;
     int code=button==Qt::LeftButton?0:button==Qt::MiddleButton?1:button==Qt::RightButton?2:3;
-    if(wheel)code=wheel>0?64:65;
+    if(wheel)code=wheelButton(wheel,horizontal);
     else if(action==2)code+=32;
     if(modifiers.testFlag(Qt::ShiftModifier))code+=4;
     if(modifiers.testFlag(Qt::AltModifier))code+=8;
@@ -855,6 +864,10 @@ bool TmuxControl::directMouse(const QString &id,QPointF position,Qt::MouseButton
         :"#{&&:#{==:#{mouse_sgr_flag},0},#{==:#{mouse_utf8_flag},0}}";
     const QByteArray motion=action==2?(buttons!=Qt::NoButton?"#{||:#{mouse_all_flag},#{mouse_button_flag}}":"#{mouse_all_flag}"):"#{mouse_any_flag}";
     return queueInput(id,"if-shell -F -t "+id.toLatin1()+" '#{&&:#{==:#{pane_in_mode},0},#{&&:"+protocol+","+motion+"}}' { "+command+" } { display-message -p KWI_MOUSE_MODE_CHANGED }");
+}
+int TmuxControl::wheelButton(int delta,bool horizontal)
+{
+    return delta==0?-1:(horizontal?(delta>0?66:67):(delta>0?64:65));
 }
 QByteArray TmuxControl::mouseReport(int code,int x,int y,bool release,bool sgr,bool utf8)
 {
@@ -911,7 +924,7 @@ bool TmuxControl::sendText(const QString &paneId,const QString &text,bool confir
     const QByteArray original = QByteArray("-t ")+paneId.toLatin1()+" ";
     const QByteArray scoped = QByteArray("-t ")+scopedTarget(paneId)+" ";
     command.replace(original, scoped);
-    m_inputReady=false;m_poll.stop();return submit(Command::Input,command);
+    m_inputReady=false;m_poll.stop();return submit(Command::ConditionalInput,guardedInput(paneId,command));
 }
 bool TmuxControl::sendKey(const QString &paneId,const QString &key,bool confirmed)
 {
@@ -921,6 +934,6 @@ bool TmuxControl::sendKey(const QString &paneId,const QString &key,bool confirme
     const QByteArray original = QByteArray("-t ")+paneId.toLatin1()+" ";
     const QByteArray scoped = QByteArray("-t ")+scopedTarget(paneId)+" ";
     command.replace(original, scoped);
-    m_inputReady=false;m_poll.stop();return submit(Command::Input,command);
+    m_inputReady=false;m_poll.stop();return submit(Command::ConditionalInput,guardedInput(paneId,command));
 }
 }

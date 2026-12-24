@@ -51,12 +51,13 @@ public:
     bool directKey(const QString &paneId, const QKeyEvent &event);
     bool directText(const QString &paneId, const QString &text);
     bool directMouse(const QString &paneId, QPointF position, Qt::MouseButton button, Qt::MouseButtons buttons,
-                     Qt::KeyboardModifiers modifiers, int action, int wheel = 0);
+                     Qt::KeyboardModifiers modifiers, int action, int wheel = 0, bool horizontal = false);
     Q_INVOKABLE bool armDirect(bool confirmed);
     Q_INVOKABLE void disarmDirect();
     static QByteArray decodeOutput(const QByteArray &escaped, bool *ok);
     static QByteArray extendedOutput(const QByteArray &record);
     static QByteArray mouseReport(int code, int x, int y, bool release, bool sgr, bool utf8);
+    static int wheelButton(int delta,bool horizontal);
     static QByteArray searchInputCommand(const QString &paneId, const QString &query, bool backwards, bool regularExpression);
     QString status() const { return m_status; }
     QString session() const { return m_session; }
@@ -114,6 +115,7 @@ private:
     bool renderPane(Pane &pane);
     bool directTarget(const QString &id) const;
     bool queueInput(const QString &id, QByteArray command);
+    QByteArray guardedInput(const QString &id,const QByteArray &command) const;
     bool drainInput();
     void finishCycle();
     void fail(const QString &reason);

@@ -43,7 +43,7 @@ private:
     bool start(Operation operation,const QUrl &url,const QByteArray &bytes={});
     void finished(QNetworkReply *reply);
     bool reject(const QString &message);
-    QNetworkAccessManager m_network;
+    QNetworkAccessManager *m_network{}; // allocated only for an explicitly started network request
     QPointer<QNetworkReply> m_reply;
     QTimer m_poll;
     QUrl m_url,m_destination;

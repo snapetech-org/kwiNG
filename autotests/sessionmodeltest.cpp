@@ -1478,6 +1478,11 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(TmuxControl::mouseReport(0,5,4,true,false,false),QByteArray("\x1b[M#%$"));
     QCOMPARE(TmuxControl::mouseReport(0,200,4,false,false,true),QByteArray::fromHex("1b5b4d20c3a824"));
     QVERIFY(TmuxControl::mouseReport(0,224,4,false,false,false).isEmpty());
+    QCOMPARE(TmuxControl::wheelButton(120,false),64);
+    QCOMPARE(TmuxControl::wheelButton(-120,false),65);
+    QCOMPARE(TmuxControl::wheelButton(120,true),66);
+    QCOMPARE(TmuxControl::wheelButton(-120,true),67);
+    QCOMPARE(TmuxControl::mouseReport(TmuxControl::wheelButton(-1,true),5,4,false,true,false),QByteArray("\x1b[<67;5;4M"));
     const auto searchCommand=TmuxControl::searchInputCommand(QStringLiteral("%3"),QStringLiteral("x;#(bad)"),true,false);
     QCOMPARE(searchCommand,QByteArray("send-keys -X -t %3 search-backward-text \"\\170\\073\\043\\050\\142\\141\\144\\051\""));
     QVERIFY(TmuxControl::searchInputCommand(QStringLiteral("%3"),QStringLiteral("a\nb"),true,false).isEmpty());
@@ -1573,6 +1578,26 @@ void TabModelTest::liveTmuxControl()
         // The fixture's right pane is wide enough to require a two-byte UTF-8 x coordinate.
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_UTF8_HEX_1b5b4d20c2")),12000);
     }
+    if(!mouseScript.isEmpty()){
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+mouseScript+QStringLiteral("' horizontal")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_HORIZONTAL_READY")),10000);
+        bool wheelSent=false;
+        QTRY_VERIFY_WITH_TIMEOUT(wheelSent || (wheelSent=interactive.directMouse(right,QPointF(0.1,0.1),Qt::NoButton,Qt::NoButton,Qt::NoModifier,0,-1,true)),5000);
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_HORIZONTAL_HEX_1b5b3c3637")),12000);
+    }
+    // Enter native copy mode independently while the UI still believes the
+    // direct-input grant is valid. The server-side predicate must refuse
+    // dispatch even before its asynchronous topology notification is handled.
+    QTRY_VERIFY_WITH_TIMEOUT(!interactive.busy(),10000);
+    QVERIFY(interactive.directInput());
+    QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("copy-mode"),QStringLiteral("-t"),right}),0);
+    (void)interactive.directText(right,QStringLiteral("KWI_MUST_NOT_TYPE_IN_COPY_MODE"));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.copyMode()&&!interactive.directInput()&&!interactive.busy(),15000);
+    bool leaveStaleMode=false;
+    QTRY_VERIFY_WITH_TIMEOUT(leaveStaleMode || (leaveStaleMode=interactive.copyModeAction(QStringLiteral("cancel"),true)),5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!interactive.copyMode()&&interactive.canSend(),15000);
+    QVERIFY(!interactive.selectedText().contains(QStringLiteral("KWI_MUST_NOT_TYPE_IN_COPY_MODE")));
     interactive.disarmDirect();
     QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
     QVERIFY(!interactive.copyModeAction(QStringLiteral("enter"),false));

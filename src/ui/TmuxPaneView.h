@@ -44,5 +44,6 @@ private:
     mutable QMutex m_lock;
     QImage m_image;
     bool m_mouseSent{};
+    QPoint m_wheelRemainder;
 };
 }
