@@ -135,6 +135,27 @@ namespace
     return {};
 }
 
+void addInstalledQmlImportPath()
+{
+    const QString installPath{QStringLiteral(KWI_QML_IMPORT_DIR)};
+    if (installPath.isEmpty() || !QDir(installPath).exists()) {
+        return;
+    }
+
+    const QByteArray existing{qgetenv("QML_IMPORT_PATH")};
+    const auto paths = QString::fromLocal8Bit(existing).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    if (paths.contains(QDir::cleanPath(installPath))) {
+        return;
+    }
+
+    QByteArray updated{QDir::toNativeSeparators(installPath).toLocal8Bit()};
+    if (!existing.isEmpty()) {
+        updated += QDir::listSeparator().toLatin1();
+        updated += existing;
+    }
+    qputenv("QML_IMPORT_PATH", updated);
+}
+
 [[nodiscard]] Kwi::LaunchOptions launchOptions(const QCommandLineParser &parser, const QString &callerDirectory)
 {
     Kwi::LaunchOptions options{};
@@ -191,6 +212,7 @@ int main(int argc, char **argv)
     QtWebEngineQuick::initialize();
 #endif
     QApplication app{argc, argv};
+    addInstalledQmlImportPath();
     KirigamiAppDefaults::apply(&app);
     QCoreApplication::setApplicationName(QStringLiteral(KWI_EXECUTABLE));
     QCoreApplication::setOrganizationDomain(QStringLiteral(KWI_ORGANIZATION_DOMAIN));
