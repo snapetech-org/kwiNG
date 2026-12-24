@@ -3,7 +3,19 @@
 
 # Workspace tools
 
-Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or shortcut. The palette reuses the menu actions and their safety checks. You can also reach the new tools through the application menu.
+Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or shortcut. The palette reuses the menu actions and their safety checks. The application menu and menu bar group commands by task.
+
+| Menu | What you can do |
+| --- | --- |
+| File | Open tabs and windows, choose presets, manage workspaces and layouts, browse local files, save output, or close a tab. |
+| Edit | Copy, paste, draft commands, select text, toggle read-only mode, or search history. |
+| View | Change zoom, full screen, or tab bar visibility, and inspect session or local system details. |
+| Tabs | Find, organize, move, or detach tabs. |
+| Panes | Split, find, resize, or detach panes, group input, or turn on private mode. |
+| Output | Review recordings, prompts, marks, and watches, monitor activity, clear history, or reset the terminal. |
+| Tools | Connect over SSH, manage tunnels, inspect remote files and systems, or use console, project, sharing, and workflow tools. |
+| Settings | Configure the terminal, notifications, SSH key agent, or credential vault. |
+| Help | Open workspace tools help, report an issue, or view About. |
 
 - **Find a Pane** searches titles, hosts and directories in the current window.
 - **Session Details** shows the current process, profile, reported directory, grid and local SSH-client metadata. That does not verify the remote server's identity.

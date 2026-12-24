@@ -1022,8 +1022,46 @@ void WindowManagerTest::applicationMenuStaysVisible()
         QVERIFY2(action && action->property("enabled").toBool(), name);
     }
 
-    QQuickItem *first = nullptr;
-    QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 0)));
+    const auto itemAt = [](QObject *parent, int index) {
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(parent, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+        return item;
+    };
+    // Find an Action, nine categories, Quit and two separators.
+    QCOMPARE(menu->property("count").toInt(), 13);
+    const QList<QPair<QString, QString>> categories{
+        {QStringLiteral("File"), QStringLiteral("newTabAction")},
+        {QStringLiteral("Edit"), QStringLiteral("copyAction")},
+        {QStringLiteral("View"), QStringLiteral("sessionDetailsAction")},
+        {QStringLiteral("Tabs"), QStringLiteral("organizeTabsAction")},
+        {QStringLiteral("Panes"), QStringLiteral("searchPanesAction")},
+        {QStringLiteral("Output"), QStringLiteral("recordingsAction")},
+        {QStringLiteral("Tools"), QStringLiteral("sshAction")},
+        {QStringLiteral("Settings"), QStringLiteral("settingsAction")},
+        {QStringLiteral("Help"), QStringLiteral("aboutAction")},
+    };
+    for (int index = 0; index < categories.size(); ++index) {
+        auto *row = itemAt(menu, index + 2);
+        QVERIFY(row && row->isEnabled());
+        auto *category = row->property("subMenu").value<QObject *>();
+        QVERIFY(category);
+        const auto &[title, name] = categories.at(index);
+        QCOMPARE(category->property("title").toString(), title);
+        auto *action = window->findChild<QObject *>(name);
+        QVERIFY(action);
+        bool found = false;
+        for (int child = 0; child < category->property("count").toInt(); ++child) {
+            auto *entry = itemAt(category, child);
+            QVERIFY(entry);
+            if (entry->property("action").value<QObject *>() == action) {
+                found = true;
+                break;
+            }
+        }
+        QVERIFY2(found, qPrintable(name));
+    }
+
+    auto *first = itemAt(menu, 0);
     QVERIFY(first && first->isEnabled());
     QTest::mouseClick(items->window(), Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());
     QTRY_VERIFY(!menu->property("visible").toBool());
@@ -1033,6 +1071,24 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(!window->property("terminalActionsEnabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(picker, "close"));
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(button, "click"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    popupWindow = items->window();
+    QVERIFY(popupWindow && popupWindow != window);
+    QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
+
+    // Dispatch File > New Tab through the popup, including the nested menu.
+    auto *fileRow = itemAt(menu, 2);
+    auto *fileMenu = fileRow->property("subMenu").value<QObject *>();
+    QTest::mouseClick(popupWindow, Qt::LeftButton, Qt::NoModifier, fileRow->mapToScene(fileRow->boundingRect().center()).toPoint());
+    QTRY_VERIFY(fileMenu->property("opened").toBool());
+    auto *newTab = itemAt(fileMenu, 0);
+    QVERIFY(newTab && newTab->isEnabled() && newTab->window());
+    QVERIFY(QTest::qWaitForWindowExposed(newTab->window()));
+    QTest::mouseClick(newTab->window(), Qt::LeftButton, Qt::NoModifier, newTab->mapToScene(newTab->boundingRect().center()).toPoint());
+    QTRY_COMPARE(fixture.manager.sessions(window)->count(), 2);
+    QTRY_VERIFY(!menu->property("visible").toBool());
 
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());

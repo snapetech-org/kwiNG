@@ -1689,8 +1689,163 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    component TraditionalMenu: Controls.Menu {
-        onClosed: Qt.callLater(root.dismissTraditionalMenuIfClosed)
+    // Both the application button and the Alt menu bar expose these same categories.
+    component CommandMenu: Controls.Menu {
+        modal: false
+        onClosed: {
+            if (root.menuBarRevealed)
+                Qt.callLater(root.dismissTraditionalMenuIfClosed);
+        }
+    }
+
+    component FileCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "File")
+
+        Controls.MenuItem { action: newTabAction }
+        NewTabPresetMenu {}
+        Controls.MenuItem { action: newWindowAction }
+        Controls.MenuItem { action: quickTerminalAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: workspacesAction }
+        Controls.MenuItem {
+            text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
+            enabled: root.sessionModel.count > 0
+            onTriggered: root.saveTerminalLayout()
+        }
+        Controls.MenuItem {
+            text: KI18n.i18nc("@action:inmenu", "Restore Terminal Layout")
+            onTriggered: root.restoreTerminalLayout()
+        }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: openDirectoryAction }
+        Controls.MenuItem { action: localFilesAction }
+        Controls.MenuItem { action: saveOutputAction }
+        Controls.MenuItem { action: saveSelectedOutputAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: closeTabAction }
+    }
+
+    component EditCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Edit")
+
+        Controls.MenuItem { action: copyAction }
+        Controls.MenuItem { action: pasteAction }
+        Controls.MenuItem { action: pasteSelectionAction }
+        Controls.MenuItem { action: draftAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: selectAllAction }
+        Controls.MenuItem { action: selectionModeAction }
+        Controls.MenuItem { action: readOnlyAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: findAction }
+        Controls.MenuItem { action: findNextAction }
+        Controls.MenuItem { action: findPreviousAction }
+        Controls.MenuItem { action: paneHistoryAction }
+    }
+
+    component ViewCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "View")
+
+        Controls.MenuItem { action: zoomInAction }
+        Controls.MenuItem { action: zoomOutAction }
+        Controls.MenuItem { action: resetZoomAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: fullscreenAction }
+        Controls.MenuItem { action: autoHideTabBarAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: sessionDetailsAction }
+        Controls.MenuItem { action: localSystemAction }
+    }
+
+    component TabsCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Tabs")
+
+        Controls.MenuItem { action: renameTabAction }
+        Controls.MenuItem { action: organizeTabsAction }
+        Controls.MenuItem { action: searchTabsAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: nextTabAction }
+        Controls.MenuItem { action: previousTabAction }
+        Controls.MenuItem { action: lastUsedTabAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: moveTabLeftAction }
+        Controls.MenuItem { action: moveTabRightAction }
+        Controls.MenuItem { action: detachTabAction }
+    }
+
+    component PanesCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Panes")
+
+        Controls.MenuItem { action: paneActions.splitRight }
+        Controls.MenuItem { action: paneActions.splitBelow }
+        Controls.MenuItem { action: paneActions.splitAutomatically }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: searchPanesAction }
+        Controls.MenuItem { action: paneActions.maximize }
+        Controls.MenuItem { action: paneActions.equalize }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: groupInputAction }
+        Controls.MenuItem { action: privatePaneAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: paneActions.moveToTab }
+        Controls.MenuItem { action: paneActions.detach }
+        Controls.MenuItem { action: paneActions.close }
+    }
+
+    component OutputCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Output")
+
+        Controls.MenuItem { action: recordingsAction }
+        Controls.MenuItem { action: commandTimelineAction }
+        Controls.MenuItem { action: paneMarksAction }
+        Controls.MenuItem { action: outputWatchesAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: previousPromptAction }
+        Controls.MenuItem { action: nextPromptAction }
+        Controls.MenuItem { action: copyCommandOutputAction }
+        Controls.MenuItem { action: openLinkChooserAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: monitorActivityAction }
+        Controls.MenuItem { action: monitorSilenceAction }
+        Controls.MenuItem { action: activityOnceAction }
+        Controls.MenuItem { action: silenceOnceAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: clearHistoryAction }
+        Controls.MenuItem { action: resetTerminalAction }
+    }
+
+    component ToolsCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Tools")
+
+        Controls.MenuItem { action: sshAction }
+        Controls.MenuItem { action: managedTunnelAction }
+        Controls.MenuItem { action: remoteFilesAction }
+        Controls.MenuItem { action: remoteSystemAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: consoleToolsAction }
+        Controls.MenuItem { action: projectToolsAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: sessionShareAction }
+        Controls.MenuItem { action: teamTransferAction }
+        Controls.MenuItem { action: workflowTransferAction }
+    }
+
+    component SettingsCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Settings")
+
+        Controls.MenuItem { action: settingsAction }
+        Controls.MenuItem { action: notificationsAction }
+        Controls.MenuSeparator {}
+        Controls.MenuItem { action: sshAgentAction }
+        Controls.MenuItem { action: credentialVaultAction }
+    }
+
+    component HelpCommands: CommandMenu {
+        title: KI18n.i18nc("@title:menu", "Help")
+
+        Controls.MenuItem { action: workflowHelpAction }
+        Controls.MenuItem { action: reportBugAction }
+        Controls.MenuItem { action: aboutAction }
     }
 
     component TraditionalMenuBar: Controls.MenuBar {
@@ -1704,128 +1859,36 @@ Kirigami.ApplicationWindow {
                 Qt.callLater(root.dismissTraditionalMenuIfFocusLeft);
         }
 
-        TraditionalMenu {
+        FileCommands {
             id: traditionalFileMenu
-
             title: KI18n.i18nc("@title:menu", "&File")
-
-            Controls.MenuItem { action: newWindowAction }
-            Controls.MenuItem { action: quickTerminalAction }
-            Controls.MenuItem { action: newTabAction }
-            Controls.MenuItem { action: sshAction }
-            Controls.MenuItem { action: sshAgentAction }
-            Controls.MenuItem { action: credentialVaultAction }
-            Controls.MenuItem { action: managedTunnelAction }
-            Controls.MenuItem { action: remoteFilesAction }
-            Controls.MenuItem { action: remoteSystemAction }
-            Controls.MenuItem { action: consoleToolsAction }
-            Controls.MenuItem { action: workspacesAction }
-            NewTabPresetMenu {}
-            Controls.MenuSeparator {}
-            Controls.MenuItem {
-                text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
-                enabled: root.sessionModel.count > 0
-                onTriggered: root.saveTerminalLayout()
-            }
-            Controls.MenuItem {
-                text: KI18n.i18nc("@action:inmenu", "Restore Terminal Layout")
-                onTriggered: root.restoreTerminalLayout()
-            }
-            Controls.MenuSeparator {}
-            Controls.MenuItem { action: closeTabAction }
             Controls.MenuItem { action: applicationQuitAction }
         }
-
-        TraditionalMenu {
+        EditCommands {
             title: KI18n.i18nc("@title:menu", "&Edit")
-
-            Controls.MenuItem { action: copyAction }
-            Controls.MenuItem { action: pasteAction }
-            Controls.MenuItem { action: draftAction }
-            Controls.MenuItem { action: workflowTransferAction }
-            Controls.MenuItem { action: teamTransferAction }
-            Controls.MenuItem { action: projectToolsAction }
-            Controls.MenuItem { action: sessionShareAction }
-            Controls.MenuItem { action: privatePaneAction }
-            Controls.MenuItem { action: pasteSelectionAction }
-            Controls.MenuItem { action: selectAllAction }
-            Controls.MenuItem { action: selectionModeAction }
-            Controls.MenuItem { action: readOnlyAction }
-            Controls.MenuSeparator {}
-            Controls.MenuItem { action: findAction }
-            Controls.MenuItem { action: paneHistoryAction }
-            Controls.MenuItem { action: findNextAction }
-            Controls.MenuItem { action: findPreviousAction }
         }
-
-        TraditionalMenu {
+        ViewCommands {
             title: KI18n.i18nc("@title:menu", "&View")
-
-            Controls.MenuItem { action: zoomInAction }
-            Controls.MenuItem { action: zoomOutAction }
-            Controls.MenuItem { action: resetZoomAction }
-            Controls.MenuItem { action: fullscreenAction }
-            Controls.MenuItem { action: autoHideTabBarAction }
-            Controls.MenuSeparator {}
-            Controls.MenuItem { action: saveOutputAction }
-            Controls.MenuItem { action: saveSelectedOutputAction }
-            Controls.MenuItem { action: recordingsAction }
-            Controls.MenuItem { action: commandTimelineAction }
-            Controls.MenuItem { action: paneMarksAction }
-            Controls.MenuItem { action: outputWatchesAction }
-            Controls.MenuItem { action: localFilesAction }
-            Controls.MenuItem { action: localSystemAction }
-            Controls.MenuItem { action: clearHistoryAction }
-            Controls.MenuItem { action: resetTerminalAction }
         }
-
-        TraditionalMenu {
+        TabsCommands {
             title: KI18n.i18nc("@title:menu", "&Tabs")
-
-            Controls.MenuItem { action: renameTabAction }
-            Controls.MenuItem { action: organizeTabsAction }
-            Controls.MenuItem { action: nextTabAction }
-            Controls.MenuItem { action: previousTabAction }
-            Controls.MenuItem { action: lastUsedTabAction }
-            Controls.MenuItem { action: searchTabsAction }
-            Controls.MenuItem { action: searchPanesAction }
-            Controls.MenuSeparator {}
-            Controls.MenuItem { action: moveTabLeftAction }
-            Controls.MenuItem { action: moveTabRightAction }
-            Controls.MenuItem { action: detachTabAction }
-            Controls.MenuItem { action: closeTabAction }
         }
-
-        TraditionalMenu {
+        PanesCommands {
             title: KI18n.i18nc("@title:menu", "&Panes")
-
-            Controls.MenuItem { action: paneActions.splitRight }
-            Controls.MenuItem { action: paneActions.splitBelow }
-            Controls.MenuItem { action: paneActions.splitAutomatically }
-            Controls.MenuSeparator {}
-            Controls.MenuItem { action: paneActions.maximize }
-            Controls.MenuItem { action: paneActions.equalize }
-            Controls.MenuItem { action: groupInputAction }
-            Controls.MenuItem { action: paneActions.moveToTab }
-            Controls.MenuItem { action: paneActions.detach }
-            Controls.MenuItem { action: paneActions.close }
         }
-
-        TraditionalMenu {
+        OutputCommands {
+            title: KI18n.i18nc("@title:menu", "&Output")
+        }
+        ToolsCommands {
+            title: KI18n.i18nc("@title:menu", "Too&ls")
+        }
+        SettingsCommands {
             title: KI18n.i18nc("@title:menu", "&Settings")
-
-            Controls.MenuItem { action: settingsAction }
-            Controls.MenuItem { action: notificationsAction }
         }
-
-        TraditionalMenu {
+        HelpCommands {
             title: KI18n.i18nc("@title:menu", "&Help")
-
+            Controls.MenuSeparator {}
             Controls.MenuItem { action: actionPickerAction }
-            Controls.MenuItem { action: sessionDetailsAction }
-            Controls.MenuItem { action: workflowHelpAction }
-            Controls.MenuItem { action: aboutAction }
-            Controls.MenuItem { action: reportBugAction }
         }
     }
 
@@ -1837,22 +1900,7 @@ Kirigami.ApplicationWindow {
 
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "File")
-
-                NativeMenuItem { action: newWindowAction }
-                NativeMenuItem { action: quickTerminalAction }
                 NativeMenuItem { action: newTabAction }
-                NativeMenuItem { action: sshAction }
-                NativeMenuItem { action: sshAgentAction }
-                NativeMenuItem { action: credentialVaultAction }
-                NativeMenuItem { action: teamTransferAction }
-                NativeMenuItem { action: projectToolsAction }
-                NativeMenuItem { action: sessionShareAction }
-                NativeMenuItem { action: managedTunnelAction }
-                NativeMenuItem { action: remoteFilesAction }
-                NativeMenuItem { action: remoteSystemAction }
-                NativeMenuItem { action: consoleToolsAction }
-                NativeMenuItem { action: workspacesAction }
-
                 Platform.Menu {
                     id: nativePresetsMenu
 
@@ -1881,70 +1929,88 @@ Kirigami.ApplicationWindow {
                         onTriggered: settingsView.open("presets")
                     }
                 }
-
+                NativeMenuItem { action: newWindowAction }
+                NativeMenuItem { action: quickTerminalAction }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: paneActions.close }
+                NativeMenuItem { action: workspacesAction }
+                Platform.MenuItem {
+                    text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
+                    enabled: root.sessionModel.count > 0
+                    onTriggered: root.saveTerminalLayout()
+                }
+                Platform.MenuItem {
+                    text: KI18n.i18nc("@action:inmenu", "Restore Terminal Layout")
+                    onTriggered: root.restoreTerminalLayout()
+                }
+                Platform.MenuSeparator {}
+                NativeMenuItem { action: openDirectoryAction }
+                NativeMenuItem { action: localFilesAction }
+                NativeMenuItem { action: saveOutputAction }
+                NativeMenuItem { action: saveSelectedOutputAction }
+                Platform.MenuSeparator {}
                 NativeMenuItem { action: closeTabAction }
                 NativeMenuItem { action: applicationQuitAction; role: Platform.MenuItem.QuitRole }
             }
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, draftAction, workflowTransferAction, privatePaneAction, pasteSelectionAction, selectAllAction, selectionModeAction, readOnlyAction, menuSeparator, findAction, paneHistoryAction, findNextAction, findPreviousAction]
+                actions: [copyAction, pasteAction, pasteSelectionAction, draftAction, menuSeparator,
+                          selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
+                          findAction, findNextAction, findPreviousAction, paneHistoryAction]
             }
 
-            Platform.Menu {
+            NativeMenu {
                 title: KI18n.i18nc("@title:menu", "View")
-
-                NativeMenu {
-                    title: KI18n.i18nc("@title:menu", "Tabs")
-                    actions: [renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, searchTabsAction, searchPanesAction, menuSeparator, moveTabLeftAction, moveTabRightAction, detachTabAction, closeTabAction]
-                }
-
-                NativeMenu {
-                    title: KI18n.i18nc("@title:menu", "Output")
-                    actions: [saveOutputAction, saveSelectedOutputAction, recordingsAction, commandTimelineAction, paneMarksAction, clearHistoryAction, resetTerminalAction, menuSeparator, previousPromptAction, nextPromptAction, copyCommandOutputAction, openDirectoryAction, localFilesAction, localSystemAction, openLinkChooserAction, menuSeparator, monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, outputWatchesAction]
-                }
-
-                Platform.MenuSeparator {}
-                NativeMenuItem { action: zoomInAction }
-                NativeMenuItem { action: zoomOutAction }
-                NativeMenuItem { action: resetZoomAction }
-                NativeMenuItem { action: fullscreenAction }
-                NativeMenuItem { action: autoHideTabBarAction }
+                actions: [zoomInAction, zoomOutAction, resetZoomAction, menuSeparator,
+                          fullscreenAction, autoHideTabBarAction, menuSeparator,
+                          sessionDetailsAction, localSystemAction]
             }
 
-            Platform.Menu {
-                title: KI18n.i18nc("@title:menu", "Panes")
+            NativeMenu {
+                title: KI18n.i18nc("@title:menu", "Tabs")
+                actions: [renameTabAction, organizeTabsAction, searchTabsAction, menuSeparator,
+                          nextTabAction, previousTabAction, lastUsedTabAction, menuSeparator,
+                          moveTabLeftAction, moveTabRightAction, detachTabAction]
+            }
 
-                NativeMenuItem { action: paneActions.splitRight }
-                NativeMenuItem { action: paneActions.splitBelow }
-                NativeMenuItem { action: paneActions.splitAutomatically }
-                Platform.MenuSeparator {}
-                NativeMenuItem { action: paneActions.maximize }
-                NativeMenuItem { action: paneActions.equalize }
-                NativeMenuItem { action: groupInputAction }
-                Platform.MenuSeparator {}
-                NativeMenuItem { action: paneActions.moveToTab }
-                NativeMenuItem { action: paneActions.detach }
-                NativeMenuItem { action: paneActions.close }
+            NativeMenu {
+                title: KI18n.i18nc("@title:menu", "Panes")
+                actions: [paneActions.splitRight, paneActions.splitBelow, paneActions.splitAutomatically, menuSeparator,
+                          searchPanesAction, paneActions.maximize, paneActions.equalize, menuSeparator,
+                          groupInputAction, privatePaneAction, menuSeparator,
+                          paneActions.moveToTab, paneActions.detach, paneActions.close]
+            }
+
+            NativeMenu {
+                title: KI18n.i18nc("@title:menu", "Output")
+                actions: [recordingsAction, commandTimelineAction, paneMarksAction, outputWatchesAction, menuSeparator,
+                          previousPromptAction, nextPromptAction, copyCommandOutputAction, openLinkChooserAction, menuSeparator,
+                          monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, menuSeparator,
+                          clearHistoryAction, resetTerminalAction]
+            }
+
+            NativeMenu {
+                title: KI18n.i18nc("@title:menu", "Tools")
+                actions: [sshAction, managedTunnelAction, remoteFilesAction, remoteSystemAction, menuSeparator,
+                          consoleToolsAction, projectToolsAction, menuSeparator,
+                          sessionShareAction, teamTransferAction, workflowTransferAction]
             }
 
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Settings")
-
                 NativeMenuItem { action: settingsAction; role: Platform.MenuItem.PreferencesRole }
                 NativeMenuItem { action: notificationsAction }
+                Platform.MenuSeparator {}
+                NativeMenuItem { action: sshAgentAction }
+                NativeMenuItem { action: credentialVaultAction }
             }
 
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Help")
-
                 NativeMenuItem { action: actionPickerAction }
-                NativeMenuItem { action: sessionDetailsAction }
                 NativeMenuItem { action: workflowHelpAction }
-                NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
                 NativeMenuItem { action: reportBugAction }
+                NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
             }
         }
     }
@@ -2252,39 +2318,6 @@ Kirigami.ApplicationWindow {
                                 }
                             }
 
-                            Controls.MenuItem { action: actionPickerAction }
-                            Controls.MenuItem { action: searchPanesAction }
-                            Controls.MenuItem { action: sessionDetailsAction }
-                            Controls.MenuItem { action: draftAction }
-                            Controls.MenuItem { action: workflowTransferAction }
-                            Controls.MenuItem { action: teamTransferAction }
-                            Controls.MenuItem { action: projectToolsAction }
-                            Controls.MenuItem { action: sessionShareAction }
-                            Controls.MenuItem { action: sshAction }
-                            Controls.MenuItem { action: sshAgentAction }
-                            Controls.MenuItem { action: credentialVaultAction }
-                            Controls.MenuItem { action: managedTunnelAction }
-                            Controls.MenuItem { action: remoteFilesAction }
-                            Controls.MenuItem { action: remoteSystemAction }
-                            Controls.MenuItem { action: consoleToolsAction }
-                            Controls.MenuItem { action: workspacesAction }
-                            Controls.MenuItem { action: privatePaneAction }
-                            Controls.MenuItem { action: paneHistoryAction }
-                            Controls.MenuItem { action: groupInputAction }
-                            Controls.MenuSeparator {}
-
-                            Controls.MenuItem {
-                                text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
-                                enabled: root.sessionModel.count > 0
-                                onTriggered: root.saveTerminalLayout()
-                            }
-
-                            Controls.MenuItem {
-                                text: KI18n.i18nc("@action:inmenu", "Restore Terminal Layout")
-                                onTriggered: root.restoreTerminalLayout()
-                            }
-
-                            Controls.MenuSeparator {}
                             y: root.appSettings.tabBarPosition === AppSettings.Bottom ? -height : menuButton.height
 
                             // A modal popup window sends WindowBlocked to the terminal,
@@ -2292,222 +2325,19 @@ Kirigami.ApplicationWindow {
                             modal: false
                             dim: false
 
-                            Controls.MenuItem {
-                                action: newWindowAction
-                            }
-
-                            Controls.MenuItem {
-                                action: newTabAction
-                            }
-
-                            NewTabPresetMenu {}
-
+                            Controls.MenuItem { action: actionPickerAction }
                             Controls.MenuSeparator {}
-
-                            Controls.Menu {
-                                title: KI18n.i18nc("@title:menu", "Tabs")
-
-                                Controls.MenuItem {
-                                    action: renameTabAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: nextTabAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: previousTabAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: lastUsedTabAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: searchTabsAction
-                                }
-
-                                Controls.MenuSeparator {}
-
-                                Controls.MenuItem {
-                                    action: moveTabLeftAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: moveTabRightAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: detachTabAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: closeTabAction
-                                }
-                            }
-
-                            Controls.Menu {
-                                title: KI18n.i18nc("@title:menu", "Panes")
-
-                                Controls.MenuItem { action: paneActions.splitRight }
-                                Controls.MenuItem { action: paneActions.splitBelow }
-                                Controls.MenuItem { action: paneActions.splitAutomatically }
-                                Controls.MenuSeparator {}
-                                Controls.MenuItem { action: paneActions.maximize }
-                                Controls.MenuItem { action: paneActions.equalize }
-                                Controls.MenuSeparator {}
-                                Controls.MenuItem { action: paneActions.moveToTab }
-                                Controls.MenuItem { action: paneActions.detach }
-                                Controls.MenuItem { action: paneActions.close }
-                            }
-
-                            Controls.Menu {
-                                title: KI18n.i18nc("@title:menu", "Edit")
-
-                                Controls.MenuItem {
-                                    action: copyAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: pasteAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: pasteSelectionAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: selectAllAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: selectionModeAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: readOnlyAction
-                                }
-
-                                Controls.MenuSeparator {}
-
-                                Controls.MenuItem {
-                                    action: findAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: findNextAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: findPreviousAction
-                                }
-                            }
-
-                            Controls.Menu {
-                                title: KI18n.i18nc("@title:menu", "Output")
-
-                                Controls.MenuItem {
-                                    action: saveOutputAction
-                                }
-                                Controls.MenuItem { action: saveSelectedOutputAction }
-                                Controls.MenuItem { action: recordingsAction }
-                                Controls.MenuItem { action: commandTimelineAction }
-                                Controls.MenuItem { action: paneMarksAction }
-                                Controls.MenuItem { action: outputWatchesAction }
-                                Controls.MenuItem { action: localFilesAction }
-                                Controls.MenuItem { action: localSystemAction }
-
-                                Controls.MenuItem {
-                                    action: clearHistoryAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: resetTerminalAction
-                                }
-
-                                Controls.MenuSeparator {}
-
-                                Controls.MenuItem {
-                                    action: previousPromptAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: nextPromptAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: copyCommandOutputAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: openDirectoryAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: openLinkChooserAction
-                                }
-
-                                Controls.MenuSeparator {}
-
-                                Controls.MenuItem {
-                                    action: monitorActivityAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: monitorSilenceAction
-                                }
-                                Controls.MenuItem { action: activityOnceAction }
-                                Controls.MenuItem { action: silenceOnceAction }
-                            }
-
-                            Controls.Menu {
-                                title: KI18n.i18nc("@title:menu", "View")
-
-                                Controls.MenuItem {
-                                    action: zoomInAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: zoomOutAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: resetZoomAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: fullscreenAction
-                                }
-
-                                Controls.MenuItem {
-                                    action: autoHideTabBarAction
-                                }
-                            }
-
+                            FileCommands {}
+                            EditCommands {}
+                            ViewCommands {}
+                            TabsCommands {}
+                            PanesCommands {}
+                            OutputCommands {}
+                            ToolsCommands {}
+                            SettingsCommands {}
+                            HelpCommands {}
                             Controls.MenuSeparator {}
-
-                            Controls.MenuItem {
-                                action: settingsAction
-                            }
-
-                            Controls.MenuItem {
-                                action: notificationsAction
-                            }
-
-                            Controls.MenuItem { action: workflowHelpAction }
-                            Controls.MenuItem {
-                                action: aboutAction
-                            }
-
-                            Controls.MenuItem {
-                                action: reportBugAction
-                            }
-
-                            Controls.MenuSeparator {}
-
-                            Controls.MenuItem {
-                                action: applicationQuitAction
-                            }
+                            Controls.MenuItem { action: applicationQuitAction }
                         }
                     }
                 }
