@@ -429,6 +429,17 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(model.restoreWorkspace(name, revision, true));
     QCOMPARE(model.count(), 2);
     QVERIFY(model.currentSession()->isReadOnly());
+    const QVariantList skipped{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")}, {QStringLiteral("skip"), true}}};
+    QVERIFY(!model.reviewWorkspacePlan(name, revision, skipped).value(QStringLiteral("valid")).toBool());
+    const QVariantList choices{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")},
+        {QStringLiteral("directory"), QDir::tempPath()}, {QStringLiteral("presetId"), m_shellPreset}}};
+    const auto plan = model.reviewWorkspacePlan(name, revision, choices);
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!plan.value(QStringLiteral("needsReplacement")).toBool());
+    QVERIFY(!model.restoreWorkspacePlan(name, revision, QStringLiteral("stale"), choices, false));
+    QVERIFY(model.restoreWorkspacePlan(name, revision, plan.value(QStringLiteral("planRevision")).toString(), choices, false));
+    QCOMPARE(model.count(), 3);
+    QVERIFY(model.currentSession()->isReadOnly());
     QVERIFY(model.removeWorkspace(name, revision));
     QVERIFY(!model.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
 }

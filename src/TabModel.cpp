@@ -207,7 +207,10 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
             needsReplacement |= !issues.isEmpty();
             const auto title = i18nc("@info", "Tab %1, pane %2", tabNumber, paneNumber);
             const auto description = i18nc("@info", "%1 · %2", directory, preset ? preset->name : leaf.value(QStringLiteral("preset")).toString());
-            rows.append(QVariantMap{{QStringLiteral("title"), title},
+            const QString key = QString::number(tabNumber) + QLatin1Char(':') + QString::number(paneNumber);
+            rows.append(QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("directory"), directory},
+                                    {QStringLiteral("presetId"), preset ? preset->id : leaf.value(QStringLiteral("presetId")).toString()},
+                                    {QStringLiteral("title"), title},
                                     {QStringLiteral("description"), description},
                                     {QStringLiteral("issue"), issues.join(QStringLiteral(" · "))}});
         }
@@ -308,6 +311,87 @@ bool writeLayoutFile(const QString &path, const QByteArray &bytes)
     file.setDirectWriteFallback(false);
     return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
         && file.write(bytes) == bytes.size() && file.commit();
+}
+
+struct WorkspacePlan {
+    QByteArray bytes;
+    QVariantMap review;
+};
+
+std::optional<QJsonObject> choosePane(QJsonObject tree, int tab, int &pane, int &kept, int oldActive, int &newActive,
+                                     QHash<QString, QVariantMap> &choices, TerminalPresets *presets)
+{
+    if (tree.value(QStringLiteral("directory")).isString() && tree.value(QStringLiteral("preset")).isString()) {
+        const int oldIndex = pane++;
+        const QString key = QString::number(tab) + QLatin1Char(':') + QString::number(pane);
+        const auto choice = choices.take(key);
+        if (choice.value(QStringLiteral("skip")).toBool()) return QJsonObject{};
+        const auto directory = choice.value(QStringLiteral("directory")).toString();
+        if (!directory.isEmpty()) {
+            if (directory.size() > 4096 || !WorkflowStore::validText(directory) || !validDirectory(directory)) return std::nullopt;
+            tree.insert(QStringLiteral("directory"), directory);
+        }
+        const auto presetId = choice.value(QStringLiteral("presetId")).toString();
+        if (!presetId.isEmpty()) {
+            const auto preset = presets->presetById(presetId);
+            if (!preset) return std::nullopt;
+            tree.insert(QStringLiteral("presetId"), preset->id);
+            tree.insert(QStringLiteral("preset"), preset->name);
+        }
+        if (oldIndex == oldActive) newActive = kept;
+        ++kept;
+        return tree;
+    }
+    const auto first = choosePane(tree.value(QStringLiteral("first")).toObject(), tab, pane, kept, oldActive, newActive, choices, presets);
+    const auto second = choosePane(tree.value(QStringLiteral("second")).toObject(), tab, pane, kept, oldActive, newActive, choices, presets);
+    if (!first || !second) return std::nullopt;
+    if (first->isEmpty()) return second;
+    if (second->isEmpty()) return first;
+    tree.insert(QStringLiteral("first"), *first);
+    tree.insert(QStringLiteral("second"), *second);
+    return tree;
+}
+
+std::optional<WorkspacePlan> prepareWorkspacePlan(const QByteArray &source, const QString &name, const QVariantList &requested, TerminalPresets *presets)
+{
+    const auto layout = portableLayout(source, name);
+    if (!layout || requested.size() > MaxLayoutPanes) return std::nullopt;
+    QHash<QString, QVariantMap> choices;
+    for (const auto &entry : requested) {
+        const auto choice = entry.toMap();
+        const auto key = choice.value(QStringLiteral("key")).toString();
+        if (key.isEmpty() || choices.contains(key)) return std::nullopt;
+        choices.insert(key, choice);
+    }
+    QJsonArray tabs;
+    const auto initial = layout->value(QStringLiteral("tabs")).toArray();
+    const int oldActive = layout->value(QStringLiteral("active")).toInt();
+    int newActive = -1;
+    int tabNumber = 0;
+    for (const auto &entry : initial) {
+        auto tab = entry.toObject();
+        int pane = 0;
+        int kept = 0;
+        int newPane = -1;
+        const auto tree = choosePane(tab.value(QStringLiteral("tree")).toObject(), ++tabNumber, pane, kept,
+                                     tab.value(QStringLiteral("active")).toInt(), newPane, choices, presets);
+        if (!tree) return std::nullopt;
+        if (tree->isEmpty()) continue;
+        if (tabNumber - 1 == oldActive) newActive = static_cast<int>(tabs.size());
+        tab.insert(QStringLiteral("tree"), *tree);
+        tab.insert(QStringLiteral("active"), qBound(0, newPane >= 0 ? newPane : tab.value(QStringLiteral("active")).toInt(), kept - 1));
+        tabs.append(tab);
+    }
+    if (tabs.isEmpty() || !choices.isEmpty()) return std::nullopt;
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+        {QStringLiteral("active"), qBound(0, newActive >= 0 ? newActive : oldActive, static_cast<int>(tabs.size()) - 1)},
+        {QStringLiteral("tabs"), tabs}}).toJson(QJsonDocument::Compact);
+    auto review = reviewLayout(bytes, name, presets);
+    if (!review.value(QStringLiteral("valid")).toBool() || bytes.size() > MaxLayoutBytes) return std::nullopt;
+    // Include current resolution issues in the reviewed plan signature.
+    const auto planRevision = revisionOf(QJsonDocument::fromVariant(review).toJson(QJsonDocument::Compact));
+    review.insert(QStringLiteral("planRevision"), planRevision);
+    return WorkspacePlan{bytes, review};
 }
 
 int rightLeafOffset(const QJsonObject &node)
@@ -1008,6 +1092,30 @@ bool TabModel::restoreLayout()
     return restoreWorkspace({}, review.value(QStringLiteral("revision")).toString(), false);
 }
 
+QVariantList TabModel::workspacePresets() const
+{
+    return m_presets->entries();
+}
+
+QVariantMap TabModel::reviewWorkspacePlan(const QString &name, const QString &sourceRevision, const QVariantList &choices) const
+{
+    const auto source = readLayout(name);
+    if (sourceRevision.isEmpty() || revisionOf(source) != sourceRevision) return {{QStringLiteral("valid"), false}};
+    const auto plan = prepareWorkspacePlan(source, name, choices, m_presets);
+    return plan ? plan->review : QVariantMap{{QStringLiteral("valid"), false}};
+}
+
+bool TabModel::restoreWorkspacePlan(const QString &name, const QString &sourceRevision, const QString &planRevision,
+                                   const QVariantList &choices, bool allowReplacement)
+{
+    const auto source = readLayout(name);
+    if (sourceRevision.isEmpty() || revisionOf(source) != sourceRevision || planRevision.isEmpty()) return false;
+    const auto plan = prepareWorkspacePlan(source, name, choices, m_presets);
+    if (!plan || plan->review.value(QStringLiteral("planRevision")).toString() != planRevision
+        || (plan->review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) return false;
+    return restorePreparedWorkspace(plan->bytes, allowReplacement);
+}
+
 bool TabModel::restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement)
 {
     const auto bytes = readLayout(name);
@@ -1016,6 +1124,11 @@ bool TabModel::restoreWorkspace(const QString &name, const QString &revision, bo
         || (review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) {
         return false;
     }
+    return restorePreparedWorkspace(bytes, allowReplacement);
+}
+
+bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowReplacement)
+{
     const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto entries = layout.value(QStringLiteral("tabs")).toArray();
     int remaining = MaxLayoutPanes;

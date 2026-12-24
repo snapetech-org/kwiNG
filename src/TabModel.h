@@ -125,6 +125,10 @@ public:
     Q_INVOKABLE bool saveWorkspace(const QString &name) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspace(const QString &name) const;
     Q_INVOKABLE bool restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement);
+    [[nodiscard]] Q_INVOKABLE QVariantList workspacePresets() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspacePlan(const QString &name, const QString &sourceRevision, const QVariantList &choices) const;
+    Q_INVOKABLE bool restoreWorkspacePlan(const QString &name, const QString &sourceRevision, const QString &planRevision,
+                                         const QVariantList &choices, bool allowReplacement);
     Q_INVOKABLE bool removeWorkspace(const QString &name, const QString &revision) const;
     Q_INVOKABLE bool exportWorkspace(const QString &name, const QString &revision, const QUrl &file) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceImport(const QString &name, const QUrl &file) const;
@@ -163,6 +167,7 @@ Q_SIGNALS:
     void detachRequested(Kwi::TerminalTab *tab);
 
 private:
+    bool restorePreparedWorkspace(const QByteArray &bytes, bool allowReplacement);
     struct CloseRequest {
         quint64 id{0};
         CloseScope scope{CloseScope::Session};

@@ -26,14 +26,24 @@ Controls.Dialog {
     property var importedReview: ({})
     property string exportName: ""
     property string exportRevision: ""
-    readonly property var activeReview: importing ? importedReview : review
+    property bool editingChoices: false
+    property var choices: []
+    property var selectedPane: null
+    property var presetRecords: []
+    property var planReview: ({})
+    readonly property bool planReady: !!planReview.valid && !editingChoices
+    readonly property var activeReview: importing ? importedReview : planReady ? planReview : review
+    readonly property var currentChoice: selectedPane ? choices.find(choice => choice.key === selectedPane.key) : null
+    readonly property bool choiceDirty: editingChoices && selectedPane !== null
+        && (skipPane.checked !== (currentChoice?.skip ?? false) || locateField.text !== (currentChoice?.directory ?? "")
+            || (presetBox.currentValue ?? "") !== (currentChoice?.presetId ?? ""))
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
 
     objectName: "workspacesDialog"
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 40)
-    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 30)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
     title: KI18n.i18nc("@title:window", "Workspaces")
 
     function openWorkspace(name: string): void {
@@ -53,6 +63,48 @@ Controls.Dialog {
         return records.some(record => record.name === name);
     }
 
+    function resetPlan(): void {
+        editingChoices = false;
+        choices = [];
+        selectedPane = null;
+        presetRecords = [];
+        planReview = ({});
+        replacement.checked = false;
+    }
+
+    function customize(): void {
+        presetRecords = [{id: "", label: KI18n.i18nc("@item", "Keep saved preset")}].concat(sessionModel.workspacePresets());
+        selectedPane = null;
+        editingChoices = true;
+        planReview = ({});
+        replacement.checked = false;
+        message = "";
+    }
+
+    function selectPane(row: var): void {
+        if (choiceDirty) {
+            message = KI18n.i18nc("@info", "Apply or discard the current pane choice first.");
+            return;
+        }
+        selectedPane = row;
+        const choice = choices.find(item => item.key === row.key);
+        skipPane.checked = choice?.skip ?? false;
+        locateField.text = choice?.directory ?? "";
+        presetBox.currentIndex = Math.max(0, presetRecords.findIndex(preset => preset.id === (choice?.presetId ?? "")));
+        message = "";
+    }
+
+    function applyChoice(): void {
+        if (!selectedPane) return;
+        const override = {key: selectedPane.key, skip: skipPane.checked, directory: skipPane.checked ? "" : locateField.text,
+            presetId: skipPane.checked ? "" : presetBox.currentValue ?? ""};
+        const next = choices.filter(item => item.key !== selectedPane.key);
+        if (override.skip || override.directory.length || override.presetId.length) next.push(override);
+        choices = next;
+        selectedPane = null;
+        message = "";
+    }
+
     function cancelImport(): void {
         importing = false;
         importTarget = "";
@@ -63,6 +115,7 @@ Controls.Dialog {
 
     function updateReview(): void {
         cancelImport();
+        resetPlan();
         review = workspaceBox.currentIndex >= 0 ? sessionModel.reviewWorkspace(selectedName) : ({});
         replacement.checked = false;
         deleting = false;
@@ -75,6 +128,7 @@ Controls.Dialog {
     }
     onClosed: {
         cancelImport();
+        resetPlan();
         exportName = "";
         exportRevision = "";
         records = [];
@@ -90,6 +144,7 @@ Controls.Dialog {
         fileMode: Dialogs.FileDialog.OpenFile
         nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
         onAccepted: {
+            dialog.resetPlan();
             dialog.importing = true;
             dialog.importSource = selectedFile;
             dialog.importedReview = dialog.sessionModel.reviewWorkspaceImport(dialog.importTarget, dialog.importSource);
@@ -213,6 +268,7 @@ Controls.Dialog {
             visible: !!dialog.activeReview.valid
             Layout.fillWidth: true
             text: visible ? (dialog.importing ? KI18n.i18nc("@info", "Import as %1: %2 tabs, %3 panes", dialog.importTarget, dialog.activeReview.tabs, dialog.activeReview.panes.length)
+                : dialog.planReady ? KI18n.i18nc("@info", "Reviewed plan: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)
                 : KI18n.i18nc("@info", "Preview: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)) : ""
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
@@ -231,6 +287,8 @@ Controls.Dialog {
                     required property var modelData
                     width: ListView.view.width
                     text: modelData.title
+                    highlighted: dialog.editingChoices && dialog.selectedPane?.key === modelData.key
+                    onClicked: if (dialog.editingChoices) dialog.selectPane(modelData)
                     Accessible.description: modelData.description + " " + modelData.issue
                     Dialogs.FileDialog {
         id: importPicker
@@ -238,6 +296,7 @@ Controls.Dialog {
         fileMode: Dialogs.FileDialog.OpenFile
         nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
         onAccepted: {
+            dialog.resetPlan();
             dialog.importing = true;
             dialog.importSource = selectedFile;
             dialog.importedReview = dialog.sessionModel.reviewWorkspaceImport(dialog.importTarget, dialog.importSource);
@@ -272,6 +331,13 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             Layout.fillWidth: true
+                            visible: dialog.editingChoices && dialog.choices.some(choice => choice.key === row.modelData.key)
+                            text: dialog.choices.find(choice => choice.key === row.modelData.key)?.skip
+                                ? KI18n.i18nc("@info", "Skip this pane") : KI18n.i18nc("@info", "Custom directory or preset selected")
+                            color: Kirigami.Theme.positiveTextColor
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
                             visible: row.modelData.issue.length > 0
                             text: row.modelData.issue
                             color: Kirigami.Theme.negativeTextColor
@@ -283,6 +349,83 @@ Controls.Dialog {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !dialog.importing && !!dialog.review.valid
+            Controls.Button {
+                text: dialog.choices.length > 0 ? KI18n.i18nc("@action:button", "Edit Pane Choices") : KI18n.i18nc("@action:button", "Customize Panes…")
+                visible: !dialog.editingChoices
+                onClicked: dialog.customize()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Clear Choices")
+                visible: dialog.editingChoices || dialog.planReady
+                onClicked: dialog.resetPlan()
+            }
+            Item { Layout.fillWidth: true }
+            Controls.Button {
+                visible: dialog.editingChoices
+                enabled: !dialog.choiceDirty
+                text: KI18n.i18nc("@action:button", "Review Planned Layout")
+                onClicked: {
+                    const result = dialog.sessionModel.reviewWorkspacePlan(dialog.selectedName, dialog.review.revision, dialog.choices);
+                    if (result.valid) {
+                        dialog.planReview = result;
+                        dialog.editingChoices = false;
+                        dialog.selectedPane = null;
+                        dialog.message = "";
+                        replacement.checked = false;
+                    } else {
+                        dialog.message = KI18n.i18nc("@info", "Plan invalid: check directories and presets, and keep at least one pane.");
+                    }
+                }
+            }
+        }
+        Controls.Label {
+            visible: dialog.editingChoices && !dialog.selectedPane
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Select a pane above to locate a directory, choose a different preset, or skip it. Empty fields keep saved values.")
+        }
+        ColumnLayout {
+            visible: dialog.editingChoices && !!dialog.selectedPane
+            Layout.fillWidth: true
+            Controls.CheckBox {
+                id: skipPane
+                text: KI18n.i18nc("@option:check", "Skip this pane")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.TextField {
+                    id: locateField
+                    Layout.fillWidth: true
+                    enabled: !skipPane.checked
+                    placeholderText: dialog.selectedPane?.directory || KI18n.i18nc("@info:placeholder", "Absolute replacement directory")
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Replacement directory")
+                }
+                Controls.ComboBox {
+                    id: presetBox
+                    Layout.fillWidth: true
+                    enabled: !skipPane.checked
+                    model: dialog.presetRecords
+                    textRole: "label"
+                    valueRole: "id"
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Replacement preset")
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Discard Choice Changes")
+                    onClicked: { dialog.selectedPane = null; dialog.message = ""; }
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Apply Pane Choice")
+                    onClicked: dialog.applyChoice()
+                }
+            }
+        }
         Controls.Label {
             Layout.fillWidth: true
             visible: !dialog.importing && workspaceBox.currentIndex >= 0 && !dialog.review.valid
@@ -293,7 +436,7 @@ Controls.Dialog {
         Controls.CheckBox {
             id: replacement
             Layout.fillWidth: true
-            visible: dialog.importing ? !!dialog.importedReview.exists : !!dialog.review.needsReplacement
+            visible: dialog.importing ? !!dialog.importedReview.exists : !dialog.editingChoices && !!dialog.activeReview.needsReplacement
             text: dialog.importing ? KI18n.i18nc("@option:check", "Replace existing saved workspace")
                 : KI18n.i18nc("@option:check", "Accept listed replacements and local shells")
         }
@@ -317,7 +460,7 @@ Controls.Dialog {
             text: dialog.importing ? KI18n.i18nc("@action:button", "Import Workspace") : KI18n.i18nc("@action:button", "Open Fresh Shells")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.importing ? !!dialog.importedReview.valid && (!dialog.importedReview.exists || replacement.checked)
-                : !!dialog.review.valid && (!dialog.review.needsReplacement || replacement.checked)
+                : !dialog.editingChoices && !!dialog.activeReview.valid && (!dialog.activeReview.needsReplacement || replacement.checked)
             onClicked: {
                 if (dialog.importing) {
                     const name = dialog.importTarget;
@@ -327,7 +470,10 @@ Controls.Dialog {
                         : KI18n.i18nc("@info", "Import failed or the source/destination changed. Review it again.");
                     return;
                 }
-                if (dialog.sessionModel.restoreWorkspace(dialog.selectedName, dialog.review.revision, replacement.checked)) {
+                const ok = dialog.planReady
+                    ? dialog.sessionModel.restoreWorkspacePlan(dialog.selectedName, dialog.review.revision, dialog.planReview.planRevision, dialog.choices, replacement.checked)
+                    : dialog.sessionModel.restoreWorkspace(dialog.selectedName, dialog.review.revision, replacement.checked);
+                if (ok) {
                     dialog.close();
                 } else {
                     dialog.message = KI18n.i18nc("@info", "The workspace or its launch requirements changed. Review it again before opening.");
