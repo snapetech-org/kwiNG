@@ -9,6 +9,22 @@ using namespace GhosttyQt;
 class PerformanceQualificationTest : public QObject {
     Q_OBJECT
 private Q_SLOTS:
+    void sustainedCompressionPreservesHistory() {
+        Terminal terminal{100,30,Terminal::UnlimitedScrollback};
+        QVERIFY(terminal.feed("compression-start\r\n"));
+        const QByteArray block=QByteArray("retained unicode 界é with color \x1b[31mred\x1b[0m\r\n").repeated(4096);
+        for(int i=0;i<12;++i){
+            QVERIFY(terminal.feed(block));
+            QCoreApplication::processEvents();
+            QTest::qWait(5);
+        }
+        QVERIFY(terminal.feed("compression-end\r\n"));
+        QTest::qWait(300);
+        const auto history=terminal.historyText();
+        QVERIFY(history.contains(QStringLiteral("compression-start")));
+        QVERIFY(history.contains(QStringLiteral("compression-end")));
+        QCOMPARE(history.count(QStringLiteral("retained unicode")),12*4096);
+    }
     void boundedMixedStream() {
         QElapsedTimer timer; timer.start();
         Terminal terminal{120,40,10000};

@@ -326,14 +326,15 @@ public:
         compressionTimer.setSingleShot(true);
 
         QObject::connect(&compressionTimer, &QTimer::timeout, q, [this] {
-            if (!q->isValid() || !compressionEnabled || scheduleCompression())
+            if (!q->isValid() || !compressionEnabled)
                 return;
+            compressionDebt=0;
 
             GhosttyTerminalCompressionResult result{};
 
             if (ghostty_terminal_compress(terminal, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &result) == GHOSTTY_SUCCESS
                 && result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING)
-                compressionTimer.start(std::chrono::milliseconds{1});
+                compressionTimer.start(std::chrono::milliseconds{4});
         });
 
         clock.start();
@@ -594,9 +595,15 @@ public:
         if (ghostty_terminal_compression_activity(terminal, &activity) != GHOSTTY_SUCCESS || compressionActivity == activity)
             return false;
 
-        // Match Ghostty's 250 ms idle delay, restarting only when compression activity changes.
+        // Preserve the usual idle delay for interactive typing. A sustained
+        // bulk stream can otherwise postpone compression indefinitely, keeping
+        // all cold pages resident until the producer stops. Schedule one
+        // incremental native step promptly when enough bytes have arrived;
+        // never postpone an already imminent step.
         compressionActivity = activity;
-        compressionTimer.start(std::chrono::milliseconds{250});
+        const auto delay=compressionDebt>=256*1024 ? 1 : 250;
+        if (!compressionTimer.isActive() || compressionTimer.remainingTime()>4)
+            compressionTimer.start(delay);
 
         return true;
     }
@@ -1051,6 +1058,7 @@ public:
     bool feeding{false};
     bool contentInvalidated{true};
     bool compressionEnabled{false};
+    qsizetype compressionDebt{};
     std::optional<uint64_t> compressionActivity;
     Progress progress;
     std::optional<Notification> notification;
@@ -1324,6 +1332,7 @@ bool Terminal::feed(QByteArrayView bytes)
     if (!isValid() || d->feeding)
         return false;
 
+    if(d->compressionEnabled)d->compressionDebt=qMin(qsizetype(256*1024),d->compressionDebt+qMin(bytes.size(),qsizetype(256*1024)));
     d->feeding = true;
     ghostty_terminal_vt_write(d->terminal, reinterpret_cast<const uint8_t *>(bytes.data()), size_t(bytes.size()));
     d->feeding = false;
@@ -1396,6 +1405,7 @@ void Terminal::setScrollbackLines(qint64 lines)
     if (!d->compressionEnabled) {
         d->compressionTimer.stop();
         d->compressionActivity.reset();
+        d->compressionDebt=0;
     }
 
     d->invalidateFrame();

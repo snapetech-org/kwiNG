@@ -436,3 +436,94 @@ optimization, native physical accessibility, trusted installers and deployment
 qualification remain open; the ledger does not assert 100% competitor parity.
 
 - [Linux `85460621`](https://github.com/snapetech-org/kwiNG/actions/runs/51635502563) passed the structured Unicode output-save test, full-history/selected-export regression, workflow dialogs and live tmux control test. Independent qualification continued despite the grouped-menu transition exposing an obsolete flat-menu size assertion. The test now constrains the grouped menu according to its actual content while retaining the screen, scrolling, nested-action and keyboard requirements.
+
+## December 24 advanced workflow continuation
+
+This section supersedes the affected residual rows above without changing the
+broader [capability backlog](capability-backlog.md). Code changes do not imply
+hardware, deployment or external-provider qualification.
+
+- **Full history (K12/K22):** a separate incremental mapped-grid search now
+  provides Unicode case sensitivity, whole-word and bounded regular expressions
+  within soft-wrapped logical lines, exact indexed occurrence selection and
+  plain-text contextual preview. The native literal search facade remains
+  available. Incoming output or terminal geometry changes invalidate mapped
+  anchors; private/alternate-screen panes are excluded immediately. The latest
+  native shell-marked command-output range is an explicit optional scope;
+  unmarked/unavailable panes are reported, not guessed. A 65,536 UTF-16-unit
+  logical-line and 50,000 indexed-hit per-pane limit or regex resource limit
+  yields an explicit partial-results indication; zero-length matches are
+  excluded. Arbitrary historical command-range selection beyond the latest
+  marked output remains additional scope.
+- **tmux (K33):** per-selected-window isolated replay buffers decode live
+  octal-escaped control notifications, with coalesced rendering and bounded
+  authoritative capture reconciliation, without touching process metadata,
+  clipboard or PTY response handlers. An explicitly armed single-pane direct
+  input mode supports ordinary named/modified keys, text, committed IME input
+  and keypad keys. Focus loss, topology changes, pane selection and disconnect
+  release the grant and discard unsent queued input. SGR mouse reporting
+  is conditional on foreground tmux protocol flags and is checked again by
+  the server at dispatch; native copy-mode navigation has separately reviewed
+  controls. Older mode-screen capture is allowed to be unavailable; ordinary
+  Attach remains the compatibility path for other mouse protocols, enhanced
+  key/release protocols, provider-specific graphics and full interactive copy
+  mode selection/search. Live fixture includes actual SGR bytes and copy mode;
+  check the revision's CI outcome before treating this as qualified.
+- **Shortcuts (K08/K09):** the keyboard editor inspects its real action model,
+  including unsaved primary/alternate shortcuts, normalized Qt sequences,
+  duplicate and prefix collisions and potential terminal/shell intercepts. The
+  typed route inspector does not mutate bindings. Pending edits survive preset
+  insertion/removal by stable collection/action identity, not row position.
+  OS global keys and arbitrary remote editor/multiplexer bindings remain
+  unobservable without provider context; warnings do not claim those routes
+  are definitive.
+- **Output (K25):** native selected-text printing reviews a bounded plain-text
+  selection and refuses a changed/closed/private target after the system print
+  dialog. Timestamped output capture is separately initiated, records real UTC
+  receipt time for incoming byte events plus monotonic elapsed time, respects
+  normal pause/privacy/size limits, and exports a versioned base64 JSONL log to
+  a new local filename (never overwrites). It does not invent historical
+  per-line emission time. Native printer/device acceptance is separate.
+- **Automation (K41):** attention-only watch recipes compose up to four
+  case-sensitive literal conditions (any/all/ordered within 4 KiB of incoming
+  bytes). Matching is streamed across packet boundaries by bounded overlap and
+  byte positions, with dry run, existing cooldown and private-mode revocation.
+  Reviewed macro/runbook recipes hold up to sixteen ordered user-authored draft,
+  clipboard or note steps. The editor can load, add, revise, reorder and remove
+  steps; each action requires separate review, and command drafts use the
+  existing typed-parameter/paste review. No automatic run-all, implicit
+  keystrokes, output-triggered executions or saved filled secrets are introduced.
+- **Performance (K01):** optional SFTP, session-sharing, tunnel and native file
+  dialog objects are created only on first use, then retained for active
+  workflows. Per-pane terminal search and native keyboard-lock monitoring are
+  deferred/shared, and unchanged tmux capture grids are not re-rendered.
+  Sustained bulk output schedules bounded native history compression instead
+  of postponing all compression until the producer stops. A history preservation
+  regression checks early and late Unicode content after incremental
+  compression.
+
+Qualification evidence:
+
+- [Linux at 7d21d918](https://github.com/snapetech-org/kwiNG/actions/runs/51637971365)
+  passed core desktop/workflow tests including full-history regex, indexed
+  selection and privacy tests. [Linux at e55d16c4](https://github.com/snapetech-org/kwiNG/actions/runs/51639390339)
+  completed successfully, including shortcut diagnostics, lazy-service UI,
+  real direct tmux input, Secret Service, relay, WASI, protocol/input/accessibility
+  and loopback SSH/SFTP qualification.
+- [Linux at da93ff6d](https://github.com/snapetech-org/kwiNG/actions/runs/51640352835)
+  completed successfully, covering selected-print stale-review refusal,
+  timestamped capture/export, compound watches and the native command-output
+  search range. This does not test physical printers or screen readers.
+- [Comparative at e55d16c4](https://github.com/snapetech-org/kwiNG/actions/runs/51639390312)
+  completed 20 trials per terminal under Xvfb. Pooled startup-to-child median
+  ms / peak sampled launcher-tree RSS MiB: kwiNG 455.0 / 324.6, Alacritty
+  98.3 / 145.1, Konsole 130.6 / 83.6, Kitty 201.6 / 219.7, xterm
+  53.7 / 11.1. Earlier runner speeds also differed between apps; do not
+  attribute the entire 670→455 ms change to code or claim any memory win.
+  Re-run the same methodology on native hardware and compare the new
+  sustained-output compression revision before claiming an improvement.
+
+Physical NVDA, VoiceOver and Orca qualification, native trusted installers,
+serial hardware, authenticated providers, comparative native GPU/hardware
+measurements and approved existing-host relay deployment remain external
+gates. The full expanded capability backlog is not a claim of complete parity.

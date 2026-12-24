@@ -14,7 +14,7 @@ namespace Kwi::WorkflowStore
 {
 // Store only user-authored text and explicit SSH destinations. No credentials,
 // input history or automatically captured terminal output enter this store.
-enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes };
+enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes };
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
@@ -31,6 +31,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);
 [[nodiscard]] QVariantList outputWatchRecipes();
+[[nodiscard]] QVariantList macroRecipes();
+[[nodiscard]] bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
+[[nodiscard]] bool removeMacroRecipe(const QString &name,const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);
 // Inspect and expand explicit {{name[:arg|int|secret|raw]}} parameters.

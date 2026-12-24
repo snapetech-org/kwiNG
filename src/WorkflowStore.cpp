@@ -44,6 +44,7 @@ QString path(Kind kind)
     case Kind::Hosts: filename = QStringLiteral("hosts-v1.json"); break;
     case Kind::SerialProfiles: filename = QStringLiteral("serial-profiles-v1.json"); break;
     case Kind::OutputWatchRecipes: filename = QStringLiteral("output-watch-recipes-v1.json"); break;
+    case Kind::MacroRecipes: filename = QStringLiteral("macro-recipes-v1.json"); break;
     }
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
 }
@@ -81,6 +82,26 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
     return object;
 }
 
+std::optional<QJsonObject> macroRecipe(const QString &value)
+{
+    if(value.size()>32768)return std::nullopt;
+    const auto doc=QJsonDocument::fromJson(value.toUtf8());
+    if(!doc.isObject())return std::nullopt;
+    const auto object=doc.object();
+    const auto steps=object.value(QStringLiteral("steps")).toArray();
+    if(object.size()!=1||steps.isEmpty()||steps.size()>16)return std::nullopt;
+    qsizetype size=0;
+    for(const auto &entry:steps){
+        const auto step=entry.toObject();
+        const auto label=step.value(QStringLiteral("label")).toString();
+        const auto kind=step.value(QStringLiteral("kind")).toString();
+        const auto text=step.value(QStringLiteral("text")).toString();
+        size+=text.size();
+        if(step.size()!=3||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
+           (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")))return std::nullopt;
+    }
+    return object;
+}
 bool validValue(Kind kind, const QString &value)
 {
     switch (kind) {
@@ -88,6 +109,7 @@ bool validValue(Kind kind, const QString &value)
     case Kind::Hosts: return validDestination(value);
     case Kind::SerialProfiles: return serialProfile(value).has_value();
     case Kind::OutputWatchRecipes: return watchRecipe(value).has_value();
+    case Kind::MacroRecipes: return macroRecipe(value).has_value();
     }
     return false;
 }
@@ -139,6 +161,7 @@ QString kindName(Kind kind)
     case Kind::Hosts: return QStringLiteral("ssh-hosts");
     case Kind::SerialProfiles: return QStringLiteral("serial-framing");
     case Kind::OutputWatchRecipes: return QStringLiteral("output-watch-recipes");
+    case Kind::MacroRecipes: return QStringLiteral("macro-recipes");
     }
     return {};
 }
@@ -154,7 +177,7 @@ QString portablePath(const QUrl &url)
     const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
     if (canonicalParent.isEmpty()) return {};
     const QString resolved = QDir(canonicalParent).filePath(info.fileName());
-    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes}) {
+    for (const auto stored : {Kind::Snippets, Kind::Hosts, Kind::SerialProfiles, Kind::OutputWatchRecipes, Kind::MacroRecipes}) {
         const QFileInfo internal(path(stored));
         if (!internal.fileName().isEmpty()
             && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
@@ -690,7 +713,7 @@ QVariantList namedRecipes(Kind kind)
     if (!records) return recipes;
     for (auto it = records->constBegin(); it != records->constEnd(); ++it) {
         const auto value = it.value().toString();
-        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : watchRecipe(value);
+        const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : kind == Kind::MacroRecipes ? macroRecipe(value) : watchRecipe(value);
         if (!decoded) return {};
         auto recipe = decoded->toVariantMap();
         recipe.insert(QStringLiteral("name"), it.key());
@@ -738,6 +761,16 @@ bool saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits
 bool removeSerialProfile(const QString &name, const QString &revision)
 {
     return removeRecipe(Kind::SerialProfiles, name, revision);
+}
+
+QVariantList macroRecipes(){return namedRecipes(Kind::MacroRecipes);}
+bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision)
+{
+    return saveRecipe(Kind::MacroRecipes,name,{{QStringLiteral("steps"),QJsonArray::fromVariantList(steps)}},revision);
+}
+bool removeMacroRecipe(const QString &name,const QString &revision)
+{
+    return removeRecipe(Kind::MacroRecipes,name,revision);
 }
 
 QVariantList outputWatchRecipes() { return namedRecipes(Kind::OutputWatchRecipes); }

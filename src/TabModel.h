@@ -74,6 +74,9 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList paneEntries() const;
     Q_INVOKABLE bool activatePaneId(const QString &id);
     [[nodiscard]] Q_INVOKABLE QVariantList snippets() const;
+    Q_INVOKABLE QVariantList macroRecipes() const;
+    Q_INVOKABLE bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
+    Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
     Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text);
     Q_INVOKABLE bool removeSnippet(const QString &name);
     Q_INVOKABLE bool exportWorkflow(bool hosts, const QUrl &file) const;

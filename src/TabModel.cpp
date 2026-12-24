@@ -633,6 +633,19 @@ bool TabModel::activatePaneId(const QString &id)
     return false;
 }
 
+QVariantList TabModel::macroRecipes() const
+{
+    return currentSession()&&!currentSession()->privatePane()?WorkflowStore::macroRecipes():QVariantList{};
+}
+bool TabModel::saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision)
+{
+    return currentSession()&&!currentSession()->privatePane()&&WorkflowStore::saveMacroRecipe(name,steps,revision);
+}
+bool TabModel::removeMacroRecipe(const QString &name,const QString &revision)
+{
+    return currentSession()&&!currentSession()->privatePane()&&WorkflowStore::removeMacroRecipe(name,revision);
+}
+
 QVariantList TabModel::snippets() const
 {
     return WorkflowStore::entries(WorkflowStore::Kind::Snippets);

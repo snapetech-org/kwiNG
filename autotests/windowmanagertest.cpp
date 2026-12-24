@@ -290,6 +290,12 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(model->removeSerialProfile(name, model->serialProfiles().first().toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("draftAction")) {
+            auto *macro=dialog->findChild<QObject *>(QStringLiteral("reviewedMacroDialog"));
+            QVERIFY(macro);
+            QVERIFY(QMetaObject::invokeMethod(macro,"open"));
+            QTRY_VERIFY(macro->property("visible").toBool());
+            QVERIFY(QMetaObject::invokeMethod(macro,"close"));
+            QTRY_VERIFY(!macro->property("visible").toBool());
             auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
             QVERIFY(editor);
             QVERIFY(editor->setProperty("text", QStringLiteral("printf %s {{value}}")));

@@ -412,6 +412,21 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(session->removeOutputWatchRecipe(recipeName, updated.value(QStringLiteral("revision")).toString()));
     QVERIFY(session->outputWatchRecipes().isEmpty());
+    const QVariantList steps{
+        QVariantMap{{QStringLiteral("label"),QStringLiteral("Check")},{QStringLiteral("kind"),QStringLiteral("draft")},{QStringLiteral("text"),QStringLiteral("printf %s {{value}}")}},
+        QVariantMap{{QStringLiteral("label"),QStringLiteral("Read")},{QStringLiteral("kind"),QStringLiteral("note")},{QStringLiteral("text"),QStringLiteral("Review the result first")}}};
+    QVERIFY(model.saveMacroRecipe(QStringLiteral("Runbook"),steps,{}));
+    const auto macro=model.macroRecipes().first().toMap();
+    QCOMPARE(macro.value(QStringLiteral("steps")).toList(),steps);
+    QVERIFY(!model.saveMacroRecipe(QStringLiteral("Runbook"),steps,{}));
+    auto invalid=steps;
+    auto step=invalid.first().toMap();step.insert(QStringLiteral("kind"),QStringLiteral("execute"));invalid[0]=step;
+    QVERIFY(!model.saveMacroRecipe(QStringLiteral("Unsafe"),invalid,{}));
+    session->setPrivatePane(true);
+    QVERIFY(model.macroRecipes().isEmpty());
+    QVERIFY(!model.removeMacroRecipe(QStringLiteral("Runbook"),macro.value(QStringLiteral("revision")).toString()));
+    session->setPrivatePane(false);
+    QVERIFY(model.removeMacroRecipe(QStringLiteral("Runbook"),macro.value(QStringLiteral("revision")).toString()));
 }
 
 void TabModelTest::marksAndExitWatch()

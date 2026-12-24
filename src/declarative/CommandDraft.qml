@@ -85,6 +85,7 @@ Controls.Dialog {
     onOpened: editor.forceActiveFocus()
     onClosed: {
         troubleshoot.close();
+        runbook.close();
         editor.text = "";
         snippetName.text = "";
         targetId = "";
@@ -180,6 +181,185 @@ Controls.Dialog {
         }
     }
 
+    Controls.Dialog {
+        id: runbook
+        objectName: "reviewedMacroDialog"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 44)
+        height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 34)
+        title: KI18n.i18nc("@title:window", "Reviewed Macros and Runbooks")
+        standardButtons: Controls.Dialog.Close
+        property var recipes: []
+        property var steps: []
+        property var reviewed: null
+        property int selected: -1
+        property string status: ""
+        readonly property bool eligible: dialog.sessionModel.currentPaneId() === dialog.targetId
+            && !!dialog.sessionModel.currentSession && !dialog.sessionModel.currentSession.privatePane
+        function refresh(): void {
+            recipes = eligible ? dialog.sessionModel.macroRecipes() : [];
+            macroBox.currentIndex = -1;
+        }
+        function loadMacro(index: int): void {
+            const recipe = recipes[index];
+            if (!recipe || !eligible) return;
+            reviewed = recipe;
+            deleteMacro.checked = false;
+            macroName.text = recipe.name;
+            steps = recipe.steps.slice();
+            newStep();
+            status = KI18n.i18nc("@info", "Runbook loaded. No step has been performed.");
+        }
+        function newStep(): void {
+            selected = -1; stepLabel.clear(); stepKind.currentIndex = 0; stepText.clear(); replaceExisting.checked = false;
+        }
+        function selectStep(index: int): void {
+            const step = steps[index];
+            if (!step) return;
+            selected = index; stepLabel.text = step.label; stepText.text = step.text;
+            stepKind.currentIndex = step.kind === "copy" ? 1 : step.kind === "note" ? 2 : 0;
+            replaceExisting.checked = false;
+        }
+        function updateStep(): void {
+            if (!eligible || !stepLabel.text.trim().length || !stepText.text.trim().length || stepText.length > 4096) return;
+            const list = steps.slice();
+            const step = {label: stepLabel.text.trim(), kind: ["draft","copy","note"][stepKind.currentIndex], text: stepText.text};
+            if (selected < 0) { if (list.length >= 16) return; list.push(step); selected = list.length - 1; }
+            else list[selected] = step;
+            steps = list;
+        }
+        function moveStep(delta: int): void {
+            const next = selected + delta;
+            if (selected < 0 || next < 0 || next >= steps.length) return;
+            const list = steps.slice();
+            const step = list.splice(selected, 1)[0];
+            list.splice(next, 0, step);
+            steps = list; selected = next;
+        }
+        onAboutToShow: {
+            reviewed = null; steps = []; macroName.clear(); newStep(); deleteMacro.checked = false; status = ""; refresh();
+        }
+        onClosed: {
+            reviewed = null; recipes = []; steps = []; macroName.clear(); newStep(); deleteMacro.checked = false; status = "";
+        }
+        onEligibleChanged: if (visible && !eligible) close()
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Compose drafts, clipboard steps and notes. Each step is reviewed separately; nothing executes, pastes, or copies on load. Parameters use the existing draft review. Save only reusable text, never credentials.")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.ComboBox {
+                    id: macroBox
+                    Layout.fillWidth: true
+                    model: runbook.recipes; textRole: "name"
+                    displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder","Choose a saved runbook…") : currentText
+                    Accessible.name: KI18n.i18nc("@label","Saved macro")
+                    onActivated: runbook.loadMacro(currentIndex)
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","New")
+                    onClicked: { runbook.reviewed = null; runbook.steps = []; macroName.clear(); runbook.newStep(); deleteMacro.checked = false; macroBox.currentIndex = -1; }
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","Delete saved")
+                    enabled: !!runbook.reviewed && runbook.eligible
+                    onClicked: {
+                        if (!deleteMacro.checked) { deleteMacro.checked = true; return; }
+                        const ok = dialog.sessionModel.removeMacroRecipe(runbook.reviewed.name, runbook.reviewed.revision);
+                        runbook.status = ok ? KI18n.i18nc("@info","Saved runbook removed.") : KI18n.i18nc("@info","Runbook changed; refresh and review it again.");
+                        runbook.reviewed = null; runbook.refresh(); deleteMacro.checked = false;
+                    }
+                }
+                Controls.CheckBox { id: deleteMacro; text: KI18n.i18nc("@option:check","Confirm delete"); visible: checked; onVisibleChanged: if (!visible) checked = false }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.TextField {
+                    id: macroName
+                    Layout.fillWidth: true
+                    maximumLength: 100
+                    placeholderText: KI18n.i18nc("@info:placeholder","Runbook name")
+                    Accessible.name: placeholderText
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","Save runbook")
+                    enabled: runbook.eligible && macroName.text.trim().length > 0 && runbook.steps.length > 0
+                    onClicked: {
+                        const name = macroName.text.trim();
+                        const ok = dialog.sessionModel.saveMacroRecipe(name,runbook.steps,runbook.reviewed?.name === name ? runbook.reviewed.revision : "");
+                        if (ok) { runbook.refresh(); const i=runbook.recipes.findIndex(r => r.name === name); if (i >= 0) {runbook.reviewed=runbook.recipes[i]; macroBox.currentIndex=i;} }
+                        runbook.status = ok ? KI18n.i18nc("@info","Saved. No step was performed.") : KI18n.i18nc("@info","Could not save; review an existing revision or check the step limits.");
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.ComboBox {
+                    id: stepBox
+                    Layout.fillWidth: true
+                    model: runbook.steps.map((step, index) => (index + 1) + ". " + step.label + " · " + step.kind)
+                    currentIndex: runbook.selected
+                    displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder","Choose a step to review…") : currentText
+                    Accessible.name: KI18n.i18nc("@label","Macro step")
+                    onActivated: runbook.selectStep(currentIndex)
+                }
+                Controls.Button { text: KI18n.i18nc("@action:button","Add step"); enabled: runbook.steps.length < 16; onClicked: runbook.newStep() }
+                Controls.ToolButton { text: KI18n.i18nc("@action:button","Move earlier"); icon.name: "go-up"; enabled: runbook.selected > 0; onClicked: runbook.moveStep(-1) }
+                Controls.ToolButton { text: KI18n.i18nc("@action:button","Move later"); icon.name: "go-down"; enabled: runbook.selected >= 0 && runbook.selected + 1 < runbook.steps.length; onClicked: runbook.moveStep(1) }
+                Controls.ToolButton {
+                    text: KI18n.i18nc("@action:button","Remove step"); icon.name: "edit-delete"; enabled: runbook.selected >= 0
+                    onClicked: {const list=runbook.steps.slice(); list.splice(runbook.selected,1); runbook.steps=list;runbook.newStep();}
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.TextField { id: stepLabel; Layout.fillWidth: true; maximumLength: 100; placeholderText: KI18n.i18nc("@info:placeholder","Step label"); Accessible.name: placeholderText }
+                Controls.ComboBox {
+                    id: stepKind
+                    model: [KI18n.i18nc("@item","Review a command draft"), KI18n.i18nc("@item","Copy literal text"), KI18n.i18nc("@item","Read a note")]
+                    Accessible.name: KI18n.i18nc("@label","Step capability")
+                }
+                Controls.Button {
+                    text: runbook.selected < 0 ? KI18n.i18nc("@action:button","Insert step") : KI18n.i18nc("@action:button","Update step")
+                    enabled: runbook.eligible && stepLabel.text.trim().length > 0 && stepText.text.trim().length > 0 && stepText.length <= 4096
+                    onClicked: runbook.updateStep()
+                }
+            }
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                Controls.TextArea {
+                    id: stepText
+                    textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                    placeholderText: KI18n.i18nc("@info:placeholder","Reviewed step text (up to 4,096 characters)")
+                    Accessible.name: placeholderText
+                    onTextChanged: replaceExisting.checked = false
+                }
+            }
+            Controls.CheckBox { id: replaceExisting; visible: stepKind.currentIndex === 0 && editor.length > 0; text: KI18n.i18nc("@option:check","Replace the current unsubmitted draft") }
+            Controls.Button {
+                visible: stepKind.currentIndex !== 2
+                text: stepKind.currentIndex === 0 ? KI18n.i18nc("@action:button","Load as draft for review") : KI18n.i18nc("@action:button","Copy reviewed literal text")
+                enabled: runbook.eligible && stepText.length > 0 && dialog.sessionModel.validDraft(stepText.text)
+                    && (stepKind.currentIndex !== 0 || !editor.length || replaceExisting.checked)
+                onClicked: {
+                    if(stepKind.currentIndex === 0) {
+                        dialog.resetParameters(); dialog.literalBraces=false;
+                        editor.text=stepText.text; runbook.close(); editor.forceActiveFocus();
+                    } else {
+                        runbook.status=dialog.sessionModel.copyDraft(stepText.text)?KI18n.i18nc("@info","Copied the reviewed text. No terminal input was sent."):KI18n.i18nc("@info","Clipboard unavailable.");
+                    }
+                }
+            }
+            Controls.Label { Layout.fillWidth: true; text: runbook.status; textFormat: Text.PlainText; wrapMode: Text.WordWrap }
+        }
+    }
+
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
@@ -210,6 +390,11 @@ Controls.Dialog {
                         dialog.message = "";
                     }
                 }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button","Macros…")
+                enabled: runbook.eligible
+                onClicked: runbook.open()
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Troubleshoot…")
