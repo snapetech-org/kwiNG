@@ -85,6 +85,11 @@ public:
     [[nodiscard]] Q_INVOKABLE QStringList serialDevices() const;
     Q_INVOKABLE bool openMux(const QString &name, bool create);
     Q_INVOKABLE bool openSerial(const QString &device, int baud);
+    [[nodiscard]] Q_INVOKABLE QString localBrowserStart() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap localFiles(const QString &directory, bool hidden) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap previewLocalFile(const QString &path) const;
+    Q_INVOKABLE QVariantMap saveLocalFile(const QString &path, const QString &revision, const QString &text);
+    Q_INVOKABLE bool openLocalShell(const QString &directory);
     [[nodiscard]] Q_INVOKABLE bool validDraft(const QString &text) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap templateInfo(const QString &text) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap expandTemplate(const QString &text, const QStringList &values, bool rawAccepted) const;

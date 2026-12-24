@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.ki18n
+import org.kde.kirigami as Kirigami
+import io.github.snapetech_org.kwing
+
+Controls.Dialog {
+    id: dialog
+    required property TabModel sessionModel
+    property var directory: ({ok: false, path: "", parent: "", entries: [], truncated: false})
+    property var selected: null
+    property var preview: null
+    property bool editing: false
+    property bool confirmingSave: false
+    property string message: ""
+    readonly property bool dirty: editing && preview !== null && fileEditor.text !== preview.text
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 47)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 34)
+    title: KI18n.i18nc("@title:window", "Local Files")
+    closePolicy: dirty ? Controls.Popup.NoAutoClose : Controls.Popup.CloseOnEscape
+
+    function resetSelection(): void {
+        editing = false;
+        confirmingSave = false;
+        selected = null;
+        preview = null;
+        fileEditor.clear();
+    }
+    function navigate(path: string): void {
+        if (dirty) return;
+        const result = sessionModel.localFiles(path, hiddenFiles.checked);
+        if (result.ok) {
+            directory = result;
+            pathField.text = result.path;
+            resetSelection();
+            message = result.truncated ? KI18n.i18nc("@info", "Showing the first 1000 entries. Open a narrower folder using its path.") : "";
+        } else {
+            message = result.error;
+        }
+    }
+    function choose(record: var): void {
+        if (dirty) return;
+        resetSelection();
+        selected = record;
+        message = "";
+    }
+    function openSelected(): void {
+        if (!selected || dirty) return;
+        if (selected.directory) {
+            navigate(selected.path);
+        } else if (selected.previewable) {
+            const result = sessionModel.previewLocalFile(selected.path);
+            if (result.ok) {
+                editing = false;
+                preview = result;
+                fileEditor.text = result.text;
+                message = "";
+            } else {
+                message = result.error;
+            }
+        }
+    }
+    onAboutToShow: {
+        resetSelection();
+        message = "";
+        navigate(sessionModel.localBrowserStart());
+    }
+    onClosed: {
+        resetSelection();
+        directory = ({ok: false, path: "", parent: "", entries: [], truncated: false});
+        pathField.clear();
+        searchField.clear();
+        message = "";
+    }
+
+    contentItem: ColumnLayout {
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Browse files on this machine, not the remote SSH host or container. Preview regular UTF-8 files up to 128 KiB. Editing is explicit and checks for external changes.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Button {
+                icon.name: "go-up"
+                text: KI18n.i18nc("@action:button", "Up")
+                enabled: !dialog.dirty && dialog.directory.ok && dialog.directory.path !== dialog.directory.parent
+                onClicked: dialog.navigate(dialog.directory.parent)
+            }
+            Controls.TextField {
+                id: pathField
+                Layout.fillWidth: true
+                enabled: !dialog.dirty
+                placeholderText: KI18n.i18nc("@info:placeholder", "Absolute local path")
+                Accessible.name: placeholderText
+                onAccepted: dialog.navigate(text)
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Go")
+                enabled: !dialog.dirty && pathField.text.length > 0
+                onClicked: dialog.navigate(pathField.text)
+            }
+            Controls.Button {
+                icon.name: "view-refresh"
+                text: KI18n.i18nc("@action:button", "Refresh")
+                enabled: !dialog.dirty && dialog.directory.ok
+                onClicked: dialog.navigate(dialog.directory.path)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: searchField
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Filter listed names")
+                Accessible.name: placeholderText
+            }
+            Controls.CheckBox {
+                id: hiddenFiles
+                text: KI18n.i18nc("@option:check", "Hidden files")
+                enabled: !dialog.dirty
+                onToggled: if (dialog.directory.ok) dialog.navigate(dialog.directory.path)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                ListView {
+                    clip: true
+                    model: dialog.directory.entries.filter(entry => entry.name.toLowerCase().includes(searchField.text.toLowerCase()))
+                    delegate: Controls.ItemDelegate {
+                        id: item
+                        required property var modelData
+                        width: ListView.view.width
+                        enabled: !dialog.dirty
+                        highlighted: dialog.selected?.path === modelData.path
+                        icon.name: modelData.directory ? "folder" : modelData.link ? "emblem-symbolic-link" : "text-x-generic"
+                        contentItem: RowLayout {
+                            Kirigami.Icon {
+                                source: item.icon.name
+                                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                                implicitHeight: implicitWidth
+                            }
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                text: TextFormatting.escapeBidiControls(item.modelData.name)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideMiddle
+                            }
+                            Controls.Label {
+                                text: item.modelData.link ? KI18n.i18nc("@info", "Link") : item.modelData.directory ? "" : KI18n.i18nc("@info", "%1 B", item.modelData.size)
+                                textFormat: Text.PlainText
+                            }
+                        }
+                        onClicked: dialog.choose(modelData)
+                        onDoubleClicked: {
+                            dialog.choose(modelData);
+                            dialog.openSelected();
+                        }
+                    }
+                }
+            }
+            Controls.ScrollView {
+                visible: dialog.preview !== null
+                Layout.preferredWidth: dialog.width * 0.49
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                Controls.TextArea {
+                    id: fileEditor
+                    readOnly: !dialog.editing
+                    textFormat: TextEdit.PlainText
+                    selectByMouse: true
+                    font.family: "monospace"
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Local text file contents")
+                    onTextChanged: dialog.confirmingSave = false
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            visible: !!dialog.selected
+            text: dialog.selected ? TextFormatting.escapeBidiControls(dialog.selected.path) : ""
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.Button {
+                text: dialog.selected?.directory ? KI18n.i18nc("@action:button", "Open Folder") : KI18n.i18nc("@action:button", "Preview")
+                enabled: !dialog.dirty && !!dialog.selected && (dialog.selected.directory || dialog.selected.previewable)
+                onClicked: dialog.openSelected()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Copy Path")
+                enabled: !!dialog.selected
+                onClicked: dialog.message = dialog.sessionModel.copyDraft(dialog.selected.path)
+                    ? KI18n.i18nc("@info", "Path copied.") : KI18n.i18nc("@info", "Could not copy this path.")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Edit")
+                enabled: !!dialog.preview && dialog.preview.editable && !dialog.editing
+                onClicked: {
+                    dialog.editing = true;
+                    fileEditor.forceActiveFocus();
+                }
+            }
+            Controls.Button {
+                text: dialog.confirmingSave ? KI18n.i18nc("@action:button", "Confirm Replace") : KI18n.i18nc("@action:button", "Save Changes")
+                enabled: dialog.dirty
+                onClicked: {
+                    if (!dialog.confirmingSave) {
+                        dialog.confirmingSave = true;
+                        dialog.message = KI18n.i18nc("@info", "Confirm to replace the reviewed file, only if its contents have not changed.");
+                        return;
+                    }
+                    const result = dialog.sessionModel.saveLocalFile(dialog.selected.path, dialog.preview.revision, fileEditor.text);
+                    dialog.confirmingSave = false;
+                    if (result.ok) {
+                        dialog.editing = false;
+                        dialog.preview = {ok: true, text: fileEditor.text, revision: result.revision, editable: true};
+                        dialog.message = KI18n.i18nc("@info", "File replaced successfully.");
+                    } else {
+                        dialog.message = result.error;
+                    }
+                }
+            }
+            Controls.Button {
+                visible: dialog.editing
+                text: KI18n.i18nc("@action:button", "Discard Edits")
+                onClicked: {
+                    dialog.editing = false;
+                    fileEditor.text = dialog.preview.text;
+                    dialog.confirmingSave = false;
+                    dialog.message = "";
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            visible: text.length > 0
+            text: dialog.message
+        }
+    }
+    footer: Controls.DialogButtonBox {
+        Controls.Button {
+            text: KI18n.i18nc("@action:button", "Close")
+            enabled: !dialog.dirty
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+        }
+        Controls.Button {
+            text: KI18n.i18nc("@action:button", "New Local Shell Here")
+            enabled: !dialog.dirty && dialog.directory.ok
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+            onClicked: {
+                if (dialog.sessionModel.openLocalShell(dialog.selected?.directory ? dialog.selected.path : dialog.directory.path)) dialog.close();
+                else dialog.message = KI18n.i18nc("@info", "Could not open a local shell in that directory.");
+            }
+        }
+    }
+}

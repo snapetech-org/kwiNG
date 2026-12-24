@@ -3,6 +3,7 @@
 
 #include "TabModel.h"
 #include "WorkflowStore.h"
+#include "LocalFiles.h"
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
@@ -526,6 +527,42 @@ bool TabModel::openMux(const QString &name, bool create)
 bool TabModel::openSerial(const QString &device, int baud)
 {
     return launchProvider(WorkflowStore::serialCommand(device, baud), i18nc("@title", "Serial console"));
+}
+
+QString TabModel::localBrowserStart() const
+{
+    const auto *session = currentSession();
+    if (session && !session->privatePane() && !session->hasSshInfo() && session->launchContainerId().isEmpty()) {
+        const QFileInfo directory(session->workingDirectory());
+        if (directory.isAbsolute() && directory.isDir() && directory.isReadable()) {
+            return directory.absoluteFilePath();
+        }
+    }
+    return QDir::homePath();
+}
+
+QVariantMap TabModel::localFiles(const QString &directory, bool hidden) const
+{
+    return LocalFiles::list(directory, hidden);
+}
+
+QVariantMap TabModel::previewLocalFile(const QString &path) const
+{
+    return LocalFiles::preview(path);
+}
+
+QVariantMap TabModel::saveLocalFile(const QString &path, const QString &revision, const QString &text)
+{
+    return LocalFiles::save(path, revision, text);
+}
+
+bool TabModel::openLocalShell(const QString &directory)
+{
+    const QFileInfo info(directory);
+    if (!info.isAbsolute() || !info.isDir() || !info.isReadable()) {
+        return false;
+    }
+    return launchTab({.command = QStringList{}, .directory = info.absoluteFilePath(), .container = QString{}});
 }
 
 bool TabModel::validDraft(const QString &text) const

@@ -5,6 +5,7 @@
 #include "TabModel.h"
 #include "WorkflowStore.h"
 #include "RecordingStore.h"
+#include "LocalFiles.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -48,6 +49,7 @@ private Q_SLOTS:
     void groupInputPreflight();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
+    void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
@@ -161,6 +163,44 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(!player.text().contains(QStringLiteral("NOT_RECORDED")));
     player.clear();
     QVERIFY(RecordingStore::remove(id));
+}
+
+void TabModelTest::localFileReviewAndConflict()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("sample.txt"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write("first\r\nsecond\r\n"), 15);
+    file.close();
+    const auto listed = LocalFiles::list(dir.path(), false);
+    QVERIFY(listed.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(listed.value(QStringLiteral("entries")).toList().size(), 1);
+    const auto reviewed = LocalFiles::preview(path);
+    QVERIFY(reviewed.value(QStringLiteral("ok")).toBool());
+    QVERIFY(reviewed.value(QStringLiteral("editable")).toBool());
+    QCOMPARE(reviewed.value(QStringLiteral("text")).toString(), QStringLiteral("first\nsecond\n"));
+    const auto rev = reviewed.value(QStringLiteral("revision")).toString();
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write("external"), 8);
+    file.close();
+    QVERIFY(!LocalFiles::save(path, rev, QStringLiteral("new")).value(QStringLiteral("ok")).toBool());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), QByteArray("external"));
+    file.close();
+    const auto updated = LocalFiles::preview(path);
+    QVERIFY(LocalFiles::save(path, updated.value(QStringLiteral("revision")).toString(), QStringLiteral("reviewed\n")).value(QStringLiteral("ok")).toBool());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), QByteArray("reviewed\n"));
+    file.close();
+    const QString link = dir.filePath(QStringLiteral("link.txt"));
+    QVERIFY(QFile::link(path, link));
+    QVERIFY(!LocalFiles::preview(link).value(QStringLiteral("ok")).toBool());
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
+    file.close();
+    QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
 }
 
 void TabModelTest::marksAndExitWatch()
