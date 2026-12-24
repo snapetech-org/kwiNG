@@ -4,6 +4,7 @@
 #include "Session.h"
 #include "TabModel.h"
 #include "WorkflowStore.h"
+#include "RunbookRunner.h"
 #include "RecordingStore.h"
 #include "LocalFiles.h"
 #include "LocalSystem.h"
@@ -103,6 +104,7 @@ private Q_SLOTS:
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
+    void runbookExecutionRecovery();
     void localSystemSnapshot();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
@@ -342,6 +344,72 @@ void TabModelTest::workflowImportReview()
     review = reviewImport(Kind::Snippets, url);
     QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
     QVERIFY(remove(Kind::Snippets, name));
+}
+
+void TabModelTest::runbookExecutionRecovery()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(model.launchTab({.directory=dir.path()}));
+    QTRY_COMPARE(model.currentSession()->state(),Session::State::Running);
+    const auto step=[](const QString &kind,const QString &text){
+        return QVariantMap{{QStringLiteral("label"),kind},{QStringLiteral("kind"),kind},{QStringLiteral("text"),text}};
+    };
+    const auto name=QStringLiteral("Runbook execution ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QVariantList steps{step(QStringLiteral("command"),QStringLiteral("printf 'runbook-ok'; exit 0")),
+        step(QStringLiteral("wait"),QStringLiteral("1")),step(QStringLiteral("command"),QStringLiteral("exit 7")),
+        step(QStringLiteral("note"),QStringLiteral("Inspect result")),step(QStringLiteral("draft"),QStringLiteral("printf '%s' {{value}}"))};
+    QVERIFY(!model.saveMacroRecipe(name,{step(QStringLiteral("wait"),QStringLiteral("3601"))},{}));
+    QVERIFY(!model.saveMacroRecipe(name,{step(QStringLiteral("wait"),QStringLiteral("0"))},{}));
+    QVERIFY(model.saveMacroRecipe(name,steps,{}));
+    const auto recipes=model.macroRecipes();
+    const auto found=std::find_if(recipes.cbegin(),recipes.cend(),[&](const QVariant &v){return v.toMap().value(QStringLiteral("name")).toString()==name;});
+    QVERIFY(found!=recipes.cend());
+    const auto revision=found->toMap().value(QStringLiteral("revision")).toString();
+    RunbookRunner runner, other;
+    runner.setModel(&model);other.setModel(&model);
+    QVERIFY(!runner.open(name,revision,dir.path(),false));
+    QVERIFY(runner.open(name,revision,dir.path(),true));
+    QVERIFY(!other.open(name,revision,dir.path(),true));
+    QCOMPARE(runner.nextIndex(),0);
+    QVERIFY(!runner.perform(false));
+    QCOMPARE(model.count(),1);
+    QVERIFY(runner.runSequence(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),15000);
+    QCOMPARE(runner.nextIndex(),2);
+    QCOMPARE(runner.steps().at(0).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("done"));
+    QCOMPARE(runner.steps().at(1).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("done"));
+    QCOMPARE(runner.steps().at(2).toMap().value(QStringLiteral("exitCode")).toInt(),7);
+    QCOMPARE(runner.steps().at(2).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("failed"));
+    QCOMPARE(model.count(),3);
+    QVERIFY(!runner.resolve(QStringLiteral("retry"),false));
+    QVERIFY(runner.resolve(QStringLiteral("skip"),true));
+    QVERIFY(runner.perform(true)); // acknowledge note
+    QSignalSpy drafts(&runner,&RunbookRunner::draftRequested);
+    QVERIFY(runner.perform(true));
+    QCOMPARE(drafts.count(),1);
+    QCOMPARE(runner.steps().at(4).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("awaiting"));
+    QVERIFY(runner.release());
+    QVERIFY(other.open(name,revision,dir.path(),true)); // unresolved draft cannot replay silently
+    QCOMPARE(other.steps().at(4).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("uncertain"));
+    QVERIFY(!other.perform(true));
+    model.currentSession()->setPrivatePane(true);
+    QVERIFY(other.steps().isEmpty());
+    QVERIFY(!other.resolve(QStringLiteral("done"),true));
+    model.currentSession()->setPrivatePane(false);
+    QVERIFY(other.resolve(QStringLiteral("done"),true));
+    QCOMPARE(other.nextIndex(),-1);
+    QCOMPARE(model.count(),3);
+    QVERIFY(other.release());
+    const auto checkpoint=other.checkpoint(name);
+    QVERIFY(checkpoint.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!other.discard(name,QStringLiteral("stale"),true));
+    QVERIFY(other.discard(name,checkpoint.value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(name,revision));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

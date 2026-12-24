@@ -98,7 +98,12 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
         const auto text=step.value(QStringLiteral("text")).toString();
         size+=text.size();
         if(step.size()!=3||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
-           (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")))return std::nullopt;
+           (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")&&
+            kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")))return std::nullopt;
+        if(kind==QStringLiteral("wait")){
+            bool ok=false;const auto seconds=text.toInt(&ok);
+            if(!ok||seconds<1||seconds>3600||QString::number(seconds)!=text)return std::nullopt;
+        }
     }
     return object;
 }

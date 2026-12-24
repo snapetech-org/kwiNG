@@ -12,7 +12,7 @@ configure_file("${_kwi_shell_dir}/hooks.h.in" "${CMAKE_CURRENT_BINARY_DIR}/Shell
 add_library(kwi-core STATIC
     TerminalSession.cpp
     TabModel.cpp
-    WorkflowStore.cpp WorkflowStore.h
+    WorkflowStore.cpp WorkflowStore.h RunbookRunner.cpp RunbookRunner.h
     RecordingStore.cpp RecordingStore.h
     LocalFiles.cpp LocalFiles.h
     LocalSystem.cpp LocalSystem.h
@@ -94,6 +94,7 @@ if(BUILD_APP)
         declarative/ActionDefinitions.qml
         declarative/Main.qml
         declarative/CommandDraft.qml
+        declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml
         declarative/WorkspacesDialog.qml
         declarative/PaneHistorySearch.qml

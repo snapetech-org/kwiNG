@@ -1,0 +1,282 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.ki18n
+import org.kde.kirigami as Kirigami
+import io.github.snapetech_org.kwing
+
+Controls.Dialog {
+    id: dialog
+    objectName: "runbookExecutionDialog"
+    required property TabModel sessionModel
+    signal draftRequested(string text)
+    signal inspectRequested()
+    property var recipes: []
+    property var checkpoint: ({})
+    readonly property var selected: recipes[recipeBox.currentIndex] ?? null
+    readonly property var rows: runner.opened ? runner.steps : (selected?.steps ?? [])
+    readonly property var next: runner.nextIndex >= 0 ? rows[runner.nextIndex] : null
+    readonly property bool pending: next?.state === "pending"
+    readonly property bool canSequence: pending && (next.kind === "command" || next.kind === "wait")
+    readonly property bool canResolve: next && ["failed","uncertain","awaiting"].includes(next.state)
+
+    function refreshCheckpoint(): void {
+        checkpoint = selected && runner.eligible ? runner.checkpoint(selected.name) : ({})
+        if (checkpoint.valid) directory.text = checkpoint.directory
+        consent.checked = false
+        discardConsent.checked = false
+    }
+    function reload(): void {
+        recipes = runner.eligible ? sessionModel.macroRecipes() : []
+        recipeBox.currentIndex = recipes.length ? 0 : -1
+        directory.text = sessionModel.localBrowserStart()
+        refreshCheckpoint()
+    }
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 47)
+    height: Math.min(parent.height - 24, Kirigami.Units.gridUnit * 36)
+    title: KI18n.i18nc("@title:window", "Run and recover a macro")
+    standardButtons: Controls.Dialog.Close
+    onAboutToShow: {
+        consent.checked = false
+        if (!runner.opened) reload()
+    }
+    onClosed: {
+        runner.pauseSequence()
+        consent.checked = false
+        discardConsent.checked = false
+        recipes = []
+        checkpoint = ({})
+        directory.clear()
+    }
+    RunbookRunner {
+        id: runner
+        model: dialog.sessionModel
+        onDraftRequested: text => {
+            dialog.close()
+            dialog.draftRequested(text)
+        }
+        onChanged: {
+            if (consent) consent.checked = false
+            if (!eligible) {
+                dialog.recipes = []
+                dialog.checkpoint = ({})
+                if (directory) directory.clear()
+                if (dialog.visible) dialog.close()
+            }
+        }
+    }
+    contentItem: ColumnLayout {
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Commands run in separate local terminal tabs and use their real exit status. Delays and commands can run consecutively after review. Other steps stop for individual confirmation. Closing this dialog pauses the sequence, not the current command.")
+        }
+        RowLayout {
+            visible: !runner.opened
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: recipeBox
+                Layout.fillWidth: true
+                model: dialog.recipes
+                textRole: "name"
+                Accessible.name: KI18n.i18nc("@label", "Saved macro or runbook")
+                onActivated: dialog.refreshCheckpoint()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Refresh")
+                onClicked: dialog.reload()
+            }
+        }
+        Controls.Label {
+            visible: runner.opened
+            Layout.fillWidth: true
+            text: runner.name
+            font.bold: true
+            textFormat: Text.PlainText
+        }
+        Controls.TextField {
+            id: directory
+            visible: !runner.opened
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "Existing absolute local working directory")
+            Accessible.name: placeholderText
+            onTextEdited: consent.checked = false
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WrapAnywhere
+            textFormat: Text.PlainText
+            text: KI18n.i18nc("@info", "Shell: %1 · Directory: %2", runner.shell, runner.opened ? runner.directory : directory.text)
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !runner.opened && !!dialog.checkpoint.exists
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            text: !dialog.checkpoint.valid
+                ? KI18n.i18nc("@info", "Checkpoint is unreadable. Back up and inspect the journal before attempting recovery.")
+                : KI18n.i18nc("@info", "Saved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume.", dialog.checkpoint.updated, (dialog.checkpoint.states ?? []).filter(row => ["done","skipped"].includes(row.state)).length)
+        }
+        RowLayout {
+            visible: !runner.opened && !!dialog.checkpoint.valid
+            Controls.CheckBox {
+                id: discardConsent
+                text: KI18n.i18nc("@option:check", "Discard saved progress (does not undo effects)")
+            }
+            Controls.Button {
+                enabled: discardConsent.checked
+                text: KI18n.i18nc("@action:button", "Discard checkpoint")
+                onClicked: {
+                    if (runner.discard(dialog.selected.name, dialog.checkpoint.token, true)) dialog.refreshCheckpoint()
+                }
+            }
+        }
+        Controls.ScrollView {
+            id: stepScroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: stepScroll.availableWidth
+                Repeater {
+                    model: dialog.rows
+                    delegate: ColumnLayout {
+                        id: stepRow
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            font.bold: true
+                            text: (stepRow.index + 1) + ". " + stepRow.modelData.label + " · " + stepRow.modelData.kind
+                                + (stepRow.modelData.state ? " · " + stepRow.modelData.state : "")
+                        }
+                        Controls.Label {
+                            visible: !!stepRow.modelData.attempts
+                            text: KI18n.i18nc("@info", "Attempts: %1 · Exit: %2", stepRow.modelData.attempts ?? 0, (stepRow.modelData.exitCode ?? -1) >= 0 ? String(stepRow.modelData.exitCode) : "—")
+                        }
+                        Controls.TextArea {
+                            Layout.fillWidth: true
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.WrapAnywhere
+                            textFormat: TextEdit.PlainText
+                            font.family: "monospace"
+                            text: stepRow.modelData.text
+                            Accessible.name: stepRow.modelData.label
+                        }
+                    }
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            visible: runner.status.length > 0
+            text: runner.status
+        }
+        Controls.CheckBox {
+            id: consent
+            Layout.fillWidth: true
+            visible: runner.eligible && !runner.running && (!runner.opened || dialog.pending || dialog.canResolve)
+            text: !runner.opened
+                ? KI18n.i18nc("@option:check", "Review recipe, local shell and directory")
+                : dialog.canResolve
+                    ? KI18n.i18nc("@option:check", "I inspected effects and confirm the selected recovery decision")
+                    : dialog.canSequence
+                        ? KI18n.i18nc("@option:check", "I reviewed exact commands, directory and possible side effects")
+                        : KI18n.i18nc("@option:check", "I reviewed this step; a draft replaces the unsubmitted draft")
+        }
+        RowLayout {
+            visible: !runner.opened
+            Controls.Button {
+                objectName: "openRunbook"
+                enabled: runner.eligible && !!dialog.selected && consent.checked && directory.length > 0
+                    && (!dialog.checkpoint.exists || !!dialog.checkpoint.valid)
+                text: dialog.checkpoint.exists ? KI18n.i18nc("@action:button", "Resume checkpoint") : KI18n.i18nc("@action:button", "Open runbook")
+                onClicked: runner.open(dialog.selected.name, dialog.selected.revision, directory.text, true)
+            }
+        }
+        Flow {
+            visible: runner.opened
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Button {
+                visible: dialog.pending
+                enabled: runner.healthy && runner.eligible && consent.checked && !runner.running
+                text: KI18n.i18nc("@action:button", "Perform next step")
+                onClicked: runner.perform(true)
+            }
+            Controls.Button {
+                visible: dialog.canSequence
+                enabled: runner.healthy && runner.eligible && consent.checked && !runner.running
+                text: KI18n.i18nc("@action:button", "Run consecutive commands and delays")
+                onClicked: runner.runSequence(true)
+            }
+            Controls.Button {
+                visible: runner.sequence
+                text: KI18n.i18nc("@action:button", "Pause after current step")
+                onClicked: runner.pauseSequence()
+            }
+            Controls.Button {
+                visible: runner.running
+                text: KI18n.i18nc("@action:button", "Stop current step…")
+                onClicked: stopDialog.open()
+            }
+            Controls.Button {
+                visible: runner.paneId.length > 0
+                text: KI18n.i18nc("@action:button", "Inspect command terminal")
+                onClicked: {
+                    if (runner.showTerminal()) { dialog.close(); dialog.inspectRequested() }
+                }
+            }
+            Controls.Button {
+                enabled: !runner.running
+                text: KI18n.i18nc("@action:button", "Close checkpoint")
+                onClicked: { if (runner.release()) dialog.reload() }
+            }
+        }
+        Flow {
+            visible: runner.opened && dialog.canResolve
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: [{id:"retry",label:KI18n.i18nc("@action:button","Allow retry")},{id:"done",label:KI18n.i18nc("@action:button","Mark complete")},{id:"skip",label:KI18n.i18nc("@action:button","Skip step")}]
+                delegate: Controls.Button {
+                    required property var modelData
+                    enabled: runner.eligible && runner.healthy && consent.checked && !runner.running
+                    text: modelData.label
+                    onClicked: runner.resolve(modelData.id, true)
+                }
+            }
+        }
+        Controls.Label {
+            visible: runner.opened && runner.nextIndex < 0
+            text: KI18n.i18nc("@info", "All steps completed or explicitly skipped. Close the checkpoint to keep the record, or discard it to run again.")
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+        }
+    }
+    Controls.Dialog {
+        id: stopDialog
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        title: KI18n.i18nc("@title:window", "Stop this step?")
+        standardButtons: Controls.Dialog.Yes | Controls.Dialog.No
+        onAccepted: runner.stop(true)
+        contentItem: Controls.Label {
+            width: Kirigami.Units.gridUnit * 22
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Stop only the runner-owned process or delay. Effects may already have occurred. Review the result before retrying.")
+        }
+    }
+}

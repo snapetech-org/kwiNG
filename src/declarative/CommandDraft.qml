@@ -86,6 +86,7 @@ Controls.Dialog {
     onClosed: {
         troubleshoot.close();
         runbook.close();
+        execution.close();
         editor.text = "";
         snippetName.text = "";
         targetId = "";
@@ -181,6 +182,22 @@ Controls.Dialog {
         }
     }
 
+    RunbookExecutionDialog {
+        id: execution
+        parent: Controls.Overlay.overlay
+        sessionModel: dialog.sessionModel
+        onDraftRequested: text => {
+            dialog.targetId = dialog.sessionModel.currentPaneId()
+            const target = dialog.sessionModel.paneEntries().find(entry => entry.id === dialog.targetId)
+            dialog.targetLabel = target ? target.label + " · " + target.context : ""
+            dialog.literalBraces = false
+            dialog.resetParameters()
+            editor.text = text
+            editor.forceActiveFocus()
+        }
+        onInspectRequested: dialog.close()
+    }
+
     Controls.Dialog {
         id: runbook
         objectName: "reviewedMacroDialog"
@@ -219,13 +236,14 @@ Controls.Dialog {
             const step = steps[index];
             if (!step) return;
             selected = index; stepLabel.text = step.label; stepText.text = step.text;
-            stepKind.currentIndex = step.kind === "copy" ? 1 : step.kind === "note" ? 2 : 0;
+            stepKind.currentIndex = ["draft","copy","note","command","wait"].indexOf(step.kind);
             replaceExisting.checked = false;
         }
         function updateStep(): void {
+            if (stepKind.currentIndex === 4 && (!/^[1-9][0-9]*$/.test(stepText.text) || Number(stepText.text) > 3600)) return;
             if (!eligible || !stepLabel.text.trim().length || !stepText.text.trim().length || stepText.length > 4096) return;
             const list = steps.slice();
-            const step = {label: stepLabel.text.trim(), kind: ["draft","copy","note"][stepKind.currentIndex], text: stepText.text};
+            const step = {label: stepLabel.text.trim(), kind: ["draft","copy","note","command","wait"][stepKind.currentIndex], text: stepText.text};
             if (selected < 0) { if (list.length >= 16) return; list.push(step); selected = list.length - 1; }
             else list[selected] = step;
             steps = list;
@@ -248,7 +266,7 @@ Controls.Dialog {
         contentItem: ColumnLayout {
             Controls.Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "Compose drafts, clipboard steps and notes. Each step is reviewed separately; nothing executes, pastes, or copies on load. Parameters use the existing draft review. Save only reusable text, never credentials.")
+                text: KI18n.i18nc("@info", "Compose drafts, clipboard steps, notes, local shell commands and delays. Nothing runs on load. Save only reusable text, never credentials. Executable steps use exact shell text; parameters remain available for reviewed drafts.")
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -320,12 +338,12 @@ Controls.Dialog {
                 Controls.TextField { id: stepLabel; Layout.fillWidth: true; maximumLength: 100; placeholderText: KI18n.i18nc("@info:placeholder","Step label"); Accessible.name: placeholderText }
                 Controls.ComboBox {
                     id: stepKind
-                    model: [KI18n.i18nc("@item","Review a command draft"), KI18n.i18nc("@item","Copy literal text"), KI18n.i18nc("@item","Read a note")]
+                    model: [KI18n.i18nc("@item","Review a command draft"), KI18n.i18nc("@item","Copy literal text"), KI18n.i18nc("@item","Read a note"), KI18n.i18nc("@item","Run local shell command"), KI18n.i18nc("@item","Wait (seconds)")]
                     Accessible.name: KI18n.i18nc("@label","Step capability")
                 }
                 Controls.Button {
                     text: runbook.selected < 0 ? KI18n.i18nc("@action:button","Insert step") : KI18n.i18nc("@action:button","Update step")
-                    enabled: runbook.eligible && stepLabel.text.trim().length > 0 && stepText.text.trim().length > 0 && stepText.length <= 4096
+                    enabled: runbook.eligible && stepLabel.text.trim().length > 0 && stepText.text.trim().length > 0 && stepText.length <= 4096 && (stepKind.currentIndex !== 4 || (/^[1-9][0-9]*$/.test(stepText.text) && Number(stepText.text) <= 3600))
                     onClicked: runbook.updateStep()
                 }
             }
@@ -336,14 +354,14 @@ Controls.Dialog {
                 Controls.TextArea {
                     id: stepText
                     textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
-                    placeholderText: KI18n.i18nc("@info:placeholder","Reviewed step text (up to 4,096 characters)")
+                    placeholderText: stepKind.currentIndex === 4 ? KI18n.i18nc("@info:placeholder","Whole seconds (1–3600)") : stepKind.currentIndex === 3 ? KI18n.i18nc("@info:placeholder","Exact local shell script (no parameter expansion)") : KI18n.i18nc("@info:placeholder","Reviewed step text (up to 4,096 characters)")
                     Accessible.name: placeholderText
                     onTextChanged: replaceExisting.checked = false
                 }
             }
             Controls.CheckBox { id: replaceExisting; visible: stepKind.currentIndex === 0 && editor.length > 0; text: KI18n.i18nc("@option:check","Replace the current unsubmitted draft") }
             Controls.Button {
-                visible: stepKind.currentIndex !== 2
+                visible: stepKind.currentIndex === 0 || stepKind.currentIndex === 1
                 text: stepKind.currentIndex === 0 ? KI18n.i18nc("@action:button","Load as draft for review") : KI18n.i18nc("@action:button","Copy reviewed literal text")
                 enabled: runbook.eligible && stepText.length > 0 && dialog.sessionModel.validDraft(stepText.text)
                     && (stepKind.currentIndex !== 0 || !editor.length || replaceExisting.checked)
@@ -392,9 +410,14 @@ Controls.Dialog {
                 }
             }
             Controls.Button {
-                text: KI18n.i18nc("@action:button","Macros…")
+                text: KI18n.i18nc("@action:button","Edit macros…")
                 enabled: runbook.eligible
                 onClicked: runbook.open()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button","Run macros…")
+                enabled: !!dialog.sessionModel.currentSession && !dialog.sessionModel.currentSession.privatePane && !dialog.sessionModel.currentSession.alternateScreen
+                onClicked: execution.open()
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Troubleshoot…")

@@ -714,7 +714,7 @@ bool TmuxControl::copyModeSearch(const QString &query,bool backwards,bool regula
     if(!confirmed || !copyMode() || !m_active || !m_writable || !m_inputReady || busy() || directInput())return false;
     auto command=searchInputCommand(m_selectedPane,query,backwards,regularExpression);
     if(command.isEmpty())return false;
-    command.replace("-t "+m_selectedPane.toLatin1()+" ","-t "+scopedTarget(m_selectedPane)+" ");
+    command.replace(QByteArray("-t "+m_selectedPane.toLatin1()+" "),QByteArray("-t "+scopedTarget(m_selectedPane)+" "));
     return submitCopyAction(command);
 }
 bool TmuxControl::canSend() const{return !directInput() && targetValid(m_selectedPane);}
