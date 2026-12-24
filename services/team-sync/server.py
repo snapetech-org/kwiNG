@@ -47,6 +47,24 @@ def initialize(path):
         """)
 
 
+def backup(path, destination):
+    """Online consistent SQLite backup; never overwrite an existing snapshot."""
+    if os.path.realpath(path) == os.path.realpath(destination):
+        raise ValueError("Backup destination must differ from the source")
+    fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
+    try:
+        with connection(path) as source, connection(destination) as target:
+            source.backup(target, pages=128, sleep=0.05)
+            if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("Backup integrity check failed")
+        with open(destination, "rb") as snapshot:
+            os.fsync(snapshot.fileno())
+    except BaseException:
+        os.unlink(destination)
+        raise
+
+
 def issue(path, team, label, role, days):
     if not TEAM.fullmatch(team) or role not in ("reader", "writer") or not (1 <= days <= 365):
         raise ValueError("Invalid team, role or lifetime")
@@ -206,6 +224,14 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def do_GET(self):
+        if self.path == "/healthz":
+            try:
+                with connection(self.server.database) as db:
+                    db.execute("SELECT count(*) FROM teams").fetchone()
+                self.response(200, {"status": "ok"})
+            except sqlite3.Error:
+                self.response(503, {"status": "unavailable"})
+            return
         self.relay_request()
 
     def do_POST(self):
@@ -248,6 +274,8 @@ def main():
     serve.add_argument("--cert", required=True)
     serve.add_argument("--key", required=True)
     sub.add_parser("init")
+    snapshot = sub.add_parser("backup", help="Create and integrity-check a new online snapshot")
+    snapshot.add_argument("--destination", required=True)
     args = parser.parse_args()
     os.umask(0o077)
     initialize(args.db)
@@ -261,6 +289,8 @@ def main():
             parser.error("invalid package identity")
         with connection(args.db) as db, db:
             db.execute("DELETE FROM packages WHERE team=? AND id=?", (args.team, args.id))
+    elif args.command == "backup":
+        backup(args.db, args.destination)
     elif args.command == "serve":
         with tls_server(args.db, args.host, args.port, args.cert, args.key) as relay:
             relay.serve_forever()

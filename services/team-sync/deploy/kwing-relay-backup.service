@@ -1,0 +1,16 @@
+[Unit]
+Description=Create a verified kwiNG relay snapshot
+[Service]
+Type=oneshot
+User=kwing-relay
+Group=kwing-relay
+UMask=0077
+StateDirectory=kwing-relay
+ExecStart=/usr/bin/python3 -I /opt/kwing-relay/backup_daily.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

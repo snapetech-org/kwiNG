@@ -37,6 +37,19 @@ class RelayTest(unittest.TestCase):
                 db.execute("UPDATE members SET revoked=1 WHERE id=?", (self.writer.split(".")[0],))
             self.assertEqual(server.publish(db, "alpha", self.writer, self.envelope), (403, None))
 
+    def test_online_backup(self):
+        with server.connection(self.db) as db:
+            code, ident = server.publish(db, "alpha", self.writer, self.envelope)
+            self.assertEqual(code, 201)
+        snapshot = os.path.join(self.temp.name, "snapshot.db")
+        server.backup(self.db, snapshot)
+        with server.connection(snapshot) as db:
+            self.assertEqual(server.authorize(db, "alpha", self.writer), ("Writer", "writer"))
+            self.assertEqual(db.execute("SELECT bytes FROM packages WHERE id=?", (ident,)).fetchone()[0], self.envelope)
+        self.assertEqual(os.stat(snapshot).st_mode & 0o777, 0o600)
+        with self.assertRaises(FileExistsError):
+            server.backup(self.db, snapshot)
+
     @unittest.skipUnless(os.environ.get("KWI_RELAY_CLIENT_BINARY"), "Qt client not provided")
     def test_qt_client_https(self):
         cert, key = (os.path.join(self.temp.name, name) for name in ("client-cert.pem", "client-key.pem"))
@@ -80,6 +93,7 @@ class RelayTest(unittest.TestCase):
                     finally:
                         conn.close()
 
+                self.assertEqual(request("GET", "", "/healthz"), (200, b'{"status":"ok"}'))
                 self.assertEqual(request("POST", self.reader, body=self.envelope)[0], 403)
                 self.assertEqual(request("GET", self.other)[0], 401)
                 code, answer = request("POST", self.writer, body=self.envelope)

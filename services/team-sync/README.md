@@ -48,3 +48,5 @@ service, not a provisioned public deployment, user directory, SSO or team
 key-management infrastructure. Deployment, TLS termination/reverse-proxy
 hardening, availability/backup monitoring, independent security review and
 device-level key rotation remain operator responsibilities.
+
+Production local-agent deployment: [systemd, backup and reverse proxy handoff](deploy/README.md).

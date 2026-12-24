@@ -30,7 +30,7 @@ jobs:
             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
-            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret
       - uses: actions/checkout@v4
       - name: Verify encrypted-team relay TLS and ACL
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
@@ -45,6 +45,15 @@ jobs:
       - name: Verify actual Qt relay client against isolated TLS server
         run: |
           dbus-run-session -- env KWI_RELAY_CLIENT_BINARY="$PWD/build/bin/sessionmodeltest" PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
+      - name: Exercise actual Linux Secret Service
+        run: |
+          set -euo pipefail
+          vault="$(mktemp -d)"
+          trap 'rm -rf "$vault"' EXIT
+          mkdir -m 700 "$vault/run" "$vault/data" "$vault/config"
+          dbus-run-session -- env HOME="$vault" XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
+            KWI_QUALIFY_KEYCHAIN=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            bash -ec 'printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null; "$1" liveCredentialVault' bash "$PWD/build/bin/sessionmodeltest"
       - name: Qualify terminal protocol, input, accessibility and history
         env:
           QT_QPA_PLATFORM: offscreen

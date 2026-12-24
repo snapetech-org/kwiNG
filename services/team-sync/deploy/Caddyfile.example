@@ -1,0 +1,15 @@
+# Replace both hostnames; backend SAN must be relay.internal and cert must
+# chain to the supplied private CA. Do not disable certificate checking.
+relay.example.invalid {
+    request_body {
+        max_size 2097204
+    }
+    reverse_proxy https://127.0.0.1:9443 {
+        transport http {
+            tls_server_name relay.internal
+            tls_trust_pool file /etc/caddy/kwing-relay-ca.pem
+            dial_timeout 5s
+            response_header_timeout 20s
+        }
+    }
+}

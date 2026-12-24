@@ -10,6 +10,7 @@
 #include <QByteArray>
 Q_MOC_INCLUDE("TabModel.h")
 
+class TabModelTest;
 namespace Kwi
 {
 class TabModel;
@@ -40,6 +41,7 @@ public:
 Q_SIGNALS:
     void changed();
 private:
+    friend class ::TabModelTest;
     enum class Mode { Store, Remove, Read };
     struct Result { bool ok{}; QByteArray secret; };
     static Result operate(Mode action,const QString &name,QByteArray secret);

@@ -36,6 +36,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QUrl>
+#include <QUuid>
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QSslConfiguration>
@@ -72,6 +73,7 @@ private Q_SLOTS:
     void liveRemoteWorkflows();
     void sshAgentPolicy();
     void credentialVaultPolicy();
+    void liveCredentialVault();
     void projectIntegrationPolicy();
     void teamRelayPolicy();
     void continuousProfileSync();
@@ -765,6 +767,24 @@ void TabModelTest::credentialVaultPolicy()
     QVERIFY(!vault.remove(QStringLiteral("not removed"), false));
     QVERIFY(!vault.paste(QStringLiteral("not read"), nullptr, QStringLiteral("id"), true));
     QVERIFY(!vault.busy());
+}
+
+void TabModelTest::liveCredentialVault()
+{
+    if (!qEnvironmentVariableIsSet("KWI_QUALIFY_KEYCHAIN")) QSKIP("Requires an isolated system keychain");
+    const auto label=QStringLiteral("Qualification ")+QUuid::createUuid().toString(QUuid::Id128);
+    using Mode=CredentialVault::Mode;
+    auto cleanup=qScopeGuard([&]{CredentialVault::operate(Mode::Remove,label,{});});
+    QVERIFY(CredentialVault::operate(Mode::Store,label,QByteArray("qualification-only")).ok);
+    auto read=CredentialVault::operate(Mode::Read,label,{});
+    QVERIFY(read.ok);
+    QCOMPARE(read.secret,QByteArray("qualification-only"));
+    QVERIFY(CredentialVault::operate(Mode::Store,label,QByteArray("replacement-only")).ok);
+    read=CredentialVault::operate(Mode::Read,label,{});
+    QVERIFY(read.ok);
+    QCOMPARE(read.secret,QByteArray("replacement-only"));
+    QVERIFY(CredentialVault::operate(Mode::Remove,label,{}).ok);
+    QVERIFY(!CredentialVault::operate(Mode::Read,label,{}).ok);
 }
 
 void TabModelTest::sshAgentPolicy()

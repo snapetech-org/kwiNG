@@ -11,13 +11,8 @@
 #include <QStandardPaths>
 #include <QStringDecoder>
 #include <QtConcurrentRun>
-#ifdef Q_OS_WIN
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <wincred.h>
-#elif defined(Q_OS_MACOS)
-#include <Security/Security.h>
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+#include "NativeCredential.h"
 #endif
 
 namespace Kwi
@@ -27,14 +22,7 @@ const QString Service=QStringLiteral("io.github.snapetech_org.kwing");
 const QString Index=QStringLiteral("credentialVault/labels");
 constexpr qsizetype MaxSecret=1024;
 void wipe(QByteArray &value) { value.fill('\0'); value.clear(); }
-#ifdef Q_OS_MACOS
-struct CFRef {
-    CFTypeRef value{};
-    explicit CFRef(CFTypeRef v):value(v){}
-    ~CFRef(){ if(value) CFRelease(value); }
-    CFRef(const CFRef&)=delete;
-};
-#endif
+
 }
 CredentialVault::CredentialVault(QObject *parent):QObject(parent)
 {
@@ -123,71 +111,14 @@ void CredentialVault::discardPaste() {m_model.clear();m_pane.clear();}
 CredentialVault::Result CredentialVault::operate(Mode action,const QString &name,QByteArray secret)
 {
     Result result;
-#ifdef Q_OS_WIN
-    const auto target= (Service+QLatin1Char('/')+name).toStdWString();
-    if(action==Mode::Store) {
-        CREDENTIALW entry{};
-        entry.Type=CRED_TYPE_GENERIC;
-        entry.TargetName=const_cast<LPWSTR>(target.c_str());
-        entry.CredentialBlobSize=static_cast<DWORD>(secret.size());
-        entry.CredentialBlob=reinterpret_cast<LPBYTE>(secret.data());
-        entry.Persist=CRED_PERSIST_LOCAL_MACHINE;
-        result.ok=CredWriteW(&entry,0);
-    } else if(action==Mode::Remove) result.ok=CredDeleteW(target.c_str(),CRED_TYPE_GENERIC,0);
-    else {
-        PCREDENTIALW entry{};
-        if(CredReadW(target.c_str(),CRED_TYPE_GENERIC,0,&entry)) {
-            if(entry->CredentialBlobSize>0 && entry->CredentialBlobSize<=MaxSecret) {
-                result.secret=QByteArray(reinterpret_cast<char*>(entry->CredentialBlob),entry->CredentialBlobSize);
-                result.ok=true;
-            }
-            SecureZeroMemory(entry->CredentialBlob,entry->CredentialBlobSize);
-            CredFree(entry);
-        }
-    }
-#elif defined(Q_OS_MACOS)
-    const auto label=name.toUtf8();
-    CFRef account(CFStringCreateWithBytes(kCFAllocatorDefault,reinterpret_cast<const UInt8*>(label.constData()),label.size(),kCFStringEncodingUTF8,false));
-    CFRef query(CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));
-    auto dictionary=(CFMutableDictionaryRef)query.value;
-    if(account.value && dictionary) {
-        CFDictionarySetValue(dictionary,kSecClass,kSecClassGenericPassword);
-        CFDictionarySetValue(dictionary,kSecAttrService,CFSTR("io.github.snapetech_org.kwing"));
-        CFDictionarySetValue(dictionary,kSecAttrAccount,account.value);
-        if(action==Mode::Remove) result.ok=SecItemDelete(dictionary)==errSecSuccess;
-        else if(action==Mode::Store) {
-            CFRef data(CFDataCreate(kCFAllocatorDefault,reinterpret_cast<const UInt8*>(secret.constData()),secret.size()));
-            if(data.value) {
-                CFRef update(CFDictionaryCreateMutable(kCFAllocatorDefault,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks));
-                auto values=(CFMutableDictionaryRef)update.value;
-                if(values) {
-                    CFDictionarySetValue(values,kSecValueData,data.value);
-                    auto code=SecItemUpdate(dictionary,values);
-                    if(code==errSecItemNotFound) {
-                        CFDictionarySetValue(dictionary,kSecValueData,data.value);
-                        // Do not opt into iCloud/synchronizable secrets.
-                        code=SecItemAdd(dictionary,nullptr);
-                    }
-                    result.ok=code==errSecSuccess;
-                }
-            }
-        } else {
-            CFDictionarySetValue(dictionary,kSecReturnData,kCFBooleanTrue);
-            CFDictionarySetValue(dictionary,kSecMatchLimit,kSecMatchLimitOne);
-            CFTypeRef raw{};
-            if(SecItemCopyMatching(dictionary,&raw)==errSecSuccess && raw) {
-                CFRef data(raw);
-                if(CFGetTypeID(raw)==CFDataGetTypeID()) {
-                    auto bytes=(CFDataRef)raw;
-                    const auto count=CFDataGetLength(bytes);
-                    if(count>0&&count<=MaxSecret) {
-                        result.secret=QByteArray(reinterpret_cast<const char*>(CFDataGetBytePtr(bytes)),count);
-                        result.ok=true;
-                    }
-                }
-            }
-        }
-    }
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    auto bytes=secret.toStdString();
+    const auto mode=action==Mode::Store?CredentialAction::Store:
+        action==Mode::Read?CredentialAction::Read:CredentialAction::Remove;
+    result.ok=nativeCredential(mode,name.toUtf8().toStdString(),bytes);
+    if(result.ok&&action==Mode::Read)result.secret=QByteArray(bytes.data(),qsizetype(bytes.size()));
+    volatile char *clear=bytes.data();
+    for(size_t i=0;i<bytes.size();++i)clear[i]=0;
 #else
     const auto binary=QStandardPaths::findExecutable(QStringLiteral("secret-tool"));
     if(!binary.isEmpty()) {

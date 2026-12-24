@@ -23,5 +23,20 @@ jobs:
         run: cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build native-build --config Release --parallel 2
-      - name: Native PTY lifecycle
+      - name: Prepare isolated macOS keychain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/kwing-qualification.keychain-db"
+          password="$(openssl rand -hex 32)"
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security default-keychain -s "$keychain"
+          security list-keychains -d user -s "$keychain"
+      - name: Native PTY and credential lifecycle
         run: ctest --test-dir native-build -C Release --output-on-failure
+      - name: Remove qualification keychain
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: security delete-keychain "$RUNNER_TEMP/kwing-qualification.keychain-db"
