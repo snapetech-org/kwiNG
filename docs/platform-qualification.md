@@ -22,6 +22,7 @@ OpenSSL 3 is optional for standalone transport, but encrypted team packages are 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF
 cmake --build build --parallel 4
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ctest --test-dir build --output-on-failure
+dbus-run-session -- env KWI_RELAY_CLIENT_BINARY="$PWD/build/bin/sessionmodeltest" PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
 bash autotests/fixtures/remote-workflows.sh build
 ```
 
@@ -31,7 +32,7 @@ Run GUI tests under a real display as well. Qualification expects:
 - GUI dialogs through real application actions, keyboard focus, readable labels and dismiss/review behavior;
 - disposable SSH server/agent: local/SOCKS/reverse forwards, remote system query, SFTP review, text copy, nested uploads/downloads, collision rejection;
 - session grant loopback, one-time authentication, view-only default, suggestion rejection, private-pane revocation;
-- crypto and portable workflows: conflict revision and refusal, no auto-launch or secret export.
+- crypto and portable workflows: conflict revision and refusal, no auto-launch or secret export; real Qt HTTPS client trust, role, cross-team denial, ciphertext round trip and no-overwrite.
 
 ## Required release-lab matrix
 

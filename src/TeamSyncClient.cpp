@@ -68,6 +68,9 @@ bool TeamSyncClient::start(Operation operation,const QUrl &url,const QByteArray 
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,QNetworkRequest::AlwaysNetwork);
     request.setAttribute(QNetworkRequest::CacheSaveControlAttribute,false);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute,QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute,QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute,QNetworkRequest::Manual);
     request.setTransferTimeout(15000);
     if(operation==Operation::Publish)request.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/octet-stream"));
     m_operation=operation;m_bytes.clear();m_oversized=false;

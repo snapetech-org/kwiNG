@@ -244,6 +244,15 @@ void WindowManagerTest::workflowDialogs()
             QTRY_VERIFY(dialog->property("reviewed").toBool());
             QCOMPARE(dialog->property("finalText").toString(), QStringLiteral("printf %s 'a b'"));
         }
+        if(item.first==QLatin1String("teamTransferAction")){
+            auto *relay=window->findChild<QObject *>(QStringLiteral("teamSyncDialog"));
+            QVERIFY(relay);
+            QVERIFY(QMetaObject::invokeMethod(relay,"open"));
+            QTRY_VERIFY(relay->property("visible").toBool());
+            QTRY_VERIFY(relay->property("width").toReal()>0);
+            QVERIFY(QMetaObject::invokeMethod(relay,"close"));
+            QTRY_VERIFY(!relay->property("visible").toBool());
+        }
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
     }

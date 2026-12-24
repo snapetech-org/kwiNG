@@ -37,6 +37,26 @@ class RelayTest(unittest.TestCase):
                 db.execute("UPDATE members SET revoked=1 WHERE id=?", (self.writer.split(".")[0],))
             self.assertEqual(server.publish(db, "alpha", self.writer, self.envelope), (403, None))
 
+    @unittest.skipUnless(os.environ.get("KWI_RELAY_CLIENT_BINARY"), "Qt client not provided")
+    def test_qt_client_https(self):
+        cert, key = (os.path.join(self.temp.name, name) for name in ("client-cert.pem", "client-key.pem"))
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                        "-days", "1", "-keyout", key, "-out", cert],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with server.tls_server(self.db, "127.0.0.1", 0, cert, key) as relay:
+            thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            try:
+                environ = dict(os.environ, KWI_RELAY_TEST_ORIGIN=f"https://localhost:{relay.server_port}",
+                               KWI_RELAY_TEST_WRITER=self.writer, KWI_RELAY_TEST_READER=self.reader,
+                               KWI_RELAY_TEST_CERT=cert, QT_QPA_PLATFORM="offscreen")
+                subprocess.run([os.environ["KWI_RELAY_CLIENT_BINARY"], "liveTeamRelayClient"],
+                               env=environ, check=True, timeout=150)
+            finally:
+                relay.shutdown()
+                thread.join(5)
+
     def test_https(self):
         cert, key = (os.path.join(self.temp.name, name) for name in ("cert.pem", "key.pem"))
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",

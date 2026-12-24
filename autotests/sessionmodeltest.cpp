@@ -36,6 +36,9 @@
 #include <QUrl>
 #include <QSignalSpy>
 #include <QScopeGuard>
+#include <QSslConfiguration>
+#include <QSslCertificate>
+#include <QNetworkProxy>
 #include <QStringList>
 #include <QStringLiteral>
 #include <QTemporaryDir>
@@ -69,6 +72,7 @@ private Q_SLOTS:
     void credentialVaultPolicy();
     void projectIntegrationPolicy();
     void teamRelayPolicy();
+    void liveTeamRelayClient();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
@@ -478,6 +482,54 @@ void TabModelTest::teamRelayPolicy()
     QVERIFY(TeamSyncClient::teamUrl(QStringLiteral("https://team.example.org"),QStringLiteral("../beta")).isEmpty());
     QVERIFY(!TeamSyncClient::validEnvelope(QByteArray("plaintext")));
     QVERIFY(TeamSyncClient::validEnvelope(QByteArray("KWISYNC1")+QByteArray(64,'x')));
+}
+
+void TabModelTest::liveTeamRelayClient()
+{
+    const auto origin=qEnvironmentVariable("KWI_RELAY_TEST_ORIGIN");
+    if(origin.isEmpty()) QSKIP("Requires isolated TLS relay fixture.");
+    const auto writerToken=qEnvironmentVariable("KWI_RELAY_TEST_WRITER");
+    const auto readerToken=qEnvironmentVariable("KWI_RELAY_TEST_READER");
+    const auto cert=QSslCertificate::fromPath(qEnvironmentVariable("KWI_RELAY_TEST_CERT"));
+    QVERIFY(!cert.isEmpty());
+    const auto oldSsl=QSslConfiguration::defaultConfiguration();
+    const auto oldProxy=QNetworkProxy::applicationProxy();
+    auto restore=qScopeGuard([&]{QSslConfiguration::setDefaultConfiguration(oldSsl);QNetworkProxy::setApplicationProxy(oldProxy);});
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+    {
+        TeamSyncClient untrusted;
+        QVERIFY(untrusted.connectTeam(origin,QStringLiteral("alpha"),writerToken));
+        QTRY_VERIFY_WITH_TIMEOUT(!untrusted.busy(),20000);
+        QVERIFY(!untrusted.connected());
+    }
+    auto ssl=oldSsl;auto authorities=ssl.caCertificates();authorities.append(cert);ssl.setCaCertificates(authorities);
+    QSslConfiguration::setDefaultConfiguration(ssl);
+    TeamSyncClient writer,reader,wrongTeam;
+    QVERIFY(writer.connectTeam(origin,QStringLiteral("alpha"),writerToken));
+    QTRY_VERIFY_WITH_TIMEOUT(!writer.busy(),20000);
+    QVERIFY2(writer.connected()&&writer.writable(),qPrintable(writer.message()));
+    QVERIFY(wrongTeam.connectTeam(origin,QStringLiteral("beta"),writerToken));
+    QTRY_VERIFY_WITH_TIMEOUT(!wrongTeam.busy(),20000);
+    QVERIFY(!wrongTeam.connected());
+    QTemporaryDir dir;QVERIFY(dir.isValid());
+    const auto source=dir.filePath(QStringLiteral("source.kwisync"));
+    const auto target=dir.filePath(QStringLiteral("download.kwisync"));
+    const QByteArray envelope=QByteArray("KWISYNC1")+QByteArray(128,'x');
+    QFile file(source);QVERIFY(file.open(QIODevice::WriteOnly));QCOMPARE(file.write(envelope),envelope.size());file.close();
+    QVERIFY(writer.publish(QUrl::fromLocalFile(source),true));
+    QTRY_VERIFY_WITH_TIMEOUT(!writer.busy()&&writer.packages().size()==1,20000);
+    QVERIFY(reader.connectTeam(origin,QStringLiteral("alpha"),readerToken));
+    QTRY_VERIFY_WITH_TIMEOUT(!reader.busy(),20000);
+    QVERIFY2(reader.connected()&&!reader.writable(),qPrintable(reader.message()));
+    QVERIFY(!reader.publish(QUrl::fromLocalFile(source),true));
+    QCOMPARE(reader.packages().size(),1);
+    const auto id=reader.packages().first().toMap().value(QStringLiteral("id")).toString();
+    QSignalSpy downloaded(&reader,&TeamSyncClient::downloaded);
+    QVERIFY(reader.download(id,QUrl::fromLocalFile(target),true));
+    QTRY_COMPARE_WITH_TIMEOUT(downloaded.size(),1,20000);
+    QFile received(target);QVERIFY(received.open(QIODevice::ReadOnly));QCOMPARE(received.readAll(),envelope);received.close();
+    QVERIFY(!reader.download(id,QUrl::fromLocalFile(target),true));
+    reader.disconnectTeam();QVERIFY(!reader.connected());QVERIFY(reader.packages().isEmpty());
 }
 
 void TabModelTest::projectIntegrationPolicy()
