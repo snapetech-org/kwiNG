@@ -812,6 +812,15 @@ bool TmuxControl::directText(const QString &id,const QString &text)
 {
     return queueInput(id,literalInputCommand(id,text));
 }
+QByteArray TmuxControl::extendedKeyReport(int scalar,Qt::KeyboardModifiers modifiers,const QString &format)
+{
+    if(scalar<32||scalar>126||modifiers.testFlag(Qt::MetaModifier)||modifiers.testFlag(Qt::KeypadModifier))return {};
+    const int code=1+(modifiers.testFlag(Qt::ShiftModifier)?1:0)+(modifiers.testFlag(Qt::AltModifier)?2:0)+(modifiers.testFlag(Qt::ControlModifier)?4:0);
+    if(code==1)return {};
+    if(format==QStringLiteral("csi-u"))return "\x1b["+QByteArray::number(scalar)+";"+QByteArray::number(code)+"u";
+    if(format==QStringLiteral("xterm"))return "\x1b[27;"+QByteArray::number(code)+";"+QByteArray::number(scalar)+"~";
+    return {};
+}
 bool TmuxControl::directKey(const QString &id,const QKeyEvent &event)
 {
     if(!directTarget(id))return false;
@@ -823,6 +832,32 @@ bool TmuxControl::directKey(const QString &id,const QKeyEvent &event)
        ((modifiers&(Qt::ControlModifier|Qt::AltModifier))==(Qt::ControlModifier|Qt::AltModifier)
         && !event.text().isEmpty() && event.text().front().unicode()>=0x80))
         return directText(id,event.text());
+    const auto info=m_panes.value(id).info;
+    const auto mode=itemId(info,"keyMode");
+    const auto format=itemId(info,"keyFormat");
+    const auto target=scopedTarget(id);
+    const auto guardedRaw=[&](QByteArray bytes,const QByteArray &predicate){
+        if(bytes.isEmpty())return false;
+        QByteArray command="send-keys -H -t "+target;
+        for(const auto byte:bytes)command+=' '+QByteArray::number(static_cast<unsigned char>(byte),16).rightJustified(2,'0');
+        return queueInput(id,"if-shell -F -t "+target+" '#{&&:#{&&:#{==:#{pane_in_mode},0},#{!=:#{pane_input_off},1}},"+
+            predicate+"}' { "+command+" } { display-message -p KWI_KEY_MODE_CHANGED }");
+    };
+    if(mode==QStringLiteral("Ext 2")&&!modifiers.testFlag(Qt::KeypadModifier)&&
+       event.key()>=Qt::Key_Space&&event.key()<=Qt::Key_AsciiTilde&&
+       bool(modifiers&(Qt::ControlModifier|Qt::AltModifier|Qt::ShiftModifier))){
+        // Qt reports letter enums in upper case even for an unshifted key.
+        // tmux named-key parsing does not necessarily apply the physical
+        // shifted character transformation. Encode the reviewed printable
+        // key directly, using the foreground application's negotiated mode.
+        int scalar=event.key();
+        if(scalar>=Qt::Key_A&&scalar<=Qt::Key_Z&&!modifiers.testFlag(Qt::ShiftModifier))scalar+='a'-'A';
+        if(event.text().size()==1&&event.text().front().unicode()>=32&&event.text().front().unicode()<=126)
+            scalar=event.text().front().unicode();
+        const auto bytes=extendedKeyReport(scalar,modifiers,format);
+        const QByteArray predicate="#{&&:#{==:#{pane_key_mode},Ext 2},#{==:#{extended-keys-format},"+format.toLatin1()+"}}";
+        return guardedRaw(bytes,predicate);
+    }
     if(modifiers.testFlag(Qt::KeypadModifier)){
         if(event.key()>=Qt::Key_0&&event.key()<=Qt::Key_9)key="KP"+QByteArray::number(event.key()-Qt::Key_0);
         else if(event.key()==Qt::Key_Enter||event.key()==Qt::Key_Return)key="KPEnter";
@@ -864,24 +899,8 @@ bool TmuxControl::directKey(const QString &id,const QKeyEvent &event)
     if(key.isEmpty() || modifiers.testFlag(Qt::MetaModifier))return false;
     // Names are generated solely from Qt's finite key enum, never typed
     // strings. Quote backslash specially as a tmux octal escape.
-    if(key=="\\"&&modifiers==Qt::ControlModifier){
-        const auto info=m_panes.value(id).info;
-        const auto mode=itemId(info,"keyMode");
-        const auto format=itemId(info,"keyFormat");
-        const auto target=scopedTarget(id);
-        QByteArray predicate="#{!=:#{pane_key_mode},Ext 2}";
-        QByteArray bytes(1,char(0x1c));
-        if(mode==QStringLiteral("Ext 2")){
-            if(format==QStringLiteral("csi-u"))bytes="\x1b[92;5u";
-            else if(format==QStringLiteral("xterm"))bytes="\x1b[27;5;92~";
-            else return false;
-            predicate="#{&&:#{==:#{pane_key_mode},Ext 2},#{==:#{extended-keys-format},"+format.toLatin1()+"}}";
-        }
-        QByteArray command="send-keys -H -t "+target;
-        for(const auto byte:bytes)command+=' '+QByteArray::number(static_cast<unsigned char>(byte),16).rightJustified(2,'0');
-        return queueInput(id,"if-shell -F -t "+target+" '#{&&:#{&&:#{==:#{pane_in_mode},0},#{!=:#{pane_input_off},1}},"+
-            predicate+"}' { "+command+" } { display-message -p KWI_KEY_MODE_CHANGED }");
-    }
+    if(key=="\\"&&modifiers==Qt::ControlModifier)
+        return guardedRaw(QByteArray(1,char(0x1c)),"#{!=:#{pane_key_mode},Ext 2}");
     if((modifiers.testFlag(Qt::ShiftModifier)||event.key()==Qt::Key_Backtab)&&!key.startsWith("S-"))key="S-"+key;
     if(modifiers.testFlag(Qt::AltModifier))key="M-"+key;
     if(modifiers.testFlag(Qt::ControlModifier))key="C-"+key;

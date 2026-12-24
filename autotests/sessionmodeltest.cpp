@@ -520,8 +520,9 @@ void TabModelTest::runbookParametersAndParallel()
             {QStringLiteral("text"),text},{QStringLiteral("requires"),requiresSteps}};
     };
     auto slow=step(QStringLiteral("slow"),QStringLiteral("wait"),QStringLiteral("2"),{});
-    auto fast=step(QStringLiteral("fast"),QStringLiteral("command"),QStringLiteral("printf '%s' \"$KWI_INPUT_VALUE\" > result"),{});
-    const QVariantMap declarations{{QStringLiteral("VALUE"),QStringLiteral("text")}};
+    auto fast=step(QStringLiteral("fast"),QStringLiteral("command"),QStringLiteral("test \"$KWI_INPUT_COUNT\" = 42 && test \"$KWI_INPUT_CONFIRM\" = true && test -d \"$KWI_INPUT_TARGET\" && printf '%s' \"$KWI_INPUT_VALUE\" > result"),{});
+    const QVariantMap declarations{{QStringLiteral("VALUE"),QStringLiteral("text")},{QStringLiteral("COUNT"),QStringLiteral("integer")},
+        {QStringLiteral("CONFIRM"),QStringLiteral("boolean")},{QStringLiteral("TARGET"),QStringLiteral("path")}};
     fast.insert(QStringLiteral("inputs"),declarations);
     fast.insert(QStringLiteral("rollback"),QStringLiteral("printf '%s' \"$KWI_INPUT_VALUE\" > undone"));
     auto join=step(QStringLiteral("join"),QStringLiteral("command"),QStringLiteral("test -f result && test -z \"${KWI_INPUT_VALUE+x}\" && exit 1; exit 7"),{QStringLiteral("slow"),QStringLiteral("fast")});
@@ -545,7 +546,14 @@ void TabModelTest::runbookParametersAndParallel()
     QCOMPARE(runner.inputs(name,revision),declarations);
     QVERIFY(!runner.open(name,revision,dir.path(),true));
     const QString literal=QStringLiteral("literal '; touch injected; # $(touch injected)");
-    const QVariantMap values{{QStringLiteral("VALUE"),literal}};
+    const QVariantMap values{{QStringLiteral("VALUE"),literal},{QStringLiteral("COUNT"),QStringLiteral("42")},
+        {QStringLiteral("CONFIRM"),QStringLiteral("true")},{QStringLiteral("TARGET"),dir.path()}};
+    for(const auto &invalidValue:{qMakePair(QStringLiteral("COUNT"),QVariant(QStringLiteral("042"))),
+            qMakePair(QStringLiteral("COUNT"),QVariant(42)),qMakePair(QStringLiteral("CONFIRM"),QVariant(QStringLiteral("1"))),
+            qMakePair(QStringLiteral("TARGET"),QVariant(QStringLiteral("relative"))),qMakePair(QStringLiteral("TARGET"),QVariant(QStringLiteral(":/resource")))}){
+        auto wrong=values;wrong.insert(invalidValue.first,invalidValue.second);
+        QVERIFY(!runner.openWithInputs(name,revision,dir.path(),wrong,true));
+    }
     QVERIFY(runner.openWithInputs(name,revision,dir.path(),values,true));
     QVERIFY(runner.parallelAvailable());
     QVERIFY(!runner.runParallel(5,true));
@@ -562,7 +570,8 @@ void TabModelTest::runbookParametersAndParallel()
     auto checkpoint=runner.checkpoint(name);
     QCOMPARE(checkpoint.value(QStringLiteral("version")).toInt(),3);
     QVERIFY(!QJsonDocument::fromVariant(checkpoint).toJson().contains(literal.toUtf8()));
-    QVERIFY(!runner.openWithInputs(name,revision,dir.path(),{{QStringLiteral("VALUE"),QStringLiteral("wrong")}},true));
+    auto wrong=values;wrong.insert(QStringLiteral("VALUE"),QStringLiteral("wrong"));
+    QVERIFY(!runner.openWithInputs(name,revision,dir.path(),wrong,true));
     QVERIFY(runner.openWithInputs(name,revision,dir.path(),values,true));
     QCOMPARE(runner.steps().last().toMap().value(QStringLiteral("exitCode")).toInt(),1);
     QCOMPARE(runner.rollbackPreview().size(),1);
@@ -600,6 +609,39 @@ void TabModelTest::runbookParametersAndParallel()
     QVERIFY(runner.release());
     QVERIFY(runner.discard(recovery,runner.checkpoint(recovery).value(QStringLiteral("token")).toString(),true));
     QVERIFY(model.removeMacroRecipe(recovery,revision));
+
+    // An early failure must pause future waves, while a parallel wait is
+    // allowed to finish. Explicit stop marks every active step uncertain.
+    const QString failed=name+QStringLiteral(" failure");
+    auto failure=step(QStringLiteral("failure"),QStringLiteral("command"),QStringLiteral("exit 7"),{});
+    auto forbidden=step(QStringLiteral("forbidden"),QStringLiteral("command"),QStringLiteral("touch must-not-run"),{});
+    QVERIFY(model.saveMacroRecipe(failed,{slow,failure,forbidden},{}));
+    for(const auto &entry:model.macroRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==failed)
+        revision=entry.toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(runner.open(failed,revision,dir.path(),true));
+    QVERIFY(runner.runParallel(2,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),10000);
+    QCOMPARE(runner.steps().at(1).toMap().value(QStringLiteral("exitCode")).toInt(),7);
+    QCOMPARE(runner.steps().at(2).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("pending"));
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("must-not-run"))));
+    QVERIFY(runner.release());
+    QVERIFY(runner.discard(failed,runner.checkpoint(failed).value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(failed,revision));
+    const QString stopped=name+QStringLiteral(" stop");
+    auto secondDelay=longDelay;secondDelay.insert(QStringLiteral("id"),QStringLiteral("second"));secondDelay.insert(QStringLiteral("label"),QStringLiteral("second"));
+    QVERIFY(model.saveMacroRecipe(stopped,{longDelay,secondDelay},{}));
+    for(const auto &entry:model.macroRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==stopped)
+        revision=entry.toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(runner.open(stopped,revision,dir.path(),true));
+    QVERIFY(runner.runParallel(2,true));
+    QVERIFY(!runner.stop(false));
+    QCOMPARE(runner.activeCount(),2);
+    QVERIFY(runner.stop(true));
+    QVERIFY(!runner.running()&&!runner.sequence());
+    for(const auto &entry:runner.steps())QCOMPARE(entry.toMap().value(QStringLiteral("state")).toString(),QStringLiteral("uncertain"));
+    QVERIFY(runner.release());
+    QVERIFY(runner.discard(stopped,runner.checkpoint(stopped).value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(stopped,revision));
 }
 
 void TabModelTest::runbookGraphRollback()
@@ -1604,6 +1646,10 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(TmuxControl::extendedOutput(QByteArray("%3 120 future : one\\015 two")),QByteArray("%3 one\\015 two"));
     QVERIFY(TmuxControl::extendedOutput(QByteArray("%3 nope : invalid")).isEmpty());
     QVERIFY(TmuxControl::extendedOutput(QByteArray("%3 12 missing")).isEmpty());
+    QCOMPARE(TmuxControl::extendedKeyReport('A',Qt::ControlModifier|Qt::ShiftModifier,QStringLiteral("xterm")),QByteArray("\x1b[27;6;65~"));
+    QCOMPARE(TmuxControl::extendedKeyReport('A',Qt::ControlModifier|Qt::ShiftModifier,QStringLiteral("csi-u")),QByteArray("\x1b[65;6u"));
+    QCOMPARE(TmuxControl::extendedKeyReport('\\',Qt::ControlModifier,QStringLiteral("csi-u")),QByteArray("\x1b[92;5u"));
+    QVERIFY(TmuxControl::extendedKeyReport('a',Qt::MetaModifier,QStringLiteral("xterm")).isEmpty());
     QCOMPARE(TmuxControl::mouseReport(0,5,4,false,true,false),QByteArray("\x1b[<0;5;4M"));
     QCOMPARE(TmuxControl::mouseReport(0,5,4,true,false,false),QByteArray("\x1b[M#%$"));
     QCOMPARE(TmuxControl::mouseReport(0,200,4,false,false,true),QByteArray::fromHex("1b5b4d20c3a824"));
@@ -1736,7 +1782,9 @@ void TabModelTest::liveTmuxControl()
             QVERIFY(interactive.directKey(right,shifted));
             QVERIFY(interactive.directKey(right,backslash));
             const QByteArray expected=format==QStringLiteral("xterm")?QByteArray("\x1b[27;6;65~\x1b[27;5;92~"):QByteArray("\x1b[65;6u\x1b[92;5u");
-            QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(label+QStringLiteral("_HEX_")+QString::fromLatin1(expected.toHex())),15000);
+            QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(label+QStringLiteral("_HEX_")),15000);
+            QVERIFY2(interactive.selectedText().contains(label+QStringLiteral("_HEX_")+QString::fromLatin1(expected.toHex())),
+                qPrintable(interactive.selectedText().right(1200)+QStringLiteral(" | ")+interactive.status()));
             QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("keyMode")).toString(),QStringLiteral("VT10x"),5000);
         }
     }

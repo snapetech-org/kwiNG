@@ -21,6 +21,20 @@ Controls.Dialog {
     property var checkpoint: ({})
     property var inputSchema: ({})
     property var inputValues: ({})
+    readonly property bool inputsComplete: Object.keys(inputSchema).every(key => {
+        const value = inputValues[key] ?? "";
+        switch (inputSchema[key]) {
+        case "integer": return /^(0|-?[1-9][0-9]{0,15})$/.test(value);
+        case "boolean": return value === "true" || value === "false";
+        default: return value.length > 0;
+        }
+    })
+    function setInput(key: string, value: string): void {
+        const values = Object.assign({}, inputValues)
+        values[key] = value
+        inputValues = values
+        consent.checked = false
+    }
     readonly property var selected: recipes[recipeBox.currentIndex] ?? null
     readonly property var rows: runner.opened ? runner.steps : (selected?.executionSteps ?? selected?.steps ?? [])
     readonly property var next: runner.nextIndex >= 0 ? rows[runner.nextIndex] : null
@@ -210,23 +224,34 @@ Controls.Dialog {
                     delegate: RowLayout {
                         id: inputRow
                         required property string modelData
+                        readonly property string inputKind: dialog.inputSchema[modelData] ?? ""
                         Layout.fillWidth: true
                         Controls.Label {
-                            text: inputRow.modelData + " (" + dialog.inputSchema[inputRow.modelData] + ")"
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                            Layout.maximumWidth: stepScroll.availableWidth / 2
+                            wrapMode: Text.WrapAnywhere
+                            text: inputRow.modelData + " (" + inputRow.inputKind + ")"
                             textFormat: Text.PlainText
                         }
                         Controls.TextField {
+                            visible: inputRow.inputKind !== "boolean"
                             Layout.fillWidth: true
                             Accessible.name: inputRow.modelData
                             maximumLength: 1024
                             text: dialog.inputValues[inputRow.modelData] ?? ""
-                            placeholderText: dialog.inputSchema[inputRow.modelData] === "boolean" ? "true / false" : ""
-                            onTextEdited: {
-                                const values = Object.assign({}, dialog.inputValues)
-                                values[inputRow.modelData] = text
-                                dialog.inputValues = values
-                                consent.checked = false
-                            }
+                            placeholderText: inputRow.inputKind === "integer" ? KI18n.i18nc("@info:placeholder","Whole number, up to 16 digits")
+                                : inputRow.inputKind === "path" ? KI18n.i18nc("@info:placeholder","Absolute local path") : KI18n.i18nc("@info:placeholder","Non-secret text")
+                            onTextEdited: dialog.setInput(inputRow.modelData, text)
+                        }
+                        Controls.ComboBox {
+                            id: choice
+                            visible: inputRow.inputKind === "boolean"
+                            Layout.fillWidth: true
+                            Accessible.name: inputRow.modelData
+                            model: [KI18n.i18nc("@item","Choose…"), KI18n.i18nc("@item","True"), KI18n.i18nc("@item","False")]
+                            currentIndex: dialog.inputValues[inputRow.modelData] === "true" ? 1
+                                : dialog.inputValues[inputRow.modelData] === "false" ? 2 : 0
+                            onActivated: dialog.setInput(inputRow.modelData, currentIndex === 1 ? "true" : currentIndex === 2 ? "false" : "")
                         }
                     }
                 }
@@ -326,7 +351,7 @@ Controls.Dialog {
             Controls.Button {
                 objectName: "openRunbook"
                 enabled: runner.eligible && !!dialog.selected && consent.checked && directory.length > 0
-                    && (!dialog.checkpoint.exists || !!dialog.checkpoint.valid)
+                    && dialog.inputsComplete && (!dialog.checkpoint.exists || !!dialog.checkpoint.valid)
                 text: dialog.checkpoint.exists ? KI18n.i18nc("@action:button", "Resume checkpoint") : KI18n.i18nc("@action:button", "Open runbook")
                 onClicked: {
                     if (runner.openWithInputs(dialog.selected.name, dialog.selected.revision, directory.text, dialog.inputValues, true)) {

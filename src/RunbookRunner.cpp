@@ -129,7 +129,7 @@ std::optional<QVariantMap> validatedInputs(const QVariantMap &schema,const QVari
         }else if(type==QStringLiteral("boolean")){
             if(text!=QStringLiteral("true")&&text!=QStringLiteral("false"))return {};
         }else if(type==QStringLiteral("path")){
-            if(!QDir::isAbsolutePath(text))return {};
+            if(!QDir::isAbsolutePath(text)||text.startsWith(u':'))return {};
             // Preserve the reviewed spelling: normalizing ".." can change a symlink traversal.
         }
         validated.insert(it.key(),text);

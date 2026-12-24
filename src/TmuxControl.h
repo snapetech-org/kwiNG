@@ -59,6 +59,7 @@ public:
     Q_INVOKABLE void disarmDirect();
     static QByteArray decodeOutput(const QByteArray &escaped, bool *ok);
     static QByteArray extendedOutput(const QByteArray &record);
+    static QByteArray extendedKeyReport(int scalar,Qt::KeyboardModifiers modifiers,const QString &format);
     static QByteArray mouseReport(int code, int x, int y, bool release, bool sgr, bool utf8);
     static int wheelButton(int delta,bool horizontal);
     static QByteArray searchInputCommand(const QString &paneId, const QString &query, bool backwards, bool regularExpression);
