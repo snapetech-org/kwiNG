@@ -1087,7 +1087,7 @@ Kirigami.ApplicationWindow {
         })
         beforeOpen: function(loaded) {
             loaded.browser = root.remoteBrowser;
-                        loaded.sessionModel = root.sessionModel;
+            loaded.sessionModel = root.sessionModel;
         }
         returnFocusOnClose: true
     }
@@ -1150,9 +1150,9 @@ Kirigami.ApplicationWindow {
         })
         beforeOpen: function(loaded) {
             loaded.sessionModel = root.sessionModel;
-                        loaded.syncModel = root.windowManager.profileSyncModel();
-                        loaded.profileSync = root.continuousProfileSync;
-                        loaded.accountSync = root.accountProfileSync;
+            loaded.syncModel = root.windowManager.profileSyncModel();
+            loaded.profileSync = root.continuousProfileSync;
+            loaded.accountSync = root.accountProfileSync;
         }
         returnFocusOnClose: true
     }
@@ -1196,7 +1196,7 @@ Kirigami.ApplicationWindow {
         })
         beforeOpen: function(loaded) {
             loaded.sessionModel = root.sessionModel;
-                        loaded.sharing = root.sessionSharing;
+            loaded.sharing = root.sessionSharing;
         }
         returnFocusOnClose: true
     }
@@ -1224,7 +1224,7 @@ Kirigami.ApplicationWindow {
         })
         beforeOpen: function(loaded) {
             loaded.sessionModel = root.sessionModel;
-                        loaded.manager = root.managedTunnels;
+            loaded.manager = root.managedTunnels;
         }
         returnFocusOnClose: true
     }
