@@ -48,9 +48,19 @@ QImage renderSharedFrame(const GhosttyQt::Frame &frame){
     paintImages(ImageLayer::BelowBackground);
     for(int y=0;y<rows;++y){
         const auto &row=frame.rows[y];
-        for(int x=0;x<qMin<qsizetype>(cols,row.size());++x){
-            const auto &cell=row[x];if(cell.defaultBackground&&!(cell.flags&Inverse))continue;
-            p.fillRect(QRectF(x*width,y*height,width,height),QColor::fromRgb(cell.flags&Inverse?cell.foreground:cell.background));
+        const int rowWidth=int(qMin<qsizetype>(cols,row.size()));
+        for(int x=0;x<rowWidth;){
+            const auto &cell=row[x];
+            if(cell.defaultBackground&&!(cell.flags&Inverse)){++x;continue;}
+            const auto color=cell.flags&Inverse?cell.foreground:cell.background;
+            int end=x+1;
+            while(end<rowWidth){
+                const auto &next=row[end];
+                if((next.defaultBackground&&!(next.flags&Inverse))||(next.flags&Inverse?next.foreground:next.background)!=color)break;
+                ++end;
+            }
+            p.fillRect(QRectF(x*width,y*height,(end-x)*width,height),QColor::fromRgb(color));
+            x=end;
         }
     }
     paintImages(ImageLayer::BelowText);
@@ -65,7 +75,7 @@ QImage renderSharedFrame(const GhosttyQt::Frame &frame){
         const auto &row=frame.rows[y];
         for(int x=0;x<qMin<qsizetype>(cols,row.size());++x){
             const auto &cell=row[x];
-            if(cell.width==0||(cell.flags&Invisible)||cell.text.isEmpty())continue;
+            if(cell.width==0||(cell.flags&(Invisible|ImagePlaceholder))||cell.text.isEmpty())continue;
             if(cell.text==QLatin1String(" ")&&!(cell.flags&(Underline|Strike|Overline)))continue;
             const int styleIndex=(cell.flags&(BoldFont|Italic|Underline|Strike))|((cell.flags&Overline)?16:0);
             if(currentStyle!=styleIndex){

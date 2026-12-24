@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
 #pragma once
 #include "kwiterminal_export.h"
+#include <QByteArray>
 #include <QByteArrayView>
 #include <QString>
 #include <memory>
@@ -13,15 +14,20 @@ namespace Kwi
 class KWI_TERMINAL_EXPORT ReplayBuffer final
 {
 public:
-    ReplayBuffer(int columns, int rows);
+    ReplayBuffer(int columns, int rows, size_t maxImageBytes=0);
     ~ReplayBuffer();
     [[nodiscard]] bool isValid() const;
     [[nodiscard]] bool feed(QByteArrayView bytes);
+    // Incrementally unwrap only bounded direct-data Kitty graphics in tmux
+    // DCS passthrough. Other wrapped terminal controls are deliberately ignored.
+    [[nodiscard]] bool feedTmux(QByteArrayView bytes,bool allowGraphics=true);
     [[nodiscard]] bool resize(int columns, int rows);
     void reset();
     [[nodiscard]] QString historyText() const;
     bool snapshot(GhosttyQt::Frame &frame);
 private:
     std::unique_ptr<GhosttyQt::Terminal> m_terminal;
+    QByteArray m_tmuxCandidate,m_tmuxPayload;
+    bool m_tmuxWrapped{},m_tmuxEscaped{},m_tmuxInvalid{};
 };
 }

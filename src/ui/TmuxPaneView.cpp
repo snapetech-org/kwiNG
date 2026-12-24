@@ -29,12 +29,12 @@ bool TmuxPaneView::event(QEvent *event)
 {
     // Prevent application shortcuts from routing a direct terminal keystroke
     // to a different UI action while the reviewed pane has focus.
-    if(event->type()==QEvent::ShortcutOverride && inputFocused()){event->accept();return true;}
+    if(event->type()==QEvent::ShortcutOverride && inputFocused()&&!static_cast<QKeyEvent *>(event)->modifiers().testFlag(Qt::MetaModifier)){event->accept();return true;}
     return QQuickPaintedItem::event(event);
 }
 void TmuxPaneView::keyPressEvent(QKeyEvent *event)
 {
-    if(!inputFocused()){QQuickPaintedItem::keyPressEvent(event);return;}
+    if(!inputFocused()||event->modifiers().testFlag(Qt::MetaModifier)){QQuickPaintedItem::keyPressEvent(event);return;}
     if(event->key()==Qt::Key_Escape && event->modifiers()==(Qt::ControlModifier|Qt::ShiftModifier))
         m_control->disarmDirect();
     else m_control->directKey(m_id,*event);

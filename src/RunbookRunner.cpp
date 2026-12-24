@@ -129,8 +129,8 @@ std::optional<QVariantMap> validatedInputs(const QVariantMap &schema,const QVari
         }else if(type==QStringLiteral("boolean")){
             if(text!=QStringLiteral("true")&&text!=QStringLiteral("false"))return {};
         }else if(type==QStringLiteral("path")){
-            if(!QDir::isAbsolutePath(text))return {};
-            text=QDir::cleanPath(text);
+            if(!QDir::isAbsolutePath(text)||text.startsWith(u':'))return {};
+            // Preserve the reviewed spelling: normalizing ".." can change a symlink traversal.
         }
         validated.insert(it.key(),text);
     }
@@ -576,8 +576,10 @@ bool RunbookRunner::performInternal(int index)
             m_stepPanes.remove(index);finish(index,QStringLiteral("uncertain"));
         }
     }));
-    active->connections.append(connect(process,&Session::exited,this,[this,index,active](int code){
-        const bool success=active->process&&active->started&&!active->stopping&&active->process->state()==Session::State::Exited&&code==0;
+    const auto allowed=step.value(QStringLiteral("successExitCodes"),QVariantList{0}).toList();
+    active->connections.append(connect(process,&Session::exited,this,[this,index,active,allowed](int code){
+        const bool accepted=std::any_of(allowed.cbegin(),allowed.cend(),[code](const QVariant &entry){return entry.toInt()==code;});
+        const bool success=active->process&&active->started&&!active->stopping&&active->process->state()==Session::State::Exited&&accepted;
         const auto state=active->stopping?QStringLiteral("uncertain"):success?QStringLiteral("done"):QStringLiteral("failed");
         finish(index,state,qMax(-1,code));
     }));
@@ -671,7 +673,7 @@ bool RunbookRunner::showTerminal()
     if(!eligible()||m_lastPane.isEmpty())return false;
     for(const auto &session:m_model->sessionSnapshot())
         if(session&&session->id()==QUuid(m_lastPane)&&!session->privatePane())return m_model->activatePaneId(m_lastPane);
-    return false;
+    return reject(i18n("The command terminal is closed or private."));
 }
 bool RunbookRunner::showStepTerminal(int index)
 {
@@ -679,6 +681,6 @@ bool RunbookRunner::showStepTerminal(int index)
     if(!eligible()||pane.isEmpty())return false;
     for(const auto &session:m_model->sessionSnapshot())
         if(session&&session->id()==QUuid(pane)&&!session->privatePane())return m_model->activatePaneId(pane);
-    return false;
+    return reject(i18n("The command terminal is closed or private."));
 }
 }

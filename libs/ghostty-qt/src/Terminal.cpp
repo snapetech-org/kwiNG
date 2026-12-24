@@ -580,6 +580,7 @@ public:
     void invalidateFrame()
     {
         contentInvalidated = true;
+        snapshotPending = true;
         scheduleCompression();
 
         Q_EMIT q->frameChanged();
@@ -617,8 +618,10 @@ public:
 
         if (viewportChanged)
             invalidateFrame();
-        else if (changed)
+        else if (changed) {
+            snapshotPending = true;
             Q_EMIT q->frameChanged();
+        }
 
         return true;
     }
@@ -735,6 +738,7 @@ public:
         frame.rowWrapped.resize(height);
         frame.rowVersions.resize(height);
         frame.rowIdentities.resize(height);
+        blinkingRows.resize(height);
         frame.background = QColor::fromRgb(rgb(colors.background));
         frame.foreground = QColor::fromRgb(rgb(colors.foreground));
         frame.cursorColor = colors.cursor_has_value ? QColor::fromRgb(rgb(colors.cursor)) : QColor{};
@@ -803,6 +807,7 @@ public:
 
             QVector<Cell> cells;
             cells.reserve(cols);
+            bool rowBlinks=false;
             GhosttyRow rawRow{0};
             ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &rawRow);
             bool wrap{false};
@@ -895,13 +900,16 @@ public:
                     : style.underline_color.tag == GHOSTTY_STYLE_COLOR_PALETTE             ? rgb(colors.palette[style.underline_color.value.palette])
                                                                                            : cell.foreground;
                 cell.underline = quint8(GHOSTTY_STYLE_UNDERLINE(style));
+                rowBlinks|=bool(cell.flags&Blink)&&!(cell.flags&Invisible);
                 cells.append(std::move(cell));
             }
+            blinkingRows[y]=rowBlinks;
 
             frame.rows[y] = std::move(cells);
             frame.rowVersions[y] = frame.generation;
         }
 
+        frame.hasBlinkingText=std::any_of(blinkingRows.cbegin(),blinkingRows.cend(),[](bool value){return value;});
         quint64 placementsGeneration{0};
         ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placementsGeneration);
 
@@ -1020,6 +1028,7 @@ public:
 
         // A synchronized-output callback may have captured a frame before the last bytes of this feed.
         contentInvalidated = feeding;
+        snapshotPending = feeding;
 
         return true;
     }
@@ -1047,6 +1056,7 @@ public:
     int rows{24};
     QSize cellPixels{1, 1};
     Frame frame;
+    QVector<bool> blinkingRows;
     QColor boldForeground;
     std::optional<FaintColors> faintColors;
     QColor cursorTextColor;
@@ -1057,6 +1067,7 @@ public:
     bool held{false};
     bool feeding{false};
     bool contentInvalidated{true};
+    bool snapshotPending{true};
     bool compressionEnabled{false};
     qsizetype compressionDebt{};
     std::optional<uint64_t> compressionActivity;
@@ -1381,7 +1392,7 @@ bool Terminal::snapshot(Frame &frame)
 {
     d->assertThread();
 
-    if (!isValid() || (!d->held && !d->capture()))
+    if (!isValid() || (!d->held && d->snapshotPending && !d->capture()))
         return false;
 
     frame = d->frame;
@@ -1389,6 +1400,13 @@ bool Terminal::snapshot(Frame &frame)
     return true;
 }
 
+void Terminal::setImageStorageLimit(size_t bytes)
+{
+    d->assertThread();
+    const size_t limit=std::min(bytes,ImageLimit);
+    ghostty_terminal_set(d->terminal,GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,&limit);
+    d->invalidateFrame();
+}
 void Terminal::setScrollbackLines(qint64 lines)
 {
     d->assertThread();
@@ -1719,8 +1737,10 @@ bool Terminal::selectionGesture(const SelectionEvent &input)
 
     if (result == GHOSTTY_SUCCESS && d->gestureBehavior() == GHOSTTY_SELECTION_GESTURE_BEHAVIOR_WORD) {
         // Update the frame after autoscrolling or we'll check the wrong row for links.
-        if (viewportChanged)
+        if (viewportChanged) {
             d->contentInvalidated = true;
+            d->snapshotPending = true;
+        }
 
         if (!d->contentInvalidated || (!d->held && d->capture()))
             d->adjustWordSelection(input, selection);
@@ -1850,8 +1870,10 @@ std::optional<QPoint> Terminal::adjustSelection(SelectionAdjustment adjustment, 
 
     if (viewportChanged)
         d->invalidateFrame();
-    else if (selectionChanged)
+    else if (selectionChanged) {
+        d->snapshotPending = true;
         Q_EMIT frameChanged();
+    }
 
     return cursor;
 }
