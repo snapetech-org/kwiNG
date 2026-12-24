@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#pragma once
+#include <QObject>
+#include <QPointer>
+#include <QUrl>
+#include <QVariantList>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+class KJob;
+namespace Kwi
+{
+class RemoteFiles : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(bool available READ available CONSTANT)
+    Q_PROPERTY(bool listing READ listing NOTIFY changed)
+    Q_PROPERTY(bool previewing READ previewing NOTIFY changed)
+    Q_PROPERTY(bool transferring READ transferring NOTIFY changed)
+    Q_PROPERTY(QString path READ path NOTIFY changed)
+    Q_PROPERTY(QString endpoint READ endpoint NOTIFY changed)
+    Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
+    Q_PROPERTY(QVariantList queue READ queue NOTIFY changed)
+    Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString previewText READ previewText NOTIFY changed)
+    Q_PROPERTY(QString previewName READ previewName NOTIFY changed)
+public:
+    explicit RemoteFiles(QObject *parent = nullptr);
+    ~RemoteFiles() override;
+    static QUrl directoryUrl(const QString &destination, int port, const QString &directory);
+    static QUrl childUrl(const QUrl &parent, const QString &name);
+    [[nodiscard]] bool available() const;
+    [[nodiscard]] bool listing() const;
+    [[nodiscard]] bool previewing() const;
+    [[nodiscard]] bool transferring() const { return m_running; }
+    [[nodiscard]] QString path() const { return m_directory.path(); }
+    [[nodiscard]] QString endpoint() const;
+    [[nodiscard]] QVariantList entries() const { return m_entries; }
+    [[nodiscard]] QVariantList queue() const;
+    [[nodiscard]] QString message() const { return m_message; }
+    [[nodiscard]] QString previewText() const { return m_previewText; }
+    [[nodiscard]] QString previewName() const { return m_previewName; }
+    Q_INVOKABLE bool connectDirectory(const QString &destination, int port, const QString &path);
+    Q_INVOKABLE bool navigate(const QString &path);
+    Q_INVOKABLE bool openFolder(const QString &name);
+    Q_INVOKABLE bool goParent();
+    Q_INVOKABLE void cancelListing();
+    Q_INVOKABLE bool preview(const QString &name);
+    Q_INVOKABLE void cancelPreview();
+    Q_INVOKABLE bool queueDownload(const QString &name, const QUrl &folder);
+    Q_INVOKABLE bool queueUpload(const QUrl &file);
+    Q_INVOKABLE bool startQueue();
+    Q_INVOKABLE void cancelQueue();
+    Q_INVOKABLE bool remove(const QString &id);
+    Q_INVOKABLE void disconnectRemote();
+Q_SIGNALS:
+    void changed();
+private:
+    struct Transfer {
+        QString id, state, error;
+        QUrl source, destination;
+        bool upload{};
+        qint64 size{-1}, modified{-1};
+        int progress{};
+    };
+    bool browse(const QUrl &url);
+    const QVariantMap findEntry(const QString &name) const;
+    bool reject(const QString &message);
+    bool enqueue(Transfer item);
+    void next();
+    void finishTransfer(bool success, const QString &message);
+    void kill(QPointer<KJob> &job);
+    QUrl m_directory;
+    QPointer<KJob> m_listing, m_preview, m_transfer;
+    QVariantList m_entries;
+    QList<Transfer> m_queue;
+    QString m_message, m_previewText, m_previewName;
+    QByteArray m_previewBytes;
+    QString m_active;
+    bool m_running{}, m_listReady{};
+};
+}

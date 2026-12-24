@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -265,6 +265,7 @@ Kirigami.ApplicationWindow {
         if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
         if (action === draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command");
         if (action === workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
+        if (action === remoteFilesAction) return KI18n.i18nc("@info:keywords", "remote file manager sftp download upload queue preview");
         if (action === localFilesAction) return KI18n.i18nc("@info:keywords", "file manager folder browse preview edit");
         if (action === localSystemAction) return KI18n.i18nc("@info:keywords", "diagnostics resources memory disk process cpu");
         if (action === consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
@@ -339,6 +340,7 @@ Kirigami.ApplicationWindow {
             [managedTunnelAction, KI18n.i18nc("@info", "Manage a window-owned local, SOCKS or reverse SSH tunnel. Requires a trusted host and noninteractive authentication. Explicit start/stop, diagnostics and forwarding status; no shell command or persistent secret.")],
             [sshAction, KI18n.i18nc("@info", "Choose a destination, terminal, SFTP, Mosh or local tunnel. The installed client owns authentication and verification. Discovered configuration aliases do not prove a server's identity.")],
             [consoleToolsAction, KI18n.i18nc("@info", "Discover tmux sessions or enter a name, configure recognized Linux serial devices, or explicitly opt in to an unencrypted Telnet console. Install missing providers separately.")],
+            [remoteFilesAction, KI18n.i18nc("@info", "Browse explicit SFTP hosts using the KDE SFTP provider. Preview bounded UTF-8 text and review individual upload/download paths before starting a sequential no-overwrite queue.")],
             [localFilesAction, KI18n.i18nc("@info", "Browse the local machine, preview bounded UTF-8 files, copy paths, and open a new local shell in a folder. The inline editor checks whether the original changed before replacing it.")],
             [localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics.")],
             [workflowTransferAction, KI18n.i18nc("@info", "Export snippets or SSH bookmarks as local JSON. Review imported values and select exactly what should be added or replaced. Import does not run commands.")],
@@ -372,7 +374,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, paneMarksAction, localFilesAction, outputWatchesAction, workflowTransferAction, localSystemAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, localSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
@@ -879,6 +881,24 @@ Kirigami.ApplicationWindow {
     ConsoleTools {
         id: consoleToolsDialog
         parent: Controls.Overlay.overlay
+        sessionModel: root.sessionModel
+        onClosed: root.focusTerminal()
+    }
+
+    RemoteFiles { id: remoteBrowser }
+    Kirigami.Action {
+        id: remoteFilesAction
+        objectName: "remoteFilesAction"
+        icon.name: "folder-remote"
+        text: remoteBrowser.transferring ? KI18n.i18nc("@action:inmenu", "Remote Files (transferring)…")
+            : KI18n.i18nc("@action:inmenu", "Remote Files (SFTP)…")
+        enabled: root.terminalActionsEnabled
+        onTriggered: remoteFilesDialog.open()
+    }
+    RemoteFilesDialog {
+        id: remoteFilesDialog
+        parent: Controls.Overlay.overlay
+        browser: remoteBrowser
         sessionModel: root.sessionModel
         onClosed: root.focusTerminal()
     }
@@ -1467,6 +1487,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: newTabAction }
             Controls.MenuItem { action: sshAction }
             Controls.MenuItem { action: managedTunnelAction }
+            Controls.MenuItem { action: remoteFilesAction }
             Controls.MenuItem { action: consoleToolsAction }
             Controls.MenuItem { action: workspacesAction }
             NewTabPresetMenu {}
@@ -1586,6 +1607,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: newTabAction }
                 NativeMenuItem { action: sshAction }
                 NativeMenuItem { action: managedTunnelAction }
+                NativeMenuItem { action: remoteFilesAction }
                 NativeMenuItem { action: consoleToolsAction }
                 NativeMenuItem { action: workspacesAction }
 
@@ -1921,6 +1943,7 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: workflowTransferAction }
                             Controls.MenuItem { action: sshAction }
                             Controls.MenuItem { action: managedTunnelAction }
+                            Controls.MenuItem { action: remoteFilesAction }
                             Controls.MenuItem { action: consoleToolsAction }
                             Controls.MenuItem { action: workspacesAction }
                             Controls.MenuItem { action: privatePaneAction }

@@ -8,6 +8,7 @@
 #include "LocalFiles.h"
 #include "LocalSystem.h"
 #include "ManagedTunnels.h"
+#include "RemoteFiles.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -48,6 +49,7 @@ private Q_SLOTS:
     void paneLookupUsesStableIdentity();
     void tabOrganizationAndSafeReopen();
     void managedTunnelLifecycle();
+    void remoteFileUrlAndQueuePolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -534,6 +536,36 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.pasteDraft(paneId, draft));
     // The explicit paste must not append Enter and execute the command.
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
+void TabModelTest::remoteFileUrlAndQueuePolicy()
+{
+    const auto root = RemoteFiles::directoryUrl(QStringLiteral("user@host"), 2222, QStringLiteral("/srv/data"));
+    QVERIFY(root.isValid());
+    QCOMPARE(root.scheme(), QStringLiteral("sftp"));
+    QCOMPARE(root.userName(), QStringLiteral("user"));
+    QCOMPARE(root.host(), QStringLiteral("host"));
+    QCOMPARE(root.port(), 2222);
+    QCOMPARE(root.path(), QStringLiteral("/srv/data"));
+    const auto child = RemoteFiles::childUrl(root, QStringLiteral("file #?%25.txt"));
+    QCOMPARE(child.path(QUrl::FullyDecoded), QStringLiteral("/srv/data/file #?%25.txt"));
+    QVERIFY(child.fragment().isEmpty());
+    QVERIFY(child.query().isEmpty());
+    QVERIFY(child.toEncoded().contains("%2525"));
+    QVERIFY(RemoteFiles::childUrl(root, QStringLiteral("..")).isEmpty());
+    QVERIFY(RemoteFiles::childUrl(root, QStringLiteral("evil/other")).isEmpty());
+    QVERIFY(RemoteFiles::childUrl(root, QStringLiteral("a\nb")).isEmpty());
+    QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("host"), 22, QStringLiteral("/")).isEmpty());
+    QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user:password@host"), 22, QStringLiteral("/")).isEmpty());
+    QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user@host"), 22, QStringLiteral("relative")).isEmpty());
+    QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user@host"), 65536, QStringLiteral("/")).isEmpty());
+    RemoteFiles files;
+    QVERIFY(!files.queueDownload(QStringLiteral("file"), QUrl::fromLocalFile(QDir::tempPath())));
+    QVERIFY(!files.queueUpload(QUrl::fromLocalFile(QDir::tempPath())));
+    QVERIFY(!files.startQueue());
+    QVERIFY(files.queue().isEmpty());
+    files.disconnectRemote();
+    QVERIFY(files.endpoint().isEmpty());
 }
 
 void TabModelTest::managedTunnelLifecycle()
