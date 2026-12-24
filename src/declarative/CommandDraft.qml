@@ -61,6 +61,11 @@ Controls.Dialog {
     height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
     title: KI18n.i18nc("@title:window", "Draft Command")
 
+    function openExecution(): void {
+        if (!visible) open()
+        execution.open()
+    }
+
     function refresh(): void {
         records = sessionModel.snippets();
         snippetBox.currentIndex = -1;
@@ -82,7 +87,7 @@ Controls.Dialog {
         literalBraces = false;
         resetParameters();
     }
-    onOpened: editor.forceActiveFocus()
+    onOpened: if (!execution.visible) editor.forceActiveFocus()
     onClosed: {
         troubleshoot.close();
         runbook.close();

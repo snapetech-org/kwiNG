@@ -62,12 +62,14 @@ Q_SIGNALS:
     void errorChanged();
 
 private:
+    void ensureWatcher() const;
     [[nodiscard]] int indexOfScheme(QStringView id) const;
     [[nodiscard]] bool validateName(const QString &id, const QString &name);
     void setError(const QString &error);
 
     TerminalSettings *m_settings;
     mutable QVariantList m_entries{};
+    mutable bool m_watcherReady{false};
     QString m_error{};
 };
 }

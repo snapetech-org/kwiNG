@@ -1059,6 +1059,11 @@ QVariantList TabModel::availableContainers() const
     return m_containers->menuEntries();
 }
 
+bool TabModel::containersRefreshing() const
+{
+    return m_containers->refreshing();
+}
+
 void TabModel::refreshContainers()
 {
     m_containers->refresh();

@@ -11,6 +11,7 @@
 #include "TerminalTab.h"
 #include "TerminalView.h"
 #include "settings/TerminalPaletteModel.h"
+#include "settings/PresetEditor.h"
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 
@@ -235,6 +236,11 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("paneHistoryAction"), QStringLiteral("paneHistorySearch")},
         {QStringLiteral("sessionDetailsAction"), QStringLiteral("sessionDetails")},
     };
+    QVERIFY(!model->parent()->findChild<PresetEditor *>(QString(),Qt::FindDirectChildrenOnly));
+    auto *presetEditor=fixture.manager.presetEditorFor(model);
+    QVERIFY(presetEditor);
+    QCOMPARE(fixture.manager.presetEditorFor(model),presetEditor);
+    QCOMPARE(model->parent()->findChild<PresetEditor *>(QString(),Qt::FindDirectChildrenOnly),presetEditor);
     for(const auto name : {"remoteFilesService","sessionSharingService","managedTunnelService","saveOutputDialog"})
         QVERIFY2(!window->findChild<QObject *>(QString::fromLatin1(name)),name);
     for(const auto &item:dialogs)QVERIFY2(!window->findChild<QObject *>(item.second),qPrintable(item.second));
@@ -253,6 +259,17 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
+        if (item.first == QLatin1String("draftAction")) {
+            auto *execution=window->findChild<QObject *>(QStringLiteral("runbookExecutionDialog"));
+            QVERIFY(execution);
+            QVERIFY(QMetaObject::invokeMethod(execution,"open"));
+            QTRY_VERIFY(execution->property("visible").toBool());
+            auto *open=execution->findChild<QObject *>(QStringLiteral("openRunbook"));
+            QVERIFY(open&&!open->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(execution,"close"));
+            QTRY_VERIFY(!execution->property("visible").toBool());
+            QCOMPARE(model->count(),1);
+        }
         if (item.first == QLatin1String("actionPickerAction")) {
             QVERIFY(fixture.settings.clearPalettePins());
             QVERIFY(QMetaObject::invokeMethod(dialog, "togglePin", Q_ARG(QString, QStringLiteral("newTabAction"))));

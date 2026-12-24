@@ -45,7 +45,15 @@ TerminalPaletteModel::TerminalPaletteModel(TerminalSettings *settings, QObject *
 {
     Q_ASSERT(settings);
 
-    auto *watcher = new KDirWatch(this);
+    connect(settings, &TerminalSettings::colorSchemeChanged, this, &TerminalPaletteModel::changed);
+}
+
+void TerminalPaletteModel::ensureWatcher() const
+{
+    if (m_watcherReady) return;
+    m_watcherReady = true;
+    auto *model = const_cast<TerminalPaletteModel *>(this);
+    auto *watcher = new KDirWatch(model);
     const auto dataDirectories = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
 
     for (const auto &directory : dataDirectories) {
@@ -55,10 +63,9 @@ TerminalPaletteModel::TerminalPaletteModel(TerminalSettings *settings, QObject *
 
     watcher->addDir(schemeDirectory(), KDirWatch::WatchFiles);
     watcher->addDir(userDirectory(), KDirWatch::WatchFiles);
-    connect(watcher, &KDirWatch::dirty, this, &TerminalPaletteModel::refresh);
-    connect(watcher, &KDirWatch::created, this, &TerminalPaletteModel::refresh);
-    connect(watcher, &KDirWatch::deleted, this, &TerminalPaletteModel::refresh);
-    connect(settings, &TerminalSettings::colorSchemeChanged, this, &TerminalPaletteModel::changed);
+    connect(watcher, &KDirWatch::dirty, model, &TerminalPaletteModel::refresh);
+    connect(watcher, &KDirWatch::created, model, &TerminalPaletteModel::refresh);
+    connect(watcher, &KDirWatch::deleted, model, &TerminalPaletteModel::refresh);
 }
 
 void TerminalPaletteModel::refresh()
@@ -103,6 +110,7 @@ QString TerminalPaletteModel::errorString() const
 
 QVariantList TerminalPaletteModel::entries() const
 {
+    ensureWatcher();
     if (!m_entries.isEmpty()) {
         return m_entries;
     }

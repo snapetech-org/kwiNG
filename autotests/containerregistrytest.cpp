@@ -26,7 +26,9 @@ QString writeScript(const QDir &dir, const QString &name, const QByteArray &cont
 bool waitForRefresh(Kwi::ContainerRegistry &registry)
 {
     QSignalSpy spy{&registry, &Kwi::ContainerRegistry::containersChanged};
-    return spy.wait(10000);
+    registry.refresh();
+    if (!registry.refreshing()) return !spy.isEmpty();
+    return spy.wait(10000) && !registry.refreshing();
 }
 
 QStringList menuLabels(const Kwi::ContainerRegistry &registry)
@@ -117,6 +119,14 @@ void ContainerRegistryTest::cleanupTestCase()
 void ContainerRegistryTest::menuAndEntryCommands()
 {
     ContainerRegistry registry;
+    // A plain shell startup never schedules provider discovery.
+    QSignalSpy idle(&registry,&ContainerRegistry::containersChanged);
+    QTest::qWait(100);
+    QVERIFY(idle.isEmpty());
+    QVERIFY(registry.menuEntries().isEmpty());
+    QVERIFY(!registry.refreshing());
+    QVERIFY(!registry.entryCommandForId(QStringLiteral("toolbox:krunner-test")).isEmpty());
+    QVERIFY(idle.isEmpty()); // explicit entry does not start a listing either
     QVERIFY(waitForRefresh(registry));
 
     // Copy-initialization on purpose: QVariantList{list} would build a

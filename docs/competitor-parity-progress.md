@@ -574,3 +574,37 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |
 
 Other capability backlog rows are not declared closed by this continuation.
+
+
+## Reviewed execution, tmux copy mode and startup follow-up
+
+- **K01:** Container discovery and its provider objects are now demand-driven.
+  The New Tab menu remains discoverable with an in-progress cue. Palette
+  file watches start on catalog access; the preset editor is created once per
+  window only when requested. Hidden terminal views avoid per-output viewport
+  snapshots and release their view-side row/image references, while the PTY,
+  terminal history and session-level functions continue. Visibility restores
+  the current frame and accessible text. Added provider-idle, lazy-editor and
+  visibility regression coverage. The comparative workflow is the evidence
+  gate; no measured memory or startup delta is claimed without its results.
+- **K33:** Native interactive tmux copy mode now has earlier/later literal and
+  regex search, repeat/reverse, cursor navigation, selection and reviewed
+  server-buffer copy. SGR/classic/UTF-8 mouse transport respects provider
+  modes, and native control-stream pause/continue recovery invalidates stale
+  pane readiness and recaptures the screen. Control parsing is time/chunk
+  bounded. Unsupported capture-mode metadata falls back to an explicitly
+  labeled history slice. Actual provider coverage includes SGR and classic
+  byte checks, native search and selection; graphics passthrough and broad
+  tmux version coverage are separate qualification work.
+- **K41:** Executable saved macros and runbooks have reviewed local command,
+  delay, draft, note and clipboard capabilities, actual held terminal exit
+  results, failure-stop sequencing, and private atomic progress journals
+  keyed by recipe revision and canonical shell/directory. A crash or uncertain
+  result never triggers automatic replay; review and explicitly retry,
+  complete or skip. UI and process-level recovery tests accompany the code.
+  Remote execution, dependency graphs, rollback and arbitrary trigger
+  automation are not implied. Imported and saved recipes remain inert until
+  explicitly opened and reviewed.
+
+The follow-up changes must pass their own CI; external hardware, native OS
+signing, and real-provider qualification remain separate.

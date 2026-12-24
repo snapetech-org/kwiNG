@@ -43,15 +43,17 @@ public:
      * string ("<type>:<name>"), or an empty list if the identifier is
      * malformed or its type is unknown.
      */
-    [[nodiscard]] QStringList entryCommandForId(const QString &id) const;
+    [[nodiscard]] QStringList entryCommandForId(const QString &id);
 
     /** Re-list all containers in the background. */
     void refresh();
+    [[nodiscard]] bool refreshing() const { return m_pendingRefreshes > 0; }
 
 Q_SIGNALS:
     void containersChanged();
 
 private:
+    void ensureDetectors();
     void rebuildEntries();
 
     QList<ContainerDetector *> m_detectors{};

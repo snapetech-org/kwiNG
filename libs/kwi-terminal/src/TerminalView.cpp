@@ -256,7 +256,7 @@ TerminalView::TerminalView(QQuickItem *parent)
     connect(QGuiApplication::styleHints(), &QStyleHints::cursorFlashTimeChanged, this, &TerminalView::resetCursorBlink);
     m_selectionScrollTimer.setSingleShot(true);
     connect(&m_selectionScrollTimer, &QTimer::timeout, this, &TerminalView::scrollSelection);
-    connect(this, &QQuickItem::visibleChanged, this, &TerminalView::resetCursorBlink);
+    connect(this, &QQuickItem::visibleChanged, this, &TerminalView::visibilityChanged);
     qGuiApp->installEventFilter(this);
 
     connect(this, &TerminalView::keyboardSelectionChanged, this, &TerminalView::updateAccessibility);
@@ -267,7 +267,7 @@ TerminalView::TerminalView(QQuickItem *parent)
 TerminalView::~TerminalView()
 {
     // QQuickItem can emit these signals after our members are destroyed.
-    disconnect(this, &QQuickItem::visibleChanged, this, &TerminalView::resetCursorBlink);
+    disconnect(this, &QQuickItem::visibleChanged, this, &TerminalView::visibilityChanged);
     disconnect(this, &QQuickItem::activeFocusChanged, this, &TerminalView::updateAccessibility);
 
     if (m_session) {
@@ -375,7 +375,9 @@ void TerminalView::changeSession(Session *newSession)
                 m_selectionTextDirty = true;
             }
 
-            refresh();
+            // The PTY, history, rules and session continue independently of rendering.
+            // A hidden tab needs only one fresh frame when shown again.
+            if (isVisible()) refresh();
         });
         connect(m_session, &Session::stateChanged, this, [this] {
             resetPreedit();
@@ -717,6 +719,7 @@ void TerminalView::updatePolish()
 
     // Change width and height together, even if Qt updates them one by one.
     resizeTerminal();
+    if (!isVisible()) return;
 
     if (m_session && m_session->snapshot(m_frame)) {
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
@@ -879,6 +882,22 @@ void TerminalView::updateBlinkTimers()
         m_textBlinkTimer.stop();
         m_textBlinkVisible = true;
     }
+}
+
+void TerminalView::visibilityChanged()
+{
+    if (isVisible()) {
+        refresh(); // reconstruct the live viewport, including current history/selection
+    } else {
+        // Release the view's retained row/image snapshots. The parser owns its
+        // history separately; dropping this reference cannot truncate output.
+        m_frame = {};
+        m_searchMatches = {};
+        m_hasBlinkingText = false;
+        ++m_frameRevision;
+        updateAccessibility();
+    }
+    resetCursorBlink();
 }
 
 void TerminalView::resetCursorBlink()

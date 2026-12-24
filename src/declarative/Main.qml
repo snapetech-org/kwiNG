@@ -27,7 +27,6 @@ Kirigami.ApplicationWindow {
 
     required property AppSettings appSettings
     required property PresetCatalog terminalPresets
-    required property PresetEditor presetEditor
     required property ColorSchemeModel terminalPalettes
     required property TabModel sessionModel
     required property DesktopIntegration desktopIntegration
@@ -220,6 +219,11 @@ Kirigami.ApplicationWindow {
             onObjectRemoved: (index, menu) => presetMenu.removeMenu(menu)
         }
 
+        Controls.MenuItem {
+            visible: root.sessionModel.containersRefreshing
+            enabled: false
+            text: KI18n.i18nc("@info", "Checking local containers…")
+        }
         Controls.MenuSeparator {}
 
         Controls.MenuItem {
@@ -267,7 +271,8 @@ Kirigami.ApplicationWindow {
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
         if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
-        if (action === draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command");
+        if (action === runMacrosAction) return KI18n.i18nc("@info:keywords", "macro runbook execute command sequence recovery delay retry checkpoint");
+        if (action === draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command macro runbook recovery automation");
         if (action === workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
         if (action === remoteFilesAction) return KI18n.i18nc("@info:keywords", "remote file manager sftp download upload queue preview");
         if (action === localFilesAction) return KI18n.i18nc("@info:keywords", "file manager folder browse preview edit");
@@ -347,7 +352,7 @@ Kirigami.ApplicationWindow {
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor.")],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells.")],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
-            [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Create reviewed macro and runbook steps for reusable drafts, notes and clipboard text. Each step requires individual review. None of these tools executes a command. The shell may echo pasted values or store them in history.")],
+            [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history.")],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results.")],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection.")],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Output may contain secrets, so recordings stay local.")],
@@ -397,7 +402,7 @@ Kirigami.ApplicationWindow {
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
@@ -920,6 +925,15 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "command_draft"
         enabled: root.terminalActionsEnabled && !!root.currentSession
         onTriggered: draftDialog.load().open()
+    }
+
+    Kirigami.Action {
+        id: runMacrosAction
+        objectName: "runMacrosAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "run_macros"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane && !root.currentSession.alternateScreen
+        onTriggered: (draftDialog.load() as CommandDraft).openExecution()
     }
 
     Kirigami.Action {
@@ -1762,6 +1776,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSelectionAction }
         Controls.MenuItem { action: draftAction }
+        Controls.MenuItem { action: runMacrosAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: selectAllAction }
         Controls.MenuItem { action: selectionModeAction }
@@ -1985,7 +2000,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, pasteSelectionAction, draftAction, menuSeparator,
+                actions: [copyAction, pasteAction, pasteSelectionAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
                           findAction, findNextAction, findPreviousAction, paneHistoryAction]
             }
@@ -2112,7 +2127,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Presets")
                 icon.name: "view-list-details"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "PresetsSettings")
-                initialProperties: () => ({ appSettings: root.appSettings, terminalPresets: root.terminalPresets, editor: root.presetEditor })
+                initialProperties: () => ({ appSettings: root.appSettings, terminalPresets: root.terminalPresets, editor: root.windowManager.presetEditorFor(root.sessionModel) })
             },
 
             Settings.ConfigurationModule {
@@ -2241,7 +2256,8 @@ Kirigami.ApplicationWindow {
                         id: presetMenuButton
 
                         objectName: "newTabPresetButton"
-                        visible: root.terminalPresets.names.length > 1 || root.sessionModel.availableContainers.length > 0
+                        // Keep discovery reachable even before its first on-demand listing.
+                        visible: true
                         enabled: root.terminalActionsEnabled
                         text: KI18n.i18nc("@action:button", "New Tab with Preset")
                         icon.name: "arrow-down"

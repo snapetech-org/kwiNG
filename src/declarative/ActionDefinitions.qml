@@ -125,6 +125,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "private_pane"; text: KI18n.i18nc("@action", "Private Workspace Pane"); icon.name: "security-high" }
         AC.ActionData { name: "activity_once"; text: KI18n.i18nc("@action", "Monitor Next Activity"); icon.name: "notifications" }
         AC.ActionData { name: "silence_once"; text: KI18n.i18nc("@action", "Monitor Next Period of Silence"); icon.name: "notifications" }
+        AC.ActionData { name: "run_macros"; text: KI18n.i18nc("@action", "Run Macros and Runbooks…"); icon.name: "system-run" }
         AC.ActionData { name: "command_draft"; text: KI18n.i18nc("@action", "Draft Command…"); icon.name: "document-edit" }
         AC.ActionData { name: "session_details"; text: KI18n.i18nc("@action", "Session Details…"); icon.name: "document-properties" }
         AC.ActionData { name: "read_only"; text: KI18n.i18nc("@action", "Read-Only Terminal"); icon.name: "object-locked" }

@@ -9,15 +9,19 @@
 #include "KapsuleDetector.h"
 #include "ToolboxDetector.h"
 
-#include <QTimer>
 #include <QVariantMap>
 
 namespace Kwi
 {
 ContainerRegistry::ContainerRegistry(QObject *parent)
     : QObject{parent}
-    , m_detectors{new ToolboxDetector{this}, new DistroboxDetector{this}, new KapsuleDetector{this}}
 {
+}
+
+void ContainerRegistry::ensureDetectors()
+{
+    if (!m_detectors.isEmpty()) return;
+    m_detectors = {new ToolboxDetector{this}, new DistroboxDetector{this}, new KapsuleDetector{this}};
     for (auto *detector : m_detectors) {
         connect(detector, &ContainerDetector::listContainersFinished, this, [this, detector](const QStringList &names) {
             m_names.insert(detector->typeId(), names);
@@ -33,9 +37,6 @@ ContainerRegistry::ContainerRegistry(QObject *parent)
         });
     }
 
-    rebuildEntries();
-
-    QTimer::singleShot(0, this, &ContainerRegistry::refresh);
 }
 
 QVariantList ContainerRegistry::menuEntries() const
@@ -43,12 +44,13 @@ QVariantList ContainerRegistry::menuEntries() const
     return m_menuEntries;
 }
 
-QStringList ContainerRegistry::entryCommandForId(const QString &id) const
+QStringList ContainerRegistry::entryCommandForId(const QString &id)
 {
     if (!isValidContainerId(id)) {
         return {};
     }
     const auto info{splitContainerId(id)};
+    ensureDetectors();
 
     for (const auto *detector : m_detectors) {
         if (detector->typeId() == info->type) {
@@ -65,7 +67,9 @@ void ContainerRegistry::refresh()
         return;
     }
 
+    ensureDetectors();
     m_pendingRefreshes = int(m_detectors.size());
+    Q_EMIT containersChanged();
 
     for (auto *detector : m_detectors) {
         detector->startListContainers();

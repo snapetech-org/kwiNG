@@ -35,6 +35,7 @@ class TabModel final : public QAbstractListModel
     QML_ELEMENT
     QML_UNCREATABLE("Tab models are provided by the application.")
     Q_PROPERTY(QVariantList availableContainers READ availableContainers NOTIFY availableContainersChanged)
+    Q_PROPERTY(bool containersRefreshing READ containersRefreshing NOTIFY availableContainersChanged)
     Q_PROPERTY(QVariantList closedTabs READ closedTabs NOTIFY closedTabsChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
@@ -159,6 +160,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceImport(const QString &name, const QUrl &file) const;
     Q_INVOKABLE bool importWorkspace(const QString &name, const QUrl &file, const QString &revision, bool replace) const;
     [[nodiscard]] QVariantList availableContainers() const;
+    [[nodiscard]] bool containersRefreshing() const;
     Q_INVOKABLE void refreshContainers();
     Q_INVOKABLE bool newTabInContainer(const QString &type, const QString &name);
     Q_INVOKABLE void newTab();

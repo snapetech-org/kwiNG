@@ -28,12 +28,31 @@ Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or
 
 ## Runbooks and shortcut conflicts
 
-From **Draft Command**, choose **Macros…** to author and reorder up
-to 16 draft, clipboard or note steps. Load a saved recipe and select a step:
-review before copying or loading a command draft; typed input and destination
-checks remain in the normal Draft Command flow. Notes are inert. There is no
-implicit Enter, auto-execution or output-triggered macro, and private panes
-cannot open saved runbooks.
+From **Draft Command → Edit macros…**, author and reorder up to 16 draft,
+clipboard, note, local command or delay steps. Choose **Run Macros and
+Runbooks…** from Edit, the action palette, or Draft Command to review a
+saved recipe's exact shell and working directory and create/resume a checkpoint.
+
+- A command runs in a separate held local terminal using the displayed POSIX
+  shell or PowerShell executable. It runs the literal saved script, not a
+  parameter expansion, and advances only on the actual successful process exit.
+- A delay is a whole number of seconds (1–3600). Consecutive reviewed commands
+  and delays may run as a sequence. Drafts, literal clipboard actions and notes
+  still require individual review; draft execution remains entirely manual.
+- Pause after the current step, inspect the owned terminal, or explicitly stop
+  it. Failure or interruption blocks further execution until the operator
+  inspects effects and confirms retry, completion or skip. No automatic replay
+  or implicit rollback is attempted, including after a crash.
+- Progress is atomically saved in the local application-data
+  `runbook-progress` directory. It records recipe revision, canonical
+  working directory, shell, run identity, attempt count and exit result, not
+  script text, terminal output or filled values. Only one runner per recipe
+  may hold its checkpoint. A changed recipe, directory or shell cannot resume
+  the old checkpoint. Discarding a checkpoint never undoes side effects.
+- Private and alternate-screen panes cannot start or review execution.
+  Switching to another pane pauses a sequence; a current command may finish
+  in its own terminal. Closing the dialog pauses future automatic steps.
+  Never store credentials in recipes or literal scripts.
 
 In **Settings → Keyboard**, use the route inspector to check the actual
 primary and alternative sequences, exact and prefix collisions, and likely
@@ -124,7 +143,7 @@ Keep a separate recovery backup; the relay cannot recover the passphrase.
 ## Projects, Consoles & Extensions
 
 - **Projects:** Choose a Git working directory. The installed Git provider returns a bounded, read-only worktree list. Select an exact worktree and open a fresh shell, local file manager, Code, VSCodium, Kate or IntelliJ launcher (installed executable on PATH). No project tasks or hooks are launched. With a reviewed worktree and an installed, authenticated GitHub CLI (gh) or GitLab CLI (glab), list up to 50 open GitHub issues, GitHub pull requests, or GitLab issues. Entries are read-only, bounded and validated; explicitly open the reviewed HTTPS URL in the system browser. No comments, issue edits, PR merges, repository writes or credentials collected by kwiNG.
-- **tmux:** Discover panes by stable session/window/pane IDs, explicitly switch focus or attach a new terminal client. Open Control Workspace to inspect the live styled layout. A separate input grant allows keyboard or foreground SGR mouse input to the selected pane only; disarm on focus loss, selection or topology change. Reviewed native copy-mode navigation is separate. Ordinary Attach is the compatibility path for unsupported protocols and richer copy-mode actions. Focus changes may affect existing clients. tmux server and authentication state remain with the installed provider.
+- **tmux:** Discover panes by stable session/window/pane IDs, explicitly switch focus or attach a new terminal client. Open Control Workspace to inspect the live styled layout. A separate input grant allows keyboard or foreground SGR, classic or UTF-8 mouse input to the selected pane only; disarm on focus loss, selection or topology change. Native copy-mode navigation, literal/regex searches in either direction, repeat/reverse, cursor and selection operations are separate. Explicitly copy selected text into the shared tmux paste buffer; this does not change the system clipboard. Native mode captures and reported selection/match metadata are used when supported; retained-history fallback is clearly labeled. Ordinary Attach remains the compatibility path for unsupported modes and protocols. Focus changes may affect existing clients. tmux server and authentication state remain with the installed provider.
 - **Cloud:** Enter an explicit AWS CLI profile + region, Azure subscription UUID + resource group, Google Cloud project ID + zone, or Kubernetes context + namespace. With review consent, Discover resources asks the installed authenticated CLI for up to 50 managed instances, VMs or running pods. Select an entry or enter an exact target manually; inspect the resulting argument preview and confirm a separate interactive console launch. Both discovery and launch use the same explicit scope. Status is provider-reported and not a reachability guarantee. The installed CLI owns authentication; kwiNG never requests cloud secrets. AWS/Azure/GCP official web consoles open in your system browser with its own account context on request, not an embedded web view or native OAuth broker. Inventory is bounded, not an exhaustive cross-account search.
 - **Extensions:** Version 1 manifests are local JSON with an explicit review, install/update and remove flow. No binary code, background callbacks, terminal writes, environment variables or vault access. Each action is either a copy-only single-line draft or an HTTPS link. Invocation rechecks the reviewed manifest revision. Example:
 

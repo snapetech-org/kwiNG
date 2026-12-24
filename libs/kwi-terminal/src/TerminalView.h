@@ -576,6 +576,7 @@ private:
     void updateCursorDefaults();
     void updateBlinkTimers();
     void resetCursorBlink();
+    void visibilityChanged();
 
     void resetPreedit();
     void encodeKey(QKeyEvent *event);

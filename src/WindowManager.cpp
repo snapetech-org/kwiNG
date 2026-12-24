@@ -99,6 +99,7 @@ public:
     TerminalSettings *const sharedSettings;
     TabModel *sessions;
     DesktopIntegration *desktop;
+    PresetEditor *presetEditor{};
     QPointer<QQuickWindow> window{};
     // Keep asynchronous process cleanup alive after the window disappears.
     QEventLoopLocker quitLock{};
@@ -400,6 +401,17 @@ TabModel *WindowManager::sessions(const QQuickWindow *window) const
     return found == m_windows.cend() ? nullptr : (*found)->sessions;
 }
 
+PresetEditor *WindowManager::presetEditorFor(TabModel *sessions)
+{
+    auto *context = contextForSessions(sessions);
+    if (!context) return nullptr;
+    if (!context->presetEditor) {
+        context->presetEditor = new PresetEditor(m_presets, context);
+        context->presetEditor->setObjectName(QStringLiteral("windowPresetEditor"));
+    }
+    return context->presetEditor;
+}
+
 WindowManager::WindowContext *WindowManager::contextForSessions(const TabModel *sessionModel) const
 {
     const auto found = std::ranges::find(m_windows, sessionModel, &WindowContext::sessions);
@@ -645,7 +657,6 @@ WindowManager::WindowContext *WindowManager::createWindow()
     auto *root = component.createWithInitialProperties({
         {QStringLiteral("appSettings"), QVariant::fromValue(m_settings)},
         {QStringLiteral("terminalPresets"), QVariant::fromValue(m_presets)},
-        {QStringLiteral("presetEditor"), QVariant::fromValue(new PresetEditor{m_presets, context})},
         {QStringLiteral("terminalPalettes"), QVariant::fromValue(m_palettes)},
         {QStringLiteral("sessionModel"), QVariant::fromValue(context->sessions)},
         {QStringLiteral("desktopIntegration"), QVariant::fromValue(context->desktop)},

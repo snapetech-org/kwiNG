@@ -142,6 +142,7 @@ private Q_SLOTS:
     void rectangularSelection();
     void textAttributes();
     void logicalTextSurvivesReflow();
+    void hiddenViewReconstructsLiveText();
     void updatesDescribeLogicalTextChanges();
     void sessionAndScreenChanges();
 };
@@ -178,6 +179,26 @@ void AccessibilityTest::logicalText()
     fixture.session.feed(output);
     QTRY_COMPARE(text->text(0, -1), expected);
     QCOMPARE(text->characterCount(), expected.size());
+}
+
+void AccessibilityTest::hiddenViewReconstructsLiveText()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepare(16,3));
+    auto *text=fixture.text();
+    QVERIFY(text);
+    fixture.session.feed("first");
+    QTRY_VERIFY(text->text(0,-1).contains(QStringLiteral("first")));
+    fixture.view.setVisible(false);
+    QVERIFY(QAccessible::queryAccessibleInterface(&fixture.view)->state().invisible);
+    fixture.session.feed("\r\nsecond");
+    GhosttyQt::Frame frame;
+    QTRY_VERIFY(fixture.session.snapshot(frame));
+    // Hidden rendering is not paused PTY parsing. The latest frame becomes
+    // accessible immediately when the item is made visible again.
+    fixture.view.setVisible(true);
+    QTRY_VERIFY(text->text(0,-1).contains(QStringLiteral("first\nsecond")));
+    QVERIFY(!QAccessible::queryAccessibleInterface(&fixture.view)->state().invisible);
 }
 
 // Accessible offsets and selections map Unicode characters to their terminal cells across wrapped lines.

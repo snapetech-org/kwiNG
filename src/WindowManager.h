@@ -25,6 +25,7 @@ class QQmlApplicationEngine;
 
 Q_MOC_INCLUDE(<QAbstractItemModel>)
 Q_MOC_INCLUDE("TabModel.h")
+Q_MOC_INCLUDE("settings/PresetEditor.h")
 Q_MOC_INCLUDE("TerminalTab.h")
 Q_MOC_INCLUDE("TerminalSession.h")
 Q_MOC_INCLUDE("PaneNode.h")
@@ -34,6 +35,7 @@ namespace Kwi
 {
 class TerminalSettings;
 class TerminalPresets;
+class PresetEditor;
 class TerminalPaletteModel;
 class TabModel;
 class ProfileSync;
@@ -70,6 +72,7 @@ public:
     // A profile-only model persists across desktop windows; create it only
     // when a sync workflow is used.
     Q_INVOKABLE TabModel *profileSyncModel();
+    Q_INVOKABLE PresetEditor *presetEditorFor(Kwi::TabModel *sessions);
     Q_INVOKABLE bool summonQuickTerminal();
     Q_INVOKABLE bool minimizeQuickTerminal();
     [[nodiscard]] QVariantList describeSessions() const;
