@@ -55,7 +55,14 @@ Controls.Dialog {
         }
     }
 
-    ConsoleProbe { id: probe }
+    function announceStatus(text: string): void {
+        if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite);
+    }
+
+    ConsoleProbe {
+        id: probe
+        onChanged: dialog.announceStatus(message)
+    }
 
     function refreshDevices(): void {
         const current = sessionModel.serialDevices();
@@ -71,6 +78,7 @@ Controls.Dialog {
         onTriggered: dialog.refreshDevices()
     }
     property string message: ""
+    onMessageChanged: announceStatus(message)
 
     objectName: "consoleTools"
     modal: true
@@ -229,6 +237,7 @@ Controls.Dialog {
                     display: Controls.AbstractButton.IconOnly
                     enabled: !!dialog.loadedProfile
                     Accessible.name: text
+                    Accessible.description: enabled ? "" : KI18n.i18nc("@info", "Load a saved framing profile before removing it.")
                     Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: text
                     onClicked: {
@@ -387,6 +396,16 @@ Controls.Dialog {
                 : dialog.serial ? KI18n.i18nc("@action:button", "Open Serial Console") : KI18n.i18nc("@action:button", "Open Telnet Console")
             enabled: dialog.available && (dialog.mux ? muxName.text.trim().length > 0
                 : dialog.serial ? deviceField.text.trim().length > 0 : telnetHost.text.trim().length > 0 && consent.checked)
+            Accessible.description: !dialog.available
+                ? KI18n.i18nc("@info", "Install the selected console provider locally first.")
+                : dialog.mux && muxName.text.trim().length === 0
+                    ? KI18n.i18nc("@info", "Enter an exact tmux session name.")
+                    : dialog.serial && deviceField.text.trim().length === 0
+                        ? KI18n.i18nc("@info", "Choose or enter a serial device.")
+                        : dialog.telnet && telnetHost.text.trim().length === 0
+                            ? KI18n.i18nc("@info", "Enter a Telnet host.")
+                            : dialog.telnet && !consent.checked
+                                ? KI18n.i18nc("@info", "Review the warning and confirm before opening this unencrypted connection.") : ""
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             onClicked: {
                 const ok = dialog.mux ? dialog.sessionModel.openMux(muxName.text.trim(), create.checked)

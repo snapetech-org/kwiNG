@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
+import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 
 Kirigami.ScrollablePage {
@@ -13,6 +14,12 @@ Kirigami.ScrollablePage {
 
     signal restoreDefaultsRequested
 
+    function lockedSettingDescription(locked: bool): string {
+        return locked
+            ? KI18n.i18nc("@info:accessibility", "This setting is locked by the current configuration and cannot be changed here.")
+            : "";
+    }
+
     footer: Controls.ToolBar {
         visible: root.defaultsVisible
         padding: 0
@@ -21,11 +28,20 @@ Kirigami.ScrollablePage {
             objectName: "settingsDefaultsButtons"
             alignment: Qt.AlignLeft
             padding: Kirigami.Units.largeSpacing
-            standardButtons: Controls.DialogButtonBox.RestoreDefaults
-            enabled: root.defaultsEnabled
+            standardButtons: Controls.DialogButtonBox.NoButton
 
             onReset: root.restoreDefaultsRequested()
-            Component.onCompleted: standardButton(Controls.DialogButtonBox.RestoreDefaults).objectName = "restoreDefaultsButton"
+
+            Controls.Button {
+                objectName: "restoreDefaultsButton"
+                text: KI18n.i18nc("@action:button", "Restore Defaults")
+                icon.name: "edit-undo"
+                enabled: root.defaultsEnabled
+                Accessible.description: enabled
+                    ? KI18n.i18nc("@info:accessibility", "Restore the default values for settings on this page. The change is applied immediately.")
+                    : KI18n.i18nc("@info:accessibility", "There are no editable settings on this page to restore.")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ResetRole
+            }
         }
     }
 }

@@ -45,6 +45,7 @@ Controls.Dialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "Find a tool or how to use it")
             Accessible.name: placeholderText
             Accessible.description: KI18n.i18nc("@info:accessibility", "Searches tool names, descriptions, and related terms.")
+            Accessible.searchEdit: true
             onTextEdited: dialog.selectedTopic = null
         }
         GridLayout {
@@ -122,6 +123,7 @@ Controls.Dialog {
         Controls.Button {
             text: KI18n.i18nc("@action:button", "Open Tool")
             enabled: dialog.selectedTopic?.available ?? false
+            Accessible.description: enabled ? "" : (dialog.selectedTopic?.reason ?? "")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             onClicked: {
                 dialog.pendingAction = dialog.selectedTopic.action;

@@ -1931,6 +1931,11 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: paneActions.maximize }
         Controls.MenuItem { action: paneActions.equalize }
         Controls.MenuSeparator {}
+        Controls.MenuItem { action: paneActions.resizeLeft }
+        Controls.MenuItem { action: paneActions.resizeRight }
+        Controls.MenuItem { action: paneActions.resizeUp }
+        Controls.MenuItem { action: paneActions.resizeDown }
+        Controls.MenuSeparator {}
         Controls.MenuItem { action: groupInputAction }
         Controls.MenuItem { action: privatePaneAction }
         Controls.MenuSeparator {}
@@ -2125,6 +2130,7 @@ Kirigami.ApplicationWindow {
                 title: KI18n.i18nc("@title:menu", "Panes")
                 actions: [paneActions.splitRight, paneActions.splitBelow, paneActions.splitAutomatically, menuSeparator,
                           searchPanesAction, paneActions.maximize, paneActions.equalize, menuSeparator,
+                          paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown, menuSeparator,
                           groupInputAction, privatePaneAction, menuSeparator,
                           paneActions.moveToTab, paneActions.detach, paneActions.close]
             }
@@ -2679,6 +2685,11 @@ Kirigami.ApplicationWindow {
                         Controls.MenuItem { action: paneActions.splitRight }
                         Controls.MenuItem { action: paneActions.splitBelow }
                         Controls.MenuItem { action: paneActions.splitAutomatically }
+                        Controls.MenuSeparator {}
+                        Controls.MenuItem { action: paneActions.resizeLeft }
+                        Controls.MenuItem { action: paneActions.resizeRight }
+                        Controls.MenuItem { action: paneActions.resizeUp }
+                        Controls.MenuItem { action: paneActions.resizeDown }
                         Controls.MenuSeparator {}
                         Controls.MenuItem { action: paneActions.moveToTab }
                         Controls.MenuItem { action: paneActions.detach }

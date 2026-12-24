@@ -102,12 +102,19 @@ Controls.Dialog {
                 enabled: !transfer.busy
                 textRole: "label"; valueRole: "kind"
                 model: [{label:KI18n.i18nc("@item","Preset"),kind:"preset"},{label:KI18n.i18nc("@item","Workspace"),kind:"workspace"},{label:KI18n.i18nc("@item","SSH host"),kind:"host"},{label:KI18n.i18nc("@item","Snippet"),kind:"snippet"}]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Item type to share")
                 onActivated: { dialog.resetReview(); names.model = dialog.sessionModel.teamNames(dialog.itemKind); dialog.sourceFile = ""; }
             }
             Controls.ComboBox { id: names; Layout.fillWidth: true; enabled: !transfer.busy; Accessible.name: KI18n.i18nc("@info:accessibility","Local item to share"); onActivated: { dialog.resetReview(); dialog.sourceFile = ""; } }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Review export")
                 enabled: transfer.available && !transfer.busy && names.currentText.length > 0
+                Accessible.description: !transfer.available
+                    ? KI18n.i18nc("@info", "This build lacks OpenSSL encryption support.")
+                    : transfer.busy
+                        ? KI18n.i18nc("@info", "Wait for the current transfer to finish.")
+                        : names.currentText.length === 0
+                            ? KI18n.i18nc("@info", "Choose a local item to share first.") : ""
                 onClicked: { dialog.sourceFile = ""; consent.checked = false; dialog.message = transfer.prepare(dialog.sessionModel,dialog.itemKind,names.currentText,command.checked,directory.checked,container.checked) ? "" : KI18n.i18nc("@info","Cannot review this item."); }
             }
         }
@@ -151,6 +158,12 @@ Controls.Dialog {
             }
             Controls.BusyIndicator { visible: transfer.busy; running: visible }
         }
-        Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: dialog.message || transfer.message; visible: text.length > 0 }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: dialog.message || transfer.message
+            visible: text.length > 0
+            Accessible.name: text
+        }
     }
 }

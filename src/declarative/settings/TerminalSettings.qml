@@ -149,6 +149,7 @@ SettingsPage {
                         id: titleFormatField
 
                         objectName: "titleFormatField"
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isTitleFormatImmutable)
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: root.appSettings.titleFormat
@@ -219,6 +220,7 @@ SettingsPage {
                         id: remoteTitleFormatField
 
                         objectName: "remoteTitleFormatField"
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isRemoteTitleFormatImmutable)
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: root.appSettings.remoteTitleFormat
@@ -283,6 +285,7 @@ SettingsPage {
                 contentItem: Controls.ComboBox {
                     objectName: "screenTitleModeSetting"
                     enabled: !root.appSettings.isScreenTitleModeImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isScreenTitleModeImmutable)
                     model: [
                         KI18n.i18nc("@item:inlistbox", "Follow application title"),
                         KI18n.i18nc("@item:inlistbox", "Keep Screen session name"),
@@ -300,6 +303,7 @@ SettingsPage {
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "windowTitleFromApplication"
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isWindowTitleFromApplicationImmutable)
                     text: KI18n.i18nc("@option:check", "Use application title for the window")
                     enabled: !root.appSettings.isWindowTitleFromApplicationImmutable
                     checked: root.appSettings.windowTitleFromApplication
@@ -327,6 +331,7 @@ SettingsPage {
                         id: historyMode
 
                         objectName: "scrollbackMode"
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isScrollbackLinesImmutable)
                         model: [KI18n.i18nc("@item:inlistbox", "None"), KI18n.i18nc("@item:inlistbox", "Limited"), KI18n.i18nc("@item:inlistbox", "Unlimited")]
                         currentIndex: root.appSettings.scrollbackLines === -1 ? 2 : (root.appSettings.scrollbackLines === 0 ? 0 : 1)
 
@@ -344,6 +349,11 @@ SettingsPage {
 
                         objectName: "scrollbackLines"
                         Accessible.name: KI18n.i18nc("@label:spinbox", "Retained lines")
+                        Accessible.description: root.appSettings.isScrollbackLinesImmutable
+                            ? root.lockedSettingDescription(true)
+                            : historyMode.currentIndex !== 1
+                                ? KI18n.i18nc("@info:accessibility", "Choose Limited history to set a retained line count.")
+                                : ""
                         enabled: historyMode.currentIndex === 1
                         editable: true
                         from: 1
@@ -374,6 +384,7 @@ SettingsPage {
                 contentItem: Controls.SpinBox {
                     objectName: "silenceInterval"
                     enabled: !root.appSettings.isSilenceSecondsImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isSilenceSecondsImmutable)
                     editable: true
                     from: 1
                     to: 3600
@@ -396,6 +407,7 @@ SettingsPage {
                 contentItem: Controls.ComboBox {
                     objectName: "cursorStyleSetting"
                     enabled: !root.appSettings.isCursorStyleImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isCursorStyleImmutable)
                     textRole: "text"
                     valueRole: "value"
                     model: [
@@ -424,6 +436,7 @@ SettingsPage {
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "cursorBlinkingSetting"
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isCursorBlinkingImmutable)
                     text: KI18n.i18nc("@option:check", "Blink cursor")
                     enabled: !root.appSettings.isCursorBlinkingImmutable
                     checked: root.appSettings.cursorBlinking

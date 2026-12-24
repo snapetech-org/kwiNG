@@ -68,7 +68,9 @@ Kirigami.Page {
                 checkable: true
                 text: KI18n.i18nc("@action:button", "Shortcut routing (%1)", root.diagnostics.length)
                 icon.name: "dialog-information"
-                Accessible.description: KI18n.i18nc("@info", "Inspect duplicate, overlapping chord and terminal key routes.")
+                Accessible.description: toggle.checked
+                    ? KI18n.i18nc("@info:accessibility", "Inspect duplicate, overlapping chord and terminal key routes. Press Space to hide the inspector.")
+                    : KI18n.i18nc("@info:accessibility", "Inspect duplicate, overlapping chord and terminal key routes. Press Space to show the inspector.")
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -86,6 +88,7 @@ Kirigami.Page {
                 Layout.fillWidth: true
                 placeholderText: KI18n.i18nc("@info:placeholder", "Inspect a sequence, e.g. Ctrl+K, Ctrl+C")
                 Accessible.name: KI18n.i18nc("@label:textbox", "Shortcut sequence to inspect")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Enter or paste a shortcut sequence to check likely conflicts. Inspection does not change any binding.")
                 maximumLength: 128
                 onTextChanged: root.updateDiagnostics()
             }
@@ -98,6 +101,7 @@ Kirigami.Page {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 2, resultList.contentHeight))
                 contentWidth: availableWidth
+                Accessible.name: KI18n.i18nc("@region", "Shortcut routing results")
                 ListView {
                     id: resultList
                     clip: true
@@ -105,6 +109,11 @@ Kirigami.Page {
                     delegate: Controls.ItemDelegate {
                         required property var modelData
                         width: ListView.view.width
+                        Accessible.name: modelData.key + ", " + modelData.first + (modelData.second ? ", " + modelData.second : "") + ". "
+                            + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")
+                            : modelData.kind === "prefix" ? KI18n.i18nc("@info", "Overlapping chord prefix")
+                            : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
+                            : KI18n.i18nc("@info", "Check the sequence"))
                         contentItem: Controls.Label {
                             text: modelData.key + " · " + modelData.first + (modelData.second ? " / " + modelData.second : "") + "\n"
                                 + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")

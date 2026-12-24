@@ -491,7 +491,7 @@ public:
 
     QStringList actionNames() const override
     {
-        return {QAccessibleActionInterface::setFocusAction(), QAccessibleActionInterface::showMenuAction()};
+        return {QAccessibleActionInterface::setFocusAction(), QAccessibleActionInterface::showMenuAction(), selectionModeAction()};
     }
 
     void doAction(const QString &name) override
@@ -506,6 +506,14 @@ public:
             view()->forceActiveFocus();
         } else if (view() && name == QAccessibleActionInterface::showMenuAction()) {
             view()->showContextMenu();
+        } else if (view() && name == selectionModeAction()) {
+            Q_EMIT view()->focusRequested();
+
+            if (window()) {
+                window()->requestActivate();
+            }
+
+            view()->setKeyboardSelectionMode(true);
         }
     }
 
@@ -519,6 +527,13 @@ public:
         return {};
     }
 
+private:
+    QString selectionModeAction() const
+    {
+        return i18nc("@action:accessibility", "Enter keyboard selection mode");
+    }
+
+public:
     void update()
     {
         if (!view()) {

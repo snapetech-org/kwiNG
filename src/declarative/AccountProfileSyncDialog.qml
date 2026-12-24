@@ -107,7 +107,9 @@ Controls.Dialog {
             id:remember; visible:!dialog.sync.active&&!dialog.sync.remembered
             enabled:dialog.sync.keychainAvailable
             text:KI18n.i18nc("@option:check","Remember this account in the system credential store and reconnect when kwiNG opens")
-            Accessible.description:KI18n.i18nc("@info","The account origin, token and recovery passphrase remain together in a separate non-pasteable system credential. Other users of this machine must not share your unlocked OS account.")
+            Accessible.description: dialog.sync.keychainAvailable
+                ? KI18n.i18nc("@info","The account origin, token and recovery passphrase remain together in a separate non-pasteable system credential. Other users of this machine must not share your unlocked OS account.")
+                : KI18n.i18nc("@info","The system credential store is unavailable, so kwiNG cannot remember this account.")
         }
         Controls.Label {
             Layout.fillWidth:true; visible:dialog.sync.remembered
@@ -210,7 +212,13 @@ Controls.Dialog {
                 }
             }
         }
-        Controls.Label { Layout.fillWidth:true; text:dialog.sync.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+        Controls.Label {
+            Layout.fillWidth:true
+            text:dialog.sync.message
+            wrapMode:Text.WordWrap
+            textFormat:Text.PlainText
+            Accessible.name: text
+        }
         Item { Layout.fillHeight:true; visible:!dialog.sync.active }
     }
 }

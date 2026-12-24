@@ -29,6 +29,7 @@ Controls.TabButton {
     property bool dragging: false
     readonly property bool dragGestureActive: tabDrag.active
     readonly property string monitoringDescription: !session ? "" : session.monitorActivity && session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring activity and silence") : session.monitorActivity ? KI18n.i18nc("@info:tooltip", "Monitoring activity") : session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring silence") : ""
+    readonly property string contextMenuHint: KI18n.i18nc("@info:accessibility", "Press Shift+F10 or the Menu key for tab options.")
     readonly property alias progressDescription: progress.description
 
     signal closeRequested
@@ -58,12 +59,15 @@ Controls.TabButton {
     implicitHeight: Math.max(implicitBackgroundHeight, implicitContentHeight + topPadding + bottomPadding, titleLabel.implicitHeight + 2 * (progress.height + progress.frameMargin) + Kirigami.Units.smallSpacing / 2) + outerPadding
     Accessible.role: Accessible.PageTab
     Accessible.name: tab?.attention ? KI18n.i18nc("@info:accessibility", "%1, needs attention", title) : tab?.hasUnreadOutput ? KI18n.i18nc("@info:accessibility", "%1, new output", title) : title
-    Accessible.description: [programStatusDescription, progressDescription, pinDescription].filter(text => text.length > 0).join("\n")
+    Accessible.description: [programStatusDescription, progressDescription, pinDescription, monitoringDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
     Accessible.selected: checked
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
             control.navigationRequested(event.key);
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+            control.contextRequested();
             event.accepted = true;
         }
     }
@@ -111,6 +115,7 @@ Controls.TabButton {
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 source: control.showStatusIcons && control.statusIcon.length > 0 ? control.statusIcon : "utilities-terminal"
                 Kirigami.Theme.textColor: titleLabel.color
+                Accessible.ignored: true
             }
 
             Kirigami.Icon {
@@ -118,7 +123,7 @@ Controls.TabButton {
                 source: "pin"
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                Accessible.name: control.pinDescription
+                Accessible.ignored: true
             }
 
             Controls.Label {
@@ -130,6 +135,7 @@ Controls.TabButton {
                 font: control.font
                 textFormat: Text.PlainText
                 elide: Text.ElideLeft
+                Accessible.ignored: true
 
                 states: State {
                     when: control.tab?.hasUnreadOutput ?? false
@@ -163,9 +169,10 @@ Controls.TabButton {
                 // A terminal title's ampersands must not create Qt button shortcuts.
                 text: closeLabel.replace(/&/g, "&&")
                 Accessible.name: closeLabel
+                Accessible.description: control.tab?.pinned ? control.pinDescription : ""
                 onClicked: control.closeRequested()
 
-                Controls.ToolTip.text: TextFormatting.plainTextToHtml(closeLabel)
+                Controls.ToolTip.text: control.tab?.pinned ? control.pinDescription : TextFormatting.plainTextToHtml(closeLabel)
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
@@ -234,8 +241,8 @@ Controls.TabButton {
 
     Controls.ToolTip {
         objectName: "terminalTabToolTip" + control.index
-        text: TextFormatting.plainTextToHtml(control.title + (control.pinDescription.length ? "\n" + control.pinDescription : "") + (control.programStatusDescription.length > 0 ? "\n" + control.programStatusDescription : "") + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
-        visible: control.hovered && !closeButton.hovered && (titleLabel.truncated || control.pinDescription.length > 0 || control.programStatusDescription.length > 0 || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
+        text: TextFormatting.plainTextToHtml(control.title + "\n" + control.contextMenuHint + (control.pinDescription.length ? "\n" + control.pinDescription : "") + (control.programStatusDescription.length > 0 ? "\n" + control.programStatusDescription : "") + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
+        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus && (titleLabel.truncated || control.pinDescription.length > 0 || control.programStatusDescription.length > 0 || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
         delay: Kirigami.Units.toolTipDelay
     }
 }

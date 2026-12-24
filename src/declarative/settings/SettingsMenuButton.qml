@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
+import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 
 Controls.ToolButton {
@@ -13,7 +14,9 @@ Controls.ToolButton {
     icon.name: "overflow-menu"
     display: Controls.AbstractButton.IconOnly
     Accessible.name: text
-    Accessible.description: menu.title
+    Accessible.description: enabled
+        ? menu.title
+        : KI18n.i18nc("@info:accessibility", "This action is locked by the current configuration.")
     down: pressed || menu.visible
     Controls.ToolTip.text: text
     Controls.ToolTip.visible: (hovered || activeFocus) && !menu.visible

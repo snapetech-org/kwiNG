@@ -17,6 +17,7 @@ Controls.Dialog {
     property var results: ({})
     property string initialQuery: ""
     property string status: ""
+    property bool searchAnnouncementPending: false
     readonly property bool recent: scope.currentIndex === 2
     readonly property var matches: recent ? (results.hits ?? []) : fullSearch.hits
     signal paneChosen(string paneId, string query, bool nativeMatch)
@@ -30,25 +31,64 @@ Controls.Dialog {
 
     WorkspaceHistorySearch { id: fullSearch; objectName: "workspaceHistorySearch" }
 
+    Connections {
+        target: fullSearch
+
+        function onChanged(): void {
+            if (dialog.searchAnnouncementPending && !fullSearch.busy)
+                dialog.announceSearchResults();
+        }
+    }
+
     function clearResults(): void {
+        searchAnnouncementPending = false;
         fullSearch.cancel();
         results = ({});
         status = "";
+    }
+    function announce(message: string): void {
+        if (message.length > 0)
+            dialog.Accessible.announce(message, Accessible.Polite);
+    }
+    function resultSummary(): string {
+        if (recent) {
+            return results.valid
+                ? KI18n.i18nc("@info", "%1 matching panes · %2 searched · %3 excluded", matches.length, results.searched, results.excluded) + (results.limited ? KI18n.i18nc("@info", " · Some output was not sampled") : "")
+                : KI18n.i18nc("@info", "Enter literal text and choose Search.");
+        }
+        return fullSearch.started
+            ? KI18n.i18nc("@info", "%1 matching panes · %2 searched of %3 · %4 excluded · %5 unavailable", matches.length, fullSearch.completed, fullSearch.total, fullSearch.excluded, fullSearch.failed) + (fullSearch.limited ? KI18n.i18nc("@info", " · %1 panes reached search limits", fullSearch.limited) : "") + (fullSearch.busy ? KI18n.i18nc("@info", " · Searching…") : "")
+            : KI18n.i18nc("@info", "Enter literal text and choose Search.");
+    }
+    function announceSearchResults(): void {
+        searchAnnouncementPending = false;
+        announce(resultSummary());
+    }
+    function cancelSearch(): void {
+        clearResults();
+        announce(KI18n.i18nc("@info", "Search cancelled."));
     }
     function refresh(): void {
         clearResults();
         if (queryField.text.length === 0) return;
         if (recent) {
             results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
+            announce(resultSummary());
         } else if (!(commandOnly.checked
             ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked, commandOrdinal.value)
             : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked))) {
             status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
+            announce(status);
+        } else {
+            searchAnnouncementPending = true;
+            if (!fullSearch.busy)
+                announceSearchResults();
         }
     }
     function choose(entry: var, newest: bool, index: int): void {
         if (!recent && !(index >= 0 ? fullSearch.selectIndex(entry.id, index) : fullSearch.selectMatch(entry.id, newest))) {
             status = KI18n.i18nc("@info", "The match changed or is no longer available. Search again to refresh the results.");
+            announce(status);
             return;
         }
         const id = entry.id;
@@ -108,6 +148,7 @@ Controls.Dialog {
                 placeholderText: KI18n.i18nc("@info:placeholder", "Search terminal history…")
                 maximumLength: 256
                 Accessible.name: KI18n.i18nc("@label:textbox", "Find across panes")
+                Accessible.searchEdit: true
                 onTextEdited: dialog.clearResults()
                 onAccepted: dialog.refresh()
             }
@@ -121,7 +162,7 @@ Controls.Dialog {
                 visible: !dialog.recent && fullSearch.busy
                 text: KI18n.i18nc("@action:button", "Cancel search")
                 icon.name: "process-stop"
-                onClicked: dialog.clearResults()
+                onClicked: dialog.cancelSearch()
             }
         }
 
@@ -176,13 +217,9 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: dialog.recent
-                    ? (dialog.results.valid
-                        ? KI18n.i18nc("@info", "%1 matching panes · %2 searched · %3 excluded", dialog.matches.length, dialog.results.searched, dialog.results.excluded) + (dialog.results.limited ? KI18n.i18nc("@info", " · Some output was not sampled") : "")
-                        : KI18n.i18nc("@info", "Enter literal text and choose Search."))
-                    : (fullSearch.started
-                        ? KI18n.i18nc("@info", "%1 matching panes · %2 searched of %3 · %4 excluded · %5 unavailable", dialog.matches.length, fullSearch.completed, fullSearch.total, fullSearch.excluded, fullSearch.failed) + (fullSearch.limited ? KI18n.i18nc("@info", " · %1 panes reached search limits", fullSearch.limited) : "") + (fullSearch.busy ? KI18n.i18nc("@info", " · Searching…") : "")
-                        : KI18n.i18nc("@info", "Enter literal text and choose Search."))
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: dialog.resultSummary()
+                text: dialog.resultSummary()
             }
         }
         Controls.Label {

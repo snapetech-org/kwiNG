@@ -18,7 +18,13 @@ limits, and consequences.
 - Open **Help → Workspace Tools Help** to search short descriptions, review
   privacy and precondition notes, launch a tool, or open its guide.
 - Open **Settings → Keyboard** to inspect shortcut conflicts and likely
-  terminal-key routes before saving.
+  terminal-key routes before saving. Settings locked by the current
+  configuration and controls with unmet prerequisites explain why they are
+  unavailable.
+- In **Find Across Panes**, completed searches announce their result summary to
+  assistive technology. When reading terminal output through an assistive
+  technology, use the terminal's accessible actions to enter keyboard
+  selection mode.
 - Use **Help → Report a kwiNG Issue** to report a missing label, unclear state,
   keyboard trap, or documentation mismatch.
 
@@ -43,7 +49,8 @@ covers installation channels.
 - Help text says what an action does, what it needs, and what it will not do.
   Full procedures and recovery steps live in the linked guide.
 - Search status, validation, progress, and errors remain available to assistive
-  technology as they change.
+  technology as they change. Search completion, cancellation, and validation
+  feedback also request a polite announcement.
 
 ## Completion and qualification
 

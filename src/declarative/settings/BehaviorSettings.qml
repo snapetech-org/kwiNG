@@ -37,6 +37,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     enabled: !root.appSettings.isOpenNewInstancesInTabsImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isOpenNewInstancesInTabsImmutable)
                     model: [KI18n.i18nc("@item:inlistbox", "Open a new window"), KI18n.i18nc("@item:inlistbox", "Open a new tab")]
                     currentIndex: root.appSettings.openNewInstancesInTabs ? 1 : 0
 
@@ -53,6 +54,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Use custom size for new windows")
                     enabled: !root.appSettings.isUseCustomWindowSizeImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isUseCustomWindowSizeImmutable)
                     checked: root.appSettings.useCustomWindowSize
 
                     onToggled: {
@@ -68,6 +70,11 @@ SettingsPage {
 
                 contentItem: Controls.SpinBox {
                     objectName: "windowColumnsSetting"
+                    Accessible.description: root.appSettings.isWindowColumnsImmutable
+                        ? root.lockedSettingDescription(true)
+                        : !root.appSettings.useCustomWindowSize
+                            ? KI18n.i18nc("@info:accessibility", "Enable custom window size to change the number of columns.")
+                            : ""
                     editable: true
                     from: 2
                     to: 999
@@ -86,6 +93,11 @@ SettingsPage {
 
                 contentItem: Controls.SpinBox {
                     objectName: "windowRowsSetting"
+                    Accessible.description: root.appSettings.isWindowRowsImmutable
+                        ? root.lockedSettingDescription(true)
+                        : !root.appSettings.useCustomWindowSize
+                            ? KI18n.i18nc("@info:accessibility", "Enable custom window size to change the number of rows.")
+                            : ""
                     editable: true
                     from: 1
                     to: 999
@@ -108,6 +120,7 @@ SettingsPage {
                     objectName: "confirmCloseRunningSetting"
                     text: KI18n.i18nc("@option:check", "Confirm quit when a command is running")
                     enabled: !root.appSettings.isConfirmCloseRunningImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isConfirmCloseRunningImmutable)
                     checked: root.appSettings.confirmCloseRunning
 
                     onToggled: {
@@ -123,6 +136,7 @@ SettingsPage {
                     objectName: "confirmMultilinePasteSetting"
                     text: KI18n.i18nc("@option:check", "Confirm pasting multiple lines")
                     enabled: !root.appSettings.isConfirmMultilinePasteImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isConfirmMultilinePasteImmutable)
                     checked: root.appSettings.confirmMultilinePaste
 
                     onToggled: {
@@ -160,6 +174,7 @@ SettingsPage {
                     objectName: "copyOnSelectSetting"
                     text: KI18n.i18nc("@option:check", "Copy mouse-selected text to clipboard")
                     enabled: !root.appSettings.isCopyOnSelectImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isCopyOnSelectImmutable)
                     checked: root.appSettings.copyOnSelect
 
                     onToggled: {
@@ -179,6 +194,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Require Ctrl when clicking links")
                     enabled: !root.appSettings.isRequireCtrlForLinksImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isRequireCtrlForLinksImmutable)
                     checked: root.appSettings.requireCtrlForLinks
 
                     onToggled: {
@@ -200,6 +216,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Flash the terminal border on bell")
                     enabled: !root.appSettings.isVisualBellImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isVisualBellImmutable)
                     checked: root.appSettings.visualBell
 
                     onToggled: {

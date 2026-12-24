@@ -145,6 +145,8 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
     setComponentName(QStringLiteral("kwipart"), i18nd("kwi", "kwiNG Terminal"));
     setWidget(m_tabs);
     m_tabs->setObjectName(QStringLiteral("kwiPartTabs"));
+    m_tabs->setAccessibleName(i18ndc("kwi", "@info:accessibility", "Terminal tabs"));
+    m_tabs->setAccessibleDescription(i18ndc("kwi", "@info:accessibility", "Use the Previous Tab and Next Tab actions to move between terminal sessions."));
     m_tabs->setDocumentMode(true);
     m_tabs->setTabsClosable(true);
     m_tabs->setTabBarAutoHide(true);
@@ -405,6 +407,8 @@ void Part::addSessionWidget(TerminalSession *session)
     connect(session, &TerminalSession::iconNameChanged, container, updateTab);
     connect(m_settings, &TerminalSettings::showTabStatusIconsChanged, container, updateTab);
     connect(session, &TerminalSession::unreadOutputChanged, container, updateTab);
+    connect(session, &TerminalSession::privatePaneChanged, container, updateTab);
+    connect(session, &TerminalSession::readOnlyChanged, container, updateTab);
     updateTab();
 
     connect(session, &TerminalSession::readOnlyChanged, this, &Part::updateActions);
@@ -428,7 +432,21 @@ void Part::updateTabAppearance(TerminalSession *session)
     }
 
     QColor color;
-    QString accessibleName;
+    QString accessibleName{session->title()};
+    if (accessibleName.isEmpty()) {
+        accessibleName = i18ndc("kwi", "@info:accessibility", "Terminal");
+    }
+    QStringList statusHints;
+
+    if (session->privatePane()) {
+        accessibleName = i18ndc("kwi", "@info:accessibility", "%1, private session", accessibleName);
+        statusHints.append(i18ndc("kwi", "@info:tooltip", "Private session"));
+    }
+
+    if (session->isReadOnly()) {
+        accessibleName = i18ndc("kwi", "@info:accessibility", "%1, read-only", accessibleName);
+        statusHints.append(i18ndc("kwi", "@info:tooltip", "Read-only"));
+    }
 
     if (session->hasUnreadOutput()) {
         const auto &palette = m_tabs->palette();
@@ -440,7 +458,8 @@ void Part::updateTabAppearance(TerminalSession *session)
         // now. On the back of Union theming, we may revisit tab button theming
         // later on and perhaps move toward background effects.
         color = KColorUtils::mix(palette.text().color(), activeColor);
-        accessibleName = i18ndc("kwi", "@info:accessibility", "%1, new output", session->title());
+        accessibleName = i18ndc("kwi", "@info:accessibility", "%1, new output", accessibleName);
+        statusHints.append(i18ndc("kwi", "@info:tooltip", "New output"));
     }
 
     QIcon icon;
@@ -461,6 +480,7 @@ void Part::updateTabAppearance(TerminalSession *session)
     m_tabs->setTabIcon(index, icon);
     m_tabs->tabBar()->setTabTextColor(index, color);
     m_tabs->tabBar()->setAccessibleTabName(index, accessibleName);
+    m_tabs->setTabToolTip(index, statusHints.join(QStringLiteral(", ")));
 }
 
 void Part::removeSessionWidget(TerminalSession *session)
@@ -901,6 +921,7 @@ void Part::setupActions()
             m_tabs->setCurrentIndex((m_tabs->currentIndex() + 1) % m_tabs->count());
         }
     });
+    nextTab->setStatusTip(i18ndc("kwi", "@info:status", "Select the next terminal tab."));
 
     KActionCollection::setDefaultShortcuts(nextTab, {QKeySequence(Qt::SHIFT | Qt::Key_Right), QKeySequence(Qt::CTRL | Qt::Key_PageDown)});
 
@@ -909,6 +930,7 @@ void Part::setupActions()
             m_tabs->setCurrentIndex((m_tabs->currentIndex() + m_tabs->count() - 1) % m_tabs->count());
         }
     });
+    previousTab->setStatusTip(i18ndc("kwi", "@info:status", "Select the previous terminal tab."));
 
     KActionCollection::setDefaultShortcuts(previousTab, {QKeySequence(Qt::SHIFT | Qt::Key_Left), QKeySequence(Qt::CTRL | Qt::Key_PageUp)});
 

@@ -32,7 +32,7 @@ Controls.ToolBar {
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
     Accessible.name: session ? session.title : ""
-    Accessible.description: progress.description
+    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", progress.description].filter(text => text.length > 0).join("\n")
 
     background: Rectangle {
         color: Kirigami.Theme.backgroundColor
@@ -71,6 +71,7 @@ Controls.ToolBar {
                     text: root.session ? root.session.title : ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
+                    Accessible.ignored: true
                 }
             }
 

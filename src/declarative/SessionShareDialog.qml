@@ -118,10 +118,16 @@ Controls.Dialog {
                         Controls.Label { Layout.fillWidth: true; text: guestRow.modelData.label; textFormat: Text.PlainText }
                         Controls.Button {
                             text:guestRow.modelData.drafts?KI18n.i18nc("@action:button","Make view-only"):KI18n.i18nc("@action:button","Allow draft suggestions")
+                            Accessible.name: KI18n.i18nc("@action:button", "%1: %2", guestRow.modelData.label, text)
                             enabled:!dialog.sharing.paused
+                            Accessible.description: enabled ? "" : KI18n.i18nc("@info:accessibility", "Resume sharing after reviewing the viewport to change this guest's draft access.")
                             onClicked:dialog.sharing.setGuestDrafts(guestRow.modelData.id,!guestRow.modelData.drafts,true)
                         }
-                        Controls.Button { text: KI18n.i18nc("@action:button","Revoke"); onClicked: dialog.sharing.revoke(guestRow.modelData.id) }
+                        Controls.Button {
+                            text: KI18n.i18nc("@action:button","Revoke")
+                            Accessible.name: KI18n.i18nc("@action:button", "Revoke access for %1", guestRow.modelData.label)
+                            onClicked: dialog.sharing.revoke(guestRow.modelData.id)
+                        }
                     }
                 }
             }
@@ -154,7 +160,14 @@ Controls.Dialog {
         ColumnLayout {
             visible: dialog.sharing.hosting && dialog.sharing.pendingDraft.length > 0
             Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info","Incoming draft from %1 — review carefully",dialog.sharing.pendingPeer) }
-            Controls.TextArea { Layout.fillWidth: true; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere; text: dialog.sharing.pendingDraft }
+            Controls.TextArea {
+                Layout.fillWidth: true
+                readOnly: true
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere
+                text: dialog.sharing.pendingDraft
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Incoming draft for review")
+            }
             RowLayout {
                 Controls.Button { text: KI18n.i18nc("@action:button","Decline"); onClicked: dialog.sharing.approve(false) }
                 Controls.Button { text: KI18n.i18nc("@action:button","Paste reviewed draft only"); onClicked: dialog.sharing.approve(true) }

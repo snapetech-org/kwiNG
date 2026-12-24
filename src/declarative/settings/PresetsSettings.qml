@@ -104,6 +104,11 @@ SettingsPage {
                 text: KI18n.i18nc("@action:button", "Save")
                 icon.name: "document-save"
                 enabled: root.editor.dirty && root.editor.name.trim().length > 0
+                Accessible.description: !root.editor.dirty
+                    ? KI18n.i18nc("@info:accessibility", "There are no unsaved preset changes.")
+                    : root.editor.name.trim().length === 0
+                        ? KI18n.i18nc("@info:accessibility", "Enter a preset name to save these changes.")
+                        : ""
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
 
                 onClicked: root.editor.save()
@@ -114,6 +119,9 @@ SettingsPage {
                 text: KI18n.i18nc("@action:button", "Reset")
                 icon.name: "edit-undo"
                 enabled: root.editor.dirty
+                Accessible.description: root.editor.dirty
+                    ? KI18n.i18nc("@info:accessibility", "Discard the unsaved preset changes.")
+                    : KI18n.i18nc("@info:accessibility", "There are no unsaved preset changes to reset.")
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ResetRole
 
                 onClicked: root.editor.discard()
@@ -131,6 +139,7 @@ SettingsPage {
                 contentItem: Controls.ComboBox {
                     objectName: "defaultPresetSelector"
                     enabled: !root.appSettings.isDefaultPresetImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isDefaultPresetImmutable)
                     Layout.fillWidth: true
                     textRole: "label"
                     valueRole: "name"
@@ -206,6 +215,9 @@ SettingsPage {
                                 text: KI18n.i18nc("@action:inmenu", "Export reviewed copy…")
                                 icon.name: "document-export"
                                 enabled: root.editor.selectedName !== "System Shell"
+                                Accessible.description: !enabled
+                                    ? KI18n.i18nc("@info:accessibility", "The built-in System Shell preset cannot be exported.")
+                                    : ""
                                 onTriggered: root.requestAction("export", "")
                             }
 
@@ -215,6 +227,9 @@ SettingsPage {
                                 text: KI18n.i18nc("@action:inmenu", "Remove")
                                 icon.name: "edit-delete"
                                 enabled: root.editor.canRemove
+                                Accessible.description: !enabled
+                                    ? KI18n.i18nc("@info:accessibility", "The selected preset cannot be removed.")
+                                    : ""
 
                                 onTriggered: root.requestAction("remove", "")
                             }
@@ -603,6 +618,8 @@ SettingsPage {
         property string exportRevision: ""
         property var review: ({valid: false, command: []})
         property string message: ""
+        focus: true
+        closePolicy: Controls.Popup.CloseOnEscape
         title: importing ? KI18n.i18nc("@title:window", "Review Preset Import") : KI18n.i18nc("@title:window", "Review Preset Export")
         function resetChoices(): void {
             includeCommand.checked = false;
@@ -656,6 +673,12 @@ SettingsPage {
             nameField.clear();
             resetChoices();
         }
+        onOpened: {
+            if (importing || !includeCommand.enabled)
+                nameField.forceActiveFocus(Qt.PopupFocusReason);
+            else
+                includeCommand.forceActiveFocus(Qt.PopupFocusReason);
+        }
         contentItem: Controls.ScrollView {
             id: reviewScroll
             contentWidth: availableWidth
@@ -681,6 +704,9 @@ SettingsPage {
                     readOnly: !transferReview.importing
                     placeholderText: KI18n.i18nc("@info:placeholder", "Unique preset name")
                     Accessible.name: placeholderText
+                    Accessible.description: readOnly
+                        ? KI18n.i18nc("@info:accessibility", "The exported preset name is read-only.")
+                        : KI18n.i18nc("@info:accessibility", "Choose a unique name for the imported preset.")
                     maximumLength: 80
                 }
                 Controls.Label {
@@ -694,16 +720,28 @@ SettingsPage {
                     id: includeCommand
                     text: KI18n.i18nc("@option:check", "Include executable and arguments")
                     enabled: transferReview.review.valid && (transferReview.review.command?.length ?? 0) > 0
+                    Accessible.description: !transferReview.review.valid
+                        ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
+                        : !enabled
+                            ? KI18n.i18nc("@info:accessibility", "This preset has no executable or arguments to include.")
+                            : KI18n.i18nc("@info:accessibility", "Review the command before including it. It may contain sensitive information.")
                 }
                 Controls.TextArea {
                     Layout.fillWidth: true
+                    Accessible.name: KI18n.i18nc("@label", "Preset executable and arguments preview")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Read-only preview. Select text to copy it.")
                     text: JSON.stringify(transferReview.review.command ?? [], null, 2)
                     textFormat: TextEdit.PlainText
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
                 }
-                Controls.CheckBox { id: includeDirectory; text: KI18n.i18nc("@option:check", "Include starting directory policy"); enabled: transferReview.review.valid }
+                Controls.CheckBox {
+                    id: includeDirectory
+                    text: KI18n.i18nc("@option:check", "Include starting directory policy")
+                    enabled: transferReview.review.valid
+                    Accessible.description: !enabled ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.") : ""
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
@@ -711,7 +749,16 @@ SettingsPage {
                         : transferReview.review.directoryMode === 1 ? KI18n.i18nc("@info", "Home directory") : KI18n.i18nc("@info", "Current directory")
                     wrapMode: Text.WrapAnywhere
                 }
-                Controls.CheckBox { id: includeContainer; text: KI18n.i18nc("@option:check", "Include container context"); enabled: transferReview.review.valid && (!!transferReview.review.container || !!transferReview.review.inheritContainer) }
+                Controls.CheckBox {
+                    id: includeContainer
+                    text: KI18n.i18nc("@option:check", "Include container context")
+                    enabled: transferReview.review.valid && (!!transferReview.review.container || !!transferReview.review.inheritContainer)
+                    Accessible.description: !transferReview.review.valid
+                        ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
+                        : !enabled
+                            ? KI18n.i18nc("@info:accessibility", "This preset has no container context to include.")
+                            : ""
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     text: (transferReview.review.container || KI18n.i18nc("@info", "Host")) + (transferReview.review.inheritContainer ? KI18n.i18nc("@info", " · Inherit active container") : "")
@@ -736,6 +783,13 @@ SettingsPage {
                 text: transferReview.importing ? KI18n.i18nc("@action:button", "Import selected fields") : KI18n.i18nc("@action:button", "Choose export file…")
                 enabled: transferReview.review.valid && (!transferReview.importing
                     || (nameField.text.trim().length > 0 && !root.terminalPresets.names.includes(nameField.text.trim())))
+                Accessible.description: !transferReview.review.valid
+                    ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
+                    : transferReview.importing && nameField.text.trim().length === 0
+                        ? KI18n.i18nc("@info:accessibility", "Enter a unique preset name to continue.")
+                        : transferReview.importing && root.terminalPresets.names.includes(nameField.text.trim())
+                            ? KI18n.i18nc("@info:accessibility", "Choose another name. Existing presets cannot be replaced.")
+                            : ""
                 onClicked: transferReview.commit()
             }
             Controls.Button { text: KI18n.i18nc("@action:button", "Cancel"); onClicked: transferReview.close() }

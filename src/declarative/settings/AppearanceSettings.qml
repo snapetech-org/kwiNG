@@ -52,6 +52,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Use system fixed-width font")
                     enabled: !root.appSettings.isUseSystemFontImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isUseSystemFontImmutable)
                     checked: root.appSettings.useSystemFont
 
                     onToggled: {
@@ -75,6 +76,13 @@ SettingsPage {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         enabled: !root.appSettings.useSystemFont && !root.appSettings.isFontFamilyImmutable
+                        Accessible.description: root.appSettings.isFontFamilyImmutable
+                            ? root.lockedSettingDescription(true)
+                            : root.appSettings.useSystemFont
+                                ? root.appSettings.isUseSystemFontImmutable
+                                    ? root.lockedSettingDescription(true)
+                                    : KI18n.i18nc("@info:accessibility", "Turn off the system fixed-width font option to choose a font family.")
+                                : ""
                         model: root.appSettings.fixedWidthFonts
                         currentIndex: {
                             const families = root.appSettings.fixedWidthFonts;
@@ -114,6 +122,7 @@ SettingsPage {
                 contentItem: Controls.ComboBox {
                     objectName: "boldTextStyleSetting"
                     enabled: !root.appSettings.isBoldTextStyleImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isBoldTextStyleImmutable)
                     model: [KI18n.i18nc("@item:inlistbox bold text style", "Bold font"),
                             KI18n.i18nc("@item:inlistbox bold text style", "Bright colors"),
                             KI18n.i18nc("@item:inlistbox bold text style", "Bold font and bright colors")]
@@ -134,6 +143,13 @@ SettingsPage {
                     id: fontSize
 
                     objectName: "fontSizeSetting"
+                    Accessible.description: root.appSettings.isFontPointSizeImmutable
+                        ? root.lockedSettingDescription(true)
+                        : root.appSettings.useSystemFont
+                            ? root.appSettings.isUseSystemFontImmutable
+                                ? root.lockedSettingDescription(true)
+                                : KI18n.i18nc("@info:accessibility", "Turn off the system fixed-width font option to change the font size.")
+                            : ""
                     editable: true
                     from: 60
                     to: 480
@@ -204,6 +220,7 @@ SettingsPage {
                         id: colorSchemeSelector
 
                         objectName: "colorSchemeSelector"
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isColorSchemeImmutable)
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         textRole: "name"
@@ -224,6 +241,9 @@ SettingsPage {
                         icon.name: "document-edit"
                         display: Controls.AbstractButton.IconOnly
                         enabled: root.terminalPalettes.canEditCurrent
+                        Accessible.description: root.terminalPalettes.canEditCurrent
+                            ? ""
+                            : KI18n.i18nc("@info:accessibility", "The selected color scheme cannot be edited.")
                         Controls.ToolTip.text: text
                         Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
@@ -278,6 +298,7 @@ SettingsPage {
                         objectName: "backgroundOpacitySetting"
                         Layout.fillWidth: true
                         enabled: !root.appSettings.isBackgroundOpacityImmutable
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isBackgroundOpacityImmutable)
                         from: 0
                         to: 100
                         stepSize: 1
@@ -312,6 +333,7 @@ SettingsPage {
                         objectName: "backgroundBlurSetting"
                         text: KI18n.i18nc("@option:check", "Blur")
                         enabled: !root.appSettings.isBackgroundBlurImmutable
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isBackgroundBlurImmutable)
                         checked: root.appSettings.backgroundBlur
 
                         onToggled: {
@@ -329,6 +351,11 @@ SettingsPage {
                     objectName: "desktopWallpaperSetting"
                     text: KI18n.i18nc("@option:check", "Use desktop background image underneath window")
                     enabled: !root.appSettings.isUseDesktopWallpaperImmutable && (checked || root.desktopWallpaperReady)
+                    Accessible.description: root.appSettings.isUseDesktopWallpaperImmutable
+                        ? root.lockedSettingDescription(true)
+                        : !checked && !root.desktopWallpaperReady
+                            ? KI18n.i18nc("@info:accessibility", "A desktop background image is unavailable. Choose a wallpaper in System Settings first.")
+                            : ""
                     checked: root.appSettings.useDesktopWallpaper
 
                     onToggled: {
@@ -348,6 +375,7 @@ SettingsPage {
 
                 contentItem: Controls.SpinBox {
                     objectName: "paddingSetting"
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isPaddingImmutable)
                     editable: true
                     from: 0
                     to: 64
@@ -370,6 +398,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Show scrollbar")
                     enabled: !root.appSettings.isShowScrollBarImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowScrollBarImmutable)
                     checked: root.appSettings.showScrollBar
 
                     onToggled: {
@@ -385,6 +414,9 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Hide when no scrollback buffer")
                     enabled: root.appSettings.showScrollBar
+                    Accessible.description: !root.appSettings.showScrollBar
+                        ? KI18n.i18nc("@info:accessibility", "Show the scrollbar to change when it is hidden.")
+                        : ""
                     checked: root.appSettings.autoHideScrollBar
 
                     onToggled: {
@@ -404,6 +436,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     text: KI18n.i18nc("@option:check", "Show traditional menu bar with Alt")
                     enabled: !root.appSettings.isShowMenuBarImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowMenuBarImmutable)
                     checked: root.appSettings.showMenuBar
 
                     onToggled: {
@@ -419,6 +452,7 @@ SettingsPage {
                 contentItem: Controls.ComboBox {
                     objectName: "tabBarPositionSetting"
                     enabled: !root.appSettings.isTabBarPositionImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isTabBarPositionImmutable)
                     model: [KI18n.i18nc("@item:inlistbox tab bar position", "Top"), KI18n.i18nc("@item:inlistbox tab bar position", "Bottom"), KI18n.i18nc("@item:inlistbox tab bar position", "Left")]
                     currentIndex: root.appSettings.tabBarPosition
 
@@ -435,6 +469,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Hide for single tabs")
                     enabled: !root.appSettings.isAutoHideTabBarImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isAutoHideTabBarImmutable)
                     checked: root.appSettings.autoHideTabBar
 
                     onToggled: {
@@ -463,6 +498,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Show status icons")
                     enabled: !root.appSettings.isShowTabStatusIconsImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowTabStatusIconsImmutable)
                     checked: root.appSettings.showTabStatusIcons
 
                     onToggled: {
@@ -482,6 +518,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Show pane headers")
                     enabled: !root.appSettings.isShowPaneHeadersImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowPaneHeadersImmutable)
                     checked: root.appSettings.showPaneHeaders
 
                     onToggled: {
@@ -501,6 +538,7 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Always show KeyToolBar")
                     enabled: !root.appSettings.isShowKeyToolBarSettingImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowKeyToolBarSettingImmutable)
                     checked: root.appSettings.showKeyToolBar
 
                     onToggled: {

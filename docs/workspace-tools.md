@@ -161,8 +161,10 @@ Use Tab and Shift+Tab to reach pane controls, tab-close buttons, search actions,
 menus, and dialog actions. Icon-only controls expose their action name and show
 the same hint on keyboard focus as on pointer hover. Search in the terminal
 with Enter for the next result, Shift+Enter for the previous result, and
-Escape to close the Find bar. Workspace Tools Help returns focus to the terminal
-when dismissed. See the
+Escape to close the Find bar. Focus a tab and press Shift+F10 or the Menu key
+to open its context menu. Workspace Tools Help returns focus to the terminal
+when dismissed. The **Panes** menu and pane context menu include actions to move
+the active divider in each direction. See the
 [accessibility guide](accessibility.md) for the
 expectations and the [native qualification matrix](native-qualification.md#manual-nvda-voiceover-orca)
 for screen-reader testing status.

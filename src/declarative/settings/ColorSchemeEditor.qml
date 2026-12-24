@@ -242,6 +242,9 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button", "Save")
                 icon.name: "document-save"
                 enabled: nameField.text.trim().length > 0
+                Accessible.description: enabled
+                    ? ""
+                    : KI18n.i18nc("@info:accessibility", "Enter a color scheme name before saving.")
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
             }
         }
