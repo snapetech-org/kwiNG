@@ -624,3 +624,49 @@ from selectable content, waits for movement in the live fixture, and adds
 a short EOF/quiet drain check with several exact-byte-count cases. Rerun
 the full qualification against the corrected revision; the earlier run
 was not green.
+
+### Measured Linux performance evidence
+
+[Headless comparative run at 5c1005ad](https://github.com/snapetech-org/kwiNG/actions/runs/51646889365)
+completed 100 comparable real-GUI trials (20 per app), 12 phase-profiled
+kwiNG trials, and the isolated ten-tab test. It passed all benchmark steps.
+Pooled medians across the regular four workloads:
+
+| Terminal | Startup to worker (ms) | Peak sampled tree RSS (MiB) |
+| --- | ---: | ---: |
+| kwiNG | 515.03 | 307.18 |
+| Alacritty | 114.01 | 145.34 |
+| Kitty | 235.42 | 218.37 |
+| Konsole | 148.16 | 83.58 |
+| xterm | 63.46 | 11.15 |
+
+Previous b0b3c4ce evidence was 551.75 ms / 303.41 MiB for kwiNG. The
+latest pooled startup median is 6.7% lower, while peak RSS is 1.2%
+higher. This is an across-run observation, not causal proof or an overall
+memory improvement. Other terminals still start faster and use less RSS.
+
+The phase-profiled kwiNG workload medians were approximately 225–227 MiB
+before output, 227–308 MiB peak while writing, and 227–235 MiB settled.
+In the single ten-tab trial, one idle tab used 243.59 MiB; ten idle tabs
+used 256.25 MiB (12.66 MiB incremental); nine hidden tabs produced 900,000
+lines / 45,000,000 bytes with a peak sampled tree RSS of 493.61 MiB and
+settled at 263.94 MiB. This qualifies the actual multi-tab scenario and
+provides a baseline, not a pre/post multi-tab improvement claim. The
+benchmark excludes controlled worker processes from CPU/RSS sampling,
+uses a software Xvfb display, and is not a hardware frame-latency test.
+
+### Qualified implementation revision
+
+[Linux qualification at 79ebca66](https://github.com/snapetech-org/kwiNG/actions/runs/51648096282)
+completed successfully: the 16 core application/workflow CTest entries,
+including reviewed command execution and interrupted/corrupt checkpoint
+recovery, passed. The live tmux provider fixture passed native copy-mode
+search, Emacs selection movement and explicit paste-buffer copying, SGR,
+classic and non-ASCII UTF-8 mouse reports, and a forced stream pause,
+recovery and subsequent command. All 16 terminal protocol, process, input,
+history and accessibility CTest entries passed, including the expanded
+exact-byte PTY drain tests and hidden-view restoration. Linux Secret Service,
+authenticated relay, WASI, SSH/SFTP and Linux package staging passed as
+well. [Flatpak bundles](https://github.com/snapetech-org/kwiNG/actions/runs/51648096331)
+passed for that same code revision. Automated accessibility evidence is not
+a physical NVDA, VoiceOver or Orca qualification.
