@@ -3,6 +3,8 @@
 
 # Competitor parity implementation progress
 
+See the [full-scope engineering plan](full-scope-plan.md) and [capability backlog](capability-backlog.md) for delivery order, remaining work and acceptance tests.
+
 This tracker corresponds to the 49 implementation areas in the terminal competitor audit (141 competitor profiles). It distinguishes working code paths from full parity. Existing upstream features are not newly implemented features, and an optional-provider launch is not an integrated replacement for the provider. Linux is the integrated desktop qualification platform. Native Windows/macOS transport and credential-store code and release workflows exist; complete trusted desktop installer acceptance still needs the approved runners and organization enrollment.
 
 ## Implemented in this series

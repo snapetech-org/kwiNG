@@ -1,0 +1,165 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors
+     SPDX-License-Identifier: CC0-1.0 -->
+
+# kwiNG full-scope engineering plan
+
+**Mandate.** Build one comprehensive terminal and operations workspace. Keep every existing capability, finish incomplete implementations, qualify them on real systems, match the strongest relevant alternatives and demonstrate a measurable advantage. The sequence manages dependencies. No deadline, staffing assumption, revenue test or feature count cuts the scope.
+
+Start with the [capability backlog](capability-backlog.md). Its K01-K49 IDs correspond to the [implementation ledger](competitor-parity-progress.md). Treat later corrections there as superseding earlier snapshots. X01-X08 are proposed additions and cross-cutting work. This plan proposes work and acceptance criteria. It makes no new release claims.
+
+## 1. Start here
+
+1. Record the checked-out SHA, upstream default, latest public tag, installed builds, open work, CI results, compiler and SDK versions. Coordinate concurrent edits, especially in Main.qml and windowmanagertest.cpp. Use isolated worktrees or branches as appropriate. Preserve existing work and never rewrite published history.
+2. Read the current residual scope, [platform gates](platform-qualification.md), [native evidence](native-qualification.md), [automation](automation.md), [user workflows](workspace-tools.md) and [distribution](distribution.md). Inspect the code and test each claim. Mark individual behaviors implemented, failed, missing, blocked or unverified. A missing test is a task even where the code works.
+3. Run the first three changes below. Start hardware, signing, account and accessibility arrangements immediately. Continue all independent work while a dependency is unavailable.
+4. Deliver small, reviewable changes with tests, docs and evidence. Keep the application usable between changes. Every cycle should retire defects and advance capabilities. End a cycle with exact remaining work and the next executable task.
+
+### Starting evidence through 7d21d91
+
+- The previous desktop build at 8546062 passed 46 local CTest targets, with eight distinct fixture-dependent cases skipped. The [hosted Linux run](https://github.com/snapetech-org/kwiNG/actions/runs/51635502563) failed the grouped menu geometry check. Commit 2133059 revises the test. The [replacement run](https://github.com/snapetech-org/kwiNG/actions/runs/51636765989) passed the Linux job, including core, providers, relay, keychain, WASI and SSH/SFTP. Reproduce on real displays before closing physical qualification. Preserve the scroll, keyboard, nesting and activation assertions.
+- [The comparative run at 8546062](https://github.com/snapetech-org/kwiNG/actions/runs/51635502379) completed 100 Linux trials. Recomputed median startup-to-child in ms over 20 samples each was 465.8 for kwiNG, 124.8 for Konsole, 199.2 for kitty and 97.1 for Alacritty. Plain writer throughput was 36.6, 21.7, 48.4 and 45.8 MiB/s respectively. [Raw artifact](https://github.com/snapetech-org/kwiNG/actions/runs/51635502379/artifacts/17789295780). Rebaseline the candidate on identical machines. Xvfb cannot measure physical key-to-display latency.
+- The original ledger predates several additions. Preserve pinned actions, literal full-history search, tmux snapshots, serial presets, watch recipes, signed WASI tools, graphical sharing, selected export and JSONL. Test their residual limits. Do not spend a cycle reimplementing them.
+- Commit 7d21d91 adds full-history case, word, regex, previews and indexed selection. Verify the new tests, worst-case limits and cancellation. Keep command-range filtering open.
+- The public v0.3.81 release predates many of these changes. Track source, built, installed and publicly downloadable capability separately. An installer that launches a version string has passed only a smoke test.
+
+### First three changes
+
+| Change | Work and location | Deliverable and exit check |
+|---|---|---|
+| A. Establish the truth | Inventory actions, settings, CLI, session types, providers and packages. Reconcile the 49 areas with later commits. Capture all skips and failures, including the wallpaper preferences QML warnings. | Versioned comparison rows, a reproducible baseline, a failing regression per reproduced bug and the exact set of unavailable environments. No silent exclusion of failures. |
+| B. Make the whole UI dependable | In src/declarative/Main.qml, ActionDefinitions.qml, components/NativeMenu*.qml and autotests/windowmanagertest.cpp, inventory all action IDs and placements before extracting shared definitions. Reproduce clipping, disabled commands, scroll reset, delayed wheel motion and picker timing on the relevant old revisions or fixtures. | A generated action coverage report and the menu contract below. Exercise a real submenu outcome, state denial and restoration on each surface. Fix warnings at source or isolate a minimal upstream reproducer. |
+| C. Recover performance headroom | Instrument main.cpp, WindowManager.cpp, Qt Quick creation, settings, font discovery, PTY handoff and first present. Attribute cold work and memory to owners before changing loading behavior. | A trace and one independently measured improvement. Compare before and after on the same machine, including the first opening of deferred tools and second-window cost. Reject moving the stall to first input. |
+
+## 2. Delivery sequence and owners
+
+A lead implementer can own multiple rows. These roles identify accountability and allow work to proceed concurrently without forcing a particular team size. Each wave starts as soon as its own prerequisites pass. K49 and accessibility recur in every wave.
+
+| Wave | Accountable function | Inputs and work | Exit demonstration |
+|---|---|---|---|
+| 0 | QA and release engineering | A, comparison register, native SDKs, isolated fixtures, fault injection, reproducible packages and baseline hardware | Another engineer reproduces the measured baseline and can explain every skip. |
+| 1 | Terminal, design systems and platform | B and C, K01-05, K08, K15, K49, X07. Establish session identity, privacy and accessibility contracts. | Cold launch, IME, reader, menu, clipboard, modal focus and basic upgrade work end to end. |
+| 2 | Desktop, shell and integration | K07, K09-14, K16, K18, K40, X04. Consume the action, identity and configuration contracts. | Import a profile, summon and organize a mixed workspace by keyboard, touch, automation and embedded host. |
+| 3 | History, output and workflows | K06, K17, K19-29. Require stable session identity, text ranges, bounded workers and storage migrations. | Find a failure across windows, inspect its context, replay, annotate, export and recover after restart. |
+| 4 | Connectivity and data movement | K30-39, K42, X01. Require target generations, transport lifecycle, credential and durable storage contracts. | Reattach live sessions, recover transfers through failure, handle physical devices and manage mixed targets safely. |
+| 5 | Automation, developer tools and assistance | K41, K43-44, K47-48, X02-03. Depend on K05, K15, K27, K40 and per-provider authorization. | A signed tool, an IDE and optional assistance all produce reviewable proposals against the intended target. |
+| 6 | Collaboration and operations | K45-46, X05-06. Start connectivity prototypes early. Require K05, K15, K20, K31, K40 and tested revocation before sharing real data. | Independent users sync, conflict, recover, share, pause and revoke across networks and devices without scope leakage. |
+| 7 | Release engineering and documentation | X08 and all waves, platform and distribution matrices, competitive rerun, migration and support | A clean-room user installs the actual artifact, reproduces the published workflows, upgrades and rolls back. Report every unresolved comparison. |
+
+### Architecture that can carry the whole product
+
+- **One application with a complete distribution.** Keep a coherent default UI and ship a full installation route with every supported capability discoverable. Lazy-load heavy runtimes and services. Supply tested dependency manifests, SDK setup, provider diagnostics, repair and offline install paths. Where a provider must be installed separately, guide setup and verify it. A launcher alone cannot satisfy a native workflow requirement.
+- **One action definition per command.** Own stable ID, labels and aliases, icon, placement, shortcut, availability with reason, target, help, confirmation and outcome together. Use lightweight surface adapters for Qt, native roles, picker, shortcuts and embedding. Keep platform conventions. Introduce one category at a time with a before/after inventory. Keep settings searchable, previewable and reversible.
+- **Session and operation boundaries.** Keep WindowManager concerned with windows and TabModel with layout. Extract independently tested services when modifying those areas. Pass explicit window, tab, pane, session, connection generation and reviewed revision to operations. Invalidate on change. Never infer authority from a title, prompt or selected row.
+- **Bound the cost of breadth.** Keep I/O, provider discovery, indexing and large decoding off the input path. Use cancelable workers, explicit ownership, memory limits, backpressure, timeouts and progress. Close workers on last consumer. Measure startup with tools installed but unopened, then after opening all of them.
+- **Protect state.** Version every persisted format. Test migration, interrupted write, corruption, rollback and recovery on copies of old fixtures. Retain unknown fields where possible and preserve damaged originals. Use platform credential stores and established libraries. Keep secrets, terminal text and private pane content out of telemetry, reports and public artifacts.
+- **Own the implementation.** Maintain build recipes, provider adapters, compatibility suites and failure handling in project-controlled code. Reuse maintained libraries and documented provider interfaces. Record upstream dependencies, licenses, versions and fallback behavior. Track provider outages and platform restrictions as explicit gaps. Never bypass authentication, disable isolation or imitate a successful connection.
+
+## 3. How to establish parity and then outperform
+
+The [ledger](competitor-parity-progress.md) reports 141 competitor profiles. Its 49 categories are an index, not a complete feature inventory. The original profile-by-profile matrix was not present in the reviewed tree. Recover it with provenance. If unavailable, rebuild the roster from primary sources and tested products, preserve uncertainty and reconcile identities when the original surfaces. Never fill a quota with duplicate versions. Keep a count of verified profiles, unmatched references, new additions and untested product editions.
+
+For each product, capture version, platform, edition, source URL and date, then break its workflows into independently reproducible behaviors. Include defaults, discoverability, shortcuts, setup overhead, limitations, failure handling, scale and accessibility. Compare both default and equivalently configured installations. Add a new ID for every uncovered requirement. Do not discard outliers. Review adjacent workflows such as RDP, VNC, X11 applications, mobile clients, collaborative runbooks and agent-assisted development even where no original row names them.
+
+Start with [kitty graphics](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [WezTerm domains](https://wezterm.org/multiplexing.html), [iTerm2 shells](https://iterm2.com/documentation-shell-integration.html), [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/command-palette), [MobaXterm connections](https://mobaxterm.mobatek.net/features.html), [Atuin runbooks](https://man.atuin.sh/) and [Teleport session roles](https://goteleport.com/docs/zero-trust-access/authentication/joining-sessions/). These are research leads. Product names in the backlog are proposed comparators, not claims about support or superiority.
+
+**Use one comparison record per behavior, OS and edition.** Keep the following data together in a versioned register. Link large sanitized artifacts by immutable revision and checksum. Preserve failed and superseded results.
+
+```text
+ID and parent K-ID / owner / dependency / platform and build variant
+product + edition + version / source + observed date / exact user task
+preconditions + fixture / steps / expected outcome / negative and recovery cases
+competitor result / kwiNG result / metric, tolerance and why it matters
+status / test ID / candidate SHA + package hash / evidence link / reviewer
+blocker + owner + unblock test / next task / last verified date
+```
+
+**Three distinct decisions**
+
+1. **Implemented** requires a functioning reachable workflow and automated tests. Track public distribution separately.
+2. **Matched** requires the same end result, fidelity and recovery as the strongest relevant alternative in that test. Capture the best competitor per dimension. If the leader differs for latency, fidelity and usability, retain all three comparisons. Do not average away a loss. If behavior is unsafe, provide a safer way to achieve the legitimate outcome and document any remaining difference.
+3. **Better** requires a predeclared improvement on the same task with no material regression in the other dimensions. For timings, target at least 10 percent improvement beyond measurement noise with repeated paired trials and a confidence interval excluding zero. For a unique outcome, demonstrate the same fixture, a documented competitor limit, successful completion and repetition by another tester. An untested competitor or missing license stays unverified.
+
+Publish counts per area and platform for missing, implemented, failed, blocked, matched and better. Denominator includes blocked work. Mark genuinely inapplicable cases with an explanation and review. A category reaches the goal only with all applicable behaviors matched and a demonstrated advantage in that category. Refresh comparisons at each major release and whenever a relevant competitor ships a material change.
+
+## 4. Non-negotiable acceptance tests
+
+### Menu and interaction contract
+
+Use a clean profile and a migrated one. Start with one tab and repeat with many, hidden bars, every supported tab orientation, a tiny window, high scaling and a second monitor. Include keyboard-only, pointer, trackpad, touch and assistive technology.
+
+- Keep the application menu compact with Find an Action, task categories and Quit. Test File, Edit, View, Tabs, Panes, Output, Tools, Settings and Help against their full inventory. Compare Alt menu, native bar, context actions, palette and shortcut routes. Preserve settings and platform-specific roles.
+- Open the real popup. It may extend beyond the host window. Require all rows reachable within the usable screen, including nested menus and both screen edges. A short menu may fit inside the host. Test natural sizes and a separately constrained viewport after layout settles.
+- Scroll to the end and back. A notch moves immediately, pixel deltas are preserved up to the boundary, momentum adds no drift and hover never resets the position. Verify keyboard reveal, focus after Escape, reopen and screen migration. Run Basic, Fusion, KDE Desktop, Breeze and Union where supported.
+- Verify the popup never blocks its own actions. A true modal must block conflicting commands. Test one tab, many tabs, selection, missing selection, private, read-only, disconnected and exited states. Check the reason a command is unavailable and restoration when state changes.
+- Observe the result. File > New Tab changes the session count and activates a live shell. Find an Action > New Tab does the same. Settings opens the correct page. About shows the installed version. Save Selected Text writes exactly the reviewed bytes. Use disposable fixtures for destructive outcomes. Fail on new uncaught QML errors, hangs or orphaned processes.
+- Cap root-menu growth through an explicit design review and a coverage diff. Adding tools must also update search, contextual help, translations, accessibility and shortcuts. The full functionality remains accessible even on small screens.
+
+### Performance and scale
+
+These are initial engineering targets, subject to measured improvement and the stronger comparative bar. A relaxed target needs documented hardware evidence and review. Record failures and worst cases as well as medians.
+
+| Measure | Initial target | How to test |
+|---|---|---|
+| Launch | Median cold process-to-child under 250 ms and warm under 150 ms on a named reference machine | At least 30 cold and 30 warm launches in randomized order. Report p50 and p95 for child, first usable prompt, first rendered frame and first tool separately. |
+| Interaction | p95 local key-to-present under 50 ms at 60 Hz, wheel response on next presented frame, no repeatable UI stall over 100 ms | Use compositor or physical instrumentation on idle, heavy Unicode, image and remote workloads. Report network delay separately. |
+| History | First visible result within 250 ms for a known near-tail hit and cancellation acknowledged within 100 ms | Fixed million-line fixture, ten panes, live updates, no hits, worst-case patterns, reflow and repeated close. Measure full completion separately. |
+| CPU and memory | Settled idle below 1 percent of one core. No sustained growth after warm-up. Investigate any reproducible 5 percent regression | Measure process tree and shared pages consistently, baseline plus incremental cost of 1/10/100 shells. Run 1,000 open/close cycles, a 24-hour soak and a 72-hour candidate soak. Track handles, timers and GPU memory. |
+| Reliability | Zero lost, reordered or duplicated input, unauthorized actions, silent data loss or cross-user disclosure. At least 99.9 percent crash-free sessions across 10,000 labeled sessions | Separate automated, consenting pilot and actual release populations. Publish counts, duration and exception causes. One reproducible serious corruption or trust bug blocks release regardless of percentage. |
+| Usability | At least 9 of 10 unfamiliar users finish each core task unaided. Improve time and mistakes against the best alternative | Counterbalance order. Include clean install, SSH, search, recovery and sharing. Record abandonments, errors, assistance and successful completion. Report accessibility separately. |
+
+### Cross-feature journeys
+
+Each journey is a release test, in addition to the per-area checks. Record the initial state, inject the fault, observe the result and confirm the next successful operation. Use synthetic data and controlled endpoints.
+
+| ID | Journey and injected failure | Required outcome |
+|---|---|---|
+| J01 | Upgrade from prior public release with pinned tabs, custom keys, private panes and saved layouts. Interrupt migration and roll back. | Originals remain readable, conflicts are explicit, no unexpected launch or disclosure. |
+| J02 | Open a small window on a scaled display. Search, switch menu routes, launch a nested command, move across screens and dismiss a dialog. | All actions retain consistent target, enabled state and outcome. Scroll and focus recover. |
+| J03 | Flood a ten-pane workspace with multilingual text and graphics while composing with IME, searching and recording. Close the matching window. | No UI freeze, stale hit, corrupt selection or cross-pane input. Memory returns to budget. |
+| J04 | Start upload and edit through a forwarded remote session. Interrupt, change destination, reconnect, restart the app and resume. | Only verified partial data is reused. Remote edits survive. No command or conflicting write is replayed. |
+| J05 | Switch tmux layouts and remote identity after previewing group input, a snippet and a suggested command. | Every stale operation is refused. Review can be repeated on the new target. |
+| J06 | Share a pane, start an approved recording, queue a draft, then pause, switch privacy, revoke and disconnect. | No later pixels, accessible text, history, drafts or exported content outside consent. Document irretrievable prior disclosures. |
+| J07 | Edit profiles on three offline devices, revoke one, rotate credentials and restore the relay backup. | Independent edits converge, conflicts require review, revoked access stays denied and device-local secrets remain local. |
+| J08 | Change account, cluster and container between cloud discovery, IDE launch and extension or assistant proposal. | All consumers revalidate identity, scope and grants. Nothing leaves the device or executes without applicable consent. |
+| J09 | Use keyboard and a screen reader to pair a serial adapter, unplug it, attach another under the old path and inspect a saved log. | Replacement requires explicit selection. Recovery is announced and operable without a pointer. |
+| J10 | Open all tools, revoke provider permissions, suspend, resume on another network and quit with work in flight. | No orphan workers or leaked grants. Recoverable jobs are resumable, sensitive tasks stop and closures are explained. |
+
+## 5. Verification and delivery
+
+### Environment matrix
+
+- **Linux:** supported minimum and current distributions, KDE and GNOME Wayland, X11, Flatpak sandbox, distro packages and portable builds, x86-64 and arm64 where offered. Test real compositor input, portal denial, IMEs, Orca and mixed-DPI displays. Include KPart enabled and disabled.
+- **Windows:** documented Windows 10 floor and current Windows 11. Validate dependency feasibility on the lowest target. Include native ConPTY, CMD, PowerShell, WSL, OpenSSH, COM adapters, Credential Manager, NVDA, keyboard conventions, trusted installer and portable delivery.
+- **macOS:** Apple silicon and supported Intel builds, Finder and CLI, native menus, shortcuts, Keychain denial, shell startup, VoiceOver, signing, notarization, Gatekeeper and update. Verify a clean machine without a developer SDK on PATH.
+- **Mobile and remote:** Android and iOS feasibility and implementation, touch workflows, reconnect, secret store, background limits, supported distribution and device tests. Where local process or service support differs, record the exact gap and provide the best authorized native or remote workflow. Keep the unmet comparison open.
+- **Lab:** integrated and discrete GPUs, software rendering, battery and low-memory devices, slow or offline networks, real serial adapters, disposable service accounts, multiple SSH servers, physical accessibility and provider-specific hardware. Pin versions and record availability. Exercise pairwise combinations routinely and the full applicable risk matrix for a release claim.
+
+### Reproducible entry points
+
+Use a fresh external build directory. Confirm host, path and space first. This Linux example assumes the dependencies in [README](../README.md) and Xvfb. It keeps clipboard tests off the user's live desktop. Limit jobs to available resources.
+
+```bash
+set -eu
+work=$(mktemp -d "${TMPDIR:-/tmp}/kwing-qa.XXXXXXXX")
+printf 'QA workspace %s\n' "$work"
+cmake -S . -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF
+cmake --build "$work/build" --parallel 4
+env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 QT_QPA_PLATFORM=xcb \
+  QT_QUICK_BACKEND=software xvfb-run -a -s '-screen 0 1600x1000x24' \
+  ctest --test-dir "$work/build" --output-on-failure --stop-on-failure -j4
+```
+
+Inspect LastTest.log for skipped Qt cases and warnings. Run the [live fixture steps](../.github/workflows/linux.yml) only in their intended disposable environments, including keychains, relay, shells, project providers, tmux, WASI and SSH/SFTP. Never run fixture account or system changes on a personal host. Use [native presets](../CMakePresets.json) on the corresponding SDK hosts and inspect the filtered test list. Add full GUI and clean-install tests separately. Reuse the [benchmark harness](../benchmarks/terminal-qualification.py) with pinned executable paths and verify which binary ran. Retain logs, then clean only the task's scratch after consumers exit.
+
+### Shipping rules
+
+- Every change has a named owner, acceptance case, baseline failure or gap, test, implementation, negative and recovery proof, documentation and rollback step. Include a migration fixture when state changes. Cover the actual installed artifact and all affected action surfaces.
+- Use compatible public GitHub-hosted OS and architecture runners by default. Reserve private resources for a genuinely unavailable capability. Keep public PRs secret-free. Inspect active runs and side effects before starting anything. Capture the first required failure and stop the affected task-owned run once success is impossible. Fix it, add regression coverage and validate a new immutable revision. Preserve unrelated work.
+- **Block release** for data loss, wrong-target input, unexpected execution or disclosure, broken install or migration, repeatable crashes or hangs, core tasks unreachable by supported input methods, or failed required tests. Isolate blocked evidence by platform and keep other development moving. Do not turn a skip into a pass or remove a required workflow to ship.
+- Reproduce all shipped formats on clean systems. Check dependencies, signatures, checksums, component inventory, licensing, update, downgrade, uninstall and saved data. Exercise sandbox and offline builds. Use the [distribution runbook](distribution.md) for actual release delivery. No release or announcement is part of this planning change.
+- Refresh the README, screenshots, demo, migration guide and in-app help against the exact downloadable release. Start with real workflows, link the full capability catalog and distinguish stable, experimental and blocked paths. Include private reporting, support diagnostics and maintenance ownership. Track adoption through voluntary task trials and repeat use, without recording commands. Use findings to improve delivery order and quality while preserving the entire scope.
+
+### What each handoff must contain
+
+Report the commit and artifacts, changed behavior, K-IDs and journeys tested, versions and hardware, measured deltas, failures and skips, unresolved dependencies, cleanup, and the next runnable task. Preserve evidence links in the ledger. Reopen regressions. A polished demo, a passing unit suite or an elapsed calendar milestone cannot close a whole capability.
