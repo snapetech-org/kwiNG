@@ -720,3 +720,57 @@ Qt byte-string-builder assignment error; corrected at 6afff7fb. Qualification
 of the combined code must be recorded against its own revision, rather than
 inferred from the earlier graph run. Physical screen readers, native hardware,
 trusted installers and authorized relay installation remain external gates.
+
+The corrected combined [Linux revision 6afff7fb](https://github.com/snapetech-org/kwiNG/actions/runs/51651585998)
+completed successfully, including all 16 core workflow/application CTest
+entries, actual Qt relay, Linux Secret Service, WASI, real project and
+multiplexer providers (tmux 3.8a, horizontal SGR wheel and server mode
+refusal), all 16 terminal protocol/input/accessibility/history CTest entries,
+loopback SSH/SFTP and Linux package staging. [Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51651586046)
+and [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51651586005)
+also passed for that exact revision. This qualifies the graph, rotating
+recording and named-runbook work at that revision. Later timeout, punctuation
+and isolated-renderer changes need their own results.
+
+The [comparative run at 6afff7fb](https://github.com/snapetech-org/kwiNG/actions/runs/51651586112)
+completed successfully: 100 standard trials (20 per application), 12
+phase-profiled trials, and ten actual tabs with nine hidden writers totaling
+900,000 lines / 45,000,000 bytes. Pooled regular-trial medians:
+
+| Terminal | Startup to worker (ms) | Peak sampled tree RSS (MiB) |
+| --- | ---: | ---: |
+| kwiNG | 655.81 | 295.26 |
+| Alacritty | 140.85 | 145.36 |
+| Kitty | 292.64 | 220.22 |
+| Konsole | 182.44 | 83.71 |
+| xterm | 81.74 | 11.12 |
+
+Compared with the preceding 515.03 ms / 307.18 MiB kwiNG run, sampled
+RSS fell 3.9%, while startup increased 27.3%; competing applications also
+had slower startup in this run. These headless runs are not controlled
+causal evidence of an optimization. In the one ten-tab trial, one idle tab
+used 242.10 MiB, ten idle tabs 255.25 MiB, writing peak sampled RSS was
+335.81 MiB, and settled RSS was 263.00 MiB. The prior writing peak was
+493.61 MiB; only seven writing samples were obtained in the new trial,
+so do not treat this peak comparison as a verified 32% native memory win.
+Native GPU and hardware performance parity remain open.
+
+[Linux at c557b895](https://github.com/snapetech-org/kwiNG/actions/runs/51651925024)
+subsequently passed, including the reviewed timeout and manually resolved
+non-compensatable command regression. [Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51651924978)
+and [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51651925052)
+also passed for that revision. [Linux at cae5664c](https://github.com/snapetech-org/kwiNG/actions/runs/51652190671)
+passed the expanded live tmux raw-key fixture and the inherited application,
+terminal and provider qualification suite.
+
+The final code revision, [f6a61879 Linux qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51652630186),
+passed compilation, all core application/workflow entries, account/relay,
+Secret Service, WASI, live project and multiplexer provider fixtures (including
+the raw-key and mode-checked mouse fixture), terminal protocol/history/input
+and accessibility, isolated renderer style/color/blank-cell regression,
+live SSH/SFTP and package staging. Both [Flatpak bundles](https://github.com/snapetech-org/kwiNG/actions/runs/51652630209)
+and [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51652630231)
+passed for that revision. The comparative measurement above is for an earlier
+revision in this batch, not a measurement of the final isolated renderer.
+No physical screen reader, native hardware comparative or release credential
+qualification is implied.
