@@ -31,6 +31,14 @@ class Test(unittest.TestCase):
             self.assertEqual(measured["status"], "ok")
             self.assertGreater(measured["peak_sampled_tree_rss_mib"], 0)
             self.assertIsNotNone(measured["sampled_tree_cpu_s"])
+            phased = q.run("test-pty", [sys.executable, str(launcher), "{child}"],
+                           "plain", 3000, 10, True, profile=True)
+            self.assertEqual(phased["status"], "ok")
+            self.assertGreater(phased["pre_output_samples"], 0)
+            self.assertGreater(phased["settled_samples"], 0)
+            self.assertGreater(phased["pre_output_median_rss_mib"], 0)
+            self.assertGreater(phased["settled_median_rss_mib"], 0)
+            self.assertIn("writing_samples", phased)
     def test_missing_is_not_measured(self):
         self.assertEqual(q.run("missing",["kwing-definitely-missing","{child}"],"plain",1,5,True)["status"],"unavailable")
 if __name__=="__main__":unittest.main()

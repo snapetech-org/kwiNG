@@ -92,3 +92,23 @@ The preset keeps the existing GUI, session renderer and tools, selects the nativ
 - [Production relay handoff](../services/team-sync/deploy/README.md) covers
   systemd isolation, TLS proxy, health, SQLite backup/restore and monitoring.
   The public service is not installed until the local operator provisions it.
+
+### Phase-resolved terminal memory
+
+For a targeted, reproducible memory investigation, use the ordinary comparable
+PTY writer benchmark with its optional phase sampler on the actual desktop:
+
+```sh
+python benchmarks/terminal-qualification.py --apps kwing kitty alacritty konsole xterm \
+  --workloads plain unicode --profile-phases --repeats 5 --lines 100000 \
+  --out evidence/phase-memory.json
+```
+
+This mode observes a controlled pre-output pause, the write interval, and a
+settled interval starting 1.5 seconds after observing worker completion. It
+reports sample counts and median/peak attributed process-tree RSS separately
+for each phase. A fast write may produce no writing samples; those values are
+null, not zero. A terminal whose launcher cannot be reliably attributed gets
+no RSS claim. The settle period is not a renderer or GPU fence. Compare these
+results only with runs using the same options, history limits, fonts, geometry,
+display stack and machine.
