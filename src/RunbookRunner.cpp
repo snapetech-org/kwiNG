@@ -135,8 +135,11 @@ QVariantList compensationSteps(const QVariantList &steps,const QJsonArray &state
         const auto undo=row.value(QStringLiteral("rollback")).toString();
         if(row.value(QStringLiteral("kind")).toString()!=QStringLiteral("command")||undo.isEmpty()||
             label!=QStringLiteral("done")||state.value(QStringLiteral("exitCode")).toInt(-1)!=0)continue;
-        out.append(QVariantMap{{QStringLiteral("label"),row.value(QStringLiteral("label"))},
-            {QStringLiteral("kind"),QStringLiteral("command")},{QStringLiteral("text"),undo}});
+        QVariantMap compensation{{QStringLiteral("label"),row.value(QStringLiteral("label"))},
+            {QStringLiteral("kind"),QStringLiteral("command")},{QStringLiteral("text"),undo}};
+        if(row.contains(QStringLiteral("rollbackTimeoutSeconds")))
+            compensation.insert(QStringLiteral("timeoutSeconds"),row.value(QStringLiteral("rollbackTimeoutSeconds")));
+        out.append(compensation);
     }
     return out;
 }
@@ -146,6 +149,16 @@ RunbookRunner::RunbookRunner(QObject *parent):QObject(parent)
 {
     m_delay.setSingleShot(true);
     connect(&m_delay,&QTimer::timeout,this,[this]{finish(QStringLiteral("done"));});
+    m_timeout.setSingleShot(true);
+    connect(&m_timeout,&QTimer::timeout,this,[this]{
+        // Timeout is part of the reviewed command, not an instruction to
+        // another pane. It cannot establish whether side effects happened.
+        if(!running()||!m_process)return;
+        m_timedOut=true;m_stopping=true;pauseSequence();
+        m_status=i18n("Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.");
+        Q_EMIT changed();
+        if(m_process)m_process->close();
+    });
 }
 RunbookRunner::~RunbookRunner()
 {
@@ -435,7 +448,7 @@ bool RunbookRunner::performInternal()
     // leaves an uncertain step rather than authorizing another launch.
     m_active=index;
     if(!changeState(index,QStringLiteral("running"),-1,true)){m_active=-1;return false;}
-    m_started=false;m_stopping=false;m_launching=true;
+    m_started=false;m_stopping=false;m_timedOut=false;m_launching=true;
 #ifdef Q_OS_WIN
     const QStringList args{m_shell,QStringLiteral("-NoLogo"),QStringLiteral("-NoProfile"),QStringLiteral("-Command"),text};
 #else
@@ -469,6 +482,8 @@ bool RunbookRunner::performInternal()
             pauseSequence();disconnectProcess();finish(QStringLiteral("uncertain"));
         }
     });
+    const int timeout=step.value(QStringLiteral("timeoutSeconds")).toInt();
+    if(timeout>0)m_timeout.start(timeout*1000);
     m_status=i18n("Command launched in a separate terminal. Waiting for its actual process result.");
     Q_EMIT changed();return true;
 }
@@ -480,10 +495,11 @@ void RunbookRunner::disconnectProcess()
 void RunbookRunner::finish(const QString &state,int code)
 {
     if(m_active<0)return;
-    const int index=m_active;m_active=-1;m_delay.stop();m_started=m_stopping=false;
+    const int index=m_active;m_active=-1;m_delay.stop();m_timeout.stop();m_started=m_stopping=false;
+    const bool timedOut=m_timedOut;m_timedOut=false;
     if(!changeState(index,state,code)){pauseSequence();return;}
     if(state!=QStringLiteral("done")){
-        m_sequence=false;m_status=i18n("Step did not complete successfully. Inspect the result before deciding whether to retry.");
+        m_sequence=false;m_status=timedOut?i18n("Step reached its reviewed timeout. Inspect its effects before retrying, marking complete or skipping."):i18n("Step did not complete successfully. Inspect the result before deciding whether to retry.");
     }else m_status=i18n("Step completed.");
     Q_EMIT changed();
     maybeNext();
@@ -503,7 +519,7 @@ void RunbookRunner::maybeNext()
 bool RunbookRunner::stop(bool confirmed)
 {
     if(!confirmed||!eligible()||!running())return false;
-    pauseSequence();m_stopping=true;
+    pauseSequence();m_timeout.stop();m_stopping=true;
     if(m_process){
         m_process->close(); // terminate only this runner-owned terminal, not the original shell
     } else {m_delay.stop();finish(QStringLiteral("uncertain"));}

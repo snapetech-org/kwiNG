@@ -88,11 +88,11 @@ private:
     QMetaObject::Connection m_privateConnection,m_alternateConnection;
     QList<QMetaObject::Connection> m_processConnections;
     std::unique_ptr<QLockFile> m_lock;
-    QTimer m_delay;
+    QTimer m_delay,m_timeout;
     QVariantList m_steps;
     QJsonArray m_states,m_forwardStates;
     QString m_file,m_name,m_revision,m_directory,m_shell,m_runId,m_status,m_sequencePane,m_lastPane;
     int m_active{-1};
-    bool m_healthy{},m_sequence{},m_started{},m_stopping{},m_launching{};
+    bool m_healthy{},m_sequence{},m_started{},m_stopping{},m_launching{},m_timedOut{};
 };
 }

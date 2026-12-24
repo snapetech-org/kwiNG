@@ -576,6 +576,27 @@ void TabModelTest::runbookGraphRollback()
     QCOMPARE(checkpoint.value(QStringLiteral("version")).toInt(),2);
     QVERIFY(runner.discard(name,checkpoint.value(QStringLiteral("token")).toString(),true));
     QVERIFY(model.removeMacroRecipe(name,revision));
+    const QString timeoutName=name+QStringLiteral(" timeout");
+    auto timed=step(QStringLiteral("timed"),{},QStringLiteral("exec sleep 8"),QStringLiteral("printf X >> result"));
+    timed.insert(QStringLiteral("timeoutSeconds"),0);
+    QVERIFY(!model.saveMacroRecipe(timeoutName,{timed},{}));
+    timed.insert(QStringLiteral("timeoutSeconds"),1);
+    QVERIFY(model.saveMacroRecipe(timeoutName,{timed},{}));
+    QString timeoutRevision;
+    for(const auto &recipe:model.macroRecipes())if(recipe.toMap().value(QStringLiteral("name")).toString()==timeoutName)
+        timeoutRevision=recipe.toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(!timeoutRevision.isEmpty());
+    QVERIFY(runner.open(timeoutName,timeoutRevision,dir.path(),true));
+    QVERIFY(runner.runSequence(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),10000);
+    QCOMPARE(runner.steps().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("uncertain"));
+    QVERIFY(runner.rollbackPreview().isEmpty());
+    QVERIFY(!runner.perform(true));
+    QVERIFY(runner.resolve(QStringLiteral("done"),true));
+    QVERIFY(runner.rollbackPreview().isEmpty()); // manual resolution is not observed successful exit
+    QVERIFY(runner.release());
+    QVERIFY(runner.discard(timeoutName,runner.checkpoint(timeoutName).value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(timeoutName,timeoutRevision));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

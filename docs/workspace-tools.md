@@ -32,11 +32,23 @@ From **Draft Command → Edit macros…**, author and reorder up to 16 draft,
 clipboard, note, local command or delay steps. Choose **Run Macros and
 Runbooks…** from Edit, the action palette, or Draft Command to review a
 saved recipe's exact shell and working directory (type a path or browse for a
-local folder), then create/resume a checkpoint.
+local folder), then create/resume a checkpoint. Named runbooks also appear in
+the searchable action palette. Pin a name with the bookmark button or Alt+P;
+the pin stores a hash of the name, not a command. Opening a named result
+selects the reviewed revision and never starts it.
 
 - A command runs in a separate held local terminal using the displayed POSIX
   shell or PowerShell executable. It runs the literal saved script, not a
   parameter expansion, and advances only on the actual successful process exit.
+- In **Step execution options**, enable explicit prerequisites to convert an
+  existing linear recipe to a graph with the same order. Edit which steps must
+  complete before the selected step. Save rejects duplicate or missing IDs,
+  self-dependencies and cycles. The executor uses deterministic serial
+  topological order; skipping a prerequisite blocks its dependents, which must
+  be explicitly skipped before continuing independent work.
+- Local commands and optional compensating commands can have a reviewed 1–3600
+  second timeout (0 means no automatic stop). A timeout stops the owned process
+  and enters uncertain recovery, because effects may already have occurred.
 - A delay is a whole number of seconds (1–3600). Consecutive reviewed commands
   and delays may run as a sequence. Drafts, literal clipboard actions and notes
   still require individual review; draft execution remains entirely manual.
@@ -44,6 +56,15 @@ local folder), then create/resume a checkpoint.
   it. Failure or interruption blocks further execution until the operator
   inspects effects and confirms retry, completion or skip. No automatic replay
   or implicit rollback is attempted, including after a crash.
+- Optionally author an exact compensating shell command for each forward
+  command. After resolving interrupted or failed effects, **Review rollback…**
+  lists compensations in reverse execution order, only for observed exit-zero
+  commands. Manual completion and skipped/failed commands never qualify.
+  Confirm to create a compensation checkpoint, then separately confirm its
+  execution. The forward checkpoint is retained as evidence and can no longer
+  execute; compensation recovery follows the same rules. A compensation is not
+  guaranteed to undo every effect, and work without an authored compensation
+  remains untouched.
 - Progress is atomically saved in the local application-data
   `runbook-progress` directory. It records recipe revision, canonical
   working directory, shell, run identity, attempt count and exit result, not
@@ -95,7 +116,7 @@ Missing programs are shown in the dialog. Install them separately using the oper
 
 ## Output, local files and portability
 
-- **Terminal Recordings** captures incoming output only after you explicitly start. The pane shows recording or paused status. Pause skips output; resume starts a fresh playback screen. Stop saves a bounded local recording. In the recording dialog, play, seek or delete saved recordings; styled graphical playback and accessible text have no attached PTY. Alternatively choose **Start Timestamped Log**, stop and export UTC receipt timestamps, monotonic elapsed offsets and base64-encoded incoming bytes as JSON Lines to a new local file. This is not reconstructed historical command time. Echoed commands and secrets can appear; inspect and remove sensitive recordings explicitly.
+- **Terminal Recordings** captures incoming output only after you explicitly start. The pane shows recording or paused status. Pause skips output; resume starts a fresh playback screen. Stop saves a bounded local recording. In the recording dialog, play, seek or delete saved recordings; styled graphical playback and accessible text have no attached PTY. Alternatively choose **Start Timestamped Log** with one to eight segments. At each 8 MiB, event-count or duration boundary, rotation commits the previous segment and continues with the next complete event under the existing 128 MiB / 64-file local quota. No prior recordings are automatically deleted. Stop and export UTC receipt timestamps, monotonic elapsed offsets and base64-encoded incoming bytes as JSON Lines to a new local file. Segment files retain a capture UUID and ordinal; **Export saved segments…** combines the listed contiguous segments into a version-2 JSONL file with explicit segment numbers and per-segment elapsed times. Each segment starts an isolated replay screen; earlier terminal state is not reconstructed. Export never includes uncommitted live output and refuses missing/out-of-order segments or an existing destination. This is not reconstructed historical command time. Echoed commands and secrets can appear; inspect and remove sensitive recordings explicitly.
 - **Bookmarks and Exit Watch** creates a bookmark at the selection start or viewport top, with an optional note. Jump to a retained position, edit or remove the note. Marks can expire and never persist across sessions. Process-exit watches hold the matched exited pane for review, rather than tracking every shell command.
 - **Command Timeline** records shell-reported command result metadata only after Start tracking. Existing shell integration must emit OSC 133 marks. For Bash 4.4+ without integration, the dialog includes a reviewed copy-only temporary hook; it does not modify startup files. Explicitly execute the hook in the desired shell yourself. A result has reported status, timing and optional user label; filter results or request attention on the next reported failure. Optional capture includes bounded output that may contain secrets; replay is text-only and in memory. These are unverified terminal-supplied markers, not a separate audit log. Clearing/resetting the pane or enabling private mode wipes timeline data.
 - **Save Output As** offers plain text or a structured JSON Lines file with a schema header, export-time UTC timestamp, and ordered UTF-8 text chunks. It streams retained history; it does not infer historical per-line timestamps. Use **Save Selected Text As** for the current selection (up to 8 MiB), with a review check before save. Exports may contain sensitive terminal data. **Print Selected Text** uses a separate native print dialog, refuses stale or private selections and prints reviewed plain text only.

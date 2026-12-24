@@ -99,13 +99,18 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
         size+=text.size();
         const bool graph=step.contains(QStringLiteral("id"))||step.contains(QStringLiteral("requires"));
         const bool compensation=step.contains(QStringLiteral("rollback"));
+        const bool timeout=step.contains(QStringLiteral("timeoutSeconds"));
+        const bool undoTimeout=step.contains(QStringLiteral("rollbackTimeoutSeconds"));
+        const auto validTimeout=[](const QJsonValue &value){const int seconds=value.toInt(-1);return seconds>=1&&seconds<=3600;};
+        if(timeout&&(kind!=QStringLiteral("command")||!validTimeout(step.value(QStringLiteral("timeoutSeconds")))))return std::nullopt;
+        if(undoTimeout&&(!compensation||!validTimeout(step.value(QStringLiteral("rollbackTimeoutSeconds")))))return std::nullopt;
         if(compensation){
             const auto undo=step.value(QStringLiteral("rollback")).toString();
             size+=undo.size();
             if(kind!=QStringLiteral("command")||!validText(undo)||undo.trimmed().isEmpty()||undo.size()>4096)return std::nullopt;
         }
         if(graph&&(!step.value(QStringLiteral("id")).isString()||!step.value(QStringLiteral("requires")).isArray()))return std::nullopt;
-        if(step.size()!=3+(graph?2:0)+(compensation?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
+        if(step.size()!=3+(graph?2:0)+(compensation?1:0)+(timeout?1:0)+(undoTimeout?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
            (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")&&
             kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")))return std::nullopt;
         if(kind==QStringLiteral("wait")){

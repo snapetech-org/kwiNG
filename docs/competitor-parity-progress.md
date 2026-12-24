@@ -670,3 +670,49 @@ authenticated relay, WASI, SSH/SFTP and Linux package staging passed as
 well. [Flatpak bundles](https://github.com/snapetech-org/kwiNG/actions/runs/51648096331)
 passed for that same code revision. Automated accessibility evidence is not
 a physical NVDA, VoiceOver or Orca qualification.
+
+
+### Dependency, compensation and segmented output continuation
+
+- **K41 / X02:** reviewed macro recipes now accept stable-ID prerequisite
+  graphs with bounded, deterministic serial topological execution and full
+  cycle/missing/duplicate/self-dependency validation. Existing linear recipes
+  retain their order. A skipped prerequisite blocks its dependent; explicitly
+  skip blocked work to continue independent branches. The editor exposes graph
+  prerequisites, command timeouts and optional exact compensating commands.
+  Timeout is an uncertain outcome, not evidence of a failed/no-effect command.
+  Named recipes are discoverable and pinnable in the action palette by hashed
+  name; the selected revision and actual pane are checked again before review.
+  No palette action runs a command.
+- **Recovery:** an explicit reverse-order compensation plan includes only
+  real successful command exits with authored compensation. It requires
+  separate review and progress confirmation, preserves forward states in a
+  version-2 checkpoint and excludes manually resolved, failed or skipped steps.
+  Failed, ambiguous or interrupted compensations require inspection. This is
+  a bounded serial dependency/compensation executor, not a general parallel
+  orchestration engine or guaranteed transactional undo.
+- **K20/K25:** optional UTC-log rotation across 1–8 individually bounded
+  segments, preserving exact packet chunks and receipt timestamps at rotation;
+  never delete older data to make room. Existing store quotas remain. The
+  viewer identifies capture/segment and exports one segment or contiguous
+  reviewed saved segments with explicit timeline boundaries. Each segment has
+  independent replay state. The version-1 single-segment format stays
+  supported. No reconstructed emission time or secret detection is claimed.
+- **K33:** ordinary reviewed/direct key and literal text requests recheck
+  normal pane mode at the tmux server immediately before dispatch; an observed
+  mode change clears unsent input. Both axes of terminal mouse wheel input
+  are forwarded with bounded high-resolution accumulation. The provider
+  fixture exercises actual SGR horizontal wheel bytes and mode-change refusal.
+  Full enhanced keyboard release protocols and graphics remain open.
+- **K01:** account-profile and team relay HTTP managers are allocated on first
+  request, not when their objects are constructed. This is a demand-driven
+  initialization change; no measured memory/startup gain is asserted without
+  a comparable run.
+
+The Linux [44bb9027 run](https://github.com/snapetech-org/kwiNG/actions/runs/51650602330)
+passed build and core desktop/workflow qualification for the initial graph
+and compensation implementation. The subsequent rotation build exposed a
+Qt byte-string-builder assignment error; corrected at 6afff7fb. Qualification
+of the combined code must be recorded against its own revision, rather than
+inferred from the earlier graph run. Physical screen readers, native hardware,
+trusted installers and authorized relay installation remain external gates.

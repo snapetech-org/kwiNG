@@ -209,6 +209,10 @@ Controls.Dialog {
                                 + (stepRow.modelData.state ? " · " + dialog.stateLabel(stepRow.modelData.state) : "")
                         }
                         Controls.Label {
+                            visible: !!stepRow.modelData.timeoutSeconds
+                            text: KI18n.i18nc("@info","Reviewed timeout: %1 seconds",stepRow.modelData.timeoutSeconds ?? 0)
+                        }
+                        Controls.Label {
                             visible: !!stepRow.modelData.attempts
                             text: KI18n.i18nc("@info", "Attempts: %1 · Exit: %2", stepRow.modelData.attempts ?? 0, (stepRow.modelData.exitCode ?? -1) >= 0 ? String(stepRow.modelData.exitCode) : "—")
                         }
@@ -238,7 +242,7 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             visible: !!stepRow.modelData.rollback
-                            text: KI18n.i18nc("@info","Compensating command available")
+                            text: stepRow.modelData.rollbackTimeoutSeconds ? KI18n.i18nc("@info","Compensating command available · %1 sec timeout",stepRow.modelData.rollbackTimeoutSeconds) : KI18n.i18nc("@info","Compensating command available")
                         }
                     }
                 }
@@ -372,6 +376,10 @@ Controls.Dialog {
                                 Layout.fillWidth: true; font.bold: true
                                 textFormat: Text.PlainText
                                 text: modelData.label
+                            }
+                            Controls.Label {
+                                visible: !!modelData.timeoutSeconds
+                                text: KI18n.i18nc("@info","Reviewed timeout: %1 seconds",modelData.timeoutSeconds ?? 0)
                             }
                             Controls.TextArea {
                                 Layout.fillWidth: true

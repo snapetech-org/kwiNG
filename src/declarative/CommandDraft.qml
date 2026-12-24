@@ -223,6 +223,8 @@ Controls.Dialog {
         property int selected: -1
         property var prerequisites: []
         property string compensation: ""
+        property int commandTimeout: 0
+        property int compensationTimeout: 0
         readonly property bool graphEnabled: steps.length > 0 && !!steps[0].id
         property string status: ""
         readonly property bool eligible: dialog.sessionModel.currentPaneId() === dialog.targetId
@@ -244,7 +246,7 @@ Controls.Dialog {
         function newStep(): void {
             selected = -1; stepLabel.clear(); stepKind.currentIndex = 0; stepText.clear(); replaceExisting.checked = false;
             prerequisites = graphEnabled ? [steps[steps.length - 1].id] : [];
-            compensation = "";
+            compensation = ""; commandTimeout = 0; compensationTimeout = 0;
         }
         function selectStep(index: int): void {
             const step = steps[index];
@@ -253,6 +255,7 @@ Controls.Dialog {
             stepKind.currentIndex = ["draft","copy","note","command","wait"].indexOf(step.kind);
             prerequisites = (step.requires ?? []).slice();
             compensation = step.rollback ?? "";
+            commandTimeout = step.timeoutSeconds ?? 0; compensationTimeout = step.rollbackTimeoutSeconds ?? 0;
             replaceExisting.checked = false;
         }
         function enableGraph(): void {
@@ -280,7 +283,13 @@ Controls.Dialog {
                 step.id = id;
                 step.requires = prerequisites.slice();
             }
-            if (step.kind === "command" && compensation.trim().length) step.rollback = compensation;
+            if (step.kind === "command") {
+                if (commandTimeout) step.timeoutSeconds = commandTimeout;
+                if (compensation.trim().length) {
+                    step.rollback = compensation;
+                    if (compensationTimeout) step.rollbackTimeoutSeconds = compensationTimeout;
+                }
+            }
             if (selected < 0) { if (list.length >= 16) return; list.push(step); selected = list.length - 1; }
             else list[selected] = step;
             steps = list;
@@ -308,10 +317,18 @@ Controls.Dialog {
             modal: true
             width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 36)
             height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 29)
-            title: KI18n.i18nc("@title:window","Step prerequisites and compensation")
+            title: KI18n.i18nc("@title:window","Step execution options")
             standardButtons: Controls.Dialog.Close
-            onAboutToShow: rollbackText.text = runbook.compensation
-            onAboutToHide: if (runbook.eligible) runbook.compensation = rollbackText.text
+            onAboutToShow: {
+                rollbackText.text = runbook.compensation
+                forwardTimeout.value = runbook.commandTimeout
+                undoTimeout.value = runbook.compensationTimeout
+            }
+            onAboutToHide: if (runbook.eligible) {
+                runbook.compensation = rollbackText.text
+                runbook.commandTimeout = forwardTimeout.value
+                runbook.compensationTimeout = undoTimeout.value
+            }
             onClosed: rollbackText.clear()
             contentItem: ColumnLayout {
                 Controls.Label {
@@ -343,6 +360,27 @@ Controls.Dialog {
                                 onToggled: runbook.togglePrerequisite(modelData.id, checked)
                             }
                         }
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    visible: stepKind.currentIndex === 3
+                    text: KI18n.i18nc("@info","Optional command timeout in seconds (0 means no automatic stop). A timeout requires inspection, not automatic retry.")
+                }
+                RowLayout {
+                    visible: stepKind.currentIndex === 3
+                    Controls.Label { text: KI18n.i18nc("@label","Forward timeout") }
+                    Controls.SpinBox {
+                        id: forwardTimeout
+                        from: 0; to: 3600; editable: true
+                        Accessible.name: KI18n.i18nc("@label","Forward command timeout in seconds")
+                    }
+                    Controls.Label { text: KI18n.i18nc("@label","Compensation timeout") }
+                    Controls.SpinBox {
+                        id: undoTimeout
+                        from: 0; to: 3600; editable: true
+                        enabled: rollbackText.text.trim().length > 0
+                        Accessible.name: KI18n.i18nc("@label","Compensation command timeout in seconds")
                     }
                 }
                 Controls.Label {
@@ -478,7 +516,7 @@ Controls.Dialog {
             RowLayout {
                 Layout.fillWidth: true
                 Controls.Button {
-                    text: KI18n.i18nc("@action:button","Dependencies and compensation…")
+                    text: KI18n.i18nc("@action:button","Step execution options…")
                     enabled: runbook.eligible
                     onClicked: advancedStep.open()
                 }
