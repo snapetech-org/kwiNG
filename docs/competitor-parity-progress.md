@@ -866,3 +866,12 @@ Python fixtures parse, the shell script passes `bash -n`, and isolated
 raw-PTY round trips for classic, xterm extended, CSI-u, and Unicode
 bracketed paste record exactly the expected bytes. These fixture checks
 do not substitute for the live provider round trip.
+
+At `cc517d28`, runbook commands additionally remove stale reserved
+`KWI_INPUT_*` variables inherited by the desktop process before
+inserting the reviewed values. The regression plants an undeclared
+parent input and checks both a parameterized command and a later
+unparameterized recipe. [Combined Linux qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51659625227)
+was started for that revision. This is input-namespace hygiene, not an
+assertion that local runbooks are sandboxed from the rest of the host
+environment.
