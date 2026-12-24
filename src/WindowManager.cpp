@@ -22,6 +22,10 @@
 #include <KWindowStateSaver>
 #include <KWindowSystem>
 #include <QCoreApplication>
+#include <QAbstractItemModel>
+#include <QAction>
+#include <QKeySequence>
+#include <QSet>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDebug>
@@ -113,6 +117,151 @@ private:
         return QObject::eventFilter(object, event);
     }
 };
+
+namespace {
+struct ShortcutRow {
+    QModelIndex index;
+    QString id, label;
+    QList<QKeySequence> pending, applied;
+};
+int roleNamed(const QAbstractItemModel *model, const QByteArray &name)
+{
+    return model ? model->roleNames().key(name, -1) : -1;
+}
+QKeySequence sequence(const QVariant &value)
+{
+    if (value.metaType() == QMetaType::fromType<QKeySequence>()) return value.value<QKeySequence>();
+    return QKeySequence::fromString(value.toString(), QKeySequence::PortableText);
+}
+QList<ShortcutRow> shortcutRows(QAbstractItemModel *model)
+{
+    QList<ShortcutRow> rows;
+    if (!model) return rows;
+    const int actionRole = roleNamed(model,"actionDescription"), primary = roleNamed(model,"shortcut"),
+        alternate = roleNamed(model,"alternateShortcut");
+    if (actionRole < 0 || primary < 0 || alternate < 0) return rows;
+    for (int row = 0; row < model->rowCount(); ++row) {
+        const auto index = model->index(row,0);
+        auto *action = qobject_cast<QAction *>(model->data(index,actionRole).value<QObject *>());
+        if (!action || !action->parent()) continue;
+        // The collection name and ActionData name are stable, untranslated
+        // identities; multiple preset actions can have the same visible label.
+        const auto collection = action->parent()->property("name").toString();
+        const auto name = action->property("name").toString();
+        if (collection.isEmpty() || name.isEmpty()) continue;
+        auto applied = action->shortcuts();
+        while (applied.size() < 2) applied.append(QKeySequence());
+        rows.append({index, collection + u'/' + name, model->data(index,Qt::DisplayRole).toString(),
+            {sequence(model->data(index,primary)),sequence(model->data(index,alternate))},applied});
+    }
+    return rows;
+}
+QString relation(const QKeySequence &a,const QKeySequence &b)
+{
+    if (a.isEmpty() || b.isEmpty()) return {};
+    if (a.matches(b)==QKeySequence::ExactMatch) return QStringLiteral("exact");
+    if (a.matches(b)==QKeySequence::PartialMatch || b.matches(a)==QKeySequence::PartialMatch)
+        return QStringLiteral("prefix");
+    return {};
+}
+QString terminalRoute(const QKeySequence &key)
+{
+    if (key.isEmpty()) return {};
+    const auto first = key[0];
+    const auto modifiers = first.keyboardModifiers();
+    const auto code = first.key();
+    if (code == Qt::Key_Menu || (code == Qt::Key_F10 && modifiers == Qt::ShiftModifier))
+        return i18n("Terminal context menu");
+    if (modifiers == Qt::ControlModifier) {
+        switch(code) {
+        case Qt::Key_C: return i18n("Interrupt foreground process");
+        case Qt::Key_D: return i18n("Shell end-of-input");
+        case Qt::Key_Z: return i18n("Suspend foreground process");
+        case Qt::Key_R: return i18n("Shell history search");
+        case Qt::Key_S: case Qt::Key_Q: return i18n("Terminal flow control (when enabled)");
+        case Qt::Key_A: case Qt::Key_E: case Qt::Key_U: case Qt::Key_K: case Qt::Key_W:
+        case Qt::Key_B: case Qt::Key_F: case Qt::Key_N: case Qt::Key_P: case Qt::Key_H: case Qt::Key_L:
+            return i18n("Common shell or editor navigation");
+        default: break;
+        }
+    }
+    if (modifiers == Qt::NoModifier && (code == Qt::Key_Return || code == Qt::Key_Enter || code == Qt::Key_Escape
+            || code == Qt::Key_Tab || code == Qt::Key_Backspace || code == Qt::Key_Delete
+            || (code >= Qt::Key_Left && code <= Qt::Key_Down) || (code >= Qt::Key_Space && int(code) <= 0xff)))
+        return i18n("Ordinary terminal typing or navigation");
+    return {};
+}
+}
+QVariantMap WindowManager::pendingShortcutEdits(QAbstractItemModel *model) const
+{
+    QVariantMap result;
+    for (const auto &row : shortcutRows(model)) {
+        QVariantMap edits;
+        for (int slot=0;slot<2;++slot) if (row.pending[slot]!=row.applied[slot])
+            edits.insert(QString::number(slot),row.pending[slot].toString(QKeySequence::PortableText));
+        if (!edits.isEmpty()) result.insert(row.id,edits);
+    }
+    return result;
+}
+void WindowManager::restoreShortcutEdits(QAbstractItemModel *model,const QVariantMap &edits) const
+{
+    const auto rows = shortcutRows(model);
+    const int primary=roleNamed(model,"shortcut"),alternate=roleNamed(model,"alternateShortcut");
+    // Clear deliberately removed bindings first, then restore assigned ones
+    // only to the same action. Avoid applying edits to newly inserted rows.
+    for (bool clear : {true,false}) {
+        for (const auto &row:rows) {
+            const auto pending=edits.value(row.id).toMap();
+            for(int slot=0;slot<2;++slot){
+                const auto id=QString::number(slot);
+                if(!pending.contains(id))continue;
+                const auto key=QKeySequence::fromString(pending.value(id).toString(),QKeySequence::PortableText);
+                if(key.isEmpty()!=clear || key==sequence(model->data(row.index,slot?alternate:primary)))continue;
+                model->setData(row.index,QVariant::fromValue(key),slot?alternate:primary);
+            }
+        }
+    }
+}
+QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const QString &probe) const
+{
+    struct Binding { QString id,label; QKeySequence key; };
+    QList<Binding> bindings;
+    for (const auto &row:shortcutRows(model)) {
+        for(int slot=0;slot<2;++slot) if(!row.pending[slot].isEmpty())
+            bindings.append({row.id,slot ? i18n("%1 (alternate)",row.label) : row.label,row.pending[slot]});
+    }
+    QVariantList result;
+    const auto add=[&](const QString &kind,const QString &key,const QString &first,const QString &second) {
+        if(result.size()<512)result.append(QVariantMap{{QStringLiteral("kind"),kind},{QStringLiteral("key"),key},
+            {QStringLiteral("first"),first},{QStringLiteral("second"),second}});
+    };
+    const auto inspect=QKeySequence::fromString(probe,QKeySequence::PortableText);
+    if(!probe.trimmed().isEmpty() && inspect.isEmpty()){
+        add(QStringLiteral("invalid"),probe,i18n("Unrecognized key sequence"),{});
+        return result;
+    }
+    if(!inspect.isEmpty()){
+        for(const auto &binding:bindings){
+            const auto conflict=relation(inspect,binding.key);
+            if(!conflict.isEmpty())add(conflict,binding.key.toString(QKeySequence::NativeText),binding.label,i18n("Inspected sequence"));
+        }
+        const auto route=terminalRoute(inspect);
+        if(!route.isEmpty())add(QStringLiteral("terminal"),inspect.toString(QKeySequence::NativeText),i18n("Terminal or shell"),route);
+        return result;
+    }
+    for(qsizetype i=0;i<bindings.size();++i){
+        const auto &a=bindings[i];
+        for(qsizetype j=i+1;j<bindings.size();++j){
+            const auto &b=bindings[j];
+            const auto conflict=relation(a.key,b.key);
+            if(!conflict.isEmpty())add(conflict,a.key.toString(QKeySequence::NativeText),a.label,b.label);
+        }
+        const auto route=terminalRoute(a.key);
+        if(!route.isEmpty() && !(a.id.endsWith(QStringLiteral("/hamburger_menu")) && route==i18n("Terminal context menu")))
+            add(QStringLiteral("terminal"),a.key.toString(QKeySequence::NativeText),a.label,route);
+    }
+    return result;
+}
 
 WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *presets, TerminalPaletteModel *palettes, QObject *parent)
     : QObject{parent}

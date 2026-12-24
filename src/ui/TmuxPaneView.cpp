@@ -68,7 +68,7 @@ void TmuxPaneView::mouseReleaseEvent(QMouseEvent *event)
 }
 void TmuxPaneView::mouseMoveEvent(QMouseEvent *event)
 {
-    if(inputFocused())m_control->directMouse(m_id,normalized(event->position()),event->button(),event->buttons(),event->modifiers(),2);
+    if(inputFocused()&&m_mouseSent)m_control->directMouse(m_id,normalized(event->position()),event->button(),event->buttons(),event->modifiers(),2);
     event->accept();
 }
 void TmuxPaneView::hoverMoveEvent(QHoverEvent *event)

@@ -313,7 +313,7 @@ bool TmuxControl::applyLayout(const QByteArray &data)
         if(previous!=m_panes.cend() && itemId(previous->info,"window")==window &&
             field(previous->info,"width")==field(info,"width") && field(previous->info,"height")==field(info,"height")) {
             pane.image=previous->image; pane.text=previous->text; pane.valid=previous->valid;
-            pane.replay=previous->replay; pane.capture=previous->capture; pane.streamDirty=previous->streamDirty;
+            pane.replay=previous->replay; pane.capture=previous->capture; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture;
         }
         next.insert(id,std::move(pane));
         if(flag(info,"windowActive")) currentWindow=window;
@@ -377,7 +377,7 @@ bool TmuxControl::applyCapture(const QByteArray &data)
     const auto bytes=styledGrid(data,columns,rows,field(info,"cursorX"),field(info,"cursorY"),flag(info,"cursorVisible"));
     if(bytes.isEmpty())return false;
     const auto signature=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
-    if(it->valid && it->capture==signature && !flag(info,"inMode") && it->replay && !it->streamDirty) return true;
+    if(it->valid && it->capture==signature && !flag(info,"inMode") && it->replay && !it->streamSinceCapture) return true;
     auto terminal=std::make_shared<ReplayBuffer>(columns,rows);
     GhosttyQt::Frame frame, live;
     if(!terminal->isValid()||!terminal->feed(bytes)||!terminal->snapshot(frame))return false;
@@ -396,6 +396,7 @@ bool TmuxControl::applyCapture(const QByteArray &data)
     if(!it->replay || flag(info,"inMode") || !it->replay->snapshot(live) || !sameGrid(frame,live))
         it->replay=std::move(terminal);
     it->capture=signature;
+    it->streamSinceCapture=false;
     return renderPane(*it);
 }
 bool TmuxControl::renderPane(Pane &pane)
@@ -453,7 +454,7 @@ void TmuxControl::streamOutput(const QByteArray &data)
         Q_EMIT changed();
         return;
     }
-    it->streamDirty=true;
+    it->streamDirty=true;it->streamSinceCapture=true;
     if(!m_repaint.isActive())m_repaint.start();
 }
 void TmuxControl::repaintStreams()
@@ -564,7 +565,8 @@ bool TmuxControl::queueInput(const QString &id,QByteArray command)
         disarmDirect();m_status=i18n("Input queue filled. Unsent input was discarded; review the pane before resuming.");Q_EMIT changed();return false;
     }
     const QByteArray original=QByteArray("-t ")+id.toLatin1()+" ";
-    command.replace(original,QByteArray("-t ")+scopedTarget(id)+" ");
+    const QByteArray scoped=QByteArray("-t ")+scopedTarget(id)+" ";
+    command.replace(original,scoped);
     m_inputQueue.enqueue(std::move(command));
     if(!busy())drainInput();
     return true;

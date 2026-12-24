@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -996,21 +996,25 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    RemoteFiles { id: remoteBrowser }
+    property RemoteFiles remoteBrowser: null
+    Component { id: remoteBrowserComponent; RemoteFiles { objectName: "remoteFilesService" } }
     Kirigami.Action {
         id: remoteFilesAction
         objectName: "remoteFilesAction"
         icon.name: "folder-remote"
-        text: remoteBrowser.transferring ? KI18n.i18nc("@action:inmenu", "Remote Files (transferring)…")
+        text: root.remoteBrowser?.transferring ? KI18n.i18nc("@action:inmenu", "Remote Files (transferring)…")
             : KI18n.i18nc("@action:inmenu", "Remote Files (SFTP)…")
         enabled: root.terminalActionsEnabled
-        onTriggered: remoteFilesDialog.load().open()
+        onTriggered: {
+            if (!root.remoteBrowser) root.remoteBrowser = remoteBrowserComponent.createObject(root) as RemoteFiles;
+            if (root.remoteBrowser) remoteFilesDialog.load().open();
+        }
     }
     DialogLoader {
         id: remoteFilesDialog
         sourceComponent: RemoteFilesDialog {
             parent: Controls.Overlay.overlay
-            browser: remoteBrowser
+            browser: root.remoteBrowser
             sessionModel: root.sessionModel
             onClosed: root.focusTerminal()
         }
@@ -1087,40 +1091,48 @@ Kirigami.ApplicationWindow {
             onClosed: root.focusTerminal()
         }
     }
-    SessionShare { id: sessionSharing }
+    property SessionShare sessionSharing: null
+    Component { id: sessionSharingComponent; SessionShare { objectName: "sessionSharingService" } }
     Kirigami.Action {
         id: sessionShareAction
         objectName: "sessionShareAction"
-        text: sessionSharing.hosting || sessionSharing.joining ? KI18n.i18nc("@action:inmenu", "Session Sharing (active)…") : KI18n.i18nc("@action:inmenu", "Secure Session Sharing…")
+        text: root.sessionSharing?.hosting || root.sessionSharing?.joining ? KI18n.i18nc("@action:inmenu", "Session Sharing (active)…") : KI18n.i18nc("@action:inmenu", "Secure Session Sharing…")
         icon.name: "network-workgroup"
         enabled: root.terminalActionsEnabled
-        onTriggered: sessionShareDialog.load().open()
+        onTriggered: {
+            if (!root.sessionSharing) root.sessionSharing = sessionSharingComponent.createObject(root) as SessionShare;
+            if (root.sessionSharing) sessionShareDialog.load().open();
+        }
     }
     DialogLoader {
         id: sessionShareDialog
         sourceComponent: SessionShareDialog {
             parent: Controls.Overlay.overlay
             sessionModel: root.sessionModel
-            sharing: sessionSharing
+            sharing: root.sessionSharing
             onClosed: root.focusTerminal()
         }
     }
-    ManagedTunnels { id: managedTunnels }
+    property ManagedTunnels managedTunnels: null
+    Component { id: managedTunnelsComponent; ManagedTunnels { objectName: "managedTunnelService" } }
     Kirigami.Action {
         id: managedTunnelAction
         objectName: "managedTunnelAction"
         icon.name: "network-connect"
-        text: managedTunnels.activeCount > 0 ? KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels (%1 active)…", managedTunnels.activeCount)
+        text: (root.managedTunnels?.activeCount ?? 0) > 0 ? KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels (%1 active)…", root.managedTunnels.activeCount)
             : KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels…")
         enabled: root.terminalActionsEnabled
-        onTriggered: managedTunnelDialog.load().open()
+        onTriggered: {
+            if (!root.managedTunnels) root.managedTunnels = managedTunnelsComponent.createObject(root) as ManagedTunnels;
+            if (root.managedTunnels) managedTunnelDialog.load().open();
+        }
     }
     DialogLoader {
         id: managedTunnelDialog
         sourceComponent: ManagedTunnelDialog {
             parent: Controls.Overlay.overlay
             sessionModel: root.sessionModel
-            manager: managedTunnels
+            manager: root.managedTunnels
             onClosed: root.focusTerminal()
         }
     }
@@ -1230,6 +1242,8 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled && root.currentSession
 
         onTriggered: {
+            const saveDialog = root.outputSaveDialog();
+            if (!saveDialog) return;
             saveDialog.targetSession = root.currentSession;
             saveDialog.selectionRevision = "";
             saveDialog.open();
@@ -1245,6 +1259,8 @@ Kirigami.ApplicationWindow {
         onTriggered: {
             const revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
             if (revision.length === 0) return;
+            const saveDialog = root.outputSaveDialog();
+            if (!saveDialog) return;
             saveDialog.targetSession = root.currentSession;
             saveDialog.selectionRevision = revision;
             saveDialog.open();
@@ -2429,12 +2445,12 @@ Kirigami.ApplicationWindow {
 
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
-                    visible: sessionSharing.hosting || sessionSharing.joining
+                    visible: (root.sessionSharing?.hosting ?? false) || (root.sessionSharing?.joining ?? false)
                     type: Kirigami.MessageType.Warning
-                    text: sessionSharing.paused ? KI18n.i18nc("@info","Session sharing paused — no new screen or text is being sent") : sessionSharing.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
+                    text: root.sessionSharing?.paused ? KI18n.i18nc("@info","Session sharing paused — no new screen or text is being sent") : root.sessionSharing?.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
                     actions: [
                         Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.load().open() },
-                        Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: sessionSharing.stop() }
+                        Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: root.sessionSharing?.stop() }
                     ]
                 }
 
@@ -3259,8 +3275,15 @@ Kirigami.ApplicationWindow {
         onClosed: root.focusTerminal()
     }
 
-    Dialogs.FileDialog {
-        id: saveDialog
+    property Dialogs.FileDialog saveDialog: null
+    function outputSaveDialog(): Dialogs.FileDialog {
+        if (!saveDialog) saveDialog = saveDialogComponent.createObject(root) as Dialogs.FileDialog;
+        return saveDialog;
+    }
+    Component {
+      id: saveDialogComponent
+      Dialogs.FileDialog {
+        id: outputDialog
 
         objectName: "saveOutputDialog"
 
@@ -3286,5 +3309,6 @@ Kirigami.ApplicationWindow {
             selectionRevision = "";
             root.focusTerminal();
         }
+    }
     }
 }

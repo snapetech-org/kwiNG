@@ -609,7 +609,8 @@ private:
     bool m_boldIsBright{false};
     QString m_cursorStyle{QStringLiteral("block")};
 
-    TerminalSearch *m_search;
+    TerminalSearch *ensureSearch();
+    TerminalSearch *m_search{};
     QRegion m_searchMatches;
     QString m_preedit;
     QList<QInputMethodEvent::Attribute> m_preeditAttributes;
@@ -618,7 +619,6 @@ private:
     QTimer m_textBlinkTimer;
     QTimer m_selectionScrollTimer;
 
-    KModifierKeyInfo *m_modifierKeyInfo;
     KDirWatch *m_paletteWatch;
     QTimer m_paletteReloadTimer;
     QString m_palettePath;

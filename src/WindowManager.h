@@ -18,10 +18,12 @@
 #include <memory>
 #include <optional>
 
+class QAbstractItemModel;
 class QQuickWindow;
 class QQuickItem;
 class QQmlApplicationEngine;
 
+Q_MOC_INCLUDE(<QAbstractItemModel>)
 Q_MOC_INCLUDE("TabModel.h")
 Q_MOC_INCLUDE("TerminalTab.h")
 Q_MOC_INCLUDE("TerminalSession.h")
@@ -75,6 +77,9 @@ public:
     [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
     [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;
     Q_INVOKABLE bool focusHistorySession(const QString &id);
+    Q_INVOKABLE QVariantList shortcutDiagnostics(QAbstractItemModel *model, const QString &probe = {}) const;
+    Q_INVOKABLE QVariantMap pendingShortcutEdits(QAbstractItemModel *model) const;
+    Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
 
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;

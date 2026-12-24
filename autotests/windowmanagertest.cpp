@@ -17,6 +17,9 @@
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
 #include <QAbstractItemModelTester>
+#include <QAction>
+#include <QStandardItemModel>
+#include <QKeySequence>
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -137,6 +140,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void privatePaneAutomation();
     void fullWorkspaceHistorySearch();
+    void shortcutRouteDiagnostics();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
     void movesPaneToTabBar_data();
@@ -231,6 +235,8 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("paneHistoryAction"), QStringLiteral("paneHistorySearch")},
         {QStringLiteral("sessionDetailsAction"), QStringLiteral("sessionDetails")},
     };
+    for(const auto name : {"remoteFilesService","sessionSharingService","managedTunnelService","saveOutputDialog"})
+        QVERIFY2(!window->findChild<QObject *>(QString::fromLatin1(name)),name);
     for(const auto &item:dialogs)QVERIFY2(!window->findChild<QObject *>(item.second),qPrintable(item.second));
     for (const auto &item : dialogs) {
         auto *action = window->findChild<QObject *>(item.first);
@@ -239,6 +245,9 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
         auto *dialog = window->findChild<QObject *>(item.second);
         QVERIFY2(dialog, qPrintable(item.second));
+        if(item.first==QLatin1String("remoteFilesAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("remoteFilesService")));
+        if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
+        if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
         QVERIFY(!window->property("terminalActionsEnabled").toBool());
         QVERIFY(!model->currentSession()->recording());
@@ -353,6 +362,49 @@ void WindowManagerTest::privatePaneAutomation()
     privateSession->setPrivatePane(false);
     QCOMPARE(fixture.manager.describeSessions().size(), 2);
     QVERIFY(fixture.manager.focusSession(privateSession->id()));
+}
+
+void WindowManagerTest::shortcutRouteDiagnostics()
+{
+    Windows fixture;
+    QObject collection;
+    collection.setProperty("name",QStringLiteral("test.collection"));
+    QAction a(QStringLiteral("Alpha"),&collection), b(QStringLiteral("Beta"),&collection), c(QStringLiteral("Gamma"),&collection);
+    a.setProperty("name",QStringLiteral("alpha"));
+    b.setProperty("name",QStringLiteral("beta"));
+    c.setProperty("name",QStringLiteral("gamma"));
+    a.setShortcut(QKeySequence(QStringLiteral("Ctrl+C")));
+    b.setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+C")));
+    c.setShortcut(QKeySequence(QStringLiteral("Ctrl+K")));
+    constexpr int description=Qt::UserRole+1, shortcut=Qt::UserRole+2, alternate=Qt::UserRole+3;
+    QStandardItemModel model;
+    model.setItemRoleNames({{Qt::DisplayRole,"display"},{description,"actionDescription"},{shortcut,"shortcut"},{alternate,"alternateShortcut"}});
+    const auto add=[&](QAction &action) {
+        auto *item=new QStandardItem(action.text());
+        item->setData(QVariant::fromValue(static_cast<QObject *>(&action)),description);
+        item->setData(QVariant::fromValue(action.shortcut()),shortcut);
+        item->setData(QVariant::fromValue(QKeySequence()),alternate);
+        model.appendRow(item);
+    };
+    add(a);add(b);add(c);
+    const auto kinds=[](const QVariantList &rows){
+        QStringList result;
+        for(const auto &row:rows)result.append(row.toMap().value(QStringLiteral("kind")).toString());
+        return result;
+    };
+    QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model)).contains(QStringLiteral("prefix")));
+    QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model)).contains(QStringLiteral("terminal")));
+    QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model,QStringLiteral("Ctrl+K, Ctrl+C"))).contains(QStringLiteral("exact")));
+    model.setData(model.index(1,0),QVariant::fromValue(QKeySequence(QStringLiteral("Ctrl+Shift+B"))),shortcut);
+    const auto edits=fixture.manager.pendingShortcutEdits(&model);
+    QCOMPARE(edits.size(),1);
+    // Rebuild after a collection change, with a completely different order.
+    model.removeRows(0,model.rowCount());
+    add(c);add(a);add(b);
+    fixture.manager.restoreShortcutEdits(&model,edits);
+    QCOMPARE(model.data(model.index(0,0),shortcut).value<QKeySequence>(),c.shortcut());
+    QCOMPARE(model.data(model.index(1,0),shortcut).value<QKeySequence>(),a.shortcut());
+    QCOMPARE(model.data(model.index(2,0),shortcut).value<QKeySequence>(),QKeySequence(QStringLiteral("Ctrl+Shift+B")));
 }
 
 void WindowManagerTest::fullWorkspaceHistorySearch()

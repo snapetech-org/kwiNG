@@ -87,7 +87,7 @@ private:
         QString text;
         QByteArray capture;
         std::shared_ptr<ReplayBuffer> replay;
-        bool streamDirty{};
+        bool streamDirty{}, streamSinceCapture{};
         bool valid{};
     };
     bool submit(Command kind, const QByteArray &command);

@@ -195,12 +195,30 @@ QVector<TextLink> textLinks(const QString &line, const QString &directory, bool 
 
     return result;
 }
+KModifierKeyInfo *modifierKeyInfo()
+{
+    // One native keyboard-state observer per desktop process rather than a
+    // platform backend per terminal pane. No observer is needed before input.
+    static QPointer<KModifierKeyInfo> observer;
+    if (!observer) observer = new KModifierKeyInfo(QCoreApplication::instance());
+    return observer;
+}
+}
+
+TerminalSearch *TerminalView::ensureSearch()
+{
+    if (!m_search) {
+        m_search = new TerminalSearch(this);
+        connect(m_search, &TerminalSearch::statusChanged, this, &TerminalView::searchStatusChanged);
+        connect(m_search, &TerminalSearch::matchesChanged, this, &TerminalView::refresh);
+        connect(m_search, &TerminalSearch::matchApplied, this, [this] { setKeyboardSelectionMode(false); });
+        m_search->setSession(m_session);
+    }
+    return m_search;
 }
 
 TerminalView::TerminalView(QQuickItem *parent)
     : QQuickItem{parent}
-    , m_search{new TerminalSearch(this)}
-    , m_modifierKeyInfo{new KModifierKeyInfo(this)}
     , m_paletteWatch{new KDirWatch(this)}
 {
     m_paletteReloadTimer.setSingleShot(true);
@@ -214,11 +232,6 @@ TerminalView::TerminalView(QQuickItem *parent)
     connect(m_paletteWatch, &KDirWatch::dirty, this, reloadPalette);
     connect(m_paletteWatch, &KDirWatch::created, this, reloadPalette);
     connect(m_paletteWatch, &KDirWatch::deleted, this, reloadPalette);
-    connect(m_search, &TerminalSearch::statusChanged, this, &TerminalView::searchStatusChanged);
-    connect(m_search, &TerminalSearch::matchesChanged, this, &TerminalView::refresh);
-    connect(m_search, &TerminalSearch::matchApplied, this, [this] {
-        setKeyboardSelectionMode(false);
-    });
 
     installAccessibility();
     setFlag(ItemHasContents);
@@ -312,7 +325,7 @@ void TerminalView::changeSession(Session *newSession)
 {
     const bool hadColors{m_frame.foreground.isValid() || m_frame.background.isValid()};
     resetPreedit();
-    m_search->setSession(newSession);
+    if (m_search) m_search->setSession(newSession);
 
     if (m_session) {
         if (m_session->terminal())
@@ -659,17 +672,17 @@ bool TerminalView::hasSelection() const
 
 QString TerminalView::searchStatus() const
 {
-    return m_search->status();
+    return m_search ? m_search->status() : QString();
 }
 
 bool TerminalView::isSearchBusy() const
 {
-    return m_search->isBusy();
+    return m_search && m_search->isBusy();
 }
 
 qsizetype TerminalView::searchMatchCount() const
 {
-    return m_search->matchCount();
+    return m_search ? m_search->matchCount() : 0;
 }
 
 qreal TerminalView::scrollPosition() const
@@ -706,7 +719,7 @@ void TerminalView::updatePolish()
     resizeTerminal();
 
     if (m_session && m_session->snapshot(m_frame)) {
-        m_searchMatches = m_search->viewportMatches(previousOffset != m_frame.scrollOffset);
+        m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
         ++m_frameRevision;
 
         if (m_frame.foreground != previousForeground || m_frame.background != previousBackground) {
@@ -1258,13 +1271,13 @@ void TerminalView::find(const QString &text, bool forward)
     }
 
     setKeyboardSelectionMode(false);
-    m_search->find(text, forward);
+    if (!text.isEmpty() || m_search) ensureSearch()->find(text, forward);
 }
 
 void TerminalView::clearSearch()
 {
     setKeyboardSelectionMode(false);
-    m_search->clear();
+    if (m_search) m_search->clear();
 
     if (m_session && m_session->terminal()) {
         m_session->terminal()->clearSelection();
@@ -1359,7 +1372,7 @@ void TerminalView::encodeKey(QKeyEvent *event)
 
     const auto output = m_session->terminal()->encodeKey(
         *event,
-        {.capsLock = m_modifierKeyInfo->isKeyLocked(Qt::Key_CapsLock), .numLock = m_modifierKeyInfo->isKeyLocked(Qt::Key_NumLock)});
+        {.capsLock = modifierKeyInfo()->isKeyLocked(Qt::Key_CapsLock), .numLock = modifierKeyInfo()->isKeyLocked(Qt::Key_NumLock)});
 
     if (!output.isEmpty()) {
         m_session->send(output);
