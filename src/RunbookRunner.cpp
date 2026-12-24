@@ -68,19 +68,33 @@ std::optional<Journal> readJournal(const QString &path,const QString &name)
     const auto directory=object.value(QStringLiteral("directory")).toString();
     const auto shell=object.value(QStringLiteral("shell")).toString();
     const auto runId=object.value(QStringLiteral("runId")).toString();
-    if(object.size()!=9||object.value(QStringLiteral("format")).toString()!=QStringLiteral("kwing-runbook-progress")||
-        object.value(QStringLiteral("version")).toInt()!=1||object.value(QStringLiteral("name")).toString()!=name||
+    const auto version=object.value(QStringLiteral("version")).toInt();
+    if((version!=1&&version!=2)||object.size()!=(version==2?10:9)||object.value(QStringLiteral("format")).toString()!=QStringLiteral("kwing-runbook-progress")||
+        object.value(QStringLiteral("name")).toString()!=name||
         !validHash(object.value(QStringLiteral("revision")).toString())||QUuid(runId).isNull()||
         shell.isEmpty()||!QDir::isAbsolutePath(shell)||!WorkflowStore::validText(shell)||
         directory.isEmpty()||!QDir::isAbsolutePath(directory)||!WorkflowStore::validText(directory)||
         !object.value(QStringLiteral("updated")).isString()||states.isEmpty()||states.size()>MaxSteps)return {};
+    const auto validProgress=[](const QJsonArray &progress){
+    if(progress.isEmpty()||progress.size()>MaxSteps)return false;
     bool unresolved=false;
-    for(const auto &entry:states) {
+    for(const auto &entry:progress) {
         const auto state=entry.toObject();
-        if(!validState(state))return {};
+        if(!validState(state))return false;
         const auto label=state.value(QStringLiteral("state")).toString();
-        if(unresolved && label!=QStringLiteral("pending"))return {}; // no completed side effect after an unresolved step
+        if(unresolved && label!=QStringLiteral("pending"))return false; // no completed side effect after an unresolved step
         unresolved|=!isTerminalState(label);
+    }
+    return true;
+    };
+    if(!validProgress(states))return {};
+    if(version==2){
+        const auto forward=object.value(QStringLiteral("forwardStates")).toArray();
+        if(!validProgress(forward))return {};
+        for(const auto &entry:forward){
+            const auto state=entry.toObject().value(QStringLiteral("state")).toString();
+            if(!isTerminalState(state)&&state!=QStringLiteral("pending"))return {};
+        }
     }
     return Journal{object,bytes};
 }
@@ -106,6 +120,25 @@ QString canonicalDirectory(const QString &directory)
 {
     const QFileInfo info(directory);
     return info.isAbsolute()&&info.isDir()&&WorkflowStore::validText(directory)?info.canonicalFilePath():QString{};
+}
+// Only real successful command exits qualify, never manually resolved or
+// uncertain operations. The exact saved revision provides the compensation.
+QVariantList compensationSteps(const QVariantList &steps,const QJsonArray &states)
+{
+    if(steps.size()!=states.size())return {};
+    QVariantList out;
+    for(int i=int(steps.size())-1;i>=0;--i){
+        const auto row=steps[i].toMap();
+        const auto state=states[i].toObject();
+        const auto label=state.value(QStringLiteral("state")).toString();
+        if(!isTerminalState(label)&&label!=QStringLiteral("pending"))return {};
+        const auto undo=row.value(QStringLiteral("rollback")).toString();
+        if(row.value(QStringLiteral("kind")).toString()!=QStringLiteral("command")||undo.isEmpty()||
+            label!=QStringLiteral("done")||state.value(QStringLiteral("exitCode")).toInt(-1)!=0)continue;
+        out.append(QVariantMap{{QStringLiteral("label"),row.value(QStringLiteral("label"))},
+            {QStringLiteral("kind"),QStringLiteral("command")},{QStringLiteral("text"),undo}});
+    }
+    return out;
 }
 QJsonObject pending(){return {{QStringLiteral("state"),QStringLiteral("pending")},{QStringLiteral("attempts"),0},{QStringLiteral("exitCode"),-1}};}
 }
@@ -156,6 +189,26 @@ int RunbookRunner::nextIndex() const
     for(int i=0;i<m_states.size();++i)if(!isTerminalState(m_states[i].toObject().value(QStringLiteral("state")).toString()))return i;
     return -1;
 }
+QStringList RunbookRunner::blockedBy(int index) const
+{
+    QStringList blocked;
+    if(index<0||index>=m_steps.size())return blocked;
+    const auto required=m_steps[index].toMap().value(QStringLiteral("requires")).toList();
+    for(const auto &dependency:required){
+        for(int i=0;i<index;++i){
+            const auto step=m_steps[i].toMap();
+            if(step.value(QStringLiteral("id")).toString()==dependency.toString()&&
+                m_states[i].toObject().value(QStringLiteral("state")).toString()!=QStringLiteral("done"))
+                blocked.append(step.value(QStringLiteral("label")).toString());
+        }
+    }
+    return blocked;
+}
+QVariantList RunbookRunner::rollbackPreview() const
+{
+    if(!eligible()||!opened()||running()||!m_healthy||rollingBack()||!freshRecipe())return {};
+    return compensationSteps(m_steps,m_states);
+}
 QVariantList RunbookRunner::steps() const
 {
     if(!eligible()||!opened())return {};
@@ -164,6 +217,18 @@ QVariantList RunbookRunner::steps() const
         auto row=m_steps[i].toMap();
         const auto state=m_states[i].toObject().toVariantMap();
         for(auto it=state.cbegin();it!=state.cend();++it)row.insert(it.key(),it.value());
+        QStringList dependencies;
+        const auto required=row.value(QStringLiteral("requires")).toList();
+        for(const auto &dependency:required)for(int j=0;j<i;++j){
+            const auto prior=m_steps[j].toMap();
+            if(prior.value(QStringLiteral("id")).toString()==dependency.toString())
+                dependencies.append(prior.value(QStringLiteral("label")).toString());
+        }
+        const auto blocked=blockedBy(i);
+        row.insert(QStringLiteral("dependencies"),dependencies);
+        row.insert(QStringLiteral("blockedBy"),blocked);
+        if(i==nextIndex()&&!blocked.isEmpty()&&row.value(QStringLiteral("state")).toString()==QStringLiteral("pending"))
+            row.insert(QStringLiteral("state"),QStringLiteral("blocked"));
         out.append(row);
     }
     return out;
@@ -207,18 +272,23 @@ bool RunbookRunner::open(const QString &name,const QString &revision,const QStri
     auto lock=std::make_unique<QLockFile>(file+QStringLiteral(".lock"));
     lock->setStaleLockTime(0); // long-lived checkpoint, never expire an active owner by age
     if(!lock->tryLock(0))return reject(i18n("This runbook is already open in another window or process."));
-    const auto all=reviewed.value(QStringLiteral("steps")).toList();
-    QJsonArray states;
+    auto all=WorkflowStore::orderedMacroSteps(reviewed.value(QStringLiteral("steps")).toList());
+    if(all.isEmpty())return reject(i18n("Invalid runbook dependency graph."));
+    QJsonArray states,forwardStates;
     QString id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     bool recovered=false;
     if(QFileInfo::exists(file)||QFileInfo(file).isSymLink()){
         const auto previous=readJournal(file,name);
         if(!previous||previous->object.value(QStringLiteral("revision")).toString()!=revision||
            previous->object.value(QStringLiteral("directory")).toString()!=dir||
-           previous->object.value(QStringLiteral("shell")).toString()!=program||
-           previous->object.value(QStringLiteral("states")).toArray().size()!=all.size())
+           previous->object.value(QStringLiteral("shell")).toString()!=program)
             return reject(i18n("Existing checkpoint is invalid or belongs to a different recipe revision, directory or shell. Review it before discarding."));
         states=previous->object.value(QStringLiteral("states")).toArray();
+        if(previous->object.value(QStringLiteral("version")).toInt()==2){
+            forwardStates=previous->object.value(QStringLiteral("forwardStates")).toArray();
+            all=compensationSteps(all,forwardStates);
+        }
+        if(all.isEmpty()||states.size()!=all.size())return reject(i18n("Checkpoint step count or rollback plan does not match the reviewed recipe."));
         id=previous->object.value(QStringLiteral("runId")).toString();
         for(int i=0;i<states.size();++i){
             auto state=states[i].toObject();
@@ -228,7 +298,7 @@ bool RunbookRunner::open(const QString &name,const QString &revision,const QStri
             }
         }
     }else for(int i=0;i<all.size();++i)states.append(pending());
-    m_lock=std::move(lock);m_steps=all;m_states=states;m_file=file;m_name=name;m_revision=revision;m_directory=dir;m_shell=program;m_runId=id;
+    m_lock=std::move(lock);m_steps=all;m_states=states;m_forwardStates=forwardStates;m_file=file;m_name=name;m_revision=revision;m_directory=dir;m_shell=program;m_runId=id;
     m_healthy=true;m_sequence=false;m_lastPane.clear();
     if(!save()){release();return false;}
     m_status=recovered?i18n("Recovered an interrupted step. Inspect its effects before retrying, marking complete or skipping.")
@@ -239,7 +309,7 @@ bool RunbookRunner::release()
 {
     if(running())return reject(i18n("A step is running. Stop or let it finish before opening another runbook."));
     pauseSequence();
-    m_lock.reset();m_steps.clear();m_states=QJsonArray{};m_file.clear();m_name.clear();m_revision.clear();m_directory.clear();m_shell.clear();m_runId.clear();m_lastPane.clear();m_healthy=false;
+    m_lock.reset();m_steps.clear();m_states=QJsonArray{};m_forwardStates=QJsonArray{};m_file.clear();m_name.clear();m_revision.clear();m_directory.clear();m_shell.clear();m_runId.clear();m_lastPane.clear();m_healthy=false;
     Q_EMIT changed();return true;
 }
 bool RunbookRunner::discard(const QString &name,const QString &token,bool confirmed)
@@ -268,11 +338,13 @@ bool RunbookRunner::freshRecipe() const{return !recipe(m_name,m_revision).isEmpt
 bool RunbookRunner::save()
 {
     if(!m_lock||!m_healthy)return false;
-    const auto bytes=QJsonDocument(QJsonObject{
-        {QStringLiteral("format"),QStringLiteral("kwing-runbook-progress")},{QStringLiteral("version"),1},
+    QJsonObject record{
+        {QStringLiteral("format"),QStringLiteral("kwing-runbook-progress")},{QStringLiteral("version"),rollingBack()?2:1},
         {QStringLiteral("name"),m_name},{QStringLiteral("revision"),m_revision},{QStringLiteral("directory"),m_directory},
         {QStringLiteral("shell"),m_shell},{QStringLiteral("runId"),m_runId},{QStringLiteral("updated"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
-        {QStringLiteral("states"),m_states}}).toJson(QJsonDocument::Compact);
+        {QStringLiteral("states"),m_states}};
+    if(rollingBack())record.insert(QStringLiteral("forwardStates"),m_forwardStates);
+    const auto bytes=QJsonDocument(record).toJson(QJsonDocument::Compact);
     QSaveFile file(m_file);file.setDirectWriteFallback(false);
     if(bytes.size()>MaxJournal||QFileInfo(m_file).isSymLink()||!file.open(QIODevice::WriteOnly)||
        !file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)||file.write(bytes)!=bytes.size()||!file.commit()){
@@ -292,6 +364,20 @@ bool RunbookRunner::changeState(int index,const QString &state,int exitCode,bool
     const auto old=m_states;
     m_states[index]=row;
     if(!save()){m_states=old;Q_EMIT changed();return false;}
+    Q_EMIT changed();return true;
+}
+bool RunbookRunner::beginRollback(bool confirmed)
+{
+    if(!confirmed)return false;
+    const auto plan=rollbackPreview();
+    if(plan.isEmpty())return reject(i18n("No reviewed compensation is available. Resolve interrupted or failed effects first."));
+    pauseSequence();
+    const auto oldSteps=m_steps;
+    m_forwardStates=m_states;
+    m_steps=plan;m_states=QJsonArray{};
+    for(int i=0;i<m_steps.size();++i)m_states.append(pending());
+    if(!save()){m_steps=oldSteps;m_states=m_forwardStates;m_forwardStates=QJsonArray{};Q_EMIT changed();return false;}
+    m_status=i18n("Rollback checkpoint created. Review and run the compensating commands. No command has run yet.");
     Q_EMIT changed();return true;
 }
 bool RunbookRunner::perform(bool confirmed)
@@ -320,6 +406,7 @@ bool RunbookRunner::performInternal()
     if(index<0)return reject(i18n("Runbook completed."));
     if(m_states[index].toObject().value(QStringLiteral("state")).toString()!=QStringLiteral("pending"))
         return reject(i18n("Resolve the interrupted, failed or awaiting-review step before proceeding."));
+    if(!blockedBy(index).isEmpty())return reject(i18n("A prerequisite was skipped. This step cannot run; review and skip the blocked step."));
     const auto step=m_steps[index].toMap();
     const auto kind=step.value(QStringLiteral("kind")).toString(),text=step.value(QStringLiteral("text")).toString();
     if(kind==QStringLiteral("note"))return changeState(index,QStringLiteral("done"),-1,true);
@@ -428,11 +515,13 @@ bool RunbookRunner::resolve(const QString &decision,bool confirmed)
     const int index=nextIndex();
     if(index<0)return false;
     const auto state=m_states[index].toObject().value(QStringLiteral("state")).toString();
-    if(state!=QStringLiteral("failed")&&state!=QStringLiteral("uncertain")&&state!=QStringLiteral("awaiting"))return false;
+    const bool blocked=state==QStringLiteral("pending")&&!blockedBy(index).isEmpty();
+    if(blocked&&decision!=QStringLiteral("skip"))return false;
+    if(!blocked&&state!=QStringLiteral("failed")&&state!=QStringLiteral("uncertain")&&state!=QStringLiteral("awaiting"))return false;
     const auto target=decision==QStringLiteral("retry")?QStringLiteral("pending"):
         decision==QStringLiteral("done")?QStringLiteral("done"):decision==QStringLiteral("skip")?QStringLiteral("skipped"):QString{};
     const auto previousCode=m_states[index].toObject().value(QStringLiteral("exitCode")).toInt(-1);
-    if(target.isEmpty()||!changeState(index,target,previousCode))return false;
+    if(target.isEmpty()||!changeState(index,target,target==QStringLiteral("done")?-1:previousCode))return false;
     m_status=i18n("Resolution recorded. No additional step was run.");
     Q_EMIT changed();return true;
 }

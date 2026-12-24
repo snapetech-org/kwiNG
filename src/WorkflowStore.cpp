@@ -84,7 +84,7 @@ std::optional<QJsonObject> watchRecipe(const QString &value)
 
 std::optional<QJsonObject> macroRecipe(const QString &value)
 {
-    if(value.size()>32768)return std::nullopt;
+    if(value.size()>65536)return std::nullopt;
     const auto doc=QJsonDocument::fromJson(value.toUtf8());
     if(!doc.isObject())return std::nullopt;
     const auto object=doc.object();
@@ -97,7 +97,15 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
         const auto kind=step.value(QStringLiteral("kind")).toString();
         const auto text=step.value(QStringLiteral("text")).toString();
         size+=text.size();
-        if(step.size()!=3||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
+        const bool graph=step.contains(QStringLiteral("id"))||step.contains(QStringLiteral("requires"));
+        const bool compensation=step.contains(QStringLiteral("rollback"));
+        if(compensation){
+            const auto undo=step.value(QStringLiteral("rollback")).toString();
+            size+=undo.size();
+            if(kind!=QStringLiteral("command")||!validText(undo)||undo.trimmed().isEmpty()||undo.size()>4096)return std::nullopt;
+        }
+        if(graph&&(!step.value(QStringLiteral("id")).isString()||!step.value(QStringLiteral("requires")).isArray()))return std::nullopt;
+        if(step.size()!=3+(graph?2:0)+(compensation?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
            (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")&&
             kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")))return std::nullopt;
         if(kind==QStringLiteral("wait")){
@@ -105,6 +113,7 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
             if(!ok||seconds<1||seconds>3600||QString::number(seconds)!=text)return std::nullopt;
         }
     }
+    if(orderedMacroSteps(steps.toVariantList()).isEmpty())return std::nullopt;
     return object;
 }
 bool validValue(Kind kind, const QString &value)
@@ -721,6 +730,7 @@ QVariantList namedRecipes(Kind kind)
         const auto decoded = kind == Kind::SerialProfiles ? serialProfile(value) : kind == Kind::MacroRecipes ? macroRecipe(value) : watchRecipe(value);
         if (!decoded) return {};
         auto recipe = decoded->toVariantMap();
+        if(kind==Kind::MacroRecipes)recipe.insert(QStringLiteral("executionSteps"),orderedMacroSteps(recipe.value(QStringLiteral("steps")).toList()));
         recipe.insert(QStringLiteral("name"), it.key());
         recipe.insert(QStringLiteral("revision"), recipeRevision(value));
         recipes.append(recipe);
@@ -766,6 +776,51 @@ bool saveSerialProfile(const QString &name, int baud, int dataBits, int stopBits
 bool removeSerialProfile(const QString &name, const QString &revision)
 {
     return removeRecipe(Kind::SerialProfiles, name, revision);
+}
+
+// Stable topological order, preserving authored order whenever multiple nodes
+// are available. Legacy linear recipes have no IDs and retain exact order.
+QVariantList orderedMacroSteps(const QVariantList &steps)
+{
+    if(steps.isEmpty()||steps.size()>16)return {};
+    bool graph=false;
+    for(const auto &entry:steps){
+        const auto step=entry.toMap();
+        graph|=step.contains(QStringLiteral("id"))||step.contains(QStringLiteral("requires"));
+    }
+    if(!graph)return steps;
+    const QRegularExpression idPattern(QStringLiteral("^[A-Za-z0-9_-]{1,40}$"));
+    QSet<QString> ids;
+    QHash<QString,QStringList> dependencies;
+    for(const auto &entry:steps){
+        const auto step=entry.toMap();
+        const auto id=step.value(QStringLiteral("id")).toString();
+        const auto requirements=QJsonValue::fromVariant(step.value(QStringLiteral("requires")));
+        if(!idPattern.match(id).hasMatch()||ids.contains(id)||!requirements.isArray())return {};
+        ids.insert(id);
+        QStringList required;
+        for(const auto &dependency:requirements.toArray()){
+            const auto key=dependency.toString();
+            if(!dependency.isString()||!idPattern.match(key).hasMatch()||key==id||required.contains(key))return {};
+            required.append(key);
+        }
+        dependencies.insert(id,required);
+    }
+    for(const auto &required:dependencies)for(const auto &key:required)if(!ids.contains(key))return {};
+    QVariantList ordered;
+    QSet<QString> emitted;
+    while(ordered.size()<steps.size()){
+        bool found=false;
+        for(const auto &entry:steps){
+            const auto id=entry.toMap().value(QStringLiteral("id")).toString();
+            if(emitted.contains(id))continue;
+            const auto required=dependencies.value(id);
+            if(!std::all_of(required.cbegin(),required.cend(),[&](const QString &key){return emitted.contains(key);}))continue;
+            ordered.append(entry);emitted.insert(id);found=true;break;
+        }
+        if(!found)return {}; // cycles
+    }
+    return ordered;
 }
 
 QVariantList macroRecipes(){return namedRecipes(Kind::MacroRecipes);}

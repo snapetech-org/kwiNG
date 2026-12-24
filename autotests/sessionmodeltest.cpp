@@ -106,6 +106,7 @@ private Q_SLOTS:
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
     void runbookExecutionRecovery();
+    void runbookGraphRollback();
     void localSystemSnapshot();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
@@ -451,6 +452,85 @@ void TabModelTest::runbookExecutionRecovery()
     QCOMPARE(archives.size(),1);
     QVERIFY(QFile::remove(root.filePath(archives.first())));
     QVERIFY(model.removeMacroRecipe(timerName,timerRevision));
+}
+
+void TabModelTest::runbookGraphRollback()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings,&presets};
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(model.launchTab({.directory=dir.path()}));
+    QTRY_COMPARE(model.currentSession()->state(),Session::State::Running);
+    const auto step=[](const QString &id,const QStringList &requiresIds,const QString &text,const QString &undo=QString{}){
+        QVariantMap row{{QStringLiteral("id"),id},{QStringLiteral("label"),id},{QStringLiteral("kind"),QStringLiteral("command")},
+            {QStringLiteral("text"),text},{QStringLiteral("requires"),requiresIds}};
+        if(!undo.isEmpty())row.insert(QStringLiteral("rollback"),undo);
+        return row;
+    };
+    const auto root=step(QStringLiteral("root"),{},QStringLiteral("printf A >> result"),QStringLiteral("printf a >> result"));
+    const auto child=step(QStringLiteral("child"),{QStringLiteral("root")},QStringLiteral("printf B >> result"),QStringLiteral("printf b >> result"));
+    const auto fail=step(QStringLiteral("fail"),{QStringLiteral("child")},QStringLiteral("exit 9"),QStringLiteral("printf X >> result"));
+    const auto blocked=step(QStringLiteral("blocked"),{QStringLiteral("fail")},QStringLiteral("printf X >> result"));
+    const auto independent=step(QStringLiteral("independent"),{},QStringLiteral("printf C >> result"));
+    const QVariantList all{child,root,fail,blocked,independent};
+    const auto name=QStringLiteral("Dependency runbook ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    auto cycle=root;cycle.insert(QStringLiteral("requires"),QStringList{QStringLiteral("child")});
+    QVERIFY(!model.saveMacroRecipe(name,{child,cycle},{}));
+    QVERIFY(!model.saveMacroRecipe(name,{child},{}));
+    QVERIFY(!model.saveMacroRecipe(name,{root,root},{}));
+    auto duplicate=child;duplicate.insert(QStringLiteral("requires"),QStringList{QStringLiteral("root"),QStringLiteral("root")});
+    QVERIFY(!model.saveMacroRecipe(name,{root,duplicate},{}));
+    QVERIFY(model.saveMacroRecipe(name,all,{}));
+    const auto recipes=model.macroRecipes();
+    const auto found=std::find_if(recipes.cbegin(),recipes.cend(),[&](const QVariant &v){return v.toMap().value(QStringLiteral("name")).toString()==name;});
+    QVERIFY(found!=recipes.cend());
+    const auto revision=found->toMap().value(QStringLiteral("revision")).toString();
+    RunbookRunner runner;
+    runner.setModel(&model);
+    QVERIFY(runner.open(name,revision,dir.path(),true));
+    QCOMPARE(runner.steps().first().toMap().value(QStringLiteral("id")).toString(),QStringLiteral("root"));
+    QVERIFY(runner.runSequence(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),15000);
+    QCOMPARE(runner.nextIndex(),2);
+    QCOMPARE(runner.steps().at(2).toMap().value(QStringLiteral("exitCode")).toInt(),9);
+    QVERIFY(runner.rollbackPreview().isEmpty()); // inspect the failed operation first
+    QVERIFY(runner.resolve(QStringLiteral("skip"),true));
+    QCOMPARE(runner.steps().at(3).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("blocked"));
+    QVERIFY(!runner.perform(true));
+    QVERIFY(!runner.resolve(QStringLiteral("done"),true));
+    QVERIFY(runner.resolve(QStringLiteral("skip"),true));
+    QVERIFY(runner.perform(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running(),10000);
+    QCOMPARE(runner.nextIndex(),-1);
+    const auto plan=runner.rollbackPreview();
+    QCOMPARE(plan.size(),2);
+    QCOMPARE(plan.first().toMap().value(QStringLiteral("label")).toString(),QStringLiteral("child"));
+    QVERIFY(!runner.beginRollback(false));
+    QVERIFY(runner.beginRollback(true));
+    QVERIFY(runner.rollingBack());
+    QCOMPARE(runner.nextIndex(),0);
+    QVERIFY(runner.perform(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running(),10000);
+    QCOMPARE(runner.nextIndex(),1);
+    QVERIFY(runner.release());
+    QVERIFY(runner.open(name,revision,dir.path(),true));
+    QVERIFY(runner.rollingBack());
+    QCOMPARE(runner.nextIndex(),1);
+    QVERIFY(!runner.beginRollback(true));
+    QVERIFY(runner.runSequence(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),10000);
+    QCOMPARE(runner.nextIndex(),-1);
+    QFile result(dir.filePath(QStringLiteral("result")));
+    QVERIFY(result.open(QIODevice::ReadOnly));
+    QCOMPARE(result.readAll(),QByteArray("ABCba"));
+    QVERIFY(runner.release());
+    const auto checkpoint=runner.checkpoint(name);
+    QCOMPARE(checkpoint.value(QStringLiteral("version")).toInt(),2);
+    QVERIFY(runner.discard(name,checkpoint.value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(name,revision));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

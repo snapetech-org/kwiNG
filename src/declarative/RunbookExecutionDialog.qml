@@ -18,11 +18,11 @@ Controls.Dialog {
     property var recipes: []
     property var checkpoint: ({})
     readonly property var selected: recipes[recipeBox.currentIndex] ?? null
-    readonly property var rows: runner.opened ? runner.steps : (selected?.steps ?? [])
+    readonly property var rows: runner.opened ? runner.steps : (selected?.executionSteps ?? selected?.steps ?? [])
     readonly property var next: runner.nextIndex >= 0 ? rows[runner.nextIndex] : null
     readonly property bool pending: next?.state === "pending"
     readonly property bool canSequence: pending && (next.kind === "command" || next.kind === "wait")
-    readonly property bool canResolve: next && ["failed","uncertain","awaiting"].includes(next.state)
+    readonly property bool canResolve: next && ["failed","uncertain","awaiting","blocked"].includes(next.state)
 
     function kindLabel(kind: string): string {
         switch (kind) {
@@ -42,6 +42,7 @@ Controls.Dialog {
         case "done": return KI18n.i18nc("@item:status", "Complete")
         case "failed": return KI18n.i18nc("@item:status", "Failed")
         case "uncertain": return KI18n.i18nc("@item:status", "Interrupted — inspect effects")
+        case "blocked": return KI18n.i18nc("@item:status", "Blocked by prerequisite")
         case "skipped": return KI18n.i18nc("@item:status", "Skipped")
         default: return state
         }
@@ -69,6 +70,7 @@ Controls.Dialog {
         if (!runner.opened) reload()
     }
     onClosed: {
+        rollbackReview.close()
         runner.pauseSequence()
         folderPicker.close()
         consent.checked = false
@@ -119,7 +121,7 @@ Controls.Dialog {
         Controls.Label {
             visible: runner.opened
             Layout.fillWidth: true
-            text: runner.name
+            text: runner.rollingBack ? KI18n.i18nc("@info", "%1 · Compensation", runner.name) : runner.name
             font.bold: true
             textFormat: Text.PlainText
         }
@@ -155,6 +157,7 @@ Controls.Dialog {
             textFormat: Text.PlainText
             text: !dialog.checkpoint.valid
                 ? KI18n.i18nc("@info", "Checkpoint is unreadable. Archive it before opening a different run, and inspect any prior effects. Oversized or unsafe files need manual local inspection.")
+                : dialog.checkpoint.version === 2 ? KI18n.i18nc("@info","Saved compensation checkpoint · %1 · Forward execution cannot resume.",dialog.checkpoint.updated)
                 : KI18n.i18nc("@info", "Saved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume.", dialog.checkpoint.updated, (dialog.checkpoint.states ?? []).filter(row => ["done","skipped"].includes(row.state)).length)
         }
         RowLayout {
@@ -197,6 +200,20 @@ Controls.Dialog {
                             visible: !!stepRow.modelData.attempts
                             text: KI18n.i18nc("@info", "Attempts: %1 · Exit: %2", stepRow.modelData.attempts ?? 0, (stepRow.modelData.exitCode ?? -1) >= 0 ? String(stepRow.modelData.exitCode) : "—")
                         }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            visible: (stepRow.modelData.requires ?? []).length > 0
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            text: KI18n.i18nc("@info","Requires: %1", (stepRow.modelData.dependencies ?? (stepRow.modelData.requires ?? []).map(id => dialog.rows.find(row => row.id === id)?.label ?? id)).join(", "))
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            visible: (stepRow.modelData.blockedBy ?? []).length > 0 && stepRow.modelData.state === "blocked"
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            text: KI18n.i18nc("@info","Blocked by: %1. Skip this step to continue reviewing independent work.",(stepRow.modelData.blockedBy ?? []).join(", "))
+                        }
                         Controls.TextArea {
                             Layout.fillWidth: true
                             readOnly: true
@@ -206,6 +223,10 @@ Controls.Dialog {
                             font.family: "monospace"
                             text: stepRow.modelData.text
                             Accessible.name: stepRow.modelData.label
+                        }
+                        Controls.Label {
+                            visible: !!stepRow.modelData.rollback
+                            text: KI18n.i18nc("@info","Compensating command available")
                         }
                     }
                 }
@@ -253,7 +274,7 @@ Controls.Dialog {
             Controls.Button {
                 visible: dialog.canSequence
                 enabled: runner.healthy && runner.eligible && consent.checked && !runner.running
-                text: KI18n.i18nc("@action:button", "Run consecutive commands and delays")
+                text: runner.rollingBack ? KI18n.i18nc("@action:button","Run reviewed compensation sequence") : KI18n.i18nc("@action:button", "Run consecutive commands and delays")
                 onClicked: runner.runSequence(true)
             }
             Controls.Button {
@@ -274,6 +295,12 @@ Controls.Dialog {
                 }
             }
             Controls.Button {
+                visible: runner.rollbackPreview.length > 0
+                enabled: !runner.running && !runner.sequence
+                text: KI18n.i18nc("@action:button","Review rollback…")
+                onClicked: rollbackReview.open()
+            }
+            Controls.Button {
                 enabled: !runner.running
                 text: KI18n.i18nc("@action:button", "Close checkpoint")
                 onClicked: { if (runner.release()) dialog.reload() }
@@ -287,6 +314,7 @@ Controls.Dialog {
                 model: [{id:"retry",label:KI18n.i18nc("@action:button","Allow retry")},{id:"done",label:KI18n.i18nc("@action:button","Mark complete")},{id:"skip",label:KI18n.i18nc("@action:button","Skip step")}]
                 delegate: Controls.Button {
                     required property var modelData
+                    visible: dialog.next?.state !== "blocked" || modelData.id === "skip"
                     enabled: runner.eligible && runner.healthy && consent.checked && !runner.running
                     text: modelData.label
                     onClicked: runner.resolve(modelData.id, true)
@@ -295,9 +323,65 @@ Controls.Dialog {
         }
         Controls.Label {
             visible: runner.opened && runner.nextIndex < 0
-            text: KI18n.i18nc("@info", "All steps completed or explicitly skipped. Close the checkpoint to keep the record, or discard it to run again.")
+            text: runner.rollingBack ? KI18n.i18nc("@info","Compensation steps completed or skipped. Inspect actual effects; this is not proof that all changes were undone.") : KI18n.i18nc("@info", "All steps completed or explicitly skipped. Close the checkpoint to keep the record, or discard it to run again.")
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
+        }
+    }
+    Controls.Dialog {
+        id: rollbackReview
+        objectName: "rollbackReviewDialog"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 40)
+        height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 30)
+        title: KI18n.i18nc("@title:window","Review compensating commands")
+        standardButtons: Controls.Dialog.Close
+        onAboutToShow: rollbackConsent.checked = false
+        onClosed: rollbackConsent.checked = false
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info","Only commands with recorded successful exits and authored compensation are included, in reverse execution order. Other effects, including failed or manually resolved steps, may remain. Starting rollback closes forward execution for this checkpoint.")
+            }
+            Controls.ScrollView {
+                id: rollbackScroll
+                Layout.fillWidth: true; Layout.fillHeight: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: rollbackScroll.availableWidth
+                    Repeater {
+                        model: runner.rollbackPreview
+                        delegate: ColumnLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Controls.Label {
+                                Layout.fillWidth: true; font.bold: true
+                                textFormat: Text.PlainText
+                                text: modelData.label
+                            }
+                            Controls.TextArea {
+                                Layout.fillWidth: true
+                                readOnly: true; selectByMouse: true
+                                textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                                text: modelData.text
+                                Accessible.name: modelData.label
+                            }
+                        }
+                    }
+                }
+            }
+            Controls.CheckBox {
+                id: rollbackConsent
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check","I reviewed these exact local compensating commands")
+            }
+            Controls.Button {
+                enabled: rollbackConsent.checked && runner.rollbackPreview.length > 0 && runner.eligible && !runner.running
+                text: KI18n.i18nc("@action:button","Create rollback checkpoint")
+                onClicked: { if (runner.beginRollback(true)) rollbackReview.close() }
+            }
         }
     }
     Dialogs.FolderDialog {

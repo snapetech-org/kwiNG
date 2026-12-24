@@ -32,6 +32,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);
 [[nodiscard]] QVariantList outputWatchRecipes();
 [[nodiscard]] QVariantList macroRecipes();
+[[nodiscard]] QVariantList orderedMacroSteps(const QVariantList &steps);
 [[nodiscard]] bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
 [[nodiscard]] bool removeMacroRecipe(const QString &name,const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);

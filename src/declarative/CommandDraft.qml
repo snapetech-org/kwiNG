@@ -217,6 +217,9 @@ Controls.Dialog {
         property var steps: []
         property var reviewed: null
         property int selected: -1
+        property var prerequisites: []
+        property string compensation: ""
+        readonly property bool graphEnabled: steps.length > 0 && !!steps[0].id
         property string status: ""
         readonly property bool eligible: dialog.sessionModel.currentPaneId() === dialog.targetId
             && !!dialog.sessionModel.currentSession && !dialog.sessionModel.currentSession.privatePane
@@ -236,19 +239,44 @@ Controls.Dialog {
         }
         function newStep(): void {
             selected = -1; stepLabel.clear(); stepKind.currentIndex = 0; stepText.clear(); replaceExisting.checked = false;
+            prerequisites = graphEnabled ? [steps[steps.length - 1].id] : [];
+            compensation = "";
         }
         function selectStep(index: int): void {
             const step = steps[index];
             if (!step) return;
             selected = index; stepLabel.text = step.label; stepText.text = step.text;
             stepKind.currentIndex = ["draft","copy","note","command","wait"].indexOf(step.kind);
+            prerequisites = (step.requires ?? []).slice();
+            compensation = step.rollback ?? "";
             replaceExisting.checked = false;
+        }
+        function enableGraph(): void {
+            if (graphEnabled || !steps.length) return;
+            steps = steps.map((step, index) => Object.assign({}, step, {
+                id: "step-" + (index + 1), requires: index ? ["step-" + index] : []
+            }));
+            prerequisites = selected >= 0 ? steps[selected].requires.slice() : [steps[steps.length - 1].id];
+        }
+        function togglePrerequisite(id: string, checked: bool): void {
+            prerequisites = checked ? prerequisites.concat([id]) : prerequisites.filter(value => value !== id);
         }
         function updateStep(): void {
             if (stepKind.currentIndex === 4 && (!/^[1-9][0-9]*$/.test(stepText.text) || Number(stepText.text) > 3600)) return;
             if (!eligible || !stepLabel.text.trim().length || !stepText.text.trim().length || stepText.length > 4096) return;
             const list = steps.slice();
             const step = {label: stepLabel.text.trim(), kind: ["draft","copy","note","command","wait"][stepKind.currentIndex], text: stepText.text};
+            if (graphEnabled) {
+                let id = selected >= 0 ? list[selected].id : "";
+                if (!id) {
+                    let number = 1;
+                    while (list.some(row => row.id === "step-" + number)) ++number;
+                    id = "step-" + number;
+                }
+                step.id = id;
+                step.requires = prerequisites.slice();
+            }
+            if (step.kind === "command" && compensation.trim().length) step.rollback = compensation;
             if (selected < 0) { if (list.length >= 16) return; list.push(step); selected = list.length - 1; }
             else list[selected] = step;
             steps = list;
@@ -267,7 +295,78 @@ Controls.Dialog {
         onClosed: {
             reviewed = null; recipes = []; steps = []; macroName.clear(); newStep(); deleteMacro.checked = false; status = "";
         }
-        onEligibleChanged: if (visible && !eligible) close()
+        onEligibleChanged: if (visible && !eligible) { advancedStep.close(); close(); }
+        Controls.Dialog {
+            id: advancedStep
+            objectName: "macroAdvancedStep"
+            parent: Controls.Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 36)
+            height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 29)
+            title: KI18n.i18nc("@title:window","Step prerequisites and compensation")
+            standardButtons: Controls.Dialog.Close
+            onAboutToShow: rollbackText.text = runbook.compensation
+            onAboutToHide: if (runbook.eligible) runbook.compensation = rollbackText.text
+            onClosed: rollbackText.clear()
+            contentItem: ColumnLayout {
+                Controls.Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info","Dependencies determine execution order. Skipped prerequisites block dependent steps. All commands still run one at a time.")
+                }
+                Controls.Button {
+                    visible: !runbook.graphEnabled
+                    enabled: runbook.steps.length > 0
+                    text: KI18n.i18nc("@action:button","Enable explicit prerequisites")
+                    onClicked: runbook.enableGraph()
+                }
+                Controls.ScrollView {
+                    id: prerequisiteScroll
+                    visible: runbook.graphEnabled
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    contentWidth: availableWidth
+                    ColumnLayout {
+                        width: prerequisiteScroll.availableWidth
+                        Repeater {
+                            model: runbook.steps
+                            delegate: Controls.CheckBox {
+                                required property var modelData
+                                required property int index
+                                visible: index !== runbook.selected
+                                Layout.fillWidth: true
+                                text: modelData.label
+                                checked: (runbook.prerequisites ?? []).includes(modelData.id)
+                                onToggled: runbook.togglePrerequisite(modelData.id, checked)
+                            }
+                        }
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    visible: stepKind.currentIndex === 3
+                    text: KI18n.i18nc("@info","Optional exact local shell command to compensate for this successful step. Rollback requires a separate review; it cannot guarantee undoing every effect.")
+                }
+                Controls.ScrollView {
+                    visible: stepKind.currentIndex === 3
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    contentWidth: availableWidth
+                    Controls.TextArea {
+                        id: rollbackText
+                        placeholderText: KI18n.i18nc("@info:placeholder","Optional compensating shell command")
+                        Accessible.name: placeholderText
+                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                    }
+                }
+                Controls.Label {
+                    visible: stepKind.currentIndex === 3
+                    text: KI18n.i18nc("@info","%1 / 4,096 characters",rollbackText.length)
+                }
+                Controls.Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info","Use Insert or Update step, then Save runbook to persist changes.")
+                }
+            }
+        }
         contentItem: ColumnLayout {
             Controls.Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -315,7 +414,7 @@ Controls.Dialog {
                         const name = macroName.text.trim();
                         const ok = dialog.sessionModel.saveMacroRecipe(name,runbook.steps,runbook.reviewed?.name === name ? runbook.reviewed.revision : "");
                         if (ok) { runbook.refresh(); const i=runbook.recipes.findIndex(r => r.name === name); if (i >= 0) {runbook.reviewed=runbook.recipes[i]; macroBox.currentIndex=i;} }
-                        runbook.status = ok ? KI18n.i18nc("@info","Saved. No step was performed.") : KI18n.i18nc("@info","Could not save; review an existing revision or check the step limits.");
+                        runbook.status = ok ? KI18n.i18nc("@info","Saved. No step was performed.") : KI18n.i18nc("@info","Could not save; review an existing revision or check step limits and dependency cycles.");
                     }
                 }
             }
@@ -335,7 +434,15 @@ Controls.Dialog {
                 Controls.ToolButton { text: KI18n.i18nc("@action:button","Move later"); icon.name: "go-down"; enabled: runbook.selected >= 0 && runbook.selected + 1 < runbook.steps.length; onClicked: runbook.moveStep(1) }
                 Controls.ToolButton {
                     text: KI18n.i18nc("@action:button","Remove step"); icon.name: "edit-delete"; enabled: runbook.selected >= 0
-                    onClicked: {const list=runbook.steps.slice(); list.splice(runbook.selected,1); runbook.steps=list;runbook.newStep();}
+                    onClicked: {
+                        const list=runbook.steps.slice();
+                        const id=list[runbook.selected].id;
+                        if (id && list.some(row => (row.requires ?? []).includes(id))) {
+                            runbook.status=KI18n.i18nc("@info","Other steps depend on this step. Remove their prerequisites before deleting it.");
+                            return;
+                        }
+                        list.splice(runbook.selected,1); runbook.steps=list;runbook.newStep();
+                    }
                 }
             }
             RowLayout {
@@ -348,7 +455,7 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     text: runbook.selected < 0 ? KI18n.i18nc("@action:button","Insert step") : KI18n.i18nc("@action:button","Update step")
-                    enabled: runbook.eligible && stepLabel.text.trim().length > 0 && stepText.text.trim().length > 0 && stepText.length <= 4096 && (stepKind.currentIndex !== 4 || (/^[1-9][0-9]*$/.test(stepText.text) && Number(stepText.text) <= 3600))
+                    enabled: runbook.eligible && stepLabel.text.trim().length > 0 && stepText.text.trim().length > 0 && stepText.length <= 4096 && (stepKind.currentIndex !== 3 || runbook.compensation.length <= 4096) && (stepKind.currentIndex !== 4 || (/^[1-9][0-9]*$/.test(stepText.text) && Number(stepText.text) <= 3600))
                     onClicked: runbook.updateStep()
                 }
             }
@@ -362,6 +469,21 @@ Controls.Dialog {
                     placeholderText: stepKind.currentIndex === 4 ? KI18n.i18nc("@info:placeholder","Whole seconds (1–3600)") : stepKind.currentIndex === 3 ? KI18n.i18nc("@info:placeholder","Exact local shell script (no parameter expansion)") : KI18n.i18nc("@info:placeholder","Reviewed step text (up to 4,096 characters)")
                     Accessible.name: placeholderText
                     onTextChanged: replaceExisting.checked = false
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button","Dependencies and compensation…")
+                    enabled: runbook.eligible
+                    onClicked: advancedStep.open()
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: runbook.graphEnabled
+                        ? KI18n.i18nc("@info","%1 prerequisites · %2",runbook.prerequisites.length,runbook.compensation.trim().length && stepKind.currentIndex === 3 ? KI18n.i18nc("@info","Compensation set") : KI18n.i18nc("@info","No compensation"))
+                        : KI18n.i18nc("@info","Linear order")
                 }
             }
             Controls.CheckBox { id: replaceExisting; visible: stepKind.currentIndex === 0 && editor.length > 0; text: KI18n.i18nc("@option:check","Replace the current unsubmitted draft") }
