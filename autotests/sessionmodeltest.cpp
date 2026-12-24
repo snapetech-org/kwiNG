@@ -873,7 +873,22 @@ void TabModelTest::marksAndExitWatch()
     session->clearScrollback();
     QVERIFY(!session->jumpToMark(id));
     QVERIFY(!session->marks().first().toMap().value(QStringLiteral("available")).toBool());
+    QVERIFY(!session->programMarksEnabled());
+    session->feed("\x1b]1337;SetMark\x07");
+    QCOMPARE(session->marks().size(),1);
+    session->setProgramMarksEnabled(true);
+    for(int i=0;i<18;++i)session->feed("application location\r\n\x1b]1337;SetMark\x07");
+    QCOMPARE(session->marks().size(),17); // 16 app marks plus the manual bookmark
+    QCOMPARE(session->marks().first().toMap().value(QStringLiteral("id")).toString(),id);
+    const auto promoted=session->marks().last().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(session->editMark(promoted,QStringLiteral("User reviewed"),{}));
+    QVERIFY(!session->marks().last().toMap().value(QStringLiteral("program")).toBool());
+    session->feed("\x1b[?1049h\x1b]1337;SetMark\x07\x1b[?1049l");
+    QCOMPARE(session->marks().size(),17);
     session->setPrivatePane(true);
+    QVERIFY(!session->programMarksEnabled());
+    session->setProgramMarksEnabled(true);
+    QVERIFY(!session->programMarksEnabled());
     QVERIFY(session->marks().isEmpty());
     QVERIFY(!session->addMark(QStringLiteral("Private"), {}));
     session->setExitWatch(1);

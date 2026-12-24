@@ -1378,7 +1378,8 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
     for(const auto &reply:replies){
         write(bytes.sliced(offset,reply.offset-offset));
         offset=reply.offset;
-        Q_EMIT writeRequested(reply.bytes);
+        if(reply.mark)Q_EMIT programMarkRequested();
+        else Q_EMIT writeRequested(reply.bytes);
     }
     write(bytes.sliced(offset));
     d->feeding = false;
@@ -1631,6 +1632,26 @@ quint64 Terminal::markSelectionOrViewport()
     }
     const auto id = d->nextMark++;
     d->marks.insert(id, reference);
+    return id;
+}
+
+quint64 Terminal::markActiveCursor()
+{
+    d->assertThread();
+    if(!isValid()||isModeEnabled(Mode::AlternateScreen)||d->marks.size()>=64)return 0;
+    uint16_t y{};
+    if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&y)!=GHOSTTY_SUCCESS)return 0;
+    // Active coordinates, not viewport coordinates: the user may be reading
+    // older history while the foreground program sets a mark at the cursor.
+    GhosttyGridRef cell{};
+    if(ghostty_terminal_grid_ref(d->terminal,point({0,int(y)},GHOSTTY_POINT_TAG_ACTIVE),&cell)!=GHOSTTY_SUCCESS)return 0;
+    GhosttyTrackedGridRef reference{};
+    if(!d->track(cell,&reference)){
+        if(reference)ghostty_tracked_grid_ref_free(reference);
+        return 0;
+    }
+    const auto id=d->nextMark++;
+    d->marks.insert(id,reference);
     return id;
 }
 

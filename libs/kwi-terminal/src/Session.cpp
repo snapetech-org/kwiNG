@@ -96,6 +96,7 @@ Session::Session(QObject *parent)
 
         connect(m_terminal.get(), &GhosttyQt::Terminal::workingDirectoryChanged, this, &Session::refreshSessionMetadata);
         connect(m_terminal.get(), &GhosttyQt::Terminal::bell, this, &Session::bell);
+        connect(m_terminal.get(), &GhosttyQt::Terminal::programMarkRequested, this, &Session::programMarkRequested);
         connect(m_terminal.get(), &GhosttyQt::Terminal::programStatusReported, this, &Session::updateProgramStatus);
         connect(m_terminal.get(), &GhosttyQt::Terminal::frameChanged, &m_events, &SessionEvents::frameChanged);
         connect(m_terminal.get(), &GhosttyQt::Terminal::errorOccurred, this, [this](GhosttyQt::Terminal::Error error) {

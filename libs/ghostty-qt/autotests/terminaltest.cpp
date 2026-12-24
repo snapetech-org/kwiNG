@@ -815,6 +815,27 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    void iTermApplicationMarks()
+    {
+        Terminal terminal{20,5};
+        QList<quint64> marks;
+        connect(&terminal,&Terminal::programMarkRequested,&terminal,[&]{marks.append(terminal.markActiveCursor());});
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray first="first\x1b]1337;SetMark\x07";
+        for(const char byte:first)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
+        QVERIFY(terminal.feed("\r\nsecond\r\nthird\x1b]1337;SetMark\x1b\\\r\n"));
+        QCOMPARE(marks.size(),2);
+        QVERIFY(marks[0]&&marks[1]);
+        QVERIFY(terminal.feed(QByteArray("filler\r\n").repeated(20)));
+        QVERIFY(terminal.scrollToMark(marks[0]));
+        Frame frame;QVERIFY(terminal.snapshot(frame));const auto a=frame.scrollOffset;
+        QVERIFY(terminal.scrollToMark(marks[1]));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.scrollOffset,a+2);
+        QVERIFY(terminal.feed("\x1b]1337;SetMark=unexpected\x07"));
+        QCOMPARE(marks.size(),2);
+        QVERIFY(replies.isEmpty());
+    }
+
     void sixelCapabilityNegotiation()
     {
         Terminal terminal{30,12};

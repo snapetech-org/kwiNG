@@ -1066,3 +1066,9 @@ object names in signed packages, registry records, responses and nested
 workflow values, aligning review with the SDK's strict parsing. It also
 reserializes only canonical host-generated pane metadata after the reviewed
 snapshot matches, rather than trusting caller-supplied variant types.
+
+Application-emitted iTerm SetMark now integrates with tracked bookmarks:
+exact stream positions, opt-in per pane, a bounded separate application
+queue, source labels, user promotion and private/alternate-screen
+exclusions. The renderer and session-model fixtures cover fragmented marks,
+cursor anchoring across scrollback, capacity and privacy.

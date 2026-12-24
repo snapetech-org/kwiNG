@@ -18,13 +18,13 @@ namespace GhosttyQt
 class LegacyGraphics
 {
 public:
-    struct Reply { qsizetype offset{}; QByteArray bytes; };
+    struct Reply { qsizetype offset{}; QByteArray bytes; bool mark{}; };
     std::optional<QByteArray> translate(QByteArrayView input,QSize grid,QSize cellPixels,QColor background,
                                         QList<Reply> *replies=nullptr,bool preserveCursor=false,qreal cellScale=1.0);
     void reset();
 private:
     enum class State { Ground,Escape,CsiProbe,OscProbe,DcsProbe,String,StringEscape,Graphics,GraphicsEscape };
-    enum class Kind { File,Multipart,Part,End,Sixel,CellSize };
+    enum class Kind { File,Multipart,Part,End,Sixel,CellSize,Mark };
     void startGraphics(Kind kind,bool osc);
     void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale);
     void finishCsi(QByteArray &output,QList<Reply> *replies,QSize grid,QSize cell);

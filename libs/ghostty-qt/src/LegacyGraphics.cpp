@@ -321,6 +321,12 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
             m_sharedPalette=palette;
         break;
     }
+    case Kind::Mark:
+        // Wire-offset event: do not render text, move the cursor, or reply.
+        if(m_payload.isEmpty()&&replies&&replies->size()<128
+            &&std::count_if(replies->cbegin(),replies->cend(),[](const auto &event){return event.mark;})<8)
+            replies->append({out.size(),{},true});
+        break;
     case Kind::CellSize:
         if(m_payload.isEmpty()&&!cell.isEmpty()&&std::isfinite(cellScale)&&cellScale>=0.25&&cellScale<=16)
             appendReply(replies,out.size(),QByteArray("\x1b]1337;ReportCellSize=")+QByteArray::number(cell.height()/cellScale,'f',2)+';'+QByteArray::number(cell.width()/cellScale,'f',2)+';'+QByteArray::number(cellScale,'g',5)+"\x1b\\");
@@ -455,10 +461,10 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
         case State::OscProbe:{
             m_probe+=byte;
             struct Prefix{QByteArrayView bytes;Kind kind;};
-            const std::array<Prefix,5> prefixes{{
+            const std::array<Prefix,6> prefixes{{
                 {"\x1b]1337;File=",Kind::File},{"\x1b]1337;MultipartFile=",Kind::Multipart},
                 {"\x1b]1337;FilePart=",Kind::Part},{"\x1b]1337;FileEnd",Kind::End},
-                {"\x1b]1337;ReportCellSize",Kind::CellSize}}};
+                {"\x1b]1337;ReportCellSize",Kind::CellSize},{"\x1b]1337;SetMark",Kind::Mark}}};
             bool possible=false;
             for(const auto &prefix:prefixes)if(prefix.bytes.startsWith(QByteArrayView(m_probe))){
                 possible=true;

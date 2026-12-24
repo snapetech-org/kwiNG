@@ -203,6 +203,7 @@ public:
     void scrollBottom();
     void scrollPrompt(int delta);
     [[nodiscard]] quint64 markSelectionOrViewport();
+    [[nodiscard]] quint64 markActiveCursor();
     [[nodiscard]] bool markAvailable(quint64 id) const;
     bool scrollToMark(quint64 id);
     void removeMark(quint64 id);
@@ -255,6 +256,7 @@ Q_SIGNALS:
     void titleChanged(const QString &title);
     void workingDirectoryChanged();
     void bell();
+    void programMarkRequested();
     void programStatusReported(const GhosttyQt::ProgramStatus &status);
     void frameChanged();
     void geometryChanged();
