@@ -137,7 +137,7 @@ Kirigami.ApplicationWindow {
         property var initialProperties: ({})
         property var beforeOpen: null
 
-        function load(): T.Popup {
+        function load(): var {
             if (!active) {
                 if (source.toString().length > 0)
                     setSource(source, initialProperties);
@@ -613,11 +613,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: tabOrganizer
-        sourceComponent: TabOrganizer {
-            sessionModel: root.sessionModel
-            parent: Controls.Overlay.overlay
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("TabOrganizer.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     PaneActions {
@@ -946,12 +947,18 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: paneHistoryDialog
-        sourceComponent: PaneHistorySearch {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            windowManager: root.windowManager
-            onClosed: root.focusTerminal()
-            onPaneChosen: (paneId, query, nativeMatch) => {
+        source: Qt.resolvedUrl("PaneHistorySearch.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+            windowManager: root.windowManager,
+        })
+        returnFocusOnClose: true
+        Connections {
+            target: paneHistoryDialog.item
+            ignoreUnknownSignals: true
+
+            function onPaneChosen(paneId, query, nativeMatch): void {
                 if (nativeMatch) {
                     Qt.callLater(() => root.windowManager.focusHistorySession(paneId));
                     return;
@@ -998,11 +1005,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: workspacesDialog
-        sourceComponent: WorkspacesDialog {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("WorkspacesDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1038,11 +1046,12 @@ Kirigami.ApplicationWindow {
     }
     DialogLoader {
         id: commandTimelineDialog
-        sourceComponent: CommandTimelineDialog {
-            sessionModel: root.sessionModel
-            parent: Controls.Overlay.overlay
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("CommandTimelineDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     Kirigami.Action {
@@ -1240,11 +1249,12 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: draftDialog
-        sourceComponent: CommandDraft {
-            parent: Controls.Overlay.overlay
-            sessionModel: root.sessionModel
-            onClosed: root.focusTerminal()
-        }
+        source: Qt.resolvedUrl("CommandDraft.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
     }
 
     DialogLoader {
@@ -1710,13 +1720,25 @@ Kirigami.ApplicationWindow {
 
     DialogLoader {
         id: workflowHelpDialog
-        sourceComponent: WorkflowHelpDialog {
-            parent: Controls.Overlay.overlay
-            onClosed: root.focusTerminal()
-            onOpenDocumentation: url => Qt.openUrlExternally(url)
-            onOpenTool: action => Qt.callLater(() => {
-                if (action && action.enabled && root.terminalActionsEnabled) action.trigger();
-            })
+        source: Qt.resolvedUrl("WorkflowHelpDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+        })
+        returnFocusOnClose: true
+        Connections {
+            target: workflowHelpDialog.item
+            ignoreUnknownSignals: true
+
+            function onOpenDocumentation(url): void {
+                Qt.openUrlExternally(url);
+            }
+
+            function onOpenTool(action): void {
+                Qt.callLater(() => {
+                    if (action && action.enabled && root.terminalActionsEnabled)
+                        action.trigger();
+                });
+            }
         }
     }
 
