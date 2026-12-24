@@ -272,10 +272,36 @@ void AccountProfileSync::processNext(){
         const auto local=QDir(m_directory).entryList({QStringLiteral("kwi-live-a-*.kwisync")},QDir::Files|QDir::Hidden|QDir::System,QDir::Name);
         if(local.size()>MaxRevisions){failed(i18n("Account history quota reached."));return;}
         m_pending.clear();
+        QSet<QString> pending;
         for(const auto &file:local){
             if(!NamePattern.match(file).hasMatch()){failed(i18n("Invalid local account revision filename."));return;}
-            if(!m_remote.contains(file))m_pending.append(file);
+            if(!m_remote.contains(file))pending.insert(file);
         }
+        // Publish parents before descendants, even after an interrupted
+        // previous cycle. A remotely observed prefix should be a valid DAG.
+        // New nodes created by this cycle's per-profile operations only refer
+        // to the already authenticated catalog or acknowledged revisions.
+        for(auto it=m_catalog.graphs.cbegin();it!=m_catalog.graphs.cend();++it){
+            const QString prefix=QStringLiteral("kwi-live-")+m_catalog.channels.value(it.key())+QLatin1Char('-');
+            QSet<QString> remaining;
+            for(const auto &node:it.value())if(pending.contains(prefix+node.id+QStringLiteral(".kwisync")))remaining.insert(node.id);
+            while(!remaining.isEmpty()){
+                QStringList ready;
+                for(const auto &id:remaining){
+                    bool parentsReady=true;
+                    for(const auto &parent:it.value().value(id).parents)if(remaining.contains(parent)){parentsReady=false;break;}
+                    if(parentsReady)ready.append(id);
+                }
+                if(ready.isEmpty()){failed(i18n("Invalid pending revision ancestry."));return;}
+                ready.sort();
+                for(const auto &id:ready){
+                    const QString name=prefix+id+QStringLiteral(".kwisync");
+                    m_pending.append(name);pending.remove(name);remaining.remove(id);
+                }
+            }
+        }
+        // At most one new immutable node per managed profile operation.
+        QStringList newNodes=pending.values();newNodes.sort();m_pending.append(newNodes);
         uploadNext();return;
     }
     const auto name=m_pending.takeFirst();

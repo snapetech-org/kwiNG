@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import time
+from pathlib import Path
 import server
 
 
@@ -81,16 +83,41 @@ class RelayTest(unittest.TestCase):
             thread = threading.Thread(target=relay.serve_forever, daemon=True)
             thread.start()
             try:
-                for stage in ("seed", "recover", "verify"):
+                control = Path(self.temp.name) / "coordination"
+                control.mkdir()
+                command = [os.environ["KWI_RELAY_CLIENT_BINARY"], "liveAccountProfileSync"]
+                def environment(stage):
                     token = server.issue(self.db, "alpha", stage, "writer", 1)
-                    environ = dict(os.environ, KWI_RELAY_TEST_ORIGIN=f"https://localhost:{relay.server_port}",
-                                   KWI_RELAY_TEST_WRITER=token, KWI_RELAY_TEST_CERT=cert,
-                                   QT_QPA_PLATFORM="offscreen", KWI_ACCOUNT_STAGE=stage)
-                    subprocess.run([os.environ["KWI_RELAY_CLIENT_BINARY"], "liveAccountProfileSync"],
-                                   env=environ, check=True, timeout=240)
-                    with server.connection(self.db) as db:
-                        count = db.execute("SELECT count(*) FROM profile_revisions WHERE team='alpha'").fetchone()[0]
-                        self.assertGreaterEqual(count, 3 if stage == "seed" else 4)
+                    return dict(os.environ, KWI_RELAY_TEST_ORIGIN=f"https://localhost:{relay.server_port}",
+                                KWI_RELAY_TEST_WRITER=token, KWI_RELAY_TEST_CERT=cert,
+                                QT_QPA_PLATFORM="offscreen", KWI_ACCOUNT_STAGE=stage, KWI_ACCOUNT_CONTROL=str(control))
+                subprocess.run(command, env=environment("seed"), check=True, timeout=240)
+                with server.connection(self.db) as db:
+                    baseline = db.execute("SELECT count(*) FROM profile_revisions WHERE team='alpha'").fetchone()[0]
+                    self.assertGreaterEqual(baseline, 2)
+                stages = ("edit-command", "edit-directory")
+                processes = [subprocess.Popen(command, env=environment(stage)) for stage in stages]
+                try:
+                    deadline = time.monotonic() + 15
+                    while not all((control / (stage + ".ready")).exists() for stage in stages):
+                        if any(proc.poll() is not None for proc in processes) or time.monotonic() >= deadline:
+                            self.fail("independent device recovery did not reach the common base")
+                        time.sleep(0.05)
+                    # First device publishes the command edit. The other
+                    # still holds the previous common base and separately edits
+                    # the directory, requiring a real three-way merge.
+                    for stage, proc in zip(stages, processes):
+                        (control / (stage + ".go")).touch(exist_ok=False)
+                        self.assertEqual(proc.wait(timeout=15), 0)
+                finally:
+                    for proc in processes:
+                        if proc.poll() is None:
+                            proc.kill()
+                        proc.wait()
+                subprocess.run(command, env=environment("verify"), check=True, timeout=240)
+                with server.connection(self.db) as db:
+                    count = db.execute("SELECT count(*) FROM profile_revisions WHERE team='alpha'").fetchone()[0]
+                    self.assertGreaterEqual(count, baseline + 2)
             finally:
                 relay.shutdown()
                 thread.join(5)

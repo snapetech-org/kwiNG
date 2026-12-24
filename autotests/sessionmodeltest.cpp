@@ -584,15 +584,31 @@ void TabModelTest::liveAccountProfileSync()
             QVERIFY2(presets.preset(name).has_value(),qPrintable(sync.message()));
             QVERIFY(presets.preset(name)->launch.environment.isEmpty());
         }
-        if(stage==QLatin1String("recover")){
+        if(stage==QLatin1String("edit-command")||stage==QLatin1String("edit-directory")){
+            const auto control=qEnvironmentVariable("KWI_ACCOUNT_CONTROL");
+            QVERIFY(!control.isEmpty());
+            // Both independent device processes recover a common base before
+            // either publishes. The second keeps its original local base
+            // while the first commits a distinct edit.
+            const QDir coordination(control);
+            QFile ready(coordination.filePath(stage+QStringLiteral(".ready")));
+            QVERIFY(ready.open(QIODevice::WriteOnly|QIODevice::NewOnly));ready.close();
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(coordination.filePath(stage+QStringLiteral(".go"))),20000);
             auto updated=presets.preset(first)->launch;
-            updated.command.append(QStringLiteral("-l"));updated.environment={QStringLiteral("DEVICE_ONLY=yes")};
+            if(stage==QLatin1String("edit-command"))updated.command.append(QStringLiteral("-l"));
+            else updated.directoryMode=LaunchSettings::DirectoryMode::Home;
+            updated.environment={QStringLiteral("DEVICE_ONLY=yes")};
             QVERIFY(presets.savePreset(first,updated));
             sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),90000);
             QVERIFY2(sync.message().contains(QStringLiteral("cycle completed")),qPrintable(sync.message()));
             QCOMPARE(presets.preset(first)->launch.environment,updated.environment);
+            if(stage==QLatin1String("edit-directory")){
+                QVERIFY(presets.preset(first)->launch.command.contains(QStringLiteral("-l")));
+                QVERIFY(presets.preset(first)->launch.directoryMode==LaunchSettings::DirectoryMode::Home);
+            }
         }else{
             QVERIFY(presets.preset(first)->launch.command.contains(QStringLiteral("-l")));
+            QVERIFY(presets.preset(first)->launch.directoryMode==LaunchSettings::DirectoryMode::Home);
             QVERIFY(presets.preset(second)->launch.directoryMode==LaunchSettings::DirectoryMode::Home);
         }
     }
