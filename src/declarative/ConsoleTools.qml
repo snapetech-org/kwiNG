@@ -216,7 +216,7 @@ Controls.Dialog {
                     icon.name: "view-refresh"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: text
-                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: text
                     onClicked: {
                         dialog.refreshProfiles();
@@ -229,7 +229,7 @@ Controls.Dialog {
                     display: Controls.AbstractButton.IconOnly
                     enabled: !!dialog.loadedProfile
                     Accessible.name: text
-                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.visible: hovered || activeFocus
                     Controls.ToolTip.text: text
                     onClicked: {
                         const ok = dialog.sessionModel.removeSerialProfile(dialog.loadedProfile.name, dialog.loadedProfile.revision);

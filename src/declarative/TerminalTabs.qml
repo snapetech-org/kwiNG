@@ -182,7 +182,7 @@ GridLayout {
         onClicked: root.scrollTabs(-root.viewportExtent / 2)
 
         Controls.ToolTip.text: text
-        Controls.ToolTip.visible: hovered
+        Controls.ToolTip.visible: hovered || activeFocus
         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 
@@ -571,7 +571,7 @@ GridLayout {
         onClicked: root.scrollTabs(root.viewportExtent / 2)
 
         Controls.ToolTip.text: text
-        Controls.ToolTip.visible: hovered
+        Controls.ToolTip.visible: hovered || activeFocus
         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 }

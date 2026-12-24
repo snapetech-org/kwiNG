@@ -95,7 +95,7 @@ Controls.Dialog {
             usesNormalColor: optionalEntry.inherited
             Accessible.name: dialogTitle
             Controls.ToolTip.text: KI18n.i18nc("@info:tooltip", "Uses the normal color")
-            Controls.ToolTip.visible: hovered && usesNormalColor
+            Controls.ToolTip.visible: (hovered || activeFocus) && usesNormalColor
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
             onAccepted: color => optionalEntry.accepted(color)
@@ -108,7 +108,7 @@ Controls.Dialog {
             display: Controls.AbstractButton.IconOnly
             enabled: !optionalEntry.inherited
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
             onActiveFocusChanged: if (activeFocus) root.revealControl(this)

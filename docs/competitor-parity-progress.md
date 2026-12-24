@@ -5,7 +5,40 @@
 
 See the [full-scope engineering plan](full-scope-plan.md) and [capability backlog](capability-backlog.md) for delivery order, remaining work and acceptance tests.
 
-This tracker corresponds to the 49 implementation areas in the terminal competitor audit (141 competitor profiles). It distinguishes working code paths from full parity. Existing upstream features are not newly implemented features, and an optional-provider launch is not an integrated replacement for the provider. Linux is the integrated desktop qualification platform. Native Windows/macOS transport and credential-store code and release workflows exist; complete trusted desktop installer acceptance still needs the approved runners and organization enrollment.
+## Contents
+
+- [Implemented in this series](#implemented-in-this-series)
+- [49-area checklist (original implementation snapshot; continued below)](#49-area-checklist-original-implementation-snapshot-continued-below)
+- [Qualification boundaries](#qualification-boundaries)
+- [December implementation batch: qualification boundary](#december-implementation-batch-qualification-boundary)
+- [Late December follow-up: implemented vs external qualification](#late-december-follow-up-implemented-vs-external-qualification)
+- [December 24 continuation](#december-24-continuation)
+- [December 24 code-level continuation](#december-24-code-level-continuation)
+  - [Signed extension host actions](#signed-extension-host-actions)
+  - [Native cloud resource explorer](#native-cloud-resource-explorer)
+  - [Cross-platform console and IDE transports](#cross-platform-console-and-ide-transports)
+  - [Read-only graphical replay and sharing controls](#read-only-graphical-replay-and-sharing-controls)
+  - [Optional embedded vendor web console](#optional-embedded-vendor-web-console)
+  - [Shell command timeline integration](#shell-command-timeline-integration)
+  - [Local-first troubleshooting](#local-first-troubleshooting)
+  - [Local relay administration](#local-relay-administration)
+  - [Workflow help refresh](#workflow-help-refresh)
+- [December 24 qualification evidence](#december-24-qualification-evidence)
+  - [Native full-history multi-window search](#native-full-history-multi-window-search)
+  - [tmux native control workspace](#tmux-native-control-workspace)
+  - [Persistent action palette favorites](#persistent-action-palette-favorites)
+  - [Saved serial framing profiles](#saved-serial-framing-profiles)
+  - [Persistent reviewed output-watch recipes](#persistent-reviewed-output-watch-recipes)
+  - [Structured retained-output and selection export](#structured-retained-output-and-selection-export)
+  - [December 24 incremental runtime qualification](#december-24-incremental-runtime-qualification)
+- [Residual product scope before advanced workflow continuation (historical snapshot)](#residual-product-scope-before-advanced-workflow-continuation-historical-snapshot)
+- [December 24 advanced workflow continuation](#december-24-advanced-workflow-continuation)
+  - [Remaining acceptance boundaries](#remaining-acceptance-boundaries)
+- [Reviewed execution, tmux copy mode and startup follow-up](#reviewed-execution-tmux-copy-mode-and-startup-follow-up)
+  - [Measured Linux performance evidence](#measured-linux-performance-evidence)
+  - [Qualified implementation revision](#qualified-implementation-revision)
+  - [Dependency, compensation and segmented output continuation](#dependency-compensation-and-segmented-output-continuation)
+  - [Accessibility and discoverability source pass](#accessibility-and-discoverability-source-pass)
 
 ## Implemented in this series
 
@@ -788,3 +821,16 @@ passed while logging three null-property QML warnings from the installed
 Kirigami ScrollablePage and desktop ScrollBar during settings-window close.
 The application testcase reproduces them; no minimal dependency-only
 reproducer or app-level fix is established yet. This warning remains open.
+
+### Accessibility and discoverability source pass
+
+The searchable in-app tool guide now links each action topic to its matching
+workspace-guide section and includes a direct documentation-index route.
+Long-form project guides have contents lists, and README and guide pages link
+to the documentation index and accessibility guide. Pane-header actions and
+tab-close controls participate in keyboard focus; icon hints appear on hover
+and focus, and terminal search exposes its Enter, Shift+Enter and Escape
+controls to assistive technology. A local Release build compiled the updated
+QML with tests disabled. This is source/build evidence only: the manual Orca,
+NVDA, VoiceOver, scaling, and high-contrast rows remain unrun in the
+[qualification matrix](native-qualification.md#manual-nvda-voiceover-orca).

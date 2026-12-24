@@ -178,7 +178,7 @@ Controls.Dialog {
                 icon.name: "view-refresh"
                 display: Controls.AbstractButton.IconOnly
                 Accessible.name: text
-                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: text
                 onClicked: dialog.refreshRecipes()
             }
@@ -188,7 +188,7 @@ Controls.Dialog {
                 display: Controls.AbstractButton.IconOnly
                 enabled: !!dialog.target && !!dialog.reviewedRecipe
                 Accessible.name: text
-                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: text
                 onClicked: {
                     const ok = dialog.target.removeOutputWatchRecipe(dialog.reviewedRecipe.name, dialog.reviewedRecipe.revision);

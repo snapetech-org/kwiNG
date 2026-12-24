@@ -5,7 +5,23 @@
 
 **Mandate.** Build one comprehensive terminal and operations workspace. Keep every existing capability, finish incomplete implementations, qualify them on real systems, match the strongest relevant alternatives and demonstrate a measurable advantage. The sequence manages dependencies. No deadline, staffing assumption, revenue test or feature count cuts the scope.
 
-Start with the [capability backlog](capability-backlog.md). Its K01-K49 IDs correspond to the [implementation ledger](competitor-parity-progress.md). Treat later corrections there as superseding earlier snapshots. X01-X08 are proposed additions and cross-cutting work. This plan proposes work and acceptance criteria. It makes no new release claims.
+## Contents
+
+- [1. Start here](#1-start-here)
+  - [Execution snapshot through 39bcd5e](#execution-snapshot-through-39bcd5e)
+  - [First three changes](#first-three-changes)
+- [2. Delivery sequence and owners](#2-delivery-sequence-and-owners)
+  - [Architecture that can carry the whole product](#architecture-that-can-carry-the-whole-product)
+- [3. How to establish parity and then outperform](#3-how-to-establish-parity-and-then-outperform)
+- [4. Non-negotiable acceptance tests](#4-non-negotiable-acceptance-tests)
+  - [Menu and interaction contract](#menu-and-interaction-contract)
+  - [Performance and scale](#performance-and-scale)
+  - [Cross-feature journeys](#cross-feature-journeys)
+- [5. Verification and delivery](#5-verification-and-delivery)
+  - [Environment matrix](#environment-matrix)
+  - [Reproducible entry points](#reproducible-entry-points)
+  - [Shipping rules](#shipping-rules)
+  - [What each handoff must contain](#what-each-handoff-must-contain)
 
 ## 1. Start here
 

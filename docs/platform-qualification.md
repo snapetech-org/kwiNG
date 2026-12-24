@@ -2,6 +2,15 @@
 
 This is an engineering ledger, not a release certification.
 
+## Contents
+
+- [Native transport and crypto](#native-transport-and-crypto)
+- [Linux integrated tests](#linux-integrated-tests)
+- [Required release-lab matrix](#required-release-lab-matrix)
+  - [Native desktop dependency-prefix build](#native-desktop-dependency-prefix-build)
+  - [Late December advanced workflow release gates](#late-december-advanced-workflow-release-gates)
+  - [Phase-resolved terminal memory](#phase-resolved-terminal-memory)
+
 ## Native transport and crypto
 
 Independent of Qt/KDE, build the actual OS transport and optional OpenSSL envelope:

@@ -175,7 +175,7 @@ SettingsPage {
                         icon.name: "document-edit"
                         display: Controls.AbstractButton.IconOnly
                         Controls.ToolTip.text: text
-                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                         onClicked: root.openEditor()
@@ -305,7 +305,7 @@ SettingsPage {
                         text: KI18n.i18nc("@action:button", "Choose…")
                         display: Controls.AbstractButton.IconOnly
                         Controls.ToolTip.text: KI18n.i18nc("@info:tooltip", "Choose starting folder")
-                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                         onClicked: folderDialog.open()
@@ -370,7 +370,7 @@ SettingsPage {
                                 icon.name: "document-edit"
                                 display: Controls.AbstractButton.IconOnly
                                 Controls.ToolTip.text: text
-                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.visible: hovered || activeFocus
                                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                                 onClicked: root.editVariable(variableEntry.index)
@@ -382,7 +382,7 @@ SettingsPage {
                                 icon.name: "list-remove"
                                 display: Controls.AbstractButton.IconOnly
                                 Controls.ToolTip.text: text
-                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.visible: hovered || activeFocus
                                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                                 onClicked: {

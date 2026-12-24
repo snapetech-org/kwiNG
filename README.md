@@ -39,6 +39,12 @@ Scripts and agent harnesses can open or split panes with `kwing`, and discover o
 
 Use **Find an Action** (Ctrl+Shift+P) to access command drafts, snippets, workspaces, connection and console tools, cross-pane search and group input. See the [workspace tools guide](docs/workspace-tools.md) and [competitor parity tracker](docs/competitor-parity-progress.md).
 
+## Documentation
+
+Start at the [documentation index](docs/index.md) for guides by task. The
+[accessibility and discoverability guide](docs/accessibility.md) covers
+keyboard access, in-app help, and reporting unclear controls.
+
 ## Contributing
 
 - [Report a kwiNG issue](https://github.com/snapetech-org/kwiNG/issues)

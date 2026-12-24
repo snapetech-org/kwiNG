@@ -5,6 +5,36 @@
 
 Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or shortcut. The palette reuses the menu actions and their safety checks. The application menu and menu bar group commands by task.
 
+For a guide to keyboard use and assistive technology, see
+[Accessibility and discoverability](accessibility.md). The
+[documentation index](index.md) links all current guides.
+
+## Contents
+
+- [Search and pane privacy](#search-and-pane-privacy)
+- [Workspace layouts](#workspace-layouts)
+- [Runbooks and shortcut conflicts](#runbooks-and-shortcut-conflicts)
+- [Keyboard and accessibility](#keyboard-and-accessibility)
+- [Tabs and quick terminal](#tabs-and-quick-terminal)
+- [Connection and console providers](#connection-and-console-providers)
+- [Integrated remote tools](#integrated-remote-tools)
+- [Output, local files and portability](#output-local-files-and-portability)
+- [Data](#data)
+- [Native credentials and team workflows](#native-credentials-and-team-workflows)
+- [Continuous encrypted profile synchronization](#continuous-encrypted-profile-synchronization)
+  - [Account-wide HTTPS sync and device recovery](#account-wide-https-sync-and-device-recovery)
+- [Projects, Consoles & Extensions](#projects-consoles-extensions)
+- [Secure Session Sharing](#secure-session-sharing)
+- [Managed tunnel reconnection](#managed-tunnel-reconnection)
+- [Multiplexers and programmable extensions](#multiplexers-and-programmable-extensions)
+  - [Resume after restarting](#resume-after-restarting)
+  - [Cloud account and resource explorer](#cloud-account-and-resource-explorer)
+  - [Native serial providers and additional remote editor transports](#native-serial-providers-and-additional-remote-editor-transports)
+  - [Graphical recording playback and sharing controls](#graphical-recording-playback-and-sharing-controls)
+  - [Optional embedded official web consoles](#optional-embedded-official-web-consoles)
+  - [Offline troubleshooting](#offline-troubleshooting)
+  - [Portable reviewed workflows](#portable-reviewed-workflows)
+
 | Menu | What you can do |
 | --- | --- |
 | File | Open tabs and windows, choose presets, manage workspaces and layouts, browse local files, save output, or close a tab. |
@@ -17,16 +47,39 @@ Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or
 | Settings | Configure the terminal, notifications, SSH key agent, or credential vault. |
 | Help | Open workspace tools help, report an issue, or view About. |
 
+## Search and pane privacy
+
 - **Find a Pane** searches titles, hosts and directories in the current window.
 - **Session Details** shows the current process, profile, reported directory, grid and local SSH-client metadata. That does not verify the remote server's identity.
-- **Draft Command** holds editable text until you explicitly copy or paste it. The destination is pinned when the dialog opens; switching or closing it invalidates the paste. No Enter is added. Existing multiline text may execute commands in programs without bracketed paste. Save only reusable text, never secrets; snippets are stored locally. Use `{{name}}` or `{{name:arg}}` for an unquoted POSIX argument position, `:int` for numeric text, `:secret` for a masked ephemeral value, or `:raw` for explicit unquoted input. Fill and review parameters before pasting. Repeated names share a value; conflicting types are rejected. For literal braces in other languages, choose the literal-braces option. Quoting does not validate a command or its options. Values are not saved; a shell can echo or store them. Copy Only does not send to a terminal.
-- **Workspaces** saves this window's arrangement by name. Select a workspace to inspect its intended fresh local shells. Accept listed fallback paths, presets and former remote/container panes only when that is what you intend. Opening adds new tabs; it does not replace current tabs or replay previous commands. Customize panes to enter replacement directories, choose existing presets, or skip panes; review the resulting layout before opening. Import and export portable saved layouts separately from launching them. A quick saved layout remains available. A marked private pane prevents saving the window.
 - **Find Across Panes** defaults to all windows and full retained history. Choose this window, or the smaller recent-output snapshot. Full history supports literal and regular-expression queries, Unicode case and whole-word filters, soft-wrapped logical lines, and preview with exact numbered matches. Select a marked command output range (1 for latest, 2 for previous, up to 100 independently per pane) if shell integration supplied the required marks; unmarked leading history is never substituted. Private and alternate-screen panes are excluded; geometry and incoming output invalidate stale matches. Size, regex and range limits are reported. No query or match is saved or transmitted.
 - **Private Workspace Pane** excludes the marked pane from workspace output searches, saved layouts, group paste and the desktop automation interface. It also stops active recordings and removes this pane’s in-memory bookmarks, output rules, and command timeline. Previously saved recordings remain until deleted. The marker is not a general privacy guarantee: direct user actions, the running shell, clipboard and terminal process retain their normal behavior.
 - **Monitor Next Activity** and **Monitor Next Period of Silence** disarm after one event. The normal monitor actions remain continuous.
 - **Send Text to Selected Panes** starts with no recipients. Only local, non-private, non-busy interactive shells with recognized foreground identity are eligible. Check the exact receiving panes and paste a single line. The tool sends no Enter and does not continuously mirror typing. Clipboard/PTY writes may be rejected independently. Never use this for passwords.
 
+## Workspace layouts
+
+**Workspaces** saves this window's arrangement by name. Select a workspace to
+inspect its intended fresh local shells. Accept listed fallback paths, presets
+and former remote/container panes only when that is what you intend. Opening
+adds new tabs; it does not replace current tabs or replay previous commands.
+Customize panes to enter replacement directories, choose existing presets, or
+skip panes; review the resulting layout before opening. Import and export
+portable saved layouts separately from launching them. A quick saved layout
+remains available. A marked private pane prevents saving the window.
+
 ## Runbooks and shortcut conflicts
+
+**Draft Command** holds editable text until you explicitly copy or paste it.
+The destination is pinned when the dialog opens; switching or closing it
+invalidates the paste. No Enter is added. Existing multiline text may execute
+commands in programs without bracketed paste. Save only reusable text, never
+secrets; snippets are stored locally. Use `{{name}}` or `{{name:arg}}` for an
+unquoted POSIX argument position, `:int` for numeric text, `:secret` for a
+masked ephemeral value, or `:raw` for explicit unquoted input. Fill and review
+parameters before pasting. Repeated names share a value; conflicting types are
+rejected. For literal braces in other languages, choose the literal-braces
+option. Quoting does not validate a command or its options. Values are not
+saved; a shell can echo or store them. Copy Only does not send to a terminal.
 
 From **Draft Command → Edit macros…**, author and reorder up to 16 draft,
 clipboard, note, local command or delay steps. Choose **Run Macros and
@@ -95,6 +148,18 @@ In **Settings → Keyboard**, use the route inspector to check the actual
 primary and alternative sequences, exact and prefix collisions, and likely
 terminal intercepts before saving. The inspector is read-only; external
 desktop, shell and multiplexer bindings are not fully observable.
+
+## Keyboard and accessibility
+
+Use Tab and Shift+Tab to reach pane controls, tab-close buttons, search actions,
+menus, and dialog actions. Icon-only controls expose their action name and show
+the same hint on keyboard focus as on pointer hover. Search in the terminal
+with Enter for the next result, Shift+Enter for the previous result, and
+Escape to close the Find bar. Workspace Tools Help returns focus to the terminal
+when dismissed. See the
+[accessibility guide](accessibility.md) for the
+expectations and the [native qualification matrix](native-qualification.md#manual-nvda-voiceover-orca)
+for screen-reader testing status.
 
 ## Tabs and quick terminal
 

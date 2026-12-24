@@ -225,7 +225,7 @@ SettingsPage {
                         display: Controls.AbstractButton.IconOnly
                         enabled: root.terminalPalettes.canEditCurrent
                         Controls.ToolTip.text: text
-                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                         onClicked: root.editScheme(false)

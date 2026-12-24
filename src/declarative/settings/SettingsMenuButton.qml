@@ -12,9 +12,11 @@ Controls.ToolButton {
 
     icon.name: "overflow-menu"
     display: Controls.AbstractButton.IconOnly
+    Accessible.name: text
+    Accessible.description: menu.title
     down: pressed || menu.visible
     Controls.ToolTip.text: text
-    Controls.ToolTip.visible: hovered && !menu.visible
+    Controls.ToolTip.visible: (hovered || activeFocus) && !menu.visible
     Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
     onClicked: menu.popup(root, 0, height)

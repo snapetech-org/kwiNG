@@ -6,6 +6,22 @@ result, reproduction steps, and evidence. Pass, fail, blocked, not run are
 distinct. Do not mark a screen-reader test passed from a Qt accessibility
 unit test.
 
+## Contents
+
+- [Automated gates](#automated-gates)
+- [Manual NVDA, VoiceOver, Orca](#manual-nvda-voiceover-orca)
+- [Comparative performance](#comparative-performance)
+- [Initial measured Linux comparison (December 23, 2026)](#initial-measured-linux-comparison-december-23-2026)
+- [Native/runtime evidence](#nativeruntime-evidence)
+- [Native transport measurement, December 24](#native-transport-measurement-december-24)
+- [Physical-device acceptance evidence record](#physical-device-acceptance-evidence-record)
+- [IDE extension evidence](#ide-extension-evidence)
+- [Account and sandbox live acceptance](#account-and-sandbox-live-acceptance)
+- [Repeat Linux comparison (December 24, 2026)](#repeat-linux-comparison-december-24-2026)
+- [Independent-device editing and security fixtures](#independent-device-editing-and-security-fixtures)
+- [Comparative measurement correction](#comparative-measurement-correction)
+- [Deferred-dialog headless comparison (December 24, 2026)](#deferred-dialog-headless-comparison-december-24-2026)
+
 ## Automated gates
 - Routine Linux protocol, history, terminal input, clipboard, IME, link,
   accessibility, pane/menu, workflow and live SSH/SFTP fixtures.
@@ -22,6 +38,12 @@ with Orca using the host's recommended speech/braille setup. Test both screen
 reader default and terminal-specific application/focus modes where applicable.
 Use a temporary dummy project and remote server, never real passwords in
 recorded evidence. Repeat at 100%, 150%, 200% scaling and high contrast.
+
+The source-level help catalog, documentation links, focused icon hints, and
+keyboard access to tab-close and pane-header controls are described in the
+[accessibility guide](accessibility.md). These changes do not satisfy the
+manual matrix below: record each screen-reader and scaling run against the
+installed build that was observed.
 
 | ID | Scenario / keyboard actions | Required observable result |
 |---|---|---|

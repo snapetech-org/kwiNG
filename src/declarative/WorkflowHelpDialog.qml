@@ -16,6 +16,7 @@ Controls.Dialog {
     readonly property var filteredTopics: topics.filter(topic => query.text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
         (topic.title + " " + topic.details + " " + topic.keywords).toLocaleLowerCase().includes(word)))
     signal openTool(var action)
+    signal openDocumentation(string url)
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
@@ -43,6 +44,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             placeholderText: KI18n.i18nc("@info:placeholder", "Find a tool or how to use it")
             Accessible.name: placeholderText
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Searches tool names, descriptions, and related terms.")
             onTextEdited: dialog.selectedTopic = null
         }
         GridLayout {
@@ -63,6 +65,7 @@ Controls.Dialog {
                         highlighted: dialog.selectedTopic?.title === modelData.title
                         text: modelData.title
                         Accessible.description: modelData.details
+                        Accessible.selected: highlighted
                         onClicked: dialog.selectedTopic = modelData
                     }
                 }
@@ -87,6 +90,13 @@ Controls.Dialog {
                         textFormat: Text.PlainText
                         text: dialog.selectedTopic?.details ?? (dialog.filteredTopics.length ? "" : KI18n.i18nc("@info", "No matching help topics."))
                     }
+                    Controls.Button {
+                        Layout.alignment: Qt.AlignLeft
+                        visible: !!dialog.selectedTopic?.documentationUrl
+                        text: KI18n.i18nc("@action:button", "Open full guide")
+                        Accessible.name: KI18n.i18nc("@action:button", "Open the full guide for %1", dialog.selectedTopic?.title ?? "")
+                        onClicked: dialog.openDocumentation(dialog.selectedTopic.documentationUrl)
+                    }
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
@@ -102,6 +112,12 @@ Controls.Dialog {
         Controls.Button {
             text: KI18n.i18nc("@action:button", "Close")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+        }
+        Controls.Button {
+            text: KI18n.i18nc("@action:button", "All Documentation")
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Open the documentation index in the default browser.")
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+            onClicked: dialog.openDocumentation("https://github.com/snapetech-org/kwiNG/blob/main/docs/index.md")
         }
         Controls.Button {
             text: KI18n.i18nc("@action:button", "Open Tool")

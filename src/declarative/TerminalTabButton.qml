@@ -156,10 +156,9 @@ Controls.TabButton {
                 Layout.alignment: Qt.AlignVCenter
                 selected: control.checked
                 enabled: !(control.tab?.pinned ?? false)
-                opacity: enabled && (control.checked || control.hovered || hovered) ? 1 : 0
+                opacity: enabled && (control.checked || control.hovered || hovered || activeFocus) ? 1 : 0
                 icon.name: control.sidebar ? "window-close" : "tab-close-other"
-                // Match QTabBar by leaving keyboard access to the Close Tab action.
-                focusPolicy: Qt.NoFocus
+                focusPolicy: Qt.TabFocus
 
                 // A terminal title's ampersands must not create Qt button shortcuts.
                 text: closeLabel.replace(/&/g, "&&")
@@ -167,7 +166,7 @@ Controls.TabButton {
                 onClicked: control.closeRequested()
 
                 Controls.ToolTip.text: TextFormatting.plainTextToHtml(closeLabel)
-                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }

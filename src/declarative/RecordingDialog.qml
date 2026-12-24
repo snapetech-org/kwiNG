@@ -97,7 +97,7 @@ Controls.Dialog {
                 from: 1; to: 8; value: 1
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && !dialog.targetSession.recording
                 Accessible.name: KI18n.i18nc("@label","Maximum timestamped log segments")
-                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: KI18n.i18nc("@info","One segment disables rotation. Up to eight segments use existing storage quotas and never delete old logs.")
             }
             Controls.Label {
@@ -119,7 +119,7 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button", "Start Timestamped Log")
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
                 onClicked: segments.value > 1 ? dialog.targetSession.startRotatingLog(segments.value,true) : dialog.targetSession.startTimestampedLog(true)
-                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: KI18n.i18nc("@info", "Record new output with UTC receipt timestamps, not historical command times. Export as JSON Lines after stopping.")
             }
             Controls.Button {
@@ -189,7 +189,7 @@ Controls.Dialog {
                     logDestination.reviewedIds=dialog.records.filter(row => row.group === group).sort((a,b) => a.segment-b.segment).map(row => row.id);
                     logDestination.open();
                 }
-                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: KI18n.i18nc("@info","Export the currently listed consecutive saved segments, not uncommitted live output. Elapsed time resets per segment.")
             }
             Controls.Button {

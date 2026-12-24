@@ -135,7 +135,7 @@ Controls.ToolBar {
             icon.width: Kirigami.Units.iconSizes.small
             icon.height: Kirigami.Units.iconSizes.small
             display: Controls.AbstractButton.IconOnly
-            focusPolicy: Qt.NoFocus
+            focusPolicy: Qt.TabFocus
 
             onPressed: maximizeToolTip.close()
             onClicked: {
@@ -148,7 +148,7 @@ Controls.ToolBar {
 
                 objectName: "paneMaximizeToolTip"
                 text: maximizeButton.text
-                visible: maximizeButton.hovered
+                visible: maximizeButton.hovered || maximizeButton.activeFocus
                 delay: Kirigami.Units.toolTipDelay
                 // Close before the tooltip can move with the pane.
                 exit: null
@@ -164,7 +164,7 @@ Controls.ToolBar {
             icon.width: Kirigami.Units.iconSizes.small
             icon.height: Kirigami.Units.iconSizes.small
             display: Controls.AbstractButton.IconOnly
-            focusPolicy: Qt.NoFocus
+            focusPolicy: Qt.TabFocus
 
             onClicked: {
                 root.focusRequested();
@@ -172,7 +172,7 @@ Controls.ToolBar {
             }
 
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
@@ -183,12 +183,12 @@ Controls.ToolBar {
             icon.width: Kirigami.Units.iconSizes.small
             icon.height: Kirigami.Units.iconSizes.small
             display: Controls.AbstractButton.IconOnly
-            focusPolicy: Qt.NoFocus
+            focusPolicy: Qt.TabFocus
 
             onClicked: root.closeRequested()
 
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
     }

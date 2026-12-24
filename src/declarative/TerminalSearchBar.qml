@@ -75,7 +75,9 @@ Controls.ToolBar {
             Layout.fillWidth: true
             placeholderText: KI18n.i18nc("@info:placeholder", "Find in terminal…")
             Accessible.name: KI18n.i18nc("@label:textbox", "Find in terminal")
-            Accessible.description: (root.terminal ? root.terminal.searchStatus : "")
+            Accessible.description: [root.terminal ? root.terminal.searchStatus : "",
+                KI18n.i18nc("@info:accessibility", "Press Enter for the next match, Shift+Enter for the previous match, or Escape to close search.")]
+                .filter(text => text.length > 0).join(" ")
             Accessible.searchEdit: true
             Kirigami.Theme.colorSet: Kirigami.Theme.View
             Kirigami.Theme.inherit: false
@@ -160,12 +162,14 @@ Controls.ToolBar {
             Kirigami.MnemonicData.enabled: false
             text: KI18n.i18nc("@action:button", "Next Match")
             display: Controls.AbstractButton.IconOnly
+            Accessible.name: text
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Move to the next result. Press Enter in the search field.")
             enabled: findField.text.length > 0
 
             onClicked: root.search(true)
 
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
@@ -174,12 +178,14 @@ Controls.ToolBar {
             Kirigami.MnemonicData.enabled: false
             text: KI18n.i18nc("@action:button", "Previous Match")
             display: Controls.AbstractButton.IconOnly
+            Accessible.name: text
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Move to the previous result. Press Shift+Enter in the search field.")
             enabled: findField.text.length > 0
 
             onClicked: root.search(false)
 
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
@@ -189,9 +195,10 @@ Controls.ToolBar {
             Kirigami.MnemonicData.enabled: false
             text: KI18n.i18nc("@action:button", "Find Across Panes")
             display: Controls.AbstractButton.IconOnly
+            Accessible.name: text
             onClicked: root.workspaceSearchRequested()
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
@@ -200,11 +207,13 @@ Controls.ToolBar {
             Kirigami.MnemonicData.enabled: false
             text: KI18n.i18nc("@action:button", "Close Find Bar")
             display: Controls.AbstractButton.IconOnly
+            Accessible.name: text
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Escape also closes the Find bar.")
 
             onClicked: root.closeRequested()
 
             Controls.ToolTip.text: text
-            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.visible: hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
     }
