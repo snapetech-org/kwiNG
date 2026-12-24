@@ -12,6 +12,7 @@ class TmuxPaneView : public QQuickPaintedItem {
     QML_ELEMENT
     Q_PROPERTY(TmuxControl *control READ control WRITE setControl NOTIFY controlChanged)
     Q_PROPERTY(QString paneId READ paneId WRITE setPaneId NOTIFY paneIdChanged)
+    Q_PROPERTY(bool hasImage READ hasImage NOTIFY imageChanged)
 public:
     explicit TmuxPaneView(QQuickItem *parent=nullptr):QQuickPaintedItem(parent){}
     TmuxControl *control() const{return m_control;}
@@ -19,14 +20,16 @@ public:
     QString paneId() const{return m_id;}
     void setPaneId(const QString &id);
     void paint(QPainter *painter) override;
+    bool hasImage() const;
 Q_SIGNALS:
     void controlChanged();
     void paneIdChanged();
+    void imageChanged();
 private:
     void refresh();
     QPointer<TmuxControl> m_control;
     QString m_id;
-    QMutex m_lock;
+    mutable QMutex m_lock;
     QImage m_image;
 };
 }

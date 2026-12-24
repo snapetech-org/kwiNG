@@ -137,6 +137,7 @@ Controls.Dialog {
                             height: modelData.height * layout.cellScale
                             color: "black"
                             TmuxPaneView {
+                                id: paneView
                                 anchors.fill: parent
                                 control: mux
                                 paneId: pane.modelData.id
@@ -144,7 +145,7 @@ Controls.Dialog {
                             }
                             Controls.Label {
                                 anchors.centerIn: parent
-                                visible: !pane.modelData.ready
+                                visible: !paneView.hasImage
                                 text: KI18n.i18nc("@info", "Waiting for screen…")
                                 color: "white"
                             }

@@ -24,7 +24,11 @@ void TmuxPaneView::refresh()
 {
     const auto image=m_control?m_control->image(m_id):QImage{};
     {QMutexLocker locker(&m_lock);if(image.cacheKey()==m_image.cacheKey())return;m_image=image;}
-    update();
+    update(); Q_EMIT imageChanged();
+}
+bool TmuxPaneView::hasImage() const
+{
+    QMutexLocker locker(&m_lock);return !m_image.isNull();
 }
 void TmuxPaneView::paint(QPainter *painter)
 {

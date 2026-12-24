@@ -32,6 +32,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QString remoteTitleFormat READ remoteTitleFormat WRITE setRemoteTitleFormat NOTIFY remoteTitleFormatChanged)
     Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
     Q_PROPERTY(QStringList fixedWidthFonts READ fixedWidthFonts NOTIFY fixedWidthFontsChanged)
+    Q_PROPERTY(QStringList palettePins READ palettePins NOTIFY palettePinsChanged)
     Q_PROPERTY(bool canResetAppearance READ canResetAppearance NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetTerminal READ canResetTerminal NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetBehavior READ canResetBehavior NOTIFY defaultsStateChanged)
@@ -66,6 +67,9 @@ public:
     Q_INVOKABLE void resetAppearanceDefaults();
     Q_INVOKABLE void resetTerminalDefaults();
     Q_INVOKABLE void resetBehaviorDefaults();
+    [[nodiscard]] QStringList palettePins() const { return m_palettePins; }
+    Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
+    Q_INVOKABLE bool clearPalettePins();
 
     [[nodiscard]] Q_INVOKABLE QString titleFormatError(const QString &value) const;
     [[nodiscard]] Q_INVOKABLE bool validFontOptions(const QString &options) const;
@@ -75,6 +79,7 @@ Q_SIGNALS:
     void terminalFontChanged();
     void fixedWidthFontsChanged();
     void defaultsStateChanged();
+    void palettePinsChanged();
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -82,9 +87,12 @@ protected:
 
 private:
     void invalidateFixedWidthFonts();
+    void readPalettePins();
+    bool writePalettePins(const QStringList &pins);
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
 
+    QStringList m_palettePins;
     KConfigWatcher::Ptr m_watcher{};
     mutable QStringList m_fixedWidthFonts{};
 };

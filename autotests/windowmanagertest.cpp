@@ -204,6 +204,7 @@ void WindowManagerTest::workflowDialogs()
     auto *model = fixture.manager.sessions(window);
     QVERIFY(model && model->currentSession());
     const QList<QPair<QString, QString>> dialogs{
+        {QStringLiteral("actionPickerAction"), QStringLiteral("actionPicker")},
         {QStringLiteral("draftAction"), QStringLiteral("commandDraft")},
         {QStringLiteral("recordingsAction"), QStringLiteral("recordingDialog")},
         {QStringLiteral("paneMarksAction"), QStringLiteral("paneMarksDialog")},
@@ -242,6 +243,14 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
+        if (item.first == QLatin1String("actionPickerAction")) {
+            QVERIFY(fixture.settings.clearPalettePins());
+            QVERIFY(QMetaObject::invokeMethod(dialog, "togglePin", Q_ARG(QString, QStringLiteral("newTabAction"))));
+            QTRY_VERIFY(fixture.settings.palettePins().contains(QStringLiteral("newTabAction")));
+            QCOMPARE(model->count(),1); // pinning never dispatches an action
+            QVERIFY(QMetaObject::invokeMethod(dialog, "togglePin", Q_ARG(QString, QStringLiteral("newTabAction"))));
+            QTRY_VERIFY(fixture.settings.palettePins().isEmpty());
+        }
         if (item.first == QLatin1String("draftAction")) {
             auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
             QVERIFY(editor);

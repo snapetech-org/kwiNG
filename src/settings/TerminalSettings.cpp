@@ -8,6 +8,7 @@
 
 #include <KLocalizedString>
 #include <KSharedConfig>
+#include <KConfigGroup>
 #include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
@@ -110,11 +111,72 @@ TerminalSettings::TerminalSettings(QObject *parent)
     connect(this, &TerminalPreferences::fontOptionsChanged, this, &TerminalSettings::terminalFontChanged);
 
     read();
+    readPalettePins();
     m_watcher = KConfigWatcher::create(sharedConfig());
     connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this] {
         read();
+        readPalettePins();
         Q_EMIT defaultsStateChanged();
     });
+}
+
+namespace {
+constexpr qsizetype MaxPalettePins = 32;
+bool validPaletteId(const QString &id)
+{
+    // Persist identities only: built-in action object names and stable
+    // preset IDs, never query text, labels, terminal input or output.
+    static const QRegularExpression pattern(QStringLiteral("^(?:[A-Za-z][A-Za-z0-9_]{0,95}|preset:[A-Za-z0-9_-]{1,100})$"));
+    return pattern.match(id).hasMatch();
+}
+}
+
+void TerminalSettings::readPalettePins()
+{
+    const KConfigGroup group(sharedConfig(), QStringLiteral("ActionPalette"));
+    QStringList pins;
+    for (const auto &id : group.readEntry("PinnedActions", QStringList{})) {
+        if (pins.size() >= MaxPalettePins) break;
+        if (validPaletteId(id) && !pins.contains(id)) pins.append(id);
+    }
+    if (pins == m_palettePins) return;
+    m_palettePins = pins;
+    Q_EMIT palettePinsChanged();
+}
+
+bool TerminalSettings::writePalettePins(const QStringList &pins)
+{
+    KConfigGroup group(sharedConfig(), QStringLiteral("ActionPalette"));
+    if (group.isEntryImmutable("PinnedActions")) return false;
+    group.writeEntry("PinnedActions", pins, KConfig::Persistent | KConfig::Notify);
+    if (!sharedConfig()->sync()) {
+        group.writeEntry("PinnedActions", m_palettePins, KConfig::Persistent);
+        return false;
+    }
+    if (m_palettePins != pins) {
+        m_palettePins = pins;
+        Q_EMIT palettePinsChanged();
+    }
+    return true;
+}
+
+bool TerminalSettings::setPalettePinned(const QString &actionId, bool pinned)
+{
+    if (!validPaletteId(actionId)) return false;
+    auto pins = m_palettePins;
+    if (pinned) {
+        if (pins.contains(actionId)) return true;
+        if (pins.size() >= MaxPalettePins) return false;
+        pins.append(actionId);
+    } else if (!pins.removeAll(actionId)) {
+        return true;
+    }
+    return writePalettePins(pins);
+}
+
+bool TerminalSettings::clearPalettePins()
+{
+    return m_palettePins.isEmpty() || writePalettePins({});
 }
 
 void TerminalSettings::usrRead()

@@ -118,6 +118,7 @@ Kirigami.ApplicationWindow {
             required property var modelData
 
             objectName: "launchPreset_" + modelData.name
+            readonly property string paletteId: "preset:" + modelData.id
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
             AC.ActionCollection.action: "new_tab_with_preset"
             enabled: root.terminalActionsEnabled
@@ -318,7 +319,9 @@ Kirigami.ApplicationWindow {
             const haystack = label + " " + terms;
             if (!words.every(word => haystack.includes(word))) continue;
             const recent = recentPaletteActions.indexOf(entry.action);
+            const pin = root.appSettings.palettePins.indexOf(entry.pinId);
             let score = (entry.available ? 4 : 0) + (recent >= 0 ? 9 - recent : 0);
+            if (pin >= 0) score += needle.length ? 3 : 100 + (32 - pin);
             if (needle.length) {
                 if (label === needle || entry.shortcut.toLocaleLowerCase() === needle) score += 100;
                 else if (label.startsWith(needle)) score += 50;
@@ -364,7 +367,7 @@ Kirigami.ApplicationWindow {
             [paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window, or choose one window. Open the exact newest or oldest native match. Recent-output mode retains case and whole-word filters. Private panes and alternate screens are excluded.")],
             [groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded.")],
             [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. The marker does not clear shell history, clipboard or already-saved recordings.")],
-            [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P.")]
+            [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P, and pin frequently used actions with Alt+P or the bookmark button.")]
         ];
         const helpDialog = workflowHelpDialog.load() as WorkflowHelpDialog;
         helpDialog.topics = topics.map(item => ({
@@ -399,6 +402,7 @@ Kirigami.ApplicationWindow {
         ];
         dialog.entries = groups.flatMap(group => group[1].filter(action => action.visible).map(action => ({
             action: action,
+            pinId: action.paletteId ?? action.objectName ?? "",
             label: action.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             description: [group[0], action.shortcut ? String(action.shortcut) : "",
                 action.checkable && action.checked ? KI18n.i18nc("@info:status", "On") : "",
@@ -3185,9 +3189,22 @@ Kirigami.ApplicationWindow {
         property var pendingAction: null
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 24, parent.height - topMargin - bottomMargin)
-        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action or shortcut…")
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action or shortcut… (Alt+P: pin)")
         emptyText: KI18n.i18nc("@info", "No matching actions.")
         model: root.rankPalette(entries, text)
+
+        function togglePin(pinId: string): void {
+            if (!entries.some(entry => entry.pinId === pinId && pinId.length > 0)) return;
+            const pinned = root.appSettings.palettePins.includes(pinId);
+            if (!root.appSettings.setPalettePinned(pinId, !pinned))
+                root.showPassiveNotification(KI18n.i18nc("@info", "Could not update pinned actions. You can pin up to 32; unpin an action or clear the list in Behavior settings."));
+        }
+
+        Shortcut {
+            sequence: "Alt+P"
+            enabled: picker.visible && !!picker.currentItem?.modelData?.pinId
+            onActivated: picker.togglePin(picker.currentItem.modelData.pinId)
+        }
 
         function choose(entry): void {
             if (entry.available) {
@@ -3196,21 +3213,38 @@ Kirigami.ApplicationWindow {
             }
         }
 
-        delegate: Controls.ItemDelegate {
+        delegate: RowLayout {
             id: actionResult
             required property var modelData
+            readonly property bool pinned: root.appSettings.palettePins.includes(modelData.pinId)
             width: ListView.view.width
-            text: modelData.label
-            enabled: modelData.available
-            highlighted: ListView.isCurrentItem
-            Accessible.description: modelData.description
-            contentItem: KirigamiDelegates.TitleSubtitle {
-                title: actionResult.text
-                subtitle: actionResult.modelData.description
-                selected: actionResult.highlighted || actionResult.down
-                textFormat: Text.PlainText
+            spacing: Kirigami.Units.smallSpacing
+            Controls.ItemDelegate {
+                id: actionButton
+                Layout.fillWidth: true
+                text: actionResult.modelData.label
+                enabled: actionResult.modelData.available
+                highlighted: actionResult.ListView.isCurrentItem
+                Accessible.description: actionResult.modelData.description
+                contentItem: KirigamiDelegates.TitleSubtitle {
+                    title: actionButton.text
+                    subtitle: actionResult.modelData.description + (actionResult.pinned ? " · " + KI18n.i18nc("@info:status", "Pinned") : "")
+                    selected: actionButton.highlighted || actionButton.down
+                    textFormat: Text.PlainText
+                }
+                onClicked: picker.choose(actionResult.modelData)
             }
-            onClicked: picker.choose(modelData)
+            Controls.ToolButton {
+                objectName: "palettePin_" + actionResult.modelData.pinId
+                visible: actionResult.modelData.pinId.length > 0
+                icon.name: actionResult.pinned ? "bookmark-remove" : "bookmark-new"
+                text: actionResult.pinned ? KI18n.i18nc("@action:button", "Unpin action") : KI18n.i18nc("@action:button", "Pin action")
+                display: Controls.AbstractButton.IconOnly
+                Accessible.name: text + ": " + actionResult.modelData.label
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: text + " (Alt+P)"
+                onClicked: picker.togglePin(actionResult.modelData.pinId)
+            }
         }
 
         onAccepted: if (currentItem) choose(currentItem.modelData)

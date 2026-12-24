@@ -336,8 +336,7 @@ windows, exact selection, scope, privacy, live updates and cancellation.
 
 ### tmux native control workspace
 
-Projects, Consoles & Extensions → Multiplexers → Ctrl workspace ("Control
-workspace…") now opens a real reviewed `tmux -C` client instead of another
+Projects, Consoles & Extensions → Multiplexers → Control workspace… now opens a real reviewed `tmux -C` client instead of another
 terminal running tmux. Stable session/window/pane IDs and validated server
 geometry drive the local split-pane workspace. The client reads authoritative
 styled screen captures, not incomplete escape-stream guesses; it refreshes
@@ -355,3 +354,14 @@ UI; the existing ordinary Attach path provides full interactive terminal
 behavior. The live isolated provider fixture exercises two real styled panes,
 read-only denial, literal UTF-8 input, independent key approval, topology
 reconciliation and persistence of the tmux session after disconnect.
+
+### Persistent action palette favorites
+
+Users can pin or unpin the existing runnable action with a bookmark affordance
+or Alt+P; pins rank above recent actions on an empty query without overriding
+an exact typed match. The local settings store only stable internal action IDs
+and stable preset IDs (up to 32); never search text, command data or translated
+labels. A pin does not run the action, bypass its enabled state or change its
+shortcut. Behavior settings can clear the list, including stale removed preset
+IDs. Tests exercise persisted IDs, idempotence, corrupt input and the UI pin
+path without action dispatch.

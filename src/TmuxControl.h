@@ -21,13 +21,13 @@ class TmuxControl : public QObject {
     Q_PROPERTY(bool canSend READ canSend NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString session READ session NOTIFY changed)
-    Q_PROPERTY(QVariantList windows READ windows NOTIFY changed)
-    Q_PROPERTY(QVariantList panes READ panes NOTIFY changed)
-    Q_PROPERTY(QString selectedWindow READ selectedWindow NOTIFY changed)
-    Q_PROPERTY(QString selectedPane READ selectedPane NOTIFY changed)
+    Q_PROPERTY(QVariantList windows READ windows NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantList panes READ panes NOTIFY layoutChanged)
+    Q_PROPERTY(QString selectedWindow READ selectedWindow NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedPane READ selectedPane NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedText READ selectedText NOTIFY changed)
-    Q_PROPERTY(int gridWidth READ gridWidth NOTIFY changed)
-    Q_PROPERTY(int gridHeight READ gridHeight NOTIFY changed)
+    Q_PROPERTY(int gridWidth READ gridWidth NOTIFY layoutChanged)
+    Q_PROPERTY(int gridHeight READ gridHeight NOTIFY layoutChanged)
 public:
     explicit TmuxControl(QObject *parent = nullptr);
     ~TmuxControl() override;
@@ -63,6 +63,8 @@ public:
     static QVariantList parseLayout(const QByteArray &data, const QString &session);
 Q_SIGNALS:
     void changed();
+    void layoutChanged();
+    void selectionChanged();
 private:
     enum class Command { None, Attach, Layout, Capture, Input };
     struct Pane {

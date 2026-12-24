@@ -29,6 +29,7 @@ private Q_SLOTS:
     void visualBellDefaultsOn();
     void visualBellPersists();
     void visualBellTracksBehaviorDefaults();
+    void palettePinsPersistAndValidate();
 };
 
 void TerminalSettingsTest::init()
@@ -83,6 +84,32 @@ void TerminalSettingsTest::visualBellTracksBehaviorDefaults()
     settings.resetBehaviorDefaults();
     QVERIFY(settings.visualBell());
     QVERIFY(!settings.canResetBehavior());
+}
+
+void TerminalSettingsTest::palettePinsPersistAndValidate()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(settings.palettePins().isEmpty());
+        QSignalSpy changed{&settings, &TerminalSettings::palettePinsChanged};
+        QVERIFY(settings.setPalettePinned(QStringLiteral("newTabAction"), true));
+        QVERIFY(settings.setPalettePinned(QStringLiteral("preset:1234-5678"), true));
+        QVERIFY(settings.setPalettePinned(QStringLiteral("newTabAction"), true)); // idempotent
+        QVERIFY(!settings.setPalettePinned(QStringLiteral("untrusted\ntext"), true));
+        QCOMPARE(settings.palettePins(), (QStringList{QStringLiteral("newTabAction"), QStringLiteral("preset:1234-5678")}));
+        QVERIFY(changed.count() >= 2);
+    }
+    TerminalSettings reopened;
+    QCOMPARE(reopened.palettePins().size(), 2);
+    QVERIFY(reopened.setPalettePinned(QStringLiteral("newTabAction"), false));
+    QCOMPARE(reopened.palettePins(), QStringList{QStringLiteral("preset:1234-5678")});
+    for (int i=0;i<31;++i) QVERIFY(reopened.setPalettePinned(QStringLiteral("action%1").arg(i), true));
+    QCOMPARE(reopened.palettePins().size(),32);
+    QVERIFY(!reopened.setPalettePinned(QStringLiteral("oneMore"),true));
+    QVERIFY(reopened.clearPalettePins());
+    QCOMPARE(reopened.palettePins().size(),0);
+    TerminalSettings after;
+    QVERIFY(after.palettePins().isEmpty());
 }
 
 int main(int argc, char **argv)

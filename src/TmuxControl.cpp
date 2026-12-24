@@ -88,6 +88,7 @@ void TmuxControl::clear()
     m_session.clear(); m_selectedWindow.clear(); m_selectedPane.clear(); m_capturePane.clear(); m_cycleWindow.clear();
     m_pending = Command::None;
     m_active = m_writable = m_attached = m_inputReady = m_layoutDirty = false;
+    Q_EMIT layoutChanged(); Q_EMIT selectionChanged();
 }
 void TmuxControl::stop()
 {
@@ -275,6 +276,8 @@ bool TmuxControl::applyLayout(const QByteArray &data)
 {
     const auto parsed = parseLayout(data,m_session);
     if(parsed.isEmpty()) return false;
+    const auto oldWindows=m_windows, oldPanes=panes();
+    const auto oldWindow=m_selectedWindow, oldPane=m_selectedPane;
     QHash<QString,Pane> next;
     QStringList order;
     QVariantList windows;
@@ -310,6 +313,8 @@ bool TmuxControl::applyLayout(const QByteArray &data)
     m_captureQueue.clear();
     m_cycleWindow=m_selectedWindow;
     for(const auto &id:m_order) if(itemId(m_panes.value(id).info,"window")==m_selectedWindow) m_captureQueue.append(id);
+    if(oldWindows!=m_windows||oldPanes!=panes()) Q_EMIT layoutChanged();
+    if(oldWindow!=m_selectedWindow||oldPane!=m_selectedPane) Q_EMIT selectionChanged();
     Q_EMIT changed();
     return true;
 }
@@ -380,7 +385,8 @@ QVariantList TmuxControl::panes() const
     for(const auto &id:m_order)if(m_panes.contains(id)){
         auto info=m_panes.value(id).info;
         if(itemId(info,"window")!=m_selectedWindow)continue;
-        info.insert(QStringLiteral("ready"),m_panes.value(id).valid);
+        // Dynamic cursor/capture state is not part of the topology model.
+        info.remove(QStringLiteral("cursorX")); info.remove(QStringLiteral("cursorY")); info.remove(QStringLiteral("cursorVisible"));
         result.append(info);
     }
     return result;
@@ -409,7 +415,7 @@ bool TmuxControl::selectWindow(const QString &id)
         for(const auto &pane:m_order)if(itemId(m_panes.value(pane).info,"window")==id){
             if(m_selectedPane.isEmpty()||flag(m_panes.value(pane).info,"active"))m_selectedPane=pane;
         }
-        m_captureQueue.clear();Q_EMIT changed();
+        m_captureQueue.clear();Q_EMIT layoutChanged();Q_EMIT selectionChanged();Q_EMIT changed();
         if(!busy())refresh();
         return true;
     }
@@ -418,7 +424,8 @@ bool TmuxControl::selectWindow(const QString &id)
 bool TmuxControl::selectPane(const QString &id)
 {
     if(!m_active||!m_panes.contains(id)||itemId(m_panes.value(id).info,"window")!=m_selectedWindow)return false;
-    m_selectedPane=id;Q_EMIT changed();return true;
+    if(m_selectedPane==id)return true;
+    m_selectedPane=id;Q_EMIT selectionChanged();Q_EMIT changed();return true;
 }
 bool TmuxControl::targetValid(const QString &id) const
 {
@@ -456,7 +463,9 @@ bool TmuxControl::sendText(const QString &paneId,const QString &text,bool confir
     if(!confirmed||!targetValid(paneId))return false;
     auto command=literalInputCommand(paneId,text);
     if(command.isEmpty())return false;
-    command.replace(QByteArray("-t ")+paneId.toLatin1()+" ", QByteArray("-t ")+scopedTarget(paneId)+" ");
+    const QByteArray original = QByteArray("-t ")+paneId.toLatin1()+" ";
+    const QByteArray scoped = QByteArray("-t ")+scopedTarget(paneId)+" ";
+    command.replace(original, scoped);
     m_inputReady=false;m_poll.stop();return submit(Command::Input,command);
 }
 bool TmuxControl::sendKey(const QString &paneId,const QString &key,bool confirmed)
@@ -464,7 +473,9 @@ bool TmuxControl::sendKey(const QString &paneId,const QString &key,bool confirme
     if(!confirmed||!targetValid(paneId))return false;
     auto command=keyInputCommand(paneId,key);
     if(command.isEmpty())return false;
-    command.replace(QByteArray("-t ")+paneId.toLatin1()+" ", QByteArray("-t ")+scopedTarget(paneId)+" ");
+    const QByteArray original = QByteArray("-t ")+paneId.toLatin1()+" ";
+    const QByteArray scoped = QByteArray("-t ")+scopedTarget(paneId)+" ";
+    command.replace(original, scoped);
     m_inputReady=false;m_poll.stop();return submit(Command::Input,command);
 }
 }

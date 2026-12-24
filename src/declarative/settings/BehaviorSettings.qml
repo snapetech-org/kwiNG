@@ -134,6 +134,22 @@ SettingsPage {
         }
 
         Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Action palette")
+            visible: root.showWindowSettings
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Pinned actions")
+                subtitle: KI18n.i18ncp("@info", "%1 pinned action. Pin or unpin in the action picker.", "%1 pinned actions. Pin or unpin in the action picker.", root.appSettings.palettePins.length)
+
+                contentItem: Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Clear pinned actions")
+                    enabled: root.appSettings.palettePins.length > 0
+                    onClicked: root.appSettings.clearPalettePins()
+                }
+            }
+        }
+
+        Forms.FormGroup {
             title: KI18n.i18nc("@title:group", "Clipboard")
 
             Forms.FormEntry {
