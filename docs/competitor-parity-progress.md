@@ -569,8 +569,8 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | K08/K09 | Exact/prefix action conflicts, stable edits, route inspection | Global desktop and arbitrary shell/editor routes, native key/AT lab |
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured exports and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
-| K33 | Real live tmux keyboard, SGR mouse and copy-mode navigation (Linux CI passed) | Older/newer tmux releases, interactive copy selection/search, other mouse/key protocols and graphics; native Attach compatibility path |
-| K41 | Reviewed compound watches, inert editable macros/runbooks and portable recipe review | Capability-reviewed execution and recovery, timer/dependency orchestration; latest portable revision CI |
+| K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
+| K41 | Reviewed compound watches, portable recipes, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints | Scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
 | K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |
 
 Other capability backlog rows are not declared closed by this continuation.
@@ -602,16 +602,19 @@ Other capability backlog rows are not declared closed by this continuation.
   tmux version coverage are separate qualification work.
 - **K41:** Executable saved macros and runbooks have reviewed local command,
   delay, draft, note and clipboard capabilities, actual held terminal exit
-  results, failure-stop sequencing, and private atomic progress journals
-  keyed by recipe revision and canonical shell/directory. A crash or uncertain
-  result never triggers automatic replay; review and explicitly retry,
-  complete or skip. UI and process-level recovery tests accompany the code.
-  Remote execution, dependency graphs, rollback and arbitrary trigger
-  automation are not implied. Imported and saved recipes remain inert until
+  results, dependency-ordered execution, explicit forward/compensation
+  timeouts, and private progress journals keyed by recipe revision and
+  canonical shell/directory. A crash or uncertain result never triggers
+  automatic replay or compensation; review and explicitly retry, complete or
+  skip. Compensation is limited to authored commands for successful steps.
+  UI and process-level recovery tests accompany the code. Remote execution,
+  scheduled or output-triggered runs, cross-device recovery and general
+  rollback are not implied. Imported and saved recipes remain inert until
   explicitly opened and reviewed.
 
-The follow-up changes must pass their own CI; external hardware, native OS
-signing, and real-provider qualification remain separate.
+The combined `f6a6187` code passed hosted Linux, Flatpak and Fedora RPM
+qualification. External hardware, native OS signing, physical accessibility
+and real-provider qualification beyond the recorded fixtures remain separate.
 
 The first Linux build with the reviewed executor and lazy services
 ([88b95aab CI](https://github.com/snapetech-org/kwiNG/actions/runs/51646502538))
@@ -774,3 +777,14 @@ passed for that revision. The comparative measurement above is for an earlier
 revision in this batch, not a measurement of the final isolated renderer.
 No physical screen reader, native hardware comparative or release credential
 qualification is implied.
+
+The local Release build on `kspld0` for the `f6a6187` code plus a corrected
+search-count sentinel and a range-loop warning cleanup passed all 47 CTest
+targets under Xvfb. Eight fixture-dependent cases inside `sessionmodeltest`
+were skipped because isolated remote, credential-store, tmux, Wasmtime and
+relay fixtures were unavailable. The application-menu, runbook recovery,
+tmux renderer and exact PTY-drain tests passed. The appearance-settings test
+passed while logging three null-property QML warnings from the installed
+Kirigami ScrollablePage and desktop ScrollBar during settings-window close.
+The application testcase reproduces them; no minimal dependency-only
+reproducer or app-level fix is established yet. This warning remains open.

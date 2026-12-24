@@ -1136,7 +1136,7 @@ void TabModelTest::sandboxExtensionPolicy()
     const auto result=SandboxExtension::parseResult(valid,true);
     QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
     QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
-    for(const QByteArray invalid:{
+    for(const QByteArray &invalid:{
         QByteArray(R"({"version":1,"message":"ok"})"),
         QByteArray(R"({"version":2,"facts":[{"label":"a","value":12}]})"),
         QByteArray(R"({"version":2,"actions":[{"id":"x","kind":"execute","label":"Run","value":"ls"}]})"),

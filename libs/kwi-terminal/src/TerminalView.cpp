@@ -684,7 +684,7 @@ bool TerminalView::isSearchBusy() const
 
 qsizetype TerminalView::searchMatchCount() const
 {
-    return m_search ? m_search->matchCount() : 0;
+    return m_search ? m_search->matchCount() : -1;
 }
 
 qreal TerminalView::scrollPosition() const
