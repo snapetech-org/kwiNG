@@ -742,8 +742,13 @@ void WindowManager::activate(WindowContext *context, bool fullscreen)
     context->window->setVisible(true);
     setActiveWindow(context->window);
     updateProgress();
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    context->window->raise();
+    context->window->requestActivate();
+#else
     KWindowSystem::updateStartupId(context->window);
     KWindowSystem::activateWindow(context->window);
+#endif
 }
 
 QVariantList WindowManager::describeSessions() const

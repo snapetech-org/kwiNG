@@ -170,10 +170,18 @@ target_include_directories(kwi-ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE s
 
 if(BUILD_APP)
     target_link_libraries(kwi-ui PRIVATE KF6::KirigamiActionCollection)
-    qt_add_executable(kwi main.cpp TerminalAutomation.cpp TerminalAutomation.h)
+    qt_add_executable(kwi main.cpp NativeActivation.cpp NativeActivation.h TerminalAutomation.cpp TerminalAutomation.h)
     set_target_properties(kwi PROPERTIES OUTPUT_NAME "${KWI_EXECUTABLE}")
-    target_link_libraries(kwi PRIVATE kwi-ui Qt6::DBus Qt6::Widgets KirigamiApp KF6::CoreAddons
-        KF6::ColorScheme KF6::DBusAddons KF6::I18nQml KF6::Kirigami KF6::WindowSystem)
+    target_link_libraries(kwi PRIVATE kwi-ui Qt6::DBus Qt6::Network Qt6::Widgets KirigamiApp KF6::CoreAddons
+        KF6::ColorScheme KF6::I18nQml KF6::Kirigami KF6::WindowSystem)
+    if(NOT WIN32 AND NOT APPLE)
+        target_link_libraries(kwi PRIVATE KF6::DBusAddons)
+    endif()
+    if(APPLE)
+        set_target_properties(kwi PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_GUI_IDENTIFIER "${KWI_APP_ID}" MACOSX_BUNDLE_BUNDLE_NAME "${KWI_DISPLAY_NAME}")
+    elseif(WIN32)
+        set_target_properties(kwi PROPERTIES WIN32_EXECUTABLE TRUE)
+    endif()
     target_include_directories(kwi PRIVATE "${PROJECT_BINARY_DIR}")
     install(TARGETS kwi ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 endif()

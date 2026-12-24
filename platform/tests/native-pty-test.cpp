@@ -62,12 +62,29 @@ int child(int argc,char **argv) {
     std::cout << "RESULT:" << command << "\n" << std::flush;
     return 37;
 }
+// The Windows console host may interleave its own CSI/OSC title and cursor
+// updates inside a single child's text write. Check the rendered text rather
+// than requiring an impossible contiguous raw stream on that backend.
+std::string visibleOutput(const std::string &bytes) {
+    std::string text;
+    enum { Plain, Escape, Csi, Osc, OscEscape } state=Plain;
+    for(unsigned char c:bytes) {
+        switch(state) {
+        case Plain: if(c==27)state=Escape;else if(c>=32||c=='\r'||c=='\n'||c=='\t')text+=char(c);break;
+        case Escape: if(c=='[')state=Csi;else if(c==']')state=Osc;else state=Plain;break;
+        case Csi: if(c>=0x40&&c<=0x7e)state=Plain;break;
+        case Osc: if(c==7)state=Plain;else if(c==27)state=OscEscape;break;
+        case OscEscape: state=c=='\\'?Plain:Osc;break;
+        }
+    }
+    return text;
+}
 bool waitFor(NativePty &pty,std::string &output,const std::string &marker,bool exited = false) {
     const auto deadline = std::chrono::steady_clock::now()+8s;
     do {
         output += pty.read(256*1024);
         const auto state=pty.status();
-        if (exited ? state.exited : output.find(marker)!=std::string::npos) return true;
+        if (exited ? state.exited : visibleOutput(output).find(marker)!=std::string::npos) return true;
         if (!exited && state.exited) return false;
         if (output.size()>4*1024*1024) return false;
         std::this_thread::sleep_for(10ms);
@@ -103,7 +120,7 @@ int main(int argc,char **argv) {
         const bool started=pty.start(launch,100,30,error);
         check(started,"Launch failed: "+error);
         const bool ready=waitFor(pty,output,"GRID:100x30");
-        check(ready && output.find("READY:environment works")!=output.npos,"Initial grid, argument or environment error (child status "+std::to_string(pty.status().code)+"): "+output);
+        check(ready && visibleOutput(output).find("READY:environment works")!=output.npos,"Initial grid, argument or environment error (child status "+std::to_string(pty.status().code)+"): "+output);
         check(pty.resize(81,23,error),"Resize failed: "+error);
         const std::string input="pty round trip\n";
 #ifdef _WIN32
@@ -114,7 +131,7 @@ int main(int argc,char **argv) {
 #endif
         const bool done=waitFor(pty,output,"",true);
         check(done,"Completion timeout: "+output);
-        check(output.find("GRID:81x23")!=output.npos && output.find("RESULT:pty round trip")!=output.npos,"Resize or terminal output failed: "+output);
+        check(visibleOutput(output).find("GRID:81x23")!=output.npos && visibleOutput(output).find("RESULT:pty round trip")!=output.npos,"Resize or terminal output failed: "+output);
         check(pty.status().code==37 && !pty.status().crashed,"Exit status not preserved");
         NativePty linger;
         launch.arguments={"--linger"}; output.clear();

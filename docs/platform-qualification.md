@@ -46,3 +46,15 @@ Run GUI tests under a real display as well. Qualification expects:
 | Performance | Cold-start and idle RSS/CPU, sustained output up to multi-hour sessions, interactive key-to-render latency, GPU/CPU renderer and image memory budgets on representative Windows/macOS/Linux hardware. |
 
 The current benchmark is a regression/hang fence and records measured latency/throughput; it is not a hardware comparison or a claim of beating competitors. Manual screen-reader and native install tests remain release gates. Avoid calling any unrun test, pending CI job or platform fallback qualified.
+
+### Native desktop dependency-prefix build
+
+With a host-native Qt 6.11, KF 6.29, Kirigami addons/app components and Ghostty VT 1.1 SDK on `CMAKE_PREFIX_PATH`, configure/build/test with:
+
+```sh
+cmake --preset native-desktop
+cmake --build --preset native-desktop
+ctest --preset native-desktop
+```
+
+The preset keeps the existing GUI, session renderer and tools, selects the native PTY, and adds the renderer-backed subprocess round-trip test. Windows/macOS launch forwarding uses a user-scoped local IPC server guarded by a single-instance lock instead of desktop D-Bus (macOS checks the kernel peer UID). The separate activation test forwards exact argv and cwd, including spaces, quotes and an empty argument. Linux continues to use its existing D-Bus activation. The full desktop build still requires the SDK, a real native display and package/signing qualification; this preset does not install or provision dependencies.

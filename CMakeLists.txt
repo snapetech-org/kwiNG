@@ -64,7 +64,9 @@ if(BUILD_APP OR BUILD_KPART)
 endif()
 
 if(BUILD_APP)
-    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS DBusAddons)
+    if(NOT WIN32 AND NOT APPLE)
+        find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS DBusAddons)
+    endif()
     find_package(KF6KirigamiAppComponents 1.1 REQUIRED)
 endif()
 
@@ -109,7 +111,10 @@ if(BUILD_APP OR BUILD_KPART)
     add_subdirectory(data)
 
     if(BUILD_TESTING)
-        add_subdirectory(autotests)
+        add_subdirectory(autotests/native)
+        if(NOT WIN32 AND NOT APPLE)
+            add_subdirectory(autotests)
+        endif()
     endif()
 endif()
 

@@ -404,11 +404,16 @@ void DesktopIntegration::activateSession(TerminalSession *session, const QString
     m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
     m_window->setVisible(true);
 
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    Q_UNUSED(activationToken);
+    m_window->raise();
+    m_window->requestActivate();
+#else
     if (!activationToken.isEmpty()) {
         KWindowSystem::setCurrentXdgActivationToken(activationToken);
     }
-
     KWindowSystem::activateWindow(m_window);
+#endif
 
     Q_EMIT sessionActivationRequested(session);
 }

@@ -13,7 +13,11 @@
 #include <KAboutData>
 #include <KColorSchemeManager>
 #include <KConfigGroup>
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+#include "NativeActivation.h"
+#else
 #include <KDBusService>
+#endif
 #include <KLocalizedString>
 #include <KSharedConfig>
 #include <KirigamiAppDefaults>
@@ -155,7 +159,7 @@ int main(int argc, char **argv)
     KAboutData about{QStringLiteral(KWI_EXECUTABLE),
                      QStringLiteral(KWI_DISPLAY_NAME),
                      QStringLiteral(KWI_VERSION_STRING),
-                     i18n("SnapeTech’s terminal for Plasma and other Linux desktops"),
+                     i18n("SnapeTech’s terminal for desktop workflows"),
                      KAboutLicense::GPL_V2,
                      i18n("© 2026 Kwi contributors and SnapeTech contributors")};
     about.addLicense(KAboutLicense::GPL_V3);
@@ -205,43 +209,45 @@ int main(int argc, char **argv)
     }
 
     const auto initialOptions = launchOptions(parser, QDir::currentPath());
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    Kwi::NativeActivation service;
+    const auto role=service.prepare();
+    if(role==Kwi::NativeActivation::Role::Secondary)return service.forward(app.arguments(),QDir::currentPath());
+    if(role==Kwi::NativeActivation::Role::Unavailable)return 1;
+#else
     KDBusService service{KDBusService::Unique | KDBusService::NoExitOnFailure};
+#endif
 
     Kwi::TerminalSettings settings{};
     Kwi::TerminalPresets presets{&settings};
     Kwi::TerminalPaletteModel palettes{&settings};
     Kwi::WindowManager windows{&settings, &presets, &palettes};
 
-    QObject::connect(
-        &service,
-        &KDBusService::activateRequested,
-        &windows,
-        [&](const QStringList &arguments, const QString &directory) {
-            if (!parser.parse(arguments) || !commandLineError(parser).isEmpty()) {
-                service.setExitValue(2);
-
-                return;
-            }
-
-            const QString cwd{directory.isEmpty() ? QDir::homePath() : directory};
-            auto options = launchOptions(parser, cwd);
-
-            if (!options.splitEdge) {
-                options.newTab = options.newTab || settings.openNewInstancesInTabs();
-            }
-
-            service.setExitValue(windows.launch(options) ? 0 : 1);
-        },
+    const auto handleActivation=[&](const QStringList &arguments,const QString &directory) {
+        if(!parser.parse(arguments)||!commandLineError(parser).isEmpty())return 2;
+        const QString cwd{directory.isEmpty()?QDir::homePath():directory};
+        auto options=launchOptions(parser,cwd);
+        if(!options.splitEdge)options.newTab=options.newTab||settings.openNewInstancesInTabs();
+        return windows.launch(options)?0:1;
+    };
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    service.setHandler(handleActivation);
+#else
+    QObject::connect(&service,&KDBusService::activateRequested,&windows,
+        [&](const QStringList &arguments,const QString &directory){service.setExitValue(handleActivation(arguments,directory));},
         Qt::DirectConnection);
+#endif
 
     if (!windows.launch(initialOptions)) {
         return 1;
     }
 
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
     Kwi::TerminalAutomation automation{windows};
     if (service.isRegistered()) {
         automation.exportOnSessionBus();
     }
+#endif
 
     return app.exec();
 }

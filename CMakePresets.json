@@ -1,47 +1,79 @@
 {
-    "version": 6,
-    "configurePresets": [
-        {
-            "name": "release",
-            "displayName": "Release build",
-            "inherits": "dev",
-            "binaryDir": "$env{HOME}/devel/build/${sourceDirName}-release",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "dev",
-            "displayName": "Development build",
-            "generator": "Ninja",
-            "binaryDir": "$env{HOME}/devel/build/${sourceDirName}",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-                "CMAKE_EXPORT_COMPILE_COMMANDS": true
-            }
-        },
-        {
-            "name": "asan",
-            "displayName": "Address and undefined behavior sanitizers",
-            "inherits": "dev",
-            "binaryDir": "$env{HOME}/devel/build/${sourceDirName}-asan",
-            "cacheVariables": {
-                "ECM_ENABLE_SANITIZERS": "address;undefined"
-            }
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release build",
+      "inherits": "dev",
+      "binaryDir": "$env{HOME}/devel/build/${sourceDirName}-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Development build",
+      "generator": "Ninja",
+      "binaryDir": "$env{HOME}/devel/build/${sourceDirName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true
+      }
+    },
+    {
+      "name": "asan",
+      "displayName": "Address and undefined behavior sanitizers",
+      "inherits": "dev",
+      "binaryDir": "$env{HOME}/devel/build/${sourceDirName}-asan",
+      "cacheVariables": {
+        "ECM_ENABLE_SANITIZERS": "address;undefined"
+      }
+    },
+    {
+      "name": "native-desktop",
+      "displayName": "Native Windows/macOS desktop and qualification",
+      "description": "Use a host-native Qt 6.11/KF 6.29/Kirigami/Ghostty SDK provided on CMAKE_PREFIX_PATH. No KPart external FD.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/native-desktop",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "KWI_NATIVE_PORTABLE_PTY": "ON",
+        "BUILD_APP": "ON",
+        "BUILD_KPART": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
+      "name": "native-desktop",
+      "configurePreset": "native-desktop"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "native-desktop",
+      "configurePreset": "native-desktop",
+      "filter": {
+        "include": {
+          "name": "^(native-pty-transport|secure-envelope|native-activation|native-session-test|ghostty-qt-(terminaltest|searchtest|historytest|performancequalificationtest))$"
         }
-    ],
-    "buildPresets": [
-        {
-            "name": "release",
-            "configurePreset": "release"
-        },
-        {
-            "name": "dev",
-            "configurePreset": "dev"
-        },
-        {
-            "name": "asan",
-            "configurePreset": "asan"
-        }
-    ]
+      },
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
 }

@@ -1,6 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
 # SPDX-License-Identifier: BSD-2-Clause
 
+if(KWI_NATIVE_PORTABLE_PTY)
+    ecm_add_test(native-session-test.cpp LINK_LIBRARIES kwi-terminal Qt6::Test Qt6::Gui)
+    set_tests_properties(native-session-test PROPERTIES TIMEOUT 35 LABELS "integration;terminal;platform" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+if(WIN32 OR APPLE)
+    # The remaining legacy test fixtures assume Linux /proc, shell tools and D-Bus.
+    # The portable session round trip above uses the actual native console.
+    return()
+endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 file(GLOB stock_palettes CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../data/color-schemes/*.colorscheme")
