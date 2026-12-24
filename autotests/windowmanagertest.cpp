@@ -18,6 +18,7 @@
 #include <QAbstractItemModelTester>
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QLatin1StringView>
@@ -892,6 +893,19 @@ void WindowManagerTest::applicationMenuStaysVisible()
     auto *popupWindow = items->window();
     QVERIFY(popupWindow);
     const auto wheelPosition = items->mapToScene(items->boundingRect().center());
+    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));
+    const auto afterNotch = items->property("contentY").toReal();
+    QElapsedTimer settleTimer;
+    settleTimer.start();
+    QTRY_VERIFY_WITH_TIMEOUT(!items->property("moving").toBool(), 1000);
+    const auto settled = items->property("contentY").toReal();
+    const auto wheelResult = QStringLiteral("Wheel offset immediately: %1 px, after %2 ms: %3 px")
+                                 .arg(afterNotch - start).arg(settleTimer.elapsed()).arg(settled - start);
+    QVERIFY2(afterNotch > start && afterNotch == settled, qPrintable(wheelResult));
+    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -1), QPoint(0, -12), Qt::NoModifier, Qt::ScrollUpdate);
+    QCOMPARE(items->property("contentY").toReal(), afterNotch + 12);
+    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -1), QPoint(0, -12), Qt::NoModifier, Qt::ScrollMomentum);
+    QCOMPARE(items->property("contentY").toReal(), afterNotch + 12);
     for (int step = 0; step < 20 && !items->property("atYEnd").toBool(); ++step) {
         const auto previous = items->property("contentY").toReal();
         QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));

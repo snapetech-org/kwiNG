@@ -2145,11 +2145,41 @@ Kirigami.ApplicationWindow {
                             objectName: "applicationMenu"
 
                             readonly property ListView menuItems: contentItem as ListView
+                            property WheelHandler menuWheelHandler
+
                             onOpened: {
                                 // The menu mixes item and separator heights. Keep its geometry
                                 // stable as rows move in and out of the clipped viewport.
                                 if (menuItems) {
                                     menuItems.cacheBuffer = Math.ceil(menuItems.contentHeight);
+                                    if (!menuWheelHandler) {
+                                        menuWheelHandler = menuWheelHandlerComponent.createObject(menuItems) as WheelHandler;
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: menuWheelHandlerComponent
+
+                                WheelHandler {
+                                    parent: applicationMenu.menuItems
+                                    target: null
+                                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                    enabled: applicationMenu.menuItems.contentHeight > applicationMenu.menuItems.height
+
+                                    // Apply input directly instead of letting Flickable turn it
+                                    // into a velocity or continue a trackpad momentum phase.
+                                    onWheel: event => {
+                                        if (event.phase === Qt.ScrollMomentum)
+                                            return;
+
+                                        const view = applicationMenu.menuItems;
+                                        const rowHeight = applicationMenu.itemAt(0)?.height || Kirigami.Units.gridUnit;
+                                        const delta = event.pixelDelta.y || event.angleDelta.y / 120
+                                            * Application.styleHints.wheelScrollLines * rowHeight;
+                                        const end = view.originY + view.contentHeight - view.height;
+                                        view.contentY = Math.max(view.originY, Math.min(end, view.contentY - delta));
+                                    }
                                 }
                             }
 
