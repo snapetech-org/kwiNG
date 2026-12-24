@@ -206,6 +206,7 @@ void WindowManagerTest::compactTabGeometry()
 void WindowManagerTest::workflowDialogs()
 {
     Windows fixture;
+    fixture.settings.setGettingStartedTourSeen(false);
     QVERIFY(!fixture.manager.launch({.presetName=QStringLiteral("not-an-existing-qualification-preset")}));
     QCOMPARE(fixture.manager.count(),0);
     QVERIFY(!fixture.manager.launch({.launch={.container=QStringLiteral("unknown-provider:missing")}}));
@@ -217,6 +218,11 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     QVERIFY(model && model->currentSession());
+    auto *hint=findVisualItem(window->contentItem(),QStringLiteral("gettingStartedHint"));
+    QVERIFY(hint);
+    QTRY_VERIFY(hint->isVisible());
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     const QList<QPair<QString, QString>> dialogs{
         {QStringLiteral("actionPickerAction"), QStringLiteral("actionPicker")},
         {QStringLiteral("draftAction"), QStringLiteral("commandDraft")},
@@ -243,6 +249,7 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("groupInputAction"), QStringLiteral("groupInputDialog")},
         {QStringLiteral("paneHistoryAction"), QStringLiteral("paneHistorySearch")},
         {QStringLiteral("sessionDetailsAction"), QStringLiteral("sessionDetails")},
+        {QStringLiteral("gettingStartedAction"), QStringLiteral("gettingStartedDialog")},
     };
     QVERIFY(!model->parent()->findChild<PresetEditor *>(QString(),Qt::FindDirectChildrenOnly));
     auto *presetEditor=fixture.manager.presetEditorFor(model);
@@ -369,6 +376,9 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
     }
+    QTRY_VERIFY(!hint->isVisible());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QVERIFY(fixture.settings.gettingStartedTourSeen());
     // A dedicated quick terminal must reuse its session, even when minimized.
     auto *quick = fixture.manager.launch({.quickTerminal = true});
     QVERIFY(quick && quick != window);

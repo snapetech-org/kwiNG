@@ -19,7 +19,8 @@ limits, and consequences.
 
 ## In-app routes
 
-- The first standard workspace launch opens **Getting Started** once. Reopen it
+- The first standard workspace launch offers a dismissible **Getting Started** hint
+  without taking focus from the terminal. Open the guide when ready or reopen it
   any time from **Help → Getting Started** or search for it with
   **Ctrl+Shift+P**.
 - Press **Ctrl+Shift+P** to search actions by name, shortcut, group, or synonym.

@@ -1163,7 +1163,7 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     }
 
     if (newWindow) {
-        context->window->setProperty("gettingStartedAutoOpenEligible", (!options.launch.command || options.launch.command->isEmpty()) && !options.hold);
+        context->window->setProperty("gettingStartedHintEligible", (!options.launch.command || options.launch.command->isEmpty()) && !options.hold);
         initializeWindow(context);
     }
 

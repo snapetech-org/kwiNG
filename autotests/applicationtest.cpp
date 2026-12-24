@@ -254,6 +254,14 @@ void ApplicationTest::gettingStartedTour()
     QVERIFY(window);
     QVERIFY(QTest::qWaitForWindowExposed(window));
 
+    auto *hint = window->findChild<QObject *>(QStringLiteral("gettingStartedHint"));
+    QVERIFY(hint);
+    QTRY_VERIFY(hint->property("visible").toBool());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
+    auto *action = window->findChild<QObject *>(QStringLiteral("gettingStartedAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action,"trigger"));
     auto *dialog = window->findChild<QObject *>(QStringLiteral("gettingStartedDialog"));
     QVERIFY(dialog);
     QTRY_VERIFY(dialog->property("opened").toBool());
@@ -261,6 +269,7 @@ void ApplicationTest::gettingStartedTour()
     QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
     QTRY_VERIFY(!dialog->property("visible").toBool());
     QTRY_VERIFY(fixture.settings.gettingStartedTourSeen());
+    QTRY_VERIFY(!hint->property("visible").toBool());
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
 }
 

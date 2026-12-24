@@ -656,15 +656,23 @@ private Q_SLOTS:
         LegacyGraphics filter;
         const QByteArray original("\x1b[31mred\x1b[0m\x1b]7;file:///tmp\x1b\\"
             "\x1bP$qm\x1b\\\x1b_ordinary\x1b]1337;File=inline=1:invalid\x1b\\"
-            "\x1b[?2004h");
+            "\x1b]1337;SetMark\x07\x1b[?2004h");
         QByteArray reconstructed;
+        QList<LegacyGraphics::Reply> events;
         for(const char byte:original){
             const QByteArrayView one(&byte,1);
-            const auto result=filter.translate(one,{80,24},{10,20},Qt::black);
+            const auto result=filter.translate(one,{80,24},{10,20},Qt::black,&events);
             if(result)reconstructed+=*result;
             else reconstructed+=byte;
         }
-        QCOMPARE(reconstructed,original);
+        // SetMark is now intentionally consumed into an ordered host event;
+        // all other bytes, including nested image-looking strings, survive.
+        auto expected=original;
+        expected.replace("\x1b]1337;SetMark\x07","");
+        QCOMPARE(reconstructed,expected);
+        QCOMPARE(events.size(),1);
+        QVERIFY(events.first().mark);
+        QVERIFY(events.first().bytes.isEmpty());
         const QByteArray normal("\x1b[31mstyled\x1b[0mplain");
         QVERIFY(!filter.translate(normal,{80,24},{10,20},Qt::black).has_value());
         // A reset clears an incomplete multipart header or data packet.
