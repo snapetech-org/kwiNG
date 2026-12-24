@@ -221,7 +221,11 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("managedTunnelAction"), QStringLiteral("managedTunnelDialog")},
         {QStringLiteral("organizeTabsAction"), QStringLiteral("tabOrganizer")},
         {QStringLiteral("workflowHelpAction"), QStringLiteral("workflowHelpDialog")},
+        {QStringLiteral("groupInputAction"), QStringLiteral("groupInputDialog")},
+        {QStringLiteral("paneHistoryAction"), QStringLiteral("paneHistorySearch")},
+        {QStringLiteral("sessionDetailsAction"), QStringLiteral("sessionDetails")},
     };
+    for(const auto &item:dialogs)QVERIFY2(!window->findChild<QObject *>(item.second),qPrintable(item.second));
     for (const auto &item : dialogs) {
         auto *action = window->findChild<QObject *>(item.first);
         QVERIFY2(action, qPrintable(item.first));
@@ -230,6 +234,7 @@ void WindowManagerTest::workflowDialogs()
         auto *dialog = window->findChild<QObject *>(item.second);
         QVERIFY2(dialog, qPrintable(item.second));
         QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(!window->property("terminalActionsEnabled").toBool());
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
@@ -259,6 +264,9 @@ void WindowManagerTest::workflowDialogs()
     // A dedicated quick terminal must reuse its session, even when minimized.
     auto *quick = fixture.manager.launch({.quickTerminal = true});
     QVERIFY(quick && quick != window);
+    QVERIFY(window->property("accountProfileSync").value<QObject *>());
+    QCOMPARE(window->property("accountProfileSync").value<QObject *>(),quick->property("accountProfileSync").value<QObject *>());
+    QCOMPARE(window->property("continuousProfileSync").value<QObject *>(),quick->property("continuousProfileSync").value<QObject *>());
     QCOMPARE(fixture.manager.count(), 2);
     auto *quickSession = fixture.manager.sessions(quick)->currentSession();
     QVERIFY(quickSession);

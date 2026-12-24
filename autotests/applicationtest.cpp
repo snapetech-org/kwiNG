@@ -26,7 +26,6 @@
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
-#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
@@ -87,7 +86,6 @@ private Q_SLOTS:
     void keyboardTabsAndSearch();
     void keyboardPanes();
     void actionPicker();
-    void lazyToolDialogs();
     void closePaneButton_data();
     void closePaneButton();
     void detachPreservesSession();
@@ -238,63 +236,6 @@ void ApplicationTest::actionPicker()
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     QCOMPARE(sessions->count(), 2);
-}
-
-// Starting a shell must not instantiate expensive optional workflows. Each
-// action still opens its real modal dialog and returns focus when closed.
-void ApplicationTest::lazyToolDialogs()
-{
-    ApplicationFixture fixture;
-    QVERIFY(fixture.prepareShell());
-    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
-    QVERIFY(window);
-    QVERIFY(QTest::qWaitForWindowExposed(window));
-    window->requestActivate();
-    QVERIFY(QTest::qWaitForWindowActive(window));
-    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
-    const QList<QPair<QString,QString>> cases{
-        {QStringLiteral("organizeTabsAction"),QStringLiteral("tabOrganizer")},
-        {QStringLiteral("localSystemAction"),QStringLiteral("localSystemDialog")},
-        {QStringLiteral("workflowTransferAction"),QStringLiteral("workflowTransferDialog")},
-        {QStringLiteral("outputWatchesAction"),QStringLiteral("outputWatchesDialog")},
-        {QStringLiteral("localFilesAction"),QStringLiteral("localFilesDialog")},
-        {QStringLiteral("paneMarksAction"),QStringLiteral("paneMarksDialog")},
-        {QStringLiteral("recordingsAction"),QStringLiteral("recordingDialog")},
-        {QStringLiteral("groupInputAction"),QStringLiteral("groupInputDialog")},
-        {QStringLiteral("paneHistoryAction"),QStringLiteral("paneHistorySearch")},
-        {QStringLiteral("draftAction"),QStringLiteral("commandDraft")},
-        {QStringLiteral("workspacesAction"),QStringLiteral("workspacesDialog")},
-        {QStringLiteral("consoleToolsAction"),QStringLiteral("consoleTools")},
-        {QStringLiteral("commandTimelineAction"),QStringLiteral("commandTimelineDialog")},
-        {QStringLiteral("remoteSystemAction"),QStringLiteral("remoteSystemDialog")},
-        {QStringLiteral("remoteFilesAction"),QStringLiteral("remoteFilesDialog")},
-        {QStringLiteral("sshAgentAction"),QStringLiteral("sshAgentDialog")},
-        {QStringLiteral("credentialVaultAction"),QStringLiteral("credentialVaultDialog")},
-        {QStringLiteral("teamTransferAction"),QStringLiteral("teamTransferDialog")},
-        {QStringLiteral("projectToolsAction"),QStringLiteral("projectToolsDialog")},
-        {QStringLiteral("sessionShareAction"),QStringLiteral("sessionShareDialog")},
-        {QStringLiteral("managedTunnelAction"),QStringLiteral("managedTunnelDialog")},
-        {QStringLiteral("sshAction"),QStringLiteral("sshConnections")},
-        {QStringLiteral("workflowHelpAction"),QStringLiteral("workflowHelpDialog")},
-        {QStringLiteral("sessionDetailsAction"),QStringLiteral("sessionDetails")}
-    };
-    for(const auto &pair:cases)
-        QVERIFY2(!window->findChild<QObject *>(pair.second),qPrintable(pair.second));
-    for(const auto &pair:cases){
-        auto *action=window->findChild<QObject *>(pair.first);
-        QVERIFY2(action,qPrintable(pair.first));
-        QTRY_VERIFY(action->property("enabled").toBool());
-        QQmlExpression trigger(QQmlEngine::contextForObject(action),action,QStringLiteral("trigger()"));
-        trigger.evaluate();
-        QVERIFY2(!trigger.hasError(),qPrintable(trigger.error().toString()));
-        QTRY_VERIFY(window->findChild<QObject *>(pair.second));
-        auto *dialog=window->findChild<QObject *>(pair.second);
-        QTRY_VERIFY(dialog->property("visible").toBool());
-        QVERIFY(!window->property("terminalActionsEnabled").toBool());
-        QVERIFY(QMetaObject::invokeMethod(dialog,"close"));
-        QTRY_VERIFY(!dialog->property("visible").toBool());
-        QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
-    }
 }
 
 void ApplicationTest::keyboardTabsAndSearch()

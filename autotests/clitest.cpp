@@ -69,6 +69,7 @@ private Q_SLOTS:
     void cleanup();
     void literalArgumentsAndWorkingDirectory();
     void forwardingAndCommandLineErrors();
+    void invalidRemoteProjectOptions();
     void invalidSplitOptions_data();
     void invalidSplitOptions();
     void splitWithoutInstance();
@@ -216,6 +217,21 @@ void CliTest::forwardingAndCommandLineErrors()
         }
 
         QCOMPARE(m_primary.state(), QProcess::Running);
+    }
+}
+
+void CliTest::invalidRemoteProjectOptions()
+{
+    for(const QStringList &arguments:QList<QStringList>{
+        {QStringLiteral("--ssh-project"),QStringLiteral("alias")},
+        {QStringLiteral("--remote-workdir"),QStringLiteral("/project")},
+        {QStringLiteral("--ssh-project=-oBad"),QStringLiteral("--remote-workdir"),QStringLiteral("/project")},
+        {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("relative")},
+        {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("--preset"),QStringLiteral("Test shell")},
+        {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("-e"),QStringLiteral("/bin/true")}
+    }){
+        QProcess process;prepare(process);process.setArguments(arguments);process.start();
+        QVERIFY(process.waitForFinished(10000));QCOMPARE(process.exitCode(),2);
     }
 }
 

@@ -66,7 +66,7 @@ void ConsoleProbe::discoverTmux()
     m_busy = true;
     m_process.setProgram(binary);
     m_process.setArguments({QStringLiteral("list-sessions"), QStringLiteral("-F"),
-        QStringLiteral("#{session_name}\t#{session_windows}\t#{session_attached}")});
+        QStringLiteral("#{session_name}|#{session_windows}|#{session_attached}")});
     m_timeout.start();
     m_process.start(QIODevice::ReadOnly);
     Q_EMIT changed();

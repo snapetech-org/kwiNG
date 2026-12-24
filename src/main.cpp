@@ -4,6 +4,7 @@
 #include "DesktopIntegration.h"
 #include "TerminalAutomation.h"
 #include "WindowManager.h"
+#include "WorkflowStore.h"
 #include "kwi-config.h"
 #include "kwi-version.h"
 #include "settings/TerminalPaletteModel.h"
@@ -61,6 +62,15 @@ namespace
 {
     const auto command = parser.positionalArguments();
 
+    const bool sshProject=parser.isSet(QStringLiteral("ssh-project"));
+    const bool remoteDir=parser.isSet(QStringLiteral("remote-workdir"));
+    if(sshProject||remoteDir){
+        if(!sshProject||!remoteDir||!command.isEmpty()||parser.isSet(QStringLiteral("execute"))
+            ||parser.isSet(QStringLiteral("workdir"))||parser.isSet(QStringLiteral("preset"))
+            ||parser.isSet(QStringLiteral("summon"))||parser.isSet(QStringLiteral("split"))||parser.isSet(QStringLiteral("target"))
+            ||Kwi::WorkflowStore::remoteProjectCommand(parser.value(QStringLiteral("ssh-project")),parser.value(QStringLiteral("remote-workdir"))).isEmpty())
+            return i18n("--ssh-project requires a valid SSH destination and --remote-workdir absolute POSIX path, without other command, preset, local path or split options.");
+    }
     if (parser.isSet(QStringLiteral("summon")) && (!command.isEmpty() || parser.isSet(QStringLiteral("execute"))
         || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset")) || parser.isSet(QStringLiteral("hold"))
         || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
@@ -121,8 +131,14 @@ namespace
 
     options.launch.contextDirectory = callerDirectory;
     options.presetName = parser.value(QStringLiteral("preset"));
+    if(parser.isSet(QStringLiteral("ssh-project"))){
+        options.launch.command=Kwi::WorkflowStore::remoteProjectCommand(parser.value(QStringLiteral("ssh-project")),parser.value(QStringLiteral("remote-workdir")));
+        options.launch.container=QString{};
+        options.presetName=Kwi::TerminalPresets::builtinPresetName();
+        options.hold=true;
+    }
     options.title = parser.value(QStringLiteral("tab-title"));
-    options.hold = parser.isSet(QStringLiteral("hold"));
+    options.hold = options.hold || parser.isSet(QStringLiteral("hold"));
     options.newTab = parser.isSet(QStringLiteral("new-tab"));
     options.fullscreen = parser.isSet(QStringLiteral("fullscreen"));
     options.quickTerminal = parser.isSet(QStringLiteral("summon"));
@@ -181,6 +197,8 @@ int main(int argc, char **argv)
     parser.setApplicationDescription(about.shortDescription());
     parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
     parser.addOption({QStringLiteral("workdir"), i18n("Start in this directory."), i18nc("@info:shell command-line argument", "directory")});
+    parser.addOption({QStringLiteral("ssh-project"),i18n("Open an explicitly selected SSH project using the installed OpenSSH client."),QStringLiteral("destination")});
+    parser.addOption({QStringLiteral("remote-workdir"),i18n("Absolute POSIX directory for --ssh-project."),QStringLiteral("directory")});
     parser.addOption({QStringLiteral("preset"), i18n("Start with this terminal preset."), i18nc("@info:shell command-line argument", "name")});
     parser.addOption({{QStringLiteral("hold"), QStringLiteral("noclose")}, i18n("Keep the terminal open after its command exits.")});
     parser.addOption({QStringLiteral("new-tab"), i18n("Open a tab in the most recently active window.")});

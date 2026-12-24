@@ -20,9 +20,9 @@ trap cleanup EXIT
 git init -q "$base/project"
 git -C "$base/project" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
 git -C "$base/project" worktree add -q -b fixture-branch "$base/project with spaces"
-tmux new-session -d -s kwi-fixture-tmux "printf 'KWI_TMUX_READY\\n'; sleep 120"
-screen -dmS kwi-fixture-screen sh -c "printf 'KWI_SCREEN_READY\\n'; sleep 120"
-timeout 20s zellij attach --create-background kwi-fixture-zellij -- sh -c "printf 'KWI_ZELLIJ_READY\\n'; sleep 120"
+tmux new-session -d -s kwi-fixture-tmux "/bin/sh -i"
+screen -dmS kwi-fixture-screen /bin/sh -i
+timeout 20s zellij attach --create-background kwi-fixture-zellij -- /bin/sh -i
 tmux -V; screen --version; zellij --version; git --version
 # Synthetic fixture output helps diagnose upstream protocol changes.
 tmux list-panes -a -F "#{session_id}|#{window_id}|#{pane_id}|#{pane_active}|#{pane_current_command}"

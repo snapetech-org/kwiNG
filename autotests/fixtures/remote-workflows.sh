@@ -38,6 +38,8 @@ for library in "$build"/bin/libkwi-terminal.so*; do
 done
 install -d -m700 -o "$client" -g "$client" "$client_home/.ssh"
 install -d -m700 -o "$server" -g "$server" "$server_home/.ssh" "$server_home/fixture"
+project_name="ide project & 'quoted'"
+install -d -m700 -o "$server" -g "$server" "$server_home/$project_name"
 runuser -u "$client" -- ssh-keygen -q -t ed25519 -N "" -f "$client_home/.ssh/id_ed25519"
 install -m600 -o "$server" -g "$server" "$client_home/.ssh/id_ed25519.pub" "$server_home/.ssh/authorized_keys"
 ssh-keygen -q -t ed25519 -N "" -f "$base/host_key"
@@ -91,7 +93,7 @@ printf 'kwiNG forwarding fixture\n' > "$base/http/index.html"
 python3 -m http.server "$service_port" --bind 127.0.0.1 --directory "$base/http" >"$base/http.log" 2>&1 &
 http_pid=$!
 # Run through the real ssh client, KIO SFTP worker, and an isolated D-Bus session. No production hosts or existing credentials.
-runuser -u "$client" -- env HOME="$client_home"   KWI_LIVE_ALIAS=kwi-live-fixture KWI_LIVE_SFTP="$server@127.0.0.1" KWI_LIVE_SSH_PORT="$ssh_port"   KWI_LIVE_PATH="$server_home/fixture" KWI_LIVE_FORWARD_PORT="$local_port" KWI_LIVE_REVERSE_PORT="$reverse_port"   KWI_LIVE_SERVICE_PORT="$service_port" KWI_LIVE_BIN="$test_bin" QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$client_home/runtime" XDG_DATA_DIRS=/usr/local/share:/usr/share LD_LIBRARY_PATH="$test_bin" ssh-agent /bin/bash -eu -c '
+runuser -u "$client" -- env HOME="$client_home"   KWI_LIVE_ALIAS=kwi-live-fixture KWI_LIVE_SFTP="$server@127.0.0.1" KWI_LIVE_SSH_PORT="$ssh_port"   KWI_LIVE_PATH="$server_home/fixture" KWI_LIVE_PROJECT="$server_home/$project_name" KWI_LIVE_FORWARD_PORT="$local_port" KWI_LIVE_REVERSE_PORT="$reverse_port"   KWI_LIVE_SERVICE_PORT="$service_port" KWI_LIVE_BIN="$test_bin" QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$client_home/runtime" XDG_DATA_DIRS=/usr/local/share:/usr/share LD_LIBRARY_PATH="$test_bin" ssh-agent /bin/bash -eu -c '
     cd "$HOME"
     unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY no_proxy NO_PROXY
     ssh-add "$HOME/.ssh/id_ed25519"

@@ -450,6 +450,22 @@ QStringList reconnectingSshCommand(const QString &destination)
         QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15"),
         destination};
 }
+QStringList remoteProjectCommand(const QString &destination,const QString &directory)
+{
+    // Accept only a reviewed absolute remote POSIX directory. A failed cd
+    // must never silently open a shell in another project.
+    if(!validDestination(destination)||directory.size()>4096||!directory.startsWith(QLatin1Char('/'))
+        ||!validText(directory)||directory.contains(QLatin1Char('\n'))||directory.contains(QLatin1Char('\t'))
+        ||directory.split(QLatin1Char('/')).contains(QStringLiteral("..")))return {};
+    auto quoted=directory;
+    quoted.replace(QLatin1Char('\''),QStringLiteral("'\\''"));
+    const QString command=QStringLiteral("cd -- '")+quoted+QStringLiteral("' && exec \"${SHELL:-/bin/sh}\" -i");
+    return {QStringLiteral("ssh"),QStringLiteral("-tt"),QStringLiteral("-o"),QStringLiteral("StrictHostKeyChecking=ask"),
+        QStringLiteral("-o"),QStringLiteral("RemoteCommand=none"),QStringLiteral("-o"),QStringLiteral("PermitLocalCommand=no"),
+        QStringLiteral("-o"),QStringLiteral("ClearAllForwardings=yes"),QStringLiteral("-o"),QStringLiteral("ForwardAgent=no"),
+        QStringLiteral("-o"),QStringLiteral("ForwardX11=no"),QStringLiteral("-o"),QStringLiteral("ControlMaster=no"),
+        QStringLiteral("-o"),QStringLiteral("ControlPath=none"),QStringLiteral("--"),destination,command};
+}
 QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort)
 {
     const auto program = remoteProgram(mode);
@@ -565,7 +581,7 @@ QVariantList parseMuxSessions(const QByteArray &bytes)
     QVariantList sessions;
     QSet<QString> seen;
     for (const auto &line : bytes.split('\n')) {
-        const auto columns = line.split('\t');
+        const auto columns = line.split(line.contains('|')?'|':'\t');
         if (columns.size() != 3) continue;
         const auto name = QString::fromUtf8(columns.at(0));
         bool windowsOk = false;

@@ -1,34 +1,89 @@
 {
   "name": "kwing-terminal",
   "displayName": "kwiNG Terminal",
-  "description": "Open reviewed local project directories in kwiNG.",
-  "version": "0.1.0",
+  "description": "Open local workspace and reviewed Remote SSH project terminals in kwiNG.",
+  "version": "0.2.0",
   "publisher": "snapetech",
   "license": "MIT",
-  "repository": {"type":"git","url":"https://github.com/snapetech-org/kwiNG.git"},
-  "engines": {"vscode": "^1.85.0"},
-  "categories": ["Other"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/snapetech-org/kwiNG.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "./extension.js",
-  "extensionKind": ["ui"],
-  "activationEvents": ["onCommand:kwing.openTab", "onCommand:kwing.openWindow"],
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onCommand:kwing.openTab",
+    "onCommand:kwing.openWindow",
+    "onCommand:kwing.openWorkspace",
+    "onCommand:kwing.openRemoteSsh"
+  ],
   "contributes": {
     "commands": [
-      {"command":"kwing.openTab","title":"kwiNG: Open Project Terminal Tab"},
-      {"command":"kwing.openWindow","title":"kwiNG: Open Project Terminal Window"}
+      {
+        "command": "kwing.openTab",
+        "title": "kwiNG: Open Project Terminal Tab"
+      },
+      {
+        "command": "kwing.openWindow",
+        "title": "kwiNG: Open Project Terminal Window"
+      },
+      {
+        "command": "kwing.openWorkspace",
+        "title": "kwiNG: Open Local Workspace Root"
+      },
+      {
+        "command": "kwing.openRemoteSsh",
+        "title": "kwiNG: Open Reviewed Remote SSH Workspace"
+      }
     ],
     "menus": {
-      "explorer/context": [{"command":"kwing.openTab","when":"resourceScheme == file","group":"navigation@20"}],
-      "editor/context": [{"command":"kwing.openTab","when":"resourceScheme == file","group":"navigation@20"}]
+      "explorer/context": [
+        {
+          "command": "kwing.openTab",
+          "when": "resourceScheme == file",
+          "group": "navigation@20"
+        },
+        {
+          "command": "kwing.openRemoteSsh",
+          "when": "resourceScheme == vscode-remote && remoteName == ssh-remote",
+          "group": "navigation@20"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "kwing.openTab",
+          "when": "resourceScheme == file",
+          "group": "navigation@20"
+        },
+        {
+          "command": "kwing.openRemoteSsh",
+          "when": "resourceScheme == vscode-remote && remoteName == ssh-remote",
+          "group": "navigation@20"
+        }
+      ]
     },
     "configuration": {
-      "title":"kwiNG",
+      "title": "kwiNG",
       "properties": {
         "kwing.executable": {
-          "type":"string", "default":"kwing", "scope":"machine",
-          "description":"Trusted kwiNG application executable or absolute path. Remote/workspace settings cannot override it."
+          "type": "string",
+          "default": "kwing",
+          "scope": "machine",
+          "description": "Trusted kwiNG application executable or absolute path. Remote/workspace settings cannot override it."
         }
       }
     }
   },
-  "scripts": {"test":"node --test bridge.test.js","package":"npx @vscode/vsce package --no-dependencies"}
+  "scripts": {
+    "test": "node --test bridge.test.js",
+    "package": "npx @vscode/vsce package --no-dependencies"
+  }
 }

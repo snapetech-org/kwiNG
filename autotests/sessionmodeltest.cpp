@@ -766,6 +766,16 @@ void TabModelTest::projectIntegrationPolicy()
     QVERIFY(reconnect.contains(QStringLiteral("RemoteCommand=none")));
     QCOMPARE(reconnect.last(),QStringLiteral("user@host"));
     QVERIFY(WorkflowStore::reconnectingSshCommand(QStringLiteral("-oProxyCommand=bad")).isEmpty());
+    const auto project=WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/srv/project & 'quoted'"));
+    QVERIFY(project.contains(QStringLiteral("StrictHostKeyChecking=ask")));
+    QVERIFY(project.contains(QStringLiteral("ForwardAgent=no")));
+    QCOMPARE(project.at(project.size()-2),QStringLiteral("test-host"));
+    QVERIFY(project.last().contains(QStringLiteral("'\\''")));
+    QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("-oBad"),QStringLiteral("/srv/project")).isEmpty());
+    QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("relative")).isEmpty());
+    QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a/../b")).isEmpty());
+    QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a\ncommand")).isEmpty());
+    QCOMPARE(WorkflowStore::parseMuxSessions(QByteArray("work|2|1\n")).size(),1);
 
     const QByteArray good(R"({"version":1,"id":"test","name":"Test","actions":[{"id":"one","label":"Draft","type":"draft","value":"printf test"}]})");
     QCOMPARE(ProjectTools::parseExtension(good).size(),1);
@@ -799,7 +809,17 @@ void TabModelTest::liveProjectProviders()
         QVERIFY2(tools.attachMux(&model,session,true),qPrintable(provider));
         QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()!=nullptr,5000);
         const QString marker=QStringLiteral("KWI_")+provider.toUpper()+QStringLiteral("_READY");
-        QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()->historyText().contains(marker),20000);
+        // Wait for live I/O through the attached provider. A marker printed
+        // before attach can be absent from a provider's initial repaint.
+        const QByteArray command=QByteArray("printf 'KWI_%s_READY\\n' '")+provider.toUpper().toLatin1()+"'\n";
+        QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()->state()==Session::State::Running,5000);
+        QPointer<TerminalSession> attached{model.currentSession()};
+        for(int attempt=0;attempt<12&&attached&&!attached->historyText().contains(marker);++attempt){
+            QVERIFY2(attached->send(command),qPrintable(provider));
+            QTest::qWait(750);
+        }
+        QVERIFY2(attached,qPrintable(provider+QStringLiteral(" exited before the live challenge")));
+        QVERIFY2(attached->historyText().contains(marker),qPrintable(provider+QStringLiteral(": ")+attached->historyText().right(2000)));
         QVERIFY(model.currentSession()->state()==Session::State::Running);
     }
 }
@@ -1054,6 +1074,25 @@ void TabModelTest::liveRemoteWorkflows()
     QTRY_VERIFY_WITH_TIMEOUT(!system.busy(), 15000);
     QVERIFY2(system.snapshot().value(QStringLiteral("valid")).toBool(), qPrintable(system.message()));
     QVERIFY(system.snapshot().value(QStringLiteral("memoryTotal")).toULongLong() > 0);
+
+    // An actual interactive SSH project selects the remote quoted directory
+    // and exchanges a challenge through kwiNG's PTY, not a local path.
+    {
+        const auto directory=qEnvironmentVariable("KWI_LIVE_PROJECT");
+        QVERIFY(!directory.isEmpty());
+        TerminalSettings settings;settings.setDefaultPreset(m_shellPreset);
+        TerminalPresets presets{&settings};TabModel model{&settings,&presets};
+        QVERIFY(model.launchReviewedProvider(WorkflowStore::remoteProjectCommand(alias,directory),QStringLiteral("SSH project fixture")));
+        QTRY_VERIFY_WITH_TIMEOUT(model.currentSession()&&model.currentSession()->state()==Session::State::Running,5000);
+        QPointer<TerminalSession> session{model.currentSession()};
+        const QString expected=QStringLiteral("KWI_PROJECT_")+directory.section(QLatin1Char('/'),-1);
+        for(int attempt=0;attempt<12&&session&&!session->historyText().contains(expected);++attempt){
+            QVERIFY(session->send(QByteArray("printf 'KWI_PROJECT_%s\\n' \"${PWD##*/}\"\n")));
+            QTest::qWait(500);
+        }
+        QVERIFY(session);QVERIFY2(session->historyText().contains(expected),qPrintable(session->historyText().right(2000)));
+        QVERIFY(session->send(QByteArray("exit\n")));
+    }
 
     RemoteFiles files;
     QVERIFY2(files.available(), "The live fixture requires the KIO SFTP worker.");
