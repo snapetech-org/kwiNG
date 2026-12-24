@@ -922,3 +922,60 @@ unparameterized recipe. [Combined Linux qualification](https://github.com/snapet
 was started for that revision. This is input-namespace hygiene, not an
 assertion that local runbooks are sandboxed from the rest of the host
 environment.
+
+### Advanced graphics, extension lifecycle and workflows (2026-12-24)
+
+- `325abb0a`: deterministic live raw-PTY bracketed-paste refusal check.
+  [Full Linux workflow](https://github.com/snapetech-org/kwiNG/actions/runs/51661337144)
+  passed, including live tmux extended-key xterm/CSI-u, wrapped Kitty,
+  bracketed paste, mouse and copy-mode fixtures. Flatpak
+  [51661337177](https://github.com/snapetech-org/kwiNG/actions/runs/51661337177)
+  and Fedora [51661337249](https://github.com/snapetech-org/kwiNG/actions/runs/51661337249)
+  passed both architectures.
+- `b69ae326`: atomic signed registry with one previous verified release,
+  explicit enable/disable and rollback, cross-window authorization-generation
+  checks, per-invocation grants, exact-result approval, legacy registry migration
+  and damaged record recovery. The [Linux live Wasmtime fixture](https://github.com/snapetech-org/kwiNG/actions/runs/51661794410)
+  passed the extension tests; that overall run failed the subsequent live tmux
+  image fixture. [Both Flatpak builds](https://github.com/snapetech-org/kwiNG/actions/runs/51661794349)
+  passed.
+- `2c66a6f1`: bounded seven-bit OSC 1337 File and multipart inline bitmaps,
+  and static DCS Sixel. All use native Kitty placements, strict input and
+  decode budgets, and preserve other VT sequences. Tests cover exact pixels,
+  transparent rasters, palette registers, packet fragmentation, malformed
+  input, non-inline refusal and reset/recovery. [Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51662690938)
+  and [Fedora](https://github.com/snapetech-org/kwiNG/actions/runs/51662691003)
+  passed both architectures. [Linux](https://github.com/snapetech-org/kwiNG/actions/runs/51662691014)
+  passed all 16 CTest groups (including terminal protocol qualification) and the
+  real WASI fixture, but failed the separate live tmux image-appearance assertion
+  before the capture-reconciliation change. [Comparative performance](https://github.com/snapetech-org/kwiNG/actions/runs/51662691049)
+  runs separately.
+- `b153657a`: signed protocol v3 adds grant-aware requests and separately
+  reviewed create-only snippet, runbook and literal watch proposals. Existing
+  validated stores reject duplicates under lock; private or stale panes are
+  refused. No guest can execute a saved recipe, arm a watch, overwrite an
+  existing definition or issue arbitrary host actions. Local package signing
+  and tamper tests passed; [Linux qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51663355489)
+  exercises the real v3 WASI fixture.
+- `62dae7c1`: preserve a matching live graphic despite independently sampled
+  cursor metadata, retry a racing capture once and recover persistent mismatch.
+  The real provider fixture uses explicit raw-PTY draw/delete handshakes
+  rather than a fixed image lifetime. [Linux qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51663590506).
+- `7263a97d`: bounded asynchronous local extension catalog, exact-byte review,
+  signature-checking CLI inspection and matching-fingerprint distinction.
+  Catalog discovery never trusts publishers, installs or runs code.
+  Local Python signing, tampering and inspection tests passed.
+  [Combined Linux qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51663882635).
+
+Scope: static legacy bitmaps are not complete DEC Sixel emulation, animated
+media or historical tmux graphics reconstruction; no full-Sixel DA capability
+claim is made. The signed SDK remains a bounded, reviewed request/response
+system, not unrestricted background plug-ins or a remote marketplace. Physical
+reader tests, native hardware qualification and signed distribution remain
+separate gates. Track the linked runs rather than treating newly authored
+fixtures or successful packaging as equivalent to runtime qualification.
+
+The native session integration fixture also emits both an inline PNG and a
+Sixel raster through an actual shell PTY, verifies their distinct image
+pixels through the session frame, then acknowledges and
+checks clean exit. It complements the direct libghostty decoder fixtures.

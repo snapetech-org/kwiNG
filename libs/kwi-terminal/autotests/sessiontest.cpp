@@ -3,6 +3,10 @@
 
 #include "Session.h"
 #include "ProcessTestSupport.h"
+#include <Frame.h>
+#include <QBuffer>
+#include <QImage>
+#include <QColor>
 
 #include <QByteArray>
 #include <QChar>
@@ -29,6 +33,7 @@ public:
 private Q_SLOTS:
     void alternateScreenTracksOutputAndReset();
     void outputReceivedReflectsTerminalContents();
+    void legacyGraphicsOverRealPty();
     void outputHandlerCanCloseSession();
     void sanitizesApplicationTitles();
     void repeatedStartPreservesRunningSession();
@@ -138,6 +143,35 @@ void SessionTest::sanitizesApplicationTitles()
     const QString longTitle{QString(255, QLatin1Char('a')) + QStringLiteral("😀")};
     session.feed(QByteArray("\x1b]2;") + longTitle.toUtf8() + QByteArray("\x07"));
     QCOMPARE(session.applicationTitle(), QString(255, QLatin1Char('a')));
+}
+
+// Real shell/PTY delivery verifies that filtering does not depend on the
+// direct libghostty test entry point or synthetic transport chunking.
+void SessionTest::legacyGraphicsOverRealPty()
+{
+    Session session;
+    session.resize(40,12,QSize(10,20));
+    QImage bitmap(3,2,QImage::Format_RGBA8888);
+    bitmap.fill(QColor(Qt::green));
+    QByteArray png;QBuffer buffer(&png);QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(bitmap.save(&buffer,"PNG"));
+    const auto script=QString::fromLatin1(R"KWI(stty -echo; printf '\033]1337;File=inline=1;width=2;height=1;preserveAspectRatio=0;doNotMoveCursor=1:)KWI")
+        +QString::fromLatin1(png.toBase64())
+        +QString::fromLatin1(R"KWI(\007\033[3;1H\033P0;1;0q"1;1;2;6#1;2;100;0;0!2~\033\\\033[5;1HLEGACY_GRAPHICS_READY\n'; read -r ack)KWI");
+    QVERIFY(session.start(testLaunch(QStringLiteral("/bin/sh"),{QStringLiteral("-c"),script},{},
+        {QStringLiteral("ENV="),QStringLiteral("BASH_ENV=")})));
+    QTRY_VERIFY_WITH_TIMEOUT(session.historyText().contains(QStringLiteral("LEGACY_GRAPHICS_READY")),5000);
+    GhosttyQt::Frame frame;
+    QTRY_VERIFY_WITH_TIMEOUT(session.snapshot(frame)&&frame.images.size()==2,5000);
+    bool green=false,red=false;
+    for(const auto &placement:frame.images){
+        green|=placement.image.size()==QSize(3,2)&&placement.image.pixelColor(0,0)==QColor(Qt::green);
+        red|=placement.image.size()==QSize(2,6)&&placement.image.pixelColor(0,0)==QColor(Qt::red);
+    }
+    QVERIFY(green);QVERIFY(red);
+    QVERIFY(session.sendInput(QStringLiteral("finish\n")));
+    QTRY_VERIFY(session.isFinished());
+    QCOMPARE(session.exitCode(),0);
 }
 
 // A second start request leaves the running child and its input channel intact.

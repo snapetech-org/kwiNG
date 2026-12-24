@@ -294,10 +294,23 @@ The **Sandbox** tab accepts a reviewed signed Ed25519 `.kwiext` package or a raw
 the [extension SDK](../integrations/extension-sdk/README.md). With the trusted
 Wasmtime runtime installed, enter optional non-secret context, review SHA-256,
 and explicitly invoke. For signed packages, compare the full publisher fingerprint against an independently obtained value and confirm it for the reviewed package before running. A valid self-contained signature establishes integrity and possession of the signing key, not a certified publisher identity. The program receives only the context JSON and
-returns bounded plain-text guidance and an optional separately copyable
-single-line draft. No filesystem, environment, network or terminal capability
-is granted. Fuel, memory, output and wall-clock limits are enforced. The
-older reviewed declarative extension registry remains separate. For VS Code
+returns bounded results. Version 1 offers plain-text guidance and an optional
+separately copyable draft. Signed v2 packages can propose reviewed copy, draft
+paste, HTTPS and existing local folder actions. Signed v3 additionally proposes
+new reusable snippets, runbook recipes and literal output watch recipes.
+Select the permitted proposal kinds for this invocation only, then approve each
+exact value separately. Workflow imports are create-only; nothing is pasted,
+executed or armed by saving a definition. Private panes are never sampled as
+extension context and cannot be the target of imported workflow proposals.
+
+Review a signed file directly or browse a bounded local catalog. Discovery
+checks signatures but does not trust publishers; selecting a discovered item
+revalidates its exact bytes before review. Installed signed packages retain one
+previous verified revision for explicit rollback. Disable, update, restore and
+removal revoke previously reviewed runs and results across windows. No guest
+filesystem, inherited environment, network or terminal access is granted.
+Fuel, memory, output and wall-clock limits are enforced. The older reviewed
+declarative extension registry remains separate. For VS Code
 and VSCodium, the [IDE extension](../integrations/vscode/README.md) opens
 reviewed local project roots via the native CLI, including an explicit workspace-folder
 choice. For Remote SSH workspaces, it reviews a literal SSH configuration alias and absolute
