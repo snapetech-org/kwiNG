@@ -34,6 +34,9 @@ SettingsPage {
         case "import":
             importDialog.open();
             break;
+        case "export":
+            transferReview.openExport(root.editor.selectedName);
+            break;
         case "remove":
             removeDialog.open();
             break;
@@ -197,6 +200,13 @@ SettingsPage {
                                 icon.name: "document-import"
 
                                 onTriggered: root.requestAction("import", "")
+                            }
+
+                            Controls.MenuItem {
+                                text: KI18n.i18nc("@action:inmenu", "Export reviewed copy…")
+                                icon.name: "document-export"
+                                enabled: root.editor.selectedName !== "System Shell"
+                                onTriggered: root.requestAction("export", "")
                             }
 
                             Controls.MenuSeparator {}
@@ -560,9 +570,176 @@ SettingsPage {
         id: importDialog
 
         title: KI18n.i18nc("@title:window", "Import Terminal Preset")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG Launch Presets (*.preset)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG Launch Presets (*.preset *.kwipreset.json *.json)")]
 
-        onAccepted: root.terminalPresets.importPreset(selectedFile)
+        onAccepted: transferReview.openImport(selectedFile)
+    }
+
+    Dialogs.FileDialog {
+        id: exportDialog
+        title: KI18n.i18nc("@title:window", "Export Reviewed Launch Preset")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "kwipreset.json"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Portable kwiNG Preset (*.kwipreset.json)")]
+        onAccepted: {
+            if (root.terminalPresets.exportPreset(transferReview.sourceName, selectedFile, transferReview.exportRevision,
+                                                 includeCommand.checked, includeDirectory.checked, includeContainer.checked))
+                transferReview.close();
+            else transferReview.message = root.terminalPresets.errorString;
+        }
+    }
+
+    Controls.Dialog {
+        id: transferReview
+        objectName: "presetTransferReview"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 35)
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 29)
+        property bool importing: true
+        property url sourceFile
+        property string sourceName: ""
+        property string exportRevision: ""
+        property var review: ({valid: false, command: []})
+        property string message: ""
+        title: importing ? KI18n.i18nc("@title:window", "Review Preset Import") : KI18n.i18nc("@title:window", "Review Preset Export")
+        function resetChoices(): void {
+            includeCommand.checked = false;
+            includeDirectory.checked = false;
+            includeContainer.checked = false;
+            message = "";
+        }
+        function openImport(file: url): void {
+            importing = true;
+            sourceFile = file;
+            review = root.terminalPresets.reviewPresetImport(file);
+            resetChoices();
+            nameField.text = review.name ?? "";
+            open();
+        }
+        function openExport(name: string): void {
+            importing = false;
+            sourceName = name;
+            review = root.terminalPresets.reviewPresetExport(name, true, true, true);
+            resetChoices();
+            nameField.text = name;
+            open();
+        }
+        function commit(): void {
+            if (!review.valid) return;
+            if (importing) {
+                if (root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
+                    includeCommand.checked, includeDirectory.checked, includeContainer.checked)) {
+                    root.editor.load(nameField.text.trim());
+                    close();
+                } else message = root.terminalPresets.errorString;
+            } else {
+                const plan = root.terminalPresets.reviewPresetExport(sourceName, includeCommand.checked, includeDirectory.checked, includeContainer.checked);
+                if (!plan.valid) { message = KI18n.i18nc("@info", "The preset is no longer available."); return; }
+                const current = root.terminalPresets.reviewPresetExport(sourceName, true, true, true);
+                if (current.revision !== review.revision) {
+                    review = current;
+                    resetChoices();
+                    message = KI18n.i18nc("@info", "The source changed. Review all fields again.");
+                    return;
+                }
+                exportRevision = plan.revision;
+                exportDialog.open();
+            }
+        }
+        onClosed: {
+            sourceName = "";
+            sourceFile = "";
+            review = ({valid: false, command: []});
+            exportRevision = "";
+            nameField.clear();
+            resetChoices();
+        }
+        contentItem: Controls.ScrollView {
+            id: reviewScroll
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: reviewScroll.availableWidth
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: transferReview.importing
+                        ? KI18n.i18nc("@info", "Import creates a new preset, never launches it or changes the default. By default only its name is kept. Include executable and context fields only after reviewing them.")
+                        : KI18n.i18nc("@info", "Export a portable copy. By default only the name is included. Commands and paths can contain secrets; share them only deliberately.")
+                    wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !transferReview.review.valid
+                    text: KI18n.i18nc("@info", "Cannot read this preset file.")
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                }
+                Controls.TextField {
+                    id: nameField
+                    Layout.fillWidth: true
+                    readOnly: !transferReview.importing
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Unique preset name")
+                    Accessible.name: placeholderText
+                    maximumLength: 80
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && root.terminalPresets.names.includes(nameField.text.trim())
+                    text: KI18n.i18nc("@info", "This name already exists. Choose another name; no replacement is allowed.")
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                }
+                Controls.CheckBox {
+                    id: includeCommand
+                    text: KI18n.i18nc("@option:check", "Include executable and arguments")
+                    enabled: transferReview.review.valid && (transferReview.review.command?.length ?? 0) > 0
+                }
+                Controls.TextArea {
+                    Layout.fillWidth: true
+                    text: JSON.stringify(transferReview.review.command ?? [], null, 2)
+                    textFormat: TextEdit.PlainText
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                }
+                Controls.CheckBox { id: includeDirectory; text: KI18n.i18nc("@option:check", "Include starting directory policy"); enabled: transferReview.review.valid }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: transferReview.review.directoryMode === 2 ? transferReview.review.directory
+                        : transferReview.review.directoryMode === 1 ? KI18n.i18nc("@info", "Home directory") : KI18n.i18nc("@info", "Current directory")
+                    wrapMode: Text.WrapAnywhere
+                }
+                Controls.CheckBox { id: includeContainer; text: KI18n.i18nc("@option:check", "Include container context"); enabled: transferReview.review.valid && (!!transferReview.review.container || !!transferReview.review.inheritContainer) }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: (transferReview.review.container || KI18n.i18nc("@info", "Host")) + (transferReview.review.inheritContainer ? KI18n.i18nc("@info", " · Inherit active container") : "")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@info", "%1 environment entries omitted. Environment values are never included in portable presets.", transferReview.review.omittedEnvironment ?? 0)
+                    wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: transferReview.message
+                    visible: text.length > 0
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+        footer: Controls.DialogButtonBox {
+            Controls.Button {
+                text: transferReview.importing ? KI18n.i18nc("@action:button", "Import selected fields") : KI18n.i18nc("@action:button", "Choose export file…")
+                enabled: transferReview.review.valid && (!transferReview.importing
+                    || (nameField.text.trim().length > 0 && !root.terminalPresets.names.includes(nameField.text.trim())))
+                onClicked: transferReview.commit()
+            }
+            Controls.Button { text: KI18n.i18nc("@action:button", "Cancel"); onClicked: transferReview.close() }
+        }
     }
 
     Dialogs.FolderDialog {

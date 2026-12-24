@@ -3,12 +3,20 @@
 
 #include "TerminalPresets.h"
 #include "TerminalSettings.h"
+#include "WorkflowStore.h"
 
 #include <KConfig>
 #include <KConfigGroup>
 #include <KDirWatch>
 #include <KLocalizedString>
 #include <QDir>
+#include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QLockFile>
+#include <QTemporaryFile>
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -86,7 +94,12 @@ std::optional<TerminalPreset> readPreset(const QString &path)
 
 bool writePreset(const QString &path, const QString &name, const LaunchSettings &launch)
 {
-    KConfig config{path, KConfig::SimpleConfig};
+    if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())) return false;
+    QTemporaryFile scratch;
+    if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return false;
+    const auto scratchPath = scratch.fileName();
+    scratch.close();
+    KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
     general.writeEntry("Version", 1);
@@ -102,7 +115,101 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     values.writeEntry("Container", launch.container);
     values.writeEntry("InheritContainerContext", launch.inheritContainerContext);
 
-    return config.sync();
+    if (!config.sync()) return false;
+    QFile source(scratchPath);
+    if (!source.open(QIODevice::ReadOnly)) return false;
+    const auto bytes = source.read(1024 * 1024 + 1);
+    if (bytes.isEmpty() || bytes.size() > 1024 * 1024 || source.error() != QFileDevice::NoError) return false;
+    QSaveFile target(path);
+    target.setDirectWriteFallback(false);
+    return target.open(QIODevice::WriteOnly) && target.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && target.write(bytes) == bytes.size() && target.commit();
+}
+
+constexpr qsizetype MaxImportBytes = 1024 * 1024;
+QString hash(const QByteArray &bytes)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+QByteArray readImport(const QUrl &url)
+{
+    const QFileInfo info(url.toLocalFile());
+    QFile file(info.absoluteFilePath());
+    if (!url.isLocalFile() || !url.host().isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxImportBytes
+        || !file.open(QIODevice::ReadOnly)) return {};
+    const auto bytes = file.read(MaxImportBytes + 1);
+    return bytes.size() <= MaxImportBytes && file.error() == QFileDevice::NoError ? bytes : QByteArray{};
+}
+struct Import {
+    QString name;
+    LaunchSettings launch;
+    int environmentCount{};
+};
+std::optional<Import> decodeImport(const QByteArray &bytes)
+{
+    if (bytes.isEmpty()) return std::nullopt;
+    const auto object = QJsonDocument::fromJson(bytes).object();
+    if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
+        if (object.value(QStringLiteral("version")).toInt() != 1) return std::nullopt;
+        Import result;
+        result.name = object.value(QStringLiteral("name")).toString();
+        const auto launch = object.value(QStringLiteral("launch")).toObject();
+        if (!validName(result.name) || !WorkflowStore::validName(result.name) || result.name == TerminalPresets::builtinPresetName()) return std::nullopt;
+        const auto args = launch.value(QStringLiteral("command"));
+        if (!args.isUndefined() && !args.isArray()) return std::nullopt;
+        for (const auto &arg : args.toArray()) {
+            if (!arg.isString()) return std::nullopt;
+            result.launch.command.append(arg.toString());
+        }
+        const auto mode = launch.value(QStringLiteral("directoryMode")).toInt(-1);
+        if (mode < 0 || mode > 2) return std::nullopt;
+        result.launch.directoryMode = static_cast<LaunchSettings::DirectoryMode>(mode);
+        result.launch.directory = launch.value(QStringLiteral("directory")).toString();
+        result.launch.container = launch.value(QStringLiteral("container")).toString();
+        result.launch.inheritContainerContext = launch.value(QStringLiteral("inheritContainerContext")).toBool();
+        // Portable documents never accept environment data, even when an untrusted source includes it.
+        result.environmentCount = launch.value(QStringLiteral("environment")).toArray().size();
+        return validateLaunchSettings(result.launch) ? std::optional<Import>{result} : std::nullopt;
+    }
+    // Parse a private snapshot of legacy KConfig, never a second read of the source path.
+    QTemporaryFile snapshot;
+    if (!snapshot.open() || snapshot.write(bytes) != bytes.size() || !snapshot.flush()) return std::nullopt;
+    const auto path = snapshot.fileName();
+    snapshot.close();
+    const auto preset = readPreset(path);
+    if (!preset || !WorkflowStore::validName(preset->name)) return std::nullopt;
+    Import result{preset->name, preset->launch, static_cast<int>(preset->launch.environment.size())};
+    result.launch.environment.clear();
+    return result;
+}
+LaunchSettings selectedLaunch(const LaunchSettings &source, bool command, bool directory, bool container)
+{
+    LaunchSettings result;
+    if (command) result.command = source.command;
+    if (directory) {
+        result.directoryMode = source.directoryMode;
+        result.directory = source.directory;
+    }
+    if (container) {
+        result.container = source.container;
+        result.inheritContainerContext = source.inheritContainerContext;
+    }
+    return result;
+}
+QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignoredEnvironment)
+{
+    // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name}, {QStringLiteral("command"), launch.command},
+        {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)}, {QStringLiteral("directory"), launch.directory},
+        {QStringLiteral("container"), launch.container}, {QStringLiteral("inheritContainer"), launch.inheritContainerContext},
+        {QStringLiteral("omittedEnvironment"), ignoredEnvironment}};
+}
+QByteArray portable(const QString &name, const LaunchSettings &launch)
+{
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 1},
+        {QStringLiteral("name"), name}, {QStringLiteral("launch"), QJsonObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
+            {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)}, {QStringLiteral("directory"), launch.directory},
+            {QStringLiteral("container"), launch.container}, {QStringLiteral("inheritContainerContext"), launch.inheritContainerContext}}}}).toJson(QJsonDocument::Indented);
 }
 }
 
@@ -259,17 +366,11 @@ void TerminalPresets::refresh()
     }
 }
 
-bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &launch)
+bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
         return setError(i18n("Choose a preset name of 1–80 characters other than System Shell."));
-    }
-
-    const auto current = preset(name);
-
-    if (current && !current->editable) {
-        return setError(i18n("Make a copy to customize an installed terminal preset."));
     }
 
     QString error{};
@@ -281,6 +382,13 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
     if (!QDir{}.mkpath(userDirectory())) {
         return setError(i18n("The terminal preset directory could not be created."));
     }
+
+    QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
+    if (!lock.tryLock(0)) return setError(i18n("Another preset change is in progress. Try again."));
+    refresh();
+    const auto current = preset(name);
+    if (current && !replaceExisting) return setError(i18n("A preset with this name already exists."));
+    if (current && !current->editable) return setError(i18n("Make a copy to customize an installed terminal preset."));
 
     const QString path{current ? current->path
                                : userDirectory() + QLatin1Char('/') + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".preset")};
@@ -297,6 +405,9 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
 
 bool TerminalPresets::updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch)
 {
+    QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
+    if (!lock.tryLock(0)) return setError(i18n("Another preset change is in progress. Try again."));
+    refresh();
     const auto current = preset(name);
 
     if (!current || !current->editable || !validName(newName) || (name != newName && preset(newName))) {
@@ -321,6 +432,9 @@ bool TerminalPresets::updatePreset(const QString &name, const QString &newName, 
 
 bool TerminalPresets::removePreset(const QString &name)
 {
+    QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
+    if (!lock.tryLock(0)) return setError(i18n("Another preset change is in progress. Try again."));
+    refresh();
     const auto current = preset(name);
 
     if (!current || !current->editable || !QFile::remove(current->path)) {
@@ -342,22 +456,60 @@ bool TerminalPresets::removePreset(const QString &name)
     return true;
 }
 
+QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
+{
+    const auto bytes = readImport(url);
+    const auto incoming = decodeImport(bytes);
+    if (!incoming) return {{QStringLiteral("valid"), false}};
+    auto review = summary(incoming->name, incoming->launch, incoming->environmentCount);
+    review.insert(QStringLiteral("revision"), hash(bytes));
+    review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
+    return review;
+}
+bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revision, const QString &name, bool command, bool directory, bool container)
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeImport(bytes);
+    if (!imported || revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed or cannot be read. Review the file again."));
+    if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName()) return setError(i18n("Choose a valid new preset name."));
+    refresh();
+    if (preset(name)) return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
+    return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false);
+}
+QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container) const
+{
+    const auto entry = preset(name);
+    if (!entry || name == builtinPresetName()) return {{QStringLiteral("valid"), false}};
+    const auto launch = selectedLaunch(entry->launch, command, directory, container);
+    auto review = summary(name, launch, static_cast<int>(entry->launch.environment.size()));
+    review.insert(QStringLiteral("revision"), hash(portable(name, launch)));
+    return review;
+}
+bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container)
+{
+    refresh();
+    const auto entry = preset(name);
+    if (!entry || name == builtinPresetName()) return setError(i18n("Choose an existing custom preset."));
+    const auto bytes = portable(name, selectedLaunch(entry->launch, command, directory, container));
+    if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
+    const QFileInfo info(url.toLocalFile());
+    if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()
+        || QFileInfo(info.absolutePath()).canonicalFilePath().isEmpty())
+        return setError(i18n("Choose a new local export file. Existing files are not overwritten."));
+    QTemporaryFile file(QDir(info.absolutePath()).filePath(QStringLiteral(".kwi-preset-XXXXXX")));
+    if (!file.open() || !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        || file.write(bytes) != bytes.size() || !file.flush()) return setError(i18n("Could not export the preset."));
+    file.close();
+    // QFile rename refuses an existing target, including an intervening file created after review.
+    if (!file.rename(info.absoluteFilePath())) return setError(i18n("The export destination exists or cannot be written."));
+    file.setAutoRemove(false);
+    setError({});
+    return true;
+}
 bool TerminalPresets::importPreset(const QUrl &url)
 {
-    if (!url.isLocalFile()) {
-        return setError(i18n("Choose a local kwiNG terminal preset."));
-    }
-
-    const auto imported = readPreset(url.toLocalFile());
-
-    if (!imported) {
-        return setError(i18n("This file is not a valid kwiNG launch preset."));
-    }
-
-    if (preset(imported->name)) {
-        return setError(i18n("A terminal preset named %1 already exists.", imported->name));
-    }
-
-    return savePreset(imported->name, imported->launch);
+    // Legacy entry point remains safe; executable and contextual fields need an explicit review.
+    const auto review = reviewPresetImport(url);
+    return importReviewedPreset(url, review.value(QStringLiteral("revision")).toString(), review.value(QStringLiteral("name")).toString(), false, false, false);
 }
 }

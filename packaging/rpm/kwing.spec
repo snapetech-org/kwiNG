@@ -48,6 +48,8 @@ Requires:       qt6qml(org.kde.kitemmodels)
 Requires:       qt6qml(org.kde.notification)
 Requires:       qt6qml(Qt.labs.platform)
 Requires:       qt6qml(QtQuick.Dialogs)
+Recommends:     openssh-clients
+Recommends:     kio-extras
 Conflicts:      kwi
 
 %description

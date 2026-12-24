@@ -10,6 +10,7 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIODevice>
 #include <QObject>
@@ -34,6 +35,7 @@ private Q_SLOTS:
     void init();
     void presetPersistenceAndOwnership();
     void rejectsOversizedPresetFiles();
+    void reviewedPortablePresets();
 };
 
 void TerminalPresetsTest::init()
@@ -107,6 +109,54 @@ void TerminalPresetsTest::rejectsOversizedPresetFiles()
     presets.refresh();
     QVERIFY(!presets.preset(QStringLiteral("Oversized")));
     QVERIFY(!presets.importPreset(QUrl::fromLocalFile(saved->path)));
+}
+
+void TerminalPresetsTest::reviewedPortablePresets()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    QTemporaryDir output;
+    QVERIFY(output.isValid());
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh"), QStringLiteral("-i")},
+        .directoryMode = LaunchSettings::DirectoryMode::Custom, .directory = QDir::tempPath(),
+        .environment = {QStringLiteral("TOKEN=secret-value")}, .container = QStringLiteral("toolbox:dev"), .inheritContainerContext = true};
+    QVERIFY(presets.savePreset(QStringLiteral("Project"), recipe));
+    const auto original = presets.preset(QStringLiteral("Project"));
+    QVERIFY(original);
+    const auto permissions = QFileInfo(original->path).permissions();
+    QVERIFY(!(permissions & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+    const auto review = presets.reviewPresetExport(original->name, true, true, true);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
+    const QUrl file = QUrl::fromLocalFile(output.filePath(QStringLiteral("project.kwipreset.json")));
+    QVERIFY(presets.exportPreset(original->name, file, review.value(QStringLiteral("revision")).toString(), true, true, true));
+    QFile exported(file.toLocalFile());
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    const auto bytes = exported.readAll();
+    QVERIFY(!bytes.contains("secret-value"));
+    QVERIFY(!bytes.contains("TOKEN"));
+    exported.close();
+    QVERIFY(!presets.exportPreset(original->name, file, review.value(QStringLiteral("revision")).toString(), true, true, true));
+    const auto incoming = presets.reviewPresetImport(file);
+    QVERIFY(incoming.value(QStringLiteral("conflict")).toBool());
+    QVERIFY(!presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), original->name, true, true, true));
+    QVERIFY(presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), QStringLiteral("Safe shell"), false, false, false));
+    QCOMPARE(presets.preset(QStringLiteral("Safe shell"))->launch, LaunchSettings{});
+    QVERIFY(presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), QStringLiteral("Reviewed"), true, true, true));
+    auto expected = recipe;
+    expected.environment.clear();
+    QCOMPARE(presets.preset(QStringLiteral("Reviewed"))->launch, expected);
+    QVERIFY(exported.open(QIODevice::Append));
+    QCOMPARE(exported.write("\n"), 1);
+    exported.close();
+    QVERIFY(!presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), QStringLiteral("Stale"), true, true, true));
+    QVERIFY(!presets.preset(QStringLiteral("Stale")));
+    const auto legacy = presets.reviewPresetImport(QUrl::fromLocalFile(original->path));
+    QVERIFY(legacy.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacy.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
+    QVERIFY(presets.importReviewedPreset(QUrl::fromLocalFile(original->path), legacy.value(QStringLiteral("revision")).toString(), QStringLiteral("Legacy safe"), true, false, false));
+    QCOMPARE(presets.preset(QStringLiteral("Legacy safe"))->launch.command, recipe.command);
+    QVERIFY(presets.preset(QStringLiteral("Legacy safe"))->launch.environment.isEmpty());
 }
 
 int main(int argc, char **argv)
