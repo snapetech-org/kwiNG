@@ -25,7 +25,7 @@ add_library(kwi-core STATIC
     CredentialVault.cpp CredentialVault.h
     TeamTransfer.cpp TeamTransfer.h
     TeamSyncClient.cpp TeamSyncClient.h ProfileSync.cpp ProfileSync.h AccountProfileSync.cpp AccountProfileSync.h
-    ProjectTools.cpp ProjectTools.h SandboxExtension.cpp SandboxExtension.h
+    ProjectTools.cpp ProjectTools.h SandboxExtension.cpp SandboxExtension.h TmuxControl.cpp TmuxControl.h
     SessionShare.cpp SessionShare.h ShareFrame.cpp ShareFrame.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
@@ -118,6 +118,7 @@ if(BUILD_APP)
         declarative/ProfileSyncDialog.qml
         declarative/AccountProfileSyncDialog.qml
         declarative/ProjectToolsDialog.qml
+        declarative/TmuxControlDialog.qml
         declarative/SessionShareDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
@@ -140,7 +141,7 @@ if(BUILD_APP)
     list(APPEND kwi_ui_sources
         WindowManager.h WindowManager.cpp WorkspaceHistorySearch.h WorkspaceHistorySearch.cpp
         ui/DesktopWallpaper.h ui/DesktopWallpaper.cpp
-        ui/NativeTabClose.cpp ui/NativeTabClose.h ui/SharedScreenView.cpp ui/SharedScreenView.h)
+        ui/NativeTabClose.cpp ui/NativeTabClose.h ui/SharedScreenView.cpp ui/SharedScreenView.h ui/TmuxPaneView.cpp ui/TmuxPaneView.h)
     set_source_files_properties(
         declarative/+org.kde.desktop/TabCloseButton.qml
         declarative/+org.kde.union/TabCloseButton.qml

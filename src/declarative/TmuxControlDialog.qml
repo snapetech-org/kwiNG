@@ -1,0 +1,240 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.ki18n
+import org.kde.kirigami as Kirigami
+import io.github.snapetech_org.kwing
+
+Controls.Dialog {
+    id: dialog
+    objectName: "tmuxControlDialog"
+    property string sessionId: ""
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 62)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 44)
+    title: KI18n.i18nc("@title:window", "tmux Control Workspace")
+    standardButtons: Controls.Dialog.Close
+
+    TmuxControl { id: mux; objectName: "tmuxControl" }
+    property string reviewedPane: ""
+    property string feedback: ""
+    function resetInput(): void {
+        reviewedPane = mux.selectedPane;
+        consent.checked = false;
+        draft.clear();
+        feedback = "";
+    }
+    Connections {
+        target: mux
+        function onChanged(): void {
+            if (dialog.reviewedPane !== mux.selectedPane || !mux.active) dialog.resetInput();
+        }
+    }
+
+    onAboutToShow: { enableInput.checked = false; attachConsent.checked = false; resetInput(); }
+    onClosed: { mux.stop(); resetInput(); sessionId = ""; }
+
+    contentItem: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Open existing tmux session %1 as a control client. Screen content may include secrets. No scrollback is saved and no other client is detached or resized.", TextFormatting.escapeBidiControls(dialog.sessionId))
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+        }
+        ColumnLayout {
+            visible: !mux.active
+            Layout.fillWidth: true
+            Controls.CheckBox {
+                id: enableInput
+                text: KI18n.i18nc("@option:check", "Allow reviewed input to selected panes")
+                onToggled: attachConsent.checked = false
+            }
+            Controls.CheckBox {
+                id: attachConsent
+                text: KI18n.i18nc("@option:check", "I reviewed the session and its visible output")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Connect in control mode")
+                enabled: attachConsent.checked && dialog.sessionId.length > 0
+                onClicked: {
+                    if (!mux.start(dialog.sessionId, enableInput.checked, true))
+                        dialog.feedback = KI18n.i18nc("@info", "Could not start control mode. Check tmux and the session, then retry.")
+                    else dialog.feedback = "";
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: mux.active
+            Controls.ComboBox {
+                id: windows
+                Layout.fillWidth: true
+                model: mux.windows
+                textRole: "label"
+                valueRole: "id"
+                currentIndex: mux.windows.findIndex(item => item.id === mux.selectedWindow)
+                Accessible.name: KI18n.i18nc("@label", "tmux window")
+                onActivated: mux.selectWindow(currentValue)
+            }
+            Controls.ComboBox {
+                Layout.fillWidth: true
+                model: mux.panes
+                textRole: "id"
+                valueRole: "id"
+                currentIndex: mux.panes.findIndex(item => item.id === mux.selectedPane)
+                Accessible.name: KI18n.i18nc("@label", "tmux pane")
+                onActivated: mux.selectPane(currentValue)
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Disconnect")
+                onClicked: mux.stop()
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: mux.status.length > 0
+            text: mux.status
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+        }
+        Controls.TabBar {
+            id: pages
+            visible: mux.active
+            Layout.fillWidth: true
+            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Graphical layout") }
+            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Selected pane text") }
+        }
+        StackLayout {
+            visible: mux.active
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: pages.currentIndex
+            Item {
+                id: area
+                Rectangle {
+                    id: layout
+                    anchors.centerIn: parent
+                    readonly property real cellAspect: 0.55
+                    readonly property real cellScale: Math.min(area.width / Math.max(1,mux.gridWidth * cellAspect), area.height / Math.max(1,mux.gridHeight))
+                    width: Math.max(0, mux.gridWidth * cellAspect * cellScale)
+                    height: Math.max(0, mux.gridHeight * cellScale)
+                    color: Kirigami.Theme.backgroundColor
+                    clip: true
+                    Repeater {
+                        model: mux.panes
+                        delegate: Rectangle {
+                            id: pane
+                            required property var modelData
+                            x: modelData.left * layout.cellAspect * layout.cellScale
+                            y: modelData.top * layout.cellScale
+                            width: modelData.width * layout.cellAspect * layout.cellScale
+                            height: modelData.height * layout.cellScale
+                            color: "black"
+                            TmuxPaneView {
+                                anchors.fill: parent
+                                control: mux
+                                paneId: pane.modelData.id
+                                Accessible.name: KI18n.i18nc("@info:accessibility", "Graphical tmux pane %1", pane.modelData.id)
+                            }
+                            Controls.Label {
+                                anchors.centerIn: parent
+                                visible: !pane.modelData.ready
+                                text: KI18n.i18nc("@info", "Waiting for screen…")
+                                color: "white"
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                color: "transparent"
+                                border.width: mux.selectedPane === pane.modelData.id ? 3 : 1
+                                border.color: mux.selectedPane === pane.modelData.id ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                            }
+                            TapHandler { onTapped: mux.selectPane(pane.modelData.id) }
+                        }
+                    }
+                }
+            }
+            Controls.ScrollView {
+                contentWidth: availableWidth
+                Controls.TextArea {
+                    readOnly: true
+                    selectByMouse: true
+                    font.family: "monospace"
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.NoWrap
+                    text: TextFormatting.escapeBidiControls(mux.selectedText)
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Text of selected tmux pane")
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: mux.active
+            text: mux.writable
+                ? KI18n.i18nc("@info", "Selected pane %1 · review input below. Captures show tmux's current styled grid; use ordinary Attach for unrestricted interactive terminal input.", mux.selectedPane)
+                : KI18n.i18nc("@info", "Read-only control client · select a pane to inspect its text. Use ordinary Attach for interactive terminal input.")
+            wrapMode: Text.WordWrap
+        }
+        Controls.CheckBox {
+            id: consent
+            visible: mux.active && mux.writable
+            enabled: mux.selectedPane.length > 0
+            text: KI18n.i18nc("@option:check", "I reviewed the selected pane and authorize the following input")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: mux.active && mux.writable
+            Controls.TextField {
+                id: draft
+                Layout.fillWidth: true
+                maximumLength: 512
+                placeholderText: KI18n.i18nc("@info:placeholder", "Text to send (without Enter)")
+                Accessible.name: KI18n.i18nc("@label", "Reviewed text for selected pane")
+                enabled: consent.checked
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Send text")
+                enabled: consent.checked && mux.canSend && draft.text.length > 0
+                onClicked: {
+                    if (mux.sendText(dialog.reviewedPane, draft.text, true)) draft.clear();
+                    else dialog.feedback = KI18n.i18nc("@info", "Input was refused. Review the pane and retry after refresh.");
+                    consent.checked = false;
+                }
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            visible: mux.active && mux.writable
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: [{key:"Enter",label:KI18n.i18nc("@action:button","Enter")},{key:"Escape",label:KI18n.i18nc("@action:button","Esc")},
+                    {key:"Tab",label:KI18n.i18nc("@action:button","Tab")},{key:"BSpace",label:KI18n.i18nc("@action:button","Backspace")},
+                    {key:"Up",label:KI18n.i18nc("@action:button","Up")},{key:"Down",label:KI18n.i18nc("@action:button","Down")},
+                    {key:"Left",label:KI18n.i18nc("@action:button","Left")},{key:"Right",label:KI18n.i18nc("@action:button","Right")},
+                    {key:"C-c",label:KI18n.i18nc("@action:button","Ctrl+C")}]
+                delegate: Controls.Button {
+                    required property var modelData
+                    text: modelData.label
+                    enabled: consent.checked && mux.canSend
+                    onClicked: {
+                        if (!mux.sendKey(dialog.reviewedPane, modelData.key, true))
+                            dialog.feedback = KI18n.i18nc("@info", "Input was refused. Review the pane and retry after refresh.");
+                        consent.checked = false;
+                    }
+                }
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.feedback.length > 0
+            text: dialog.feedback
+            wrapMode: Text.WordWrap
+        }
+        Item { Layout.fillHeight: true; visible: !mux.active }
+    }
+}

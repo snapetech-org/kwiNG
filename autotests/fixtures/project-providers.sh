@@ -38,3 +38,17 @@ tmux list-panes -a -F "#{session_id}|#{window_id}|#{pane_id}|#{pane_active}|#{pa
 screen -ls || true
 zellij list-sessions --short --no-formatting
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software KWI_PROVIDER_FIXTURE="$base/project" "$binary" liveProjectProviders
+
+# Dedicated existing tmux session: two real panes, an ANSI colored marker and
+# separate stable IDs. The control-mode test must not resize or kill it.
+tmux new-session -d -s kwi-control-fixture -x 100 -y 30 '/bin/sh -i'
+control_session="$(tmux display-message -p -t kwi-control-fixture '#{session_id}')"
+control_left="$(tmux display-message -p -t kwi-control-fixture '#{pane_id}')"
+control_right="$(tmux split-window -h -d -P -F '#{pane_id}' -t "$control_left" '/bin/sh -i')"
+tmux send-keys -t "$control_left" -l "printf '\\033[31mKWI_CONTROL_LEFT\\033[0m\\n'"
+tmux send-keys -t "$control_left" Enter
+tmux send-keys -t "$control_right" -l "printf 'KWI_CONTROL_RIGHT\\n'"
+tmux send-keys -t "$control_right" Enter
+dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    KWI_TMUX_CONTROL_SESSION="$control_session" KWI_TMUX_CONTROL_LEFT="$control_left" \
+    KWI_TMUX_CONTROL_RIGHT="$control_right" "$binary" liveTmuxControl

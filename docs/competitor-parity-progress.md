@@ -333,3 +333,25 @@ oldest native match scrolls/selects its exact cell range. No scrollback is
 copied into a persistent index. New windows/panes enter on the next Search.
 The native window-manager fixture exercises history beyond 800 rows, multiple
 windows, exact selection, scope, privacy, live updates and cancellation.
+
+### tmux native control workspace
+
+Projects, Consoles & Extensions → Multiplexers → Ctrl workspace ("Control
+workspace…") now opens a real reviewed `tmux -C` client instead of another
+terminal running tmux. Stable session/window/pane IDs and validated server
+geometry drive the local split-pane workspace. The client reads authoritative
+styled screen captures, not incomplete escape-stream guesses; it refreshes
+layout and captures asynchronously, renders each native grid and cursor through
+the isolated emulator, and provides selected-pane accessible text. The
+default is a non-resizing, read-only client; a separately authorized writable
+connection permits explicit single-line literal UTF-8 input and a fixed set
+of reviewed keys to the selected pane (no implicit Enter, clipboard or
+background execution). A layout or session change invalidates stale input;
+closing only disconnects the control client. No text or screen is persisted.
+This follows the upstream [tmux control-mode protocol](https://github.com/tmux/tmux/wiki/Control-Mode).
+It is a bounded authoritative screen renderer, not unrestricted native
+keyboard/mouse emulation, graphics passthrough or the whole tmux copy-mode
+UI; the existing ordinary Attach path provides full interactive terminal
+behavior. The live isolated provider fixture exercises two real styled panes,
+read-only denial, literal UTF-8 input, independent key approval, topology
+reconciliation and persistence of the tmux session after disconnect.

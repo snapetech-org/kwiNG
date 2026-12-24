@@ -28,7 +28,8 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    onClosed: { tmuxControl.close(); webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    TmuxControlDialog { id: tmuxControl; parent: Controls.Overlay.overlay }
     Dialogs.FolderDialog {
         id: projectPicker
         title: KI18n.i18nc("@title:window","Choose a local Git working directory")
@@ -265,7 +266,7 @@ Controls.Dialog {
                     onClicked: { tools.openWorkItem(dialog.selection.url,true); consent.checked = false; } }
             }
             ColumnLayout {
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Discover local tmux panes, Zellij sessions or detached GNU Screen sessions. Attach never forces another client to detach. tmux pane focus can change existing clients.") }
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Discover local tmux panes, Zellij sessions or detached GNU Screen sessions. Attach never forces another client to detach. Control workspace renders the reviewed tmux session in a separate non-resizing client; ordinary tmux pane focus can change existing clients.") }
                 Controls.ComboBox { id: muxProvider; Layout.fillWidth: true; model: ["tmux","zellij","screen"]; Accessible.name: KI18n.i18nc("@info","Multiplexer provider")
                     onActivated: { dialog.selection = null; consent.checked = false; } }
                 Controls.Button { text: KI18n.i18nc("@action:button","Discover sessions"); enabled: !tools.busy; onClicked: { dialog.selection = null; consent.checked = false; tools.discoverMux(muxProvider.currentText); } }
@@ -286,6 +287,12 @@ Controls.Dialog {
                         onClicked: { tools.focusMux(dialog.selection.pane,true); consent.checked = false; dialog.selection = null; } }
                     Controls.Button { text: KI18n.i18nc("@action:button","Attach session"); enabled: !!dialog.selection?.session && consent.checked
                         onClicked: { if (tools.attachMux(dialog.sessionModel,dialog.selection.session,true)) dialog.close(); } }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button","Control workspace…")
+                        visible: muxProvider.currentText === "tmux"
+                        enabled: !!dialog.selection?.session && consent.checked && !tools.busy
+                        onClicked: { tmuxControl.sessionId = dialog.selection.session; consent.checked = false; tmuxControl.open(); }
+                    }
                 }
             }
             ColumnLayout {

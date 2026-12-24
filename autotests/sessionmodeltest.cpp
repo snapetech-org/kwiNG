@@ -14,6 +14,7 @@
 #include "SshAgent.h"
 #include "CredentialVault.h"
 #include "ProjectTools.h"
+#include "TmuxControl.h"
 #include "SandboxExtension.h"
 #include "SessionShare.h"
 #include "TeamSyncClient.h"
@@ -81,6 +82,8 @@ private Q_SLOTS:
     void liveCredentialVault();
     void projectIntegrationPolicy();
     void liveProjectProviders();
+    void tmuxControlPolicy();
+    void liveTmuxControl();
     void sandboxExtensionPolicy();
     void liveSandboxExtension();
     void teamRelayPolicy();
@@ -1100,6 +1103,92 @@ void TabModelTest::liveProjectProviders()
         QVERIFY2(attached->historyText().contains(marker),qPrintable(provider+QStringLiteral(": ")+attached->historyText().right(2000)));
         QVERIFY(model.currentSession()->state()==Session::State::Running);
     }
+}
+
+void TabModelTest::tmuxControlPolicy()
+{
+    const QString session=QStringLiteral("$9");
+    const QByteArray layout("$9|@3|%1|0|0|49|24|100|24|1|1|2|3|1|0|0\n"
+                            "$9|@3|%2|50|0|50|24|100|24|0|1|0|0|1|0|0\n");
+    QCOMPARE(TmuxControl::parseLayout(layout,session).size(),2);
+    QVERIFY(TmuxControl::parseLayout(layout,QStringLiteral("$8")).isEmpty());
+    auto invalid=layout;invalid.replace("|50|0|50|24","|48|0|50|24");
+    QVERIFY(TmuxControl::parseLayout(invalid,session).isEmpty());
+    invalid=layout;invalid.replace("|%2|","|%1|");
+    QVERIFY(TmuxControl::parseLayout(invalid,session).isEmpty());
+    const auto grid=TmuxControl::styledGrid(QByteArray("\x1b[31mred\x1b[0m\nblue\n"),20,2,1,1,true);
+    QVERIFY(grid.contains("\x1b[31mred"));
+    QVERIFY(grid.contains("\x1b[2;1Hblue"));
+    QVERIFY(TmuxControl::styledGrid(QByteArray("\x1b]52;c;YQ==\x07\n"),20,2,0,0,true).isEmpty());
+    QVERIFY(TmuxControl::styledGrid(QByteArray("one\ntwo\nthree\n"),20,2,0,0,true).isEmpty());
+    QVERIFY(TmuxControl::styledGrid(QByteArray("one\n"),20,2,20,0,true).isEmpty());
+    const auto command=TmuxControl::literalInputCommand(QStringLiteral("%3"),QStringLiteral("a;\"$é"));
+    QCOMPARE(command,QByteArray("send-keys -l -t %3 -- \"\\141\\073\\042\\044\\303\\251\""));
+    QVERIFY(TmuxControl::literalInputCommand(QStringLiteral("%3;kill-server"),QStringLiteral("x")).isEmpty());
+    QVERIFY(TmuxControl::literalInputCommand(QStringLiteral("%3"),QStringLiteral("x\ny")).isEmpty());
+    QVERIFY(TmuxControl::keyInputCommand(QStringLiteral("%3"),QStringLiteral("Enter; kill-server")).isEmpty());
+    QCOMPARE(TmuxControl::keyInputCommand(QStringLiteral("%3"),QStringLiteral("Enter")),QByteArray("send-keys -t %3 Enter"));
+    TmuxControl control;
+    QVERIFY(!control.start(session,false,false));
+    QVERIFY(!control.start(QStringLiteral("-x"),false,true));
+    QVERIFY(!control.sendText(QStringLiteral("%1"),QStringLiteral("x"),true));
+}
+
+void TabModelTest::liveTmuxControl()
+{
+    const auto session=qEnvironmentVariable("KWI_TMUX_CONTROL_SESSION");
+    const auto left=qEnvironmentVariable("KWI_TMUX_CONTROL_LEFT");
+    const auto right=qEnvironmentVariable("KWI_TMUX_CONTROL_RIGHT");
+    if(session.isEmpty()) QSKIP("Requires the isolated tmux control-mode fixture.");
+    QVERIFY(TmuxControl::validId(session,u'$'));
+    QVERIFY(TmuxControl::validId(left,u'%')&&TmuxControl::validId(right,u'%'));
+    {
+        TmuxControl view;
+        QVERIFY(view.start(session,false,true));
+        QTRY_VERIFY_WITH_TIMEOUT(!view.active() || (view.panes().size()==2 && !view.image(left).isNull() && !view.image(right).isNull()),15000);
+        QVERIFY2(view.active(),qPrintable(view.status()));
+        QVERIFY(view.selectPane(left));
+        QTRY_VERIFY_WITH_TIMEOUT(view.selectedText().contains(QStringLiteral("KWI_CONTROL_LEFT")),5000);
+        QVERIFY(!view.canSend());
+        QVERIFY(!view.sendKey(left,QStringLiteral("Enter"),true));
+        const auto picture=view.image(left);
+        QVERIFY(!picture.isNull());
+        bool red=false;
+        for(int y=0;y<picture.height()&&!red;++y)for(int x=0;x<picture.width();++x){
+            const auto c=picture.pixelColor(x,y);
+            if(c.red()>c.green()+40 && c.red()>c.blue()+40){red=true;break;}
+        }
+        QVERIFY(red);
+        QVERIFY(view.selectPane(right));
+        QTRY_VERIFY_WITH_TIMEOUT(view.selectedText().contains(QStringLiteral("KWI_CONTROL_RIGHT")),5000);
+        QCOMPARE(view.gridWidth(),100);
+        QCOMPARE(view.gridHeight(),30);
+        view.stop();
+        QVERIFY(view.panes().isEmpty()&&view.selectedText().isEmpty());
+    }
+    TmuxControl interactive;
+    QVERIFY(interactive.start(session,true,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!interactive.active()||interactive.panes().size()==2,15000);
+    QVERIFY2(interactive.active(),qPrintable(interactive.status()));
+    QVERIFY(interactive.selectPane(right));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
+    const auto text=QStringLiteral("printf '%s%s\\n' 'KWI_CONTROL_' 'SENT;$é'");
+    QVERIFY(!interactive.sendText(left,text,true));
+    QVERIFY(!interactive.sendText(right,text,false));
+    QVERIFY(interactive.sendText(right,text,true));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
+    QVERIFY(!interactive.selectedText().contains(QStringLiteral("KWI_CONTROL_SENT")));
+    QVERIFY(interactive.sendKey(right,QStringLiteral("Enter"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_CONTROL_SENT;$é")),15000);
+    // A real external topology change must reconcile to the new layout without
+    // selecting an unrelated pane or mutating other clients.
+    QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("split-window"),QStringLiteral("-v"),
+             QStringLiteral("-d"),QStringLiteral("-t"),right,QStringLiteral("/bin/sh -i")}),0);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.panes().size()==3,15000);
+    QCOMPARE(interactive.selectedPane(),right);
+    interactive.stop();
+    QVERIFY(!interactive.active());
+    QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("has-session"),QStringLiteral("-t"),session}),0);
 }
 
 void TabModelTest::sessionSharingPolicy()
