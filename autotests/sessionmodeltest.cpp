@@ -596,6 +596,13 @@ void TabModelTest::liveSandboxExtension()
     QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
     QCOMPARE(extension.draft(),QStringLiteral("git status"));
     QCOMPARE(extension.message(),QStringLiteral("fixture"));
+    const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
+    QVERIFY(!loop.isEmpty());
+    QVERIFY(extension.review(QUrl::fromLocalFile(loop)));
+    QVERIFY(extension.run(extension.revision(),{},true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QVERIFY(extension.draft().isEmpty());
+    QVERIFY(!extension.message().isEmpty());
 }
 void TabModelTest::projectIntegrationPolicy()
 {

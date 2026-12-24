@@ -57,7 +57,8 @@ jobs:
       - name: Exercise sandboxed WASI extension runtime
         run: |
           wat2wasm integrations/extension-sdk/fixture.wat -o "$RUNNER_TEMP/extension.wasm"
-          dbus-run-session -- env QT_QPA_PLATFORM=offscreen KWI_WASM_FIXTURE="$RUNNER_TEMP/extension.wasm" "$PWD/build/bin/sessionmodeltest" liveSandboxExtension
+          wat2wasm integrations/extension-sdk/loop.wat -o "$RUNNER_TEMP/loop.wasm"
+          dbus-run-session -- env QT_QPA_PLATFORM=offscreen KWI_WASM_FIXTURE="$RUNNER_TEMP/extension.wasm" KWI_WASM_LOOP="$RUNNER_TEMP/loop.wasm" "$PWD/build/bin/sessionmodeltest" liveSandboxExtension
       - name: Qualify terminal protocol, input, accessibility and history
         env:
           QT_QPA_PLATFORM: offscreen

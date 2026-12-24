@@ -106,3 +106,24 @@ Optional draft suggestions require explicit host approval in the original curren
 Opt in before starting a tunnel to retry an *established* forward after interruption using the same private owned OpenSSH master, strict host checking and reviewed endpoints. Three attempts at 2/4/8-second intervals. Initial authentication failures are not retried indefinitely. Stop cancels a pending retry. Shell commands, terminal input and file writes are never replayed; use tmux or Mosh for resumable remote work.
 
 For a normal interactive SSH tab, optionally enable reconnect in Connections. This separate mode requires a trusted host and noninteractive key/agent authentication and disables inherited remote commands, local hooks and forwarding. After a sustained client run, SSH status 255 triggers a fresh interactive shell in the same retained pane, at most three times. Status 255 can also be a remote exit code, not proof of transport failure. The reconnect banner shows the pending attempt and disables it; private-pane activation and close cancel it. The remote command history, environment and application state are not replayed or reconstructed.
+
+## Multiplexers and programmable extensions
+In **Projects, Consoles & Extensions → Multiplexers**, select tmux, Zellij or
+GNU Screen, then Discover sessions. tmux exposes stable session/window/pane
+identifiers and focus; Zellij exposes reviewed session names; GNU Screen lists
+detached sessions for conservative `screen -r` attach. No forced detach,
+kill, resurrection-command execution or provider installation occurs. Use
+the explicit consent control before attaching. Installed local clients own
+their terminal behavior and authentication.
+
+The **Sandbox** tab accepts a reviewed raw WASI Preview 1 .wasm module from
+the [extension SDK](../integrations/extension-sdk/README.md). With the trusted
+Wasmtime runtime installed, enter optional non-secret context, review SHA-256,
+and explicitly invoke. The program receives only the context JSON and
+returns bounded plain-text guidance and an optional separately copyable
+single-line draft. No filesystem, environment, network or terminal capability
+is granted. Fuel, memory, output and wall-clock limits are enforced. The
+older reviewed declarative extension registry remains separate. For VS Code
+and VSCodium, the [IDE extension](../integrations/vscode/README.md) opens
+reviewed local project roots via the native CLI; it never maps remote paths
+to local directories automatically.

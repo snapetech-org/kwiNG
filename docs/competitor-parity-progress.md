@@ -108,3 +108,21 @@ This is an implementation ledger, not a claim of 100% competitor parity. A Linux
 The independent `platform` CMake project exercises native transport lifecycle, actual child console size, quoted argv, environment, input/output, resize, exit and cancellation on Ubuntu, macOS, and Windows runners. It also exercises the authenticated encryption envelope whenever OpenSSL 3 is found. The Linux gate additionally runs the real libghostty-vt protocol/history tests, input/IME, clipboard, accessible interface, process tests, GUI smoke and a measured mixed-stream throughput/latency exercise. The live isolated SFTP fixture now exercises new text copies and nested directory round trips. Sharing policy tests cover a loopback connection, one-time invitation, output, draft refusal and immediate private-pane revocation.
 
 See [native-platform qualification](platform-qualification.md) for reproducible test commands, release gates and remaining hardware/provider dependencies. These code paths are not equivalent to a qualified native application or all competitor features. Record CI run results against the exact commit; a queued or failed test is not a pass.
+
+## Late December follow-up: implemented vs external qualification
+This supersedes the affected earlier table rows without treating implementation
+as automatic release qualification.
+
+| Area | Added | Still requires |
+| --- | --- | --- |
+| K01/K04 | Comparative harness, real Linux software-display workflow and detailed manual reader matrix | NVDA/VoiceOver/Orca human runs, native/GPU/long-run measurements |
+| K31 | Native shared Credential Manager/Keychain libraries and lifecycle tests, Linux Secret Service fixture | Per-platform CI results and interactive consent/lock/denial |
+| K33 | Zellij session discovery/attach and detached GNU Screen integration | Live provider matrix, tmux control-mode |
+| K35 | Verified upload/download staging resume, pause/retry UI, actual interruption fixture | Persistence across app restarts; additional remote provider qualification |
+| K43/K44 | VS Code/VSCodium bridge and bounded WASI action SDK, explicit context and draft-only result | IDE install/remote qualification and signed extension distribution; richer capabilities require distinct review |
+| K45 | Continuously authenticated folder-backed launch profile DAG, automatic independent-group merge and explicit competing-edit review | Multi-profile/account synchronization, direct relay graph synchronization, device recovery |
+| K46 | Graphical multiparty screen sharing, HMAC challenge, independent grants/revocation, accessible text | Native and SSH-network release lab, public conferencing/host permissions not introduced |
+| K49 | Actual native packaging scripts, staged runtime dependency scan, Windows setup/portable and macOS DMG workflow, signing/notary gate | Approved SDK runners, real organization credentials, clean-machine native installer evidence |
+
+The team relay has production configuration, verified online DB backup and
+health endpoint for the user's existing local host, not a new paid service.

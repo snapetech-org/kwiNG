@@ -59,3 +59,32 @@ ctest --preset native-desktop
 ```
 
 The preset keeps the existing GUI, session renderer and tools, selects the native PTY, and adds the renderer-backed subprocess round-trip test. Windows/macOS launch forwarding uses a user-scoped local IPC server guarded by a single-instance lock instead of desktop D-Bus (macOS checks the kernel peer UID). The separate activation test forwards exact argv and cwd, including spaces, quotes and an empty argument. Linux continues to use its existing D-Bus activation. The full desktop build still requires the SDK, a real native display and package/signing qualification; this preset does not install or provision dependencies.
+
+### Late December advanced workflow release gates
+- [Native installation and signing automation](../packaging/native/README.md)
+  selects approved existing SDK runners, stages native installers, and has
+  a fail-closed trusted signing/notarization path. Organization credentials
+  and clean-machine runs must be provided by the local release operator.
+- [Native accessibility and comparative qualification](native-qualification.md)
+  includes a reproducible shared PTY workload, explicit instrumentation
+  limits and a per-reader manual matrix. The comparative workflow runs actual
+  Linux terminal applications under Xvfb; it is not a GPU benchmark.
+- The native credential transport tests use the real Windows and macOS vault
+  APIs, and the Linux fixture exercises actual Secret Service operations.
+- SFTP resume verifies private partial bytes of both upload and download
+  before resuming offset; final destination is not overwritten. Currently
+  the interrupted queue entry must remain in the running app.
+- Continuous encrypted profile sync merges independent launch field groups in
+  an approved shared folder, preserves local environment/credential data, and
+  presents divergent changes for explicit selection. One channel per active
+  window; direct relay push synchronization remains separate.
+- Graphical sharing sends bounded styled raster frames and accessible text to
+  up to eight independently authenticated/revocable peers over reviewed SSH
+  transport; no remote keyboard control.
+- [Sandbox SDK](../integrations/extension-sdk/README.md) and
+  [IDE bridge](../integrations/vscode/README.md) provide opt-in, capability-
+  limited computations and local project launch; verify runtime availability,
+  filesystem/env denial and fuel limits before certifying a platform.
+- [Production relay handoff](../services/team-sync/deploy/README.md) covers
+  systemd isolation, TLS proxy, health, SQLite backup/restore and monitoring.
+  The public service is not installed until the local operator provisions it.
