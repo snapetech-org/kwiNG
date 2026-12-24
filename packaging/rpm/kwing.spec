@@ -12,6 +12,7 @@ BuildRequires:  gcc-c++
 BuildRequires:  extra-cmake-modules
 BuildRequires:  ncurses
 BuildRequires:  gettext
+BuildRequires:  openssl-devel
 BuildRequires:  qt6qml(org.kde.desktop)
 BuildRequires:  qt6qml(org.kde.kitemmodels)
 BuildRequires:  qt6qml(Qt.labs.platform)
@@ -50,6 +51,7 @@ Requires:       qt6qml(Qt.labs.platform)
 Requires:       qt6qml(QtQuick.Dialogs)
 Recommends:     openssh-clients
 Recommends:     kio-extras
+Recommends:     libsecret
 Conflicts:      kwi
 
 %description

@@ -33,6 +33,7 @@ Controls.Dialog {
         target.text = "localhost";
         targetPort.value = 80;
         reverseConsent.checked = false;
+        reconnect.checked = false;
         stopTarget = "";
         diagnosticsId = "";
     }
@@ -136,6 +137,12 @@ Controls.Dialog {
                 text: KI18n.i18nc("@option:check", "I reviewed remote listener exposure and trust this server.")
                 Layout.fillWidth: true
             }
+            Controls.CheckBox {
+                id: reconnect
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@option:check", "Reconnect this established tunnel after interruption")
+                Accessible.description: KI18n.i18nc("@info", "Up to three attempts using the same trusted host and reviewed ports. No commands are replayed.")
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Controls.Button {
@@ -143,7 +150,7 @@ Controls.Dialog {
                     icon.name: "media-playback-start"
                     enabled: dialog.manager.available && destination.text.trim().length > 0 && (dialog.type !== "reverse" || reverseConsent.checked)
                     onClicked: {
-                        if (dialog.manager.start(dialog.type, destination.text.trim(), port.value, target.text.trim(), targetPort.value, reverseConsent.checked)) {
+                        if (dialog.manager.startWithReconnect(dialog.type, destination.text.trim(), port.value, target.text.trim(), targetPort.value, reverseConsent.checked, reconnect.checked)) {
                             reverseConsent.checked = false;
                         }
                     }

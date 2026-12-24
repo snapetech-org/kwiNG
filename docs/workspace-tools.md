@@ -40,7 +40,7 @@ Missing programs are shown in the dialog. Install them separately using the oper
 ## Integrated remote tools
 
 - **Managed SSH Tunnels** is an alternative to the interactive client-tab workflow. Select a destination and local, SOCKS or reverse mode; review the endpoints and acknowledge the remote listener for reverse mode. OpenSSH must be able to authenticate with a previously trusted host key without prompting. The status indicates whether OpenSSH accepted the request, not whether the final service responds. Stop the managed tunnel using its row. It remains active while its owning window is open and is stopped when that window closes. The server controls remote listener exposure; local binds are loopback only.
-- **Remote Files (SFTP)** requires KDE's installed KIO SFTP worker. Enter explicit `user@host`, port and absolute directory; the provider handles authentication and host trust. Do not assume an SSH alias resolves identically in this provider. Browse directories, toggle hidden entries, filter names, and preview bounded regular UTF-8 text. Select a local folder for a download or a local regular file for an upload. Review the queued source, destination and progress before starting. Existing destinations are rejected; symlinks and recursive directory transfers are not supported. Cancellation or transport failure can leave a partial destination; inspect it before retrying. There is no automatic overwrite or upload after editing a downloaded file.
+- **Remote Files (SFTP)** requires KDE's installed KIO SFTP worker. Enter explicit `user@host`, port and absolute directory; the provider handles authentication and host trust. Do not assume an SSH alias resolves identically in this provider. Browse directories, toggle hidden entries, filter names, and preview bounded regular UTF-8 text. Select a local folder for a download or a local regular file for an upload. Review the queued source, destination and progress before starting. Regular transfers reject existing destinations. Folder upload/download builds a bounded 128-item manifest with new directories followed by their children; links, special files and existing destinations are rejected. Review every path in the queue, then start. Cancellation or failure can leave a partial tree: inspect it before retrying. Enable Retry reads for three bounded retries of interrupted directory listings; no writes are replayed. Open a regular UTF-8 preview and choose Edit text. Save as a new sibling by default. Replacement is explicit; the remote source is re-read byte-for-byte, a sibling is staged and the SFTP worker is asked to rename it (never delete the original first). SFTP has no compare-and-swap guarantee: changes between comparison and rename, server rename semantics, and ownership/special metadata still need provider-specific verification.
 - **Remote Linux System** accepts an SSH destination and queries fixed read-only metrics. It requires a trusted host key and noninteractive OpenSSH authentication. Request once, or opt into refresh every 15 seconds while the dialog is open. Optionally include process names for the authenticated remote user. A failed request stops periodic refresh; no arbitrary commands, logs or process-killing actions are supported.
 - **SSH Key Agent** lists public fingerprints from the currently available OpenSSH agent. Use the reviewed action to choose an identity file, add/remove it, or lock/unlock the shared agent. Add can request a key lifetime or confirmation for each use; the agent controls support. Operations run `ssh-add` with separated arguments in a fresh private pane; any prompts are handled by that client, not by the application. The agent may be shared by other apps. This does not create a password vault or lock the application.
 - Install OpenSSH and the KIO SFTP worker separately where the packaging system does not provide them. The Flatpak manifest allows networking for these tools; provider availability inside the sandbox still determines what works.
@@ -62,3 +62,39 @@ Missing programs are shown in the dialog. Install them separately using the oper
 Snippets, hosts, named layouts and explicit recordings use bounded, versioned local files under Qt’s application data directory. Saves use atomic replacement with owner-only permissions. Workspace files contain layouts, paths, titles and profile references, not terminal transcripts. Changes are explicit; no automatic cloud synchronization or remote telemetry is added by these tools.
 
 Provider reference: [OpenSSH client configuration](https://man.openbsd.org/OpenBSD-current/man5/ssh_config), [picocom 3.1 option reference](https://sources.debian.org/src/picocom/3.1-4/picocom.1.md/), and [tmux manual](https://man.openbsd.org/tmux).
+
+
+## Native credentials and team workflows
+
+**Credential Vault** uses Windows Credential Manager, macOS Keychain, or the installed Linux Secret Service `secret-tool` helper. Names are indexed locally; secrets are never written into profile JSON or a fallback plaintext store. To use a credential, enable Private Pane, select the exact running normal-screen pane, review the label and use the explicit paste action. The target is rechecked after retrieval; no clipboard or Enter is used. Labels are not password-protected and should not contain secrets. Linux Flatpak/portal availability and OS-native permission prompts vary by installation.
+
+**Encrypted Team Workflows** exports one selected preset, workspace, snippet or SSH host as a versioned `.kwisync` file (AES-256-GCM; random salt and nonce; PBKDF2-SHA256 with 600,000 iterations). Use a long unique passphrase and distribute it separately. Select a shared/synchronized directory to discover incoming packages. Authenticate and review exact contents and conflicts before applying; imported commands are never launched. Preset environment variables and vault secrets are excluded; command/directory/container fields require explicit inclusion and import consent. A preset name conflict is refused. Workspace, host and snippet replacements require review-revision checks. This is encrypted shared-folder synchronization, not a hosted identity service, team ACL, multi-user conflict merge or device-key recovery system.
+
+## Projects, Consoles & Extensions
+
+- **Projects:** Choose a Git working directory. The installed Git provider returns a bounded, read-only worktree list. Select an exact worktree and open a fresh shell, local file manager, Code, VSCodium, Kate or IntelliJ launcher (installed executable on PATH). No project tasks or hooks are launched.
+- **tmux:** Discover panes by stable session/window/pane IDs, explicitly switch focus or attach a new terminal client. Focus changes may affect existing clients. tmux server and authentication state remain with the installed provider.
+- **Cloud:** AWS Systems Manager, Azure SSH, Google Compute SSH and Kubernetes exec are interactive terminal-provider handoffs with independently validated arguments. The selected CLI and its existing credentials/account/context own access. AWS/Azure/GCP official web consoles open through the system browser only on request. No native cloud OAuth/token broker, embedded provider console or cloud account discovery.
+- **Extensions:** Version 1 manifests are local JSON with an explicit review, install/update and remove flow. No binary code, background callbacks, terminal writes, environment variables or vault access. Each action is either a copy-only single-line draft or an HTTPS link. Invocation rechecks the reviewed manifest revision. Example:
+
+```json
+{
+  "version": 1,
+  "id": "example.devtools",
+  "name": "Development tools",
+  "actions": [
+    {"id": "status", "label": "Git status", "type": "draft", "value": "git status --short"},
+    {"id": "docs", "label": "Git documentation", "type": "https", "value": "https://git-scm.com/docs"}
+  ]
+}
+```
+
+## Secure Session Sharing
+
+Start an invitation for one non-private, normal-screen running pane. The listener binds only IPv4 localhost, authenticates a random one-time 256-bit invitation for one peer, and expires after ten minutes. Share the displayed port and invitation separately. For a remote peer, first establish an authenticated SSH port forward, e.g. `ssh -N -L 22222:127.0.0.1:<host-port> user@host` using a verified server key and account; join through local port 22222 inside kwiNG. The local protocol itself is not TLS, and must never be exposed by an unencrypted or unauthenticated relay. Existing SSH supplies remote encryption and host authentication.
+
+Recent plain text (up to 256 rows, bounded to 64 Ki characters) can include existing history and unredacted sensitive output. Review it before hosting; set Private Pane or stop sharing to revoke immediately. Alternate screen, process exit, pane departure/destruction and invitation timeout revoke the grant. The visible window banner offers Review and Stop controls even after the dialog closes. Optional peer draft suggestions require host approval in the same current pane; no newline, Enter or direct remote control. Only one host/guest relationship per window. There is no stored transcript, Internet relay, full graphical terminal replication, persistent invitation, multi-party sharing or digital identity service.
+
+## Managed tunnel reconnection
+
+Opt in before starting a tunnel to retry an *established* forward after interruption using the same private owned OpenSSH master, strict host checking and reviewed endpoints. Three attempts at 2/4/8-second intervals. Initial authentication failures are not retried indefinitely. Stop cancels a pending retry. Shell commands, terminal input and file writes are never replayed; use tmux or Mosh for resumable remote work.

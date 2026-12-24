@@ -5,6 +5,7 @@
 #include <KLocalizedString>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -19,7 +20,7 @@ namespace
 constexpr int MaxTunnels = 8;
 constexpr int MaxEntries = 16;
 constexpr qsizetype MaxDiagnostic = 4096;
-enum class State { Connecting, Forwarding, Established, Stopping, Stopped, Failed };
+enum class State { Connecting, Forwarding, Established, Retrying, Stopping, Stopped, Failed };
 bool running(State state)
 {
     return state != State::Stopped && state != State::Failed;
@@ -30,6 +31,7 @@ QString label(State state)
     case State::Connecting: return i18n("Authenticating");
     case State::Forwarding: return i18n("Requesting forwarding");
     case State::Established: return i18n("Forward established");
+    case State::Retrying: return i18n("Reconnecting");
     case State::Stopping: return i18n("Stopping");
     case State::Stopped: return i18n("Stopped");
     case State::Failed: return i18n("Failed");
@@ -51,13 +53,14 @@ struct ManagedTunnels::Entry : QObject {
     }
     QString id, type, destination, target, socket, binary, reason;
     QByteArray diagnostic;
-    QStringList forwarding;
+    QStringList forwarding, masterArguments;
     int port{}, targetPort{};
     State state{State::Connecting};
-    bool intentionalStop{false};
+    bool intentionalStop{false}, reconnect{}, wasEstablished{};
+    int retries{};
     QTemporaryDir runtime;
     QProcess master, control;
-    QTimer poll, deadline;
+    QTimer poll, deadline, retry;
 };
 ManagedTunnels::ManagedTunnels(QObject *parent) : QObject(parent) {}
 ManagedTunnels::~ManagedTunnels()
@@ -67,6 +70,7 @@ ManagedTunnels::~ManagedTunnels()
         entry->control.disconnect(this);
         entry->poll.stop();
         entry->deadline.stop();
+        entry->retry.stop();
         delete entry;
     }
 }
@@ -100,7 +104,7 @@ QVariantList ManagedTunnels::entries() const
             {QStringLiteral("target"), entry->target}, {QStringLiteral("targetPort"), entry->targetPort},
             {QStringLiteral("state"), label(entry->state)}, {QStringLiteral("busy"), busy},
             {QStringLiteral("established"), entry->state == State::Established}, {QStringLiteral("stopping"), entry->state == State::Stopping},
-            {QStringLiteral("reason"), entry->reason}, {QStringLiteral("diagnostic"), QString::fromUtf8(entry->diagnostic)}});
+            {QStringLiteral("reconnect"), entry->reconnect}, {QStringLiteral("retries"), entry->retries}, {QStringLiteral("reason"), entry->reason}, {QStringLiteral("diagnostic"), QString::fromUtf8(entry->diagnostic)}});
     }
     return out;
 }
@@ -118,6 +122,11 @@ bool ManagedTunnels::reject(const QString &message)
 
 bool ManagedTunnels::start(const QString &type, const QString &destination, int listenPort,
                            const QString &target, int targetPort, bool reverseAccepted)
+{
+    return startWithReconnect(type,destination,listenPort,target,targetPort,reverseAccepted,false);
+}
+bool ManagedTunnels::startWithReconnect(const QString &type,const QString &destination,int listenPort,
+    const QString &target,int targetPort,bool reverseAccepted,bool reconnect)
 {
     const auto args = forwardArguments(type, listenPort, target, targetPort);
     if (args.isEmpty() || !WorkflowStore::validDestination(destination)) return reject(i18n("Check the destination, target and port numbers."));
@@ -145,6 +154,9 @@ bool ManagedTunnels::start(const QString &type, const QString &destination, int 
     entry->targetPort = type == QLatin1String("socks") ? 0 : targetPort;
     entry->binary = binary;
     entry->forwarding = args;
+    entry->reconnect = reconnect;
+    entry->retry.setSingleShot(true);
+    connect(&entry->retry,&QTimer::timeout,this,[this,entry]{ if(entry->state==State::Retrying&&!entry->intentionalStop)startMaster(entry); });
     m_entries.prepend(entry);
     m_error.clear();
     for (auto *process : {&entry->master, &entry->control}) {
@@ -180,6 +192,8 @@ bool ManagedTunnels::start(const QString &type, const QString &destination, int 
         if (entry->state == State::Forwarding) {
             if (code == 0 && status == QProcess::NormalExit && entry->master.state() == QProcess::Running) {
                 entry->state = State::Established;
+                entry->wasEstablished = true;
+                entry->reason.clear();
                 entry->deadline.stop();
                 Q_EMIT changed();
             } else fail(entry, i18n("The SSH client rejected the forward. Check the listener port and forwarding permissions."));
@@ -188,7 +202,7 @@ bool ManagedTunnels::start(const QString &type, const QString &destination, int 
     });
     // The user's Host/ProxyJump/identity configuration may resolve the route.
     // Override inherited forwarding, commands, prompts, persistence and agent forwarding.
-    const QStringList masterArgs{QStringLiteral("-M"), QStringLiteral("-N"), QStringLiteral("-T"), QStringLiteral("-n"),
+    entry->masterArguments = {QStringLiteral("-M"), QStringLiteral("-N"), QStringLiteral("-T"), QStringLiteral("-n"),
         QStringLiteral("-S"), entry->socket,
         QStringLiteral("-o"), QStringLiteral("ControlPersist=no"), QStringLiteral("-o"), QStringLiteral("ForkAfterAuthentication=no"),
         QStringLiteral("-o"), QStringLiteral("BatchMode=yes"), QStringLiteral("-o"), QStringLiteral("StrictHostKeyChecking=yes"),
@@ -199,11 +213,20 @@ bool ManagedTunnels::start(const QString &type, const QString &destination, int 
         QStringLiteral("-o"), QStringLiteral("Tunnel=no"), QStringLiteral("-o"), QStringLiteral("UpdateHostKeys=no"),
         QStringLiteral("-o"), QStringLiteral("ConnectTimeout=15"), QStringLiteral("-o"), QStringLiteral("ServerAliveInterval=15"),
         QStringLiteral("-o"), QStringLiteral("ServerAliveCountMax=3"), destination};
-    entry->master.start(binary, masterArgs, QIODevice::ReadOnly);
-    entry->poll.start();
-    entry->deadline.start(30000);
-    Q_EMIT changed();
+    startMaster(entry);
     return true;
+}
+void ManagedTunnels::startMaster(Entry *entry)
+{
+    // Reuse only this instance's reviewed configuration and private socket.
+    // Never rerun a terminal command or change authentication/host-key policy.
+    if(entry->master.state()!=QProcess::NotRunning||entry->control.state()!=QProcess::NotRunning)return;
+    if(QFileInfo::exists(entry->socket)&&!QFile::remove(entry->socket)){
+        entry->state=State::Failed;entry->reason=i18n("Cannot remove the retired private SSH socket.");Q_EMIT changed();return;
+    }
+    entry->state=State::Connecting;entry->diagnostic.clear();
+    entry->master.start(entry->binary,entry->masterArguments,QIODevice::ReadOnly);
+    entry->poll.start();entry->deadline.start(30000);Q_EMIT changed();
 }
 void ManagedTunnels::requestForward(Entry *entry)
 {
@@ -227,6 +250,7 @@ void ManagedTunnels::fail(Entry *entry, const QString &message)
     entry->deadline.stop();
     if (entry->control.state() != QProcess::NotRunning) entry->control.kill();
     if (entry->master.state() != QProcess::NotRunning) entry->master.kill();
+    finish(entry);
     Q_EMIT changed();
 }
 void ManagedTunnels::finish(Entry *entry)
@@ -235,6 +259,12 @@ void ManagedTunnels::finish(Entry *entry)
         entry->deadline.stop();
         entry->poll.stop();
         if (entry->intentionalStop) entry->state = State::Stopped;
+        else if(entry->state==State::Failed&&entry->reconnect&&entry->wasEstablished&&entry->retries<3){
+            const int delay=2<<entry->retries++;
+            entry->state=State::Retrying;
+            entry->reason=i18n("Retrying the same trusted forward in %1 seconds (%2 of 3).",delay,entry->retries);
+            entry->retry.start(delay*1000);
+        }
         Q_EMIT changed();
     }
 }
@@ -244,6 +274,7 @@ bool ManagedTunnels::stop(const QString &id)
     if (!entry || !running(entry->state)) return false;
     entry->state = State::Stopping;
     entry->intentionalStop = true;
+    entry->retry.stop();
     entry->reason.clear();
     entry->poll.stop();
     entry->deadline.start(1500);

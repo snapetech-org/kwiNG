@@ -187,6 +187,10 @@ bool NativePty::start(const Launch &launch, int columns, int rows, std::string &
     }
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(startup);
+    // Explicit null standard handles make Windows connect the new process to
+    // ConPTY instead of duplicating redirected parent handles (e.g. under CTest,
+    // a launcher or IDE). No process-wide SetStdHandle mutation is needed.
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.lpAttributeList = list;
     PROCESS_INFORMATION child{};
     const BOOL created = CreateProcessW(executable.c_str(),line.data(),nullptr,nullptr,FALSE,

@@ -29,6 +29,8 @@ public:
     static QStringList forwardArguments(const QString &type, int listenPort, const QString &target, int targetPort);
     Q_INVOKABLE bool start(const QString &type, const QString &destination, int listenPort,
                            const QString &target, int targetPort, bool reverseAccepted);
+    Q_INVOKABLE bool startWithReconnect(const QString &type,const QString &destination,int listenPort,
+        const QString &target,int targetPort,bool reverseAccepted,bool reconnect);
     Q_INVOKABLE bool stop(const QString &id);
     Q_INVOKABLE bool forget(const QString &id);
 Q_SIGNALS:
@@ -36,6 +38,7 @@ Q_SIGNALS:
 private:
     struct Entry;
     Entry *find(const QString &id) const;
+    void startMaster(Entry *entry);
     void requestForward(Entry *entry);
     void fail(Entry *entry, const QString &message);
     void finish(Entry *entry);

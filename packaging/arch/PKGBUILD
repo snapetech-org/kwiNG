@@ -10,7 +10,8 @@ license=('GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL')
 depends=('kconfig' 'kcoreaddons' 'kcolorscheme' 'kdbusaddons' 'kguiaddons' 'ki18n'
          'kio' 'kirigami' 'kirigami-addons' 'kirigami-app-components'
          'kitemmodels' 'knotifications' 'kpty' 'kwindowsystem' 'libghostty-vt>=1.1.0'
-         'libx11' 'ncurses' 'qqc2-desktop-style' 'qt6-base' 'qt6-declarative')
+         'openssl' 'libx11' 'ncurses' 'qqc2-desktop-style' 'qt6-base' 'qt6-declarative')
+optdepends=('libsecret: Secret Service credential vault' 'tmux: persistent terminal multiplexer' 'git: worktree discovery')
 makedepends=('cmake' 'extra-cmake-modules' 'git' 'ninja' 'python')
 provides=('kwing')
 conflicts=('kwing' 'kwi' 'kwi-git')

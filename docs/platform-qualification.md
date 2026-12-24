@@ -1,0 +1,48 @@
+# Native platform and advanced workflow qualification
+
+This is an engineering ledger, not a release certification.
+
+## Native transport and crypto
+
+Independent of Qt/KDE, build the actual OS transport and optional OpenSSL envelope:
+
+```sh
+cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build native-build --config Release --parallel 2
+ctest --test-dir native-build -C Release --output-on-failure
+```
+
+The workflow runs on Ubuntu, macOS and Windows. Windows uses ConPTY, a child job and separate input/output/cleanup threads; shutdown needs an actual console drain. macOS uses forkpty and the POSIX lifecycle. The shared Qt adapter feeds the existing terminal session; Linux defaults to the original KDE PTY. Portable PTY disables KPart external-master attachment by default. Native transport qualification does not prove a complete desktop package; KDE/Qt/Ghostty dependencies, native shell/environment behavior, process metadata, integrated SFTP provider, app launch/IPC and desktop packaging must all be exercised on native runners. No foreground-process information is guessed when unavailable.
+
+OpenSSL 3 is optional for standalone transport, but encrypted team packages are unavailable without it. Linux DEB, RPM and Arch builds declare crypto dependencies. The crypto test covers authenticated round trip, randomized envelopes, wrong key, tampering and truncation.
+
+## Linux integrated tests
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF
+cmake --build build --parallel 4
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ctest --test-dir build --output-on-failure
+bash autotests/fixtures/remote-workflows.sh build
+```
+
+Run GUI tests under a real display as well. Qualification expects:
+- terminal grid/escape protocol, malformed stream, history, graphics and selection; IME, input, links, clipboard and accessibility tree tests;
+- mixed UTF-8/SGR feed performance with reported startup, throughput, chunk p95 and bounded recent history latency; record hardware and revision;
+- GUI dialogs through real application actions, keyboard focus, readable labels and dismiss/review behavior;
+- disposable SSH server/agent: local/SOCKS/reverse forwards, remote system query, SFTP review, text copy, nested uploads/downloads, collision rejection;
+- session grant loopback, one-time authentication, view-only default, suggestion rejection, private-pane revocation;
+- crypto and portable workflows: conflict revision and refusal, no auto-launch or secret export.
+
+## Required release-lab matrix
+
+| Area | Required evidence beyond CI |
+| --- | --- |
+| Windows | Windows 10 1809+ / Windows 11; native app builds, CMD, PowerShell, OpenSSH, WSL, high-DPI, terminal key input and native Credential Manager consent. MSIX/installer and signing. |
+| macOS | arm64 and supported Intel macOS; interactive zsh/bash, launch from Finder and CLI, keychain dialogs/denial, native menu/key conventions, drag/drop, VoiceOver, notarized DMG. |
+| Linux | KDE/Wayland, GNOME/Wayland, X11, sandboxed Flatpak and installed Secret Service; Orca and real IME. |
+| Remote | Actual OpenSSH/KIO versions, provider rename behavior and concurrent modifications, disconnect/reconnect with server restart, remote POSIX path handling, unsupported provider messages. |
+| Collaboration | Host/guest over verified SSH forward, viewer slow/disconnect, expiration and one-use grants, app close/privacy, concurrent shared-folder package changes. No public unencrypted relay. |
+| Cloud and IDE | Installed providers, authenticated test accounts/contexts and actual permission denial, explicit CLI and website launch; tmux focus/attach with several active clients. |
+| Performance | Cold-start and idle RSS/CPU, sustained output up to multi-hour sessions, interactive key-to-render latency, GPU/CPU renderer and image memory budgets on representative Windows/macOS/Linux hardware. |
+
+The current benchmark is a regression/hang fence and records measured latency/throughput; it is not a hardware comparison or a claim of beating competitors. Manual screen-reader and native install tests remain release gates. Avoid calling any unrun test, pending CI job or platform fallback qualified.

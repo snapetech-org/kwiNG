@@ -25,11 +25,15 @@ pkgbase = kwing-git
 	depends = kpty
 	depends = kwindowsystem
 	depends = libghostty-vt>=1.1.0
+	depends = openssl
 	depends = libx11
 	depends = ncurses
 	depends = qqc2-desktop-style
 	depends = qt6-base
 	depends = qt6-declarative
+	optdepends = libsecret: Secret Service credential vault
+	optdepends = tmux: persistent terminal multiplexer
+	optdepends = git: worktree discovery
 	provides = kwing
 	conflicts = kwing
 	conflicts = kwi

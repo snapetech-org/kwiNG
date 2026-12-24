@@ -10,7 +10,7 @@ Build-Depends: debhelper-compat (= 13), cmake (>= 3.28), ninja-build, extra-cmak
  libkf6notifications-dev, libkf6pty-dev, libkf6windowsystem-dev,
  kirigami-addons-dev, kirigami-app-components-dev, libkirigami-dev, qml6-module-org-kde-desktop,
  qml6-module-org-kde-kitemmodels, qml6-module-org-kde-notifications, qml6-module-qt-labs-platform, qml6-module-qtquick-dialogs,
- libghostty-vt-dev (>= 1.1.0), libx11-dev, ncurses-bin
+ libghostty-vt-dev (>= 1.1.0), libx11-dev, ncurses-bin, libssl-dev
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 Homepage: https://github.com/snapetech-org/kwiNG
@@ -22,7 +22,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
  qml6-module-org-kde-kirigamiaddons-settings, qml6-module-org-kde-kitemmodels,
  qml6-module-org-kde-kirigami-actioncollection, qml6-module-org-kde-notifications,
  qml6-module-qt-labs-platform, qml6-module-qtquick-dialogs, qml6-module-qtquick-effects
-Recommends: openssh-client, kio-extras
+Recommends: openssh-client, kio-extras, libsecret-tools
 Conflicts: kwi
 Description: KDE terminal fork with a left sidebar and Chocula colors
  kwiNG adds horizontal sidebar tabs, a traditional menu, layout restore,
