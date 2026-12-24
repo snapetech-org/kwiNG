@@ -949,8 +949,55 @@ void TabModelTest::projectIntegrationPolicy()
         QCOMPARE(cloud.rows().first().toMap().value(QStringLiteral("target")).toString(),fixture.target);
         QFile recorded(path+QStringLiteral(".argv"));QVERIFY(recorded.open(QIODevice::ReadOnly));
         const QByteArray expectedArgs=argv.mid(1).join(QLatin1Char('\n')).toUtf8()+"\n";
-        QCOMPARE(recorded.readAll(),expectedArgs);
+        QCOMPARE(recorded.readAll(),expectedArgs);recorded.close();
+        const auto detailArgs=ProjectTools::cloudDetailCommand(fixture.provider,fixture.scope,fixture.target,fixture.group);
+        QVERIFY(!detailArgs.isEmpty());QVERIFY(detailArgs.contains(fixture.scope)&&detailArgs.contains(fixture.group));
+        QVERIFY(ProjectTools::cloudDetailCommand(fixture.provider,fixture.scope,QStringLiteral("--help"),fixture.group).isEmpty());
+        QByteArray detail;
+        if(fixture.provider==QLatin1String("kube"))detail="pod-1\nRunning\n2026-12-24T00:00:00Z\nweb\nworker\n";
+        else if(fixture.provider==QLatin1String("gcp"))detail=R"({"name":"vm-2","status":"RUNNING","machineType":"fixture-type"})";
+        else if(fixture.provider==QLatin1String("azure"))detail=R"({"target":"vm-1","status":"Succeeded","os":"Linux"})";
+        else detail=R"({"target":"i-12345678","status":"Online","platform":"Linux"})";
+        auto writeFixture=[&](const QByteArray &output){
+            if(!mock.open(QIODevice::WriteOnly|QIODevice::Truncate))return false;
+            const QByteArray content=QByteArray("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.argv\"\ncat <<'OUTPUT'\n")+output+"\nOUTPUT\n";
+            const bool ok=mock.write(content)==content.size();mock.close();return ok;
+        };
+        // Avoid an extra blank record after the projected Kubernetes lines.
+        if(detail.endsWith('\n'))detail.chop(1);
+        QVERIFY(writeFixture(detail));
+        QVERIFY(!cloud.inspectCloud(fixture.provider,fixture.scope,fixture.target,fixture.group,false));
+        QVERIFY(cloud.inspectCloud(fixture.provider,fixture.scope,fixture.target,fixture.group,true));
+        QTRY_VERIFY_WITH_TIMEOUT(!cloud.busy(),5000);
+        QVERIFY(cloud.rows().size()>=3);
+        QVERIFY(recorded.open(QIODevice::ReadOnly));
+        const QByteArray expectedDetail=detailArgs.mid(1).join(QLatin1Char('\n')).toUtf8()+"\n";
+        QCOMPARE(recorded.readAll(),expectedDetail);recorded.close();
+        QByteArray accounts;
+        if(fixture.provider==QLatin1String("azure"))accounts=R"([{"id":"12345678-1234-1234-1234-123456789abc","name":"Fixture"}])";
+        else if(fixture.provider==QLatin1String("gcp"))accounts=R"([{"projectId":"fixture-project","name":"Fixture"}])";
+        else accounts=fixture.scope.toUtf8();
+        QVERIFY(writeFixture(accounts));
+        QVERIFY(cloud.listCloudAccounts(fixture.provider,true));
+        QTRY_VERIFY_WITH_TIMEOUT(!cloud.busy(),5000);
+        QCOMPARE(cloud.rows().size(),1);
+        QCOMPARE(cloud.rows().first().toMap().value(QStringLiteral("id")).toString(),fixture.scope);
+        if(fixture.provider==QLatin1String("kube")){
+            QVERIFY(ProjectTools::kubeContainerCommand(fixture.scope,fixture.target,fixture.group,QStringLiteral("--all"),true).isEmpty());
+            const auto logs=ProjectTools::kubeContainerCommand(fixture.scope,fixture.target,fixture.group,QStringLiteral("web"),true);
+            QVERIFY(logs.contains(QStringLiteral("--limit-bytes=16384")));
+            QVERIFY(writeFixture(QByteArray("trusted fixture\x1b[31m")));
+            QVERIFY(!cloud.readKubeLogs(fixture.scope,fixture.target,fixture.group,QStringLiteral("web"),false));
+            QVERIFY(cloud.readKubeLogs(fixture.scope,fixture.target,fixture.group,QStringLiteral("web"),true));
+            QTRY_VERIFY_WITH_TIMEOUT(!cloud.busy(),5000);
+            QCOMPARE(cloud.rows().size(),1);
+            const auto log=cloud.rows().first().toMap().value(QStringLiteral("value")).toString();
+            QVERIFY(log.contains(QStringLiteral("trusted fixture")));QVERIFY(!log.contains(QChar(0x1b)));
+            cloud.clearResults();QVERIFY(cloud.rows().isEmpty());
+        }
     }
+    bool detailValid=false;
+    QVERIFY(ProjectTools::parseCloudDetail(QByteArray(R"({"target":"other","status":"Online"})"),QStringLiteral("aws"),QStringLiteral("i-12345678"),&detailValid).isEmpty());QVERIFY(!detailValid);
     bool inventoryValid=false;
     auto rows=ProjectTools::parseCloudInventory(QByteArray(R"([{"target":"--bad","status":"Online"},{"target":"i-12345678","status":"Online"},{"target":"i-12345678","status":"Online"}])"),
         QStringLiteral("aws"),&inventoryValid);

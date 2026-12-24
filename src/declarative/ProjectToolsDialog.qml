@@ -14,6 +14,9 @@ Controls.Dialog {
     required property TabModel sessionModel
     ProjectTools { id: tools }
     ProjectTools { id: cloudTools }
+    ProjectTools { id: accountTools }
+    ProjectTools { id: resourceTools }
+    ProjectTools { id: logTools }
     SandboxExtension { id: wasm }
     property var selection: null
     property var manifest: []
@@ -25,7 +28,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    onClosed: { accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
     Dialogs.FolderDialog {
         id: projectPicker
         title: KI18n.i18nc("@title:window","Choose a local Git working directory")
@@ -43,6 +46,99 @@ Controls.Dialog {
         title: KI18n.i18nc("@title:window","Review sandboxed WebAssembly extension")
         nameFilters: ["Extension packages (*.kwiext *.wasm)", "Signed packages (*.kwiext)", "Raw WebAssembly (*.wasm)"]
         onAccepted: { publisherFingerprint.clear(); wasmContext.clear(); wasm.review(selectedFile); consent.checked = false; }
+    }
+    Controls.Dialog {
+        id:accountReview
+        parent:Controls.Overlay.overlay; anchors.centerIn:parent; modal:true
+        width:Math.min(parent.width-32,Kirigami.Units.gridUnit*30)
+        height:Math.min(parent.height-32,Kirigami.Units.gridUnit*22)
+        title:KI18n.i18nc("@title:window","Choose provider account or context")
+        standardButtons:Controls.Dialog.Cancel
+        property string providerId:""
+        onClosed:{accountTools.clearResults();providerId=""}
+        contentItem:ColumnLayout {
+            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:KI18n.i18nc("@info","Select an existing CLI account or context. This does not change the CLI default or sign in.") }
+            Controls.BusyIndicator { visible:running; running:accountTools.busy }
+            Controls.Label { Layout.fillWidth:true; text:accountTools.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+            Controls.ScrollView {
+                Layout.fillWidth:true; Layout.fillHeight:true
+                ListView {
+                    clip:true; model:!accountTools.busy&&accountTools.mode==="accounts/"+accountReview.providerId?accountTools.rows:[]
+                    delegate:Controls.ItemDelegate {
+                        id:accountRow
+                        required property var modelData
+                        width:ListView.view.width
+                        contentItem:Controls.Label { text:accountRow.modelData.name===accountRow.modelData.id?accountRow.modelData.id:accountRow.modelData.name+" · "+accountRow.modelData.id; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText }
+                        onClicked:if(accountReview.providerId===provider.currentValue){cloudScope.text=modelData.id;consent.checked=false;accountReview.close()}
+                    }
+                }
+            }
+        }
+    }
+    Controls.Dialog {
+        id:resourceReview
+        parent:Controls.Overlay.overlay; anchors.centerIn:parent; modal:true
+        width:Math.min(parent.width-32,Kirigami.Units.gridUnit*37)
+        height:Math.min(parent.height-32,Kirigami.Units.gridUnit*30)
+        title:KI18n.i18nc("@title:window","Inspect cloud resource")
+        standardButtons:Controls.Dialog.Close
+        property string providerId:""
+        property string scope:""
+        property string location:""
+        property string resource:""
+        property string containerName:""
+        property bool requestedLogs:false
+        onClosed:{resourceTools.clearResults();logTools.clearResults();providerId="";scope="";location="";resource="";containerName="";requestedLogs=false;containerConsent.checked=false;}
+        contentItem:ColumnLayout {
+            Controls.Label { Layout.fillWidth:true; text:resourceReview.scope+" / "+resourceReview.location+" / "+resourceReview.resource; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere; font.bold:true }
+            Controls.Label { Layout.fillWidth:true; text:KI18n.i18nc("@info","Read-only projected resource fields. Select an exact container to inspect recent logs or launch a separate terminal."); wrapMode:Text.WordWrap }
+            Controls.BusyIndicator { visible:running; running:resourceTools.busy||logTools.busy }
+            Controls.Label { Layout.fillWidth:true; text:resourceTools.message; textFormat:Text.PlainText; wrapMode:Text.WordWrap }
+            Controls.ScrollView {
+                id:resourceScroll
+                Layout.fillWidth:true; Layout.fillHeight:true
+                ColumnLayout {
+                    width:resourceScroll.availableWidth
+                    Repeater {
+                        model:!resourceTools.busy&&resourceTools.mode==="details/"+resourceReview.providerId?resourceTools.rows:[]
+                        delegate:ColumnLayout {
+                            id:resourceRow
+                            required property var modelData
+                            Layout.fillWidth:true
+                            Controls.Label { Layout.fillWidth:true; text:resourceRow.modelData.label; font.bold:true; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
+                            Controls.Label { Layout.fillWidth:true; visible:!resourceRow.modelData.container; text:resourceRow.modelData.value; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
+                            Controls.RadioButton { visible:!!resourceRow.modelData.container; text:resourceRow.modelData.value; checked:resourceReview.containerName===resourceRow.modelData.value
+                                enabled:!logTools.busy
+                                onClicked:{resourceReview.containerName=resourceRow.modelData.value;resourceReview.requestedLogs=false;logTools.clearResults();containerConsent.checked=false;} }
+                        }
+                    }
+                    Controls.Label { Layout.fillWidth:true; visible:resourceReview.requestedLogs; text:logTools.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+                    Controls.TextArea {
+                        Layout.fillWidth:true; readOnly:true; selectByMouse:true; visible:resourceReview.requestedLogs&&!logTools.busy
+                        text:visible&&logTools.mode==="cloud-logs"&&logTools.rows.length?logTools.rows[0].value:""
+                        textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
+                        Accessible.name:KI18n.i18nc("@info:accessibility","Recent container log output")
+                    }
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth:true; visible:resourceReview.providerId==="kube"; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                text:resourceReview.containerName.length?resourceTools.previewKubeContainer(resourceReview.scope,resourceReview.resource,resourceReview.location,resourceReview.containerName).join(" "):KI18n.i18nc("@info","Choose a container. Logs may include sensitive application output; nothing is saved automatically.")
+            }
+            Controls.CheckBox { id:containerConsent; visible:resourceReview.providerId==="kube"; text:KI18n.i18nc("@option:check","I reviewed the exact container and action"); enabled:resourceReview.containerName.length>0&&!logTools.busy }
+            RowLayout {
+                visible:resourceReview.providerId==="kube"
+                Controls.Button {
+                    text:KI18n.i18nc("@action:button","Read recent logs"); enabled:containerConsent.checked&&!logTools.busy
+                    onClicked:{resourceReview.requestedLogs=logTools.readKubeLogs(resourceReview.scope,resourceReview.resource,resourceReview.location,resourceReview.containerName,true);containerConsent.checked=false;}
+                }
+                Controls.Button {
+                    text:KI18n.i18nc("@action:button","Open container shell"); enabled:containerConsent.checked&&!logTools.busy
+                    onClicked:{if(resourceTools.openKubeContainer(dialog.sessionModel,resourceReview.scope,resourceReview.resource,resourceReview.location,resourceReview.containerName,true)){resourceReview.close();dialog.close();}containerConsent.checked=false;}
+                }
+                Controls.Button { text:KI18n.i18nc("@action:button","Cancel logs"); visible:logTools.busy; onClicked:{logTools.cancel();resourceReview.requestedLogs=false;} }
+            }
+        }
     }
     Controls.Dialog {
         id: proposalReview
@@ -217,6 +313,13 @@ Controls.Dialog {
                             consent.checked=false;
                         }
                     }
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Choose account…"); enabled:consent.checked&&!accountTools.busy&&!cloudTools.busy
+                        onClicked:{
+                            if(accountTools.listCloudAccounts(provider.currentValue,true)){accountReview.providerId=provider.currentValue;accountReview.open()}
+                            consent.checked=false
+                        }
+                    }
                     Controls.Button { text:KI18n.i18nc("@action:button","Cancel query"); visible:cloudTools.busy; onClicked:cloudTools.cancel() }
                     Controls.BusyIndicator { running:cloudTools.busy; visible:running }
                 }
@@ -250,6 +353,16 @@ Controls.Dialog {
                         onClicked:{
                             if(cloudTools.openScopedCloud(dialog.sessionModel,provider.currentValue,cloudScope.text.trim(),target.text.trim(),group.text.trim(),true))dialog.close();
                             else dialog.status=KI18n.i18nc("@info","Invalid target or missing provider executable.");
+                        }
+                    }
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Inspect resource…"); enabled:consent.checked&&cloudPanel.command.length>0&&!resourceTools.busy&&!cloudTools.busy
+                        onClicked:{
+                            if(resourceTools.inspectCloud(provider.currentValue,cloudScope.text.trim(),target.text.trim(),group.text.trim(),true)){
+                                resourceReview.providerId=provider.currentValue;resourceReview.scope=cloudScope.text.trim()
+                                resourceReview.location=group.text.trim();resourceReview.resource=target.text.trim();resourceReview.open()
+                            }
+                            consent.checked=false
                         }
                     }
                     Controls.Button {

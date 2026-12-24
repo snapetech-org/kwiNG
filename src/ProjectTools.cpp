@@ -16,6 +16,7 @@
 #include <QSettings>
 #include <QSet>
 #include <QStandardPaths>
+#include <QStringDecoder>
 namespace Kwi {
 namespace {
 const auto Store=QStringLiteral("extensions/v1/");
@@ -64,6 +65,27 @@ ProjectTools::ProjectTools(QObject *parent):QObject(parent)
                 bool valid=false;m_rows=parseCloudInventory(m_bytes,m_mode.mid(6),&valid);
                 if(!valid){m_message=i18n("Cloud provider returned malformed or unsupported inventory.");m_bytes.clear();Q_EMIT changed();return;}
             }
+            else if(m_mode.startsWith(QLatin1String("accounts/"))||m_mode.startsWith(QLatin1String("details/"))||m_mode==QLatin1String("cloud-logs")){
+                bool valid=false;
+                if(m_mode.startsWith(QLatin1String("accounts/")))m_rows=parseCloudAccounts(m_bytes,m_mode.mid(9),&valid);
+                else if(m_mode.startsWith(QLatin1String("details/")))m_rows=parseCloudDetail(m_bytes,m_mode.mid(8),m_cloudTarget,&valid);
+                else {
+                    // Logs are untrusted program text. Display plain text only,
+                    // without control sequences or invisible direction changes.
+                    QStringDecoder decoder(QStringDecoder::Utf8);const QString log=decoder(m_bytes);
+                    if(!decoder.hasError()&&log.size()<=16384){
+                        QString printable;printable.reserve(log.size());
+                        for(const auto ch:log){const auto cp=ch.unicode();
+                            if(cp=='\r')continue;
+                            if((cp<32&&cp!='\n'&&cp!='\t')||(cp>=127&&cp<=159)||cp==0x061c||cp==0x200e||cp==0x200f
+                                ||(cp>=0x202a&&cp<=0x202e)||(cp>=0x2066&&cp<=0x2069))printable.append(QChar(0xfffd));
+                            else printable.append(ch);
+                        }
+                        m_rows.append(QVariantMap{{QStringLiteral("label"),i18n("Recent container logs")},{QStringLiteral("value"),printable}});valid=true;
+                    }
+                }
+                if(!valid){m_rows.clear();m_message=i18n("Provider returned malformed, mismatched or oversized data.");m_bytes.clear();Q_EMIT changed();return;}
+            }
             m_message=m_mode==QLatin1String("focus")?i18n("Pane focus requested. Existing clients may see the change."):
                 m_mode.startsWith(QLatin1String("cloud/"))?i18n("%1 resources shown (at most 50). Review the scope and target before launching.",m_rows.size()):
                 i18n("%1 reviewed entries.",m_rows.size());
@@ -74,6 +96,7 @@ ProjectTools::ProjectTools(QObject *parent):QObject(parent)
 bool ProjectTools::reject(const QString &message){m_message=message;Q_EMIT changed();return false;}
 bool ProjectTools::start(const QString &binary,const QStringList &args,const QString &mode,const QString &cwd){
     if(busy())return false;
+    m_rows.clear();m_bytes.clear();m_mode.clear();
     const auto path=QStandardPaths::findExecutable(binary);
     if(path.isEmpty())return reject(i18n("Install %1 to use this integration.",binary));
     m_mode=mode;m_bytes.clear();m_rows.clear();m_aborted=false;m_message=i18n("Requesting provider information…");
@@ -89,7 +112,7 @@ bool ProjectTools::start(const QString &binary,const QStringList &args,const QSt
     env.insert(QStringLiteral("CLOUDSDK_CORE_DISABLE_PROMPTS"),QStringLiteral("1"));
     m_process.setProcessEnvironment(env);
     m_process.setWorkingDirectory(cwd);
-    m_process.start(path,args,QIODevice::ReadOnly);m_timeout.start(mode.startsWith(QLatin1String("cloud/"))?20000:mode.startsWith(QLatin1String("work/"))?15000:5000);Q_EMIT changed();return true;
+    m_process.start(path,args,QIODevice::ReadOnly);m_timeout.start((mode.startsWith(QLatin1String("cloud"))||mode.startsWith(QLatin1String("accounts/"))||mode.startsWith(QLatin1String("details/")))?20000:mode.startsWith(QLatin1String("work/"))?15000:5000);Q_EMIT changed();return true;
 }
 QVariantList ProjectTools::parseWorktrees(const QByteArray &data){
     QVariantList rows;QVariantMap row;
@@ -304,6 +327,119 @@ QVariantList ProjectTools::parseCloudInventory(const QByteArray &data,const QStr
     }
     if(valid)*valid=true;return rows;
 }
+QStringList ProjectTools::cloudAccountsCommand(const QString &provider){
+    if(provider==QLatin1String("aws"))return {QStringLiteral("aws"),QStringLiteral("configure"),QStringLiteral("list-profiles")};
+    if(provider==QLatin1String("azure"))return {QStringLiteral("az"),QStringLiteral("account"),QStringLiteral("list"),
+        QStringLiteral("--query"),QStringLiteral("[0:50].{id:id,name:name}"),QStringLiteral("--output"),QStringLiteral("json"),QStringLiteral("--only-show-errors")};
+    if(provider==QLatin1String("gcp"))return {QStringLiteral("gcloud"),QStringLiteral("projects"),QStringLiteral("list"),QStringLiteral("--limit"),QStringLiteral("50"),
+        QStringLiteral("--format=json(projectId,name)"),QStringLiteral("--quiet")};
+    if(provider==QLatin1String("kube"))return {QStringLiteral("kubectl"),QStringLiteral("config"),QStringLiteral("get-contexts"),QStringLiteral("-o"),QStringLiteral("name")};
+    return {};
+}
+QVariantList ProjectTools::parseCloudAccounts(const QByteArray &data,const QString &provider,bool *valid){
+    if(valid)*valid=false;
+    if(data.size()>Limit||cloudAccountsCommand(provider).isEmpty())return {};
+    QStringDecoder decoder(QStringDecoder::Utf8);const QString decoded=decoder(data);if(decoder.hasError())return {};
+    QVariantList results;QSet<QString> seen;
+    const auto group=provider==QLatin1String("aws")?QStringLiteral("ca-central-1"):provider==QLatin1String("gcp")?QStringLiteral("northamerica-northeast1-a"):QStringLiteral("fixture");
+    auto append=[&](const QString &id,const QString &name){
+        if(results.size()>=50||seen.contains(id)||cloudScopeFlags(provider,id,group).isEmpty()||!safe(name,256))return;
+        seen.insert(id);results.append(QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("name"),name}});
+    };
+    if(provider==QLatin1String("aws")||provider==QLatin1String("kube")){
+        for(const auto &line:decoded.split(QLatin1Char('\n'))){const auto id=line.trimmed();append(id,id);}
+    }else{
+        QJsonParseError error;const auto doc=QJsonDocument::fromJson(data,&error);
+        if(error.error!=QJsonParseError::NoError||!doc.isArray())return {};
+        for(const auto &item:doc.array()){
+            const auto obj=item.toObject();const auto key=provider==QLatin1String("gcp")?QStringLiteral("projectId"):QStringLiteral("id");
+            if(!obj.value(key).isString()||!obj.value(QStringLiteral("name")).isString())return {};
+            append(obj.value(key).toString(),obj.value(QStringLiteral("name")).toString());
+        }
+    }
+    if(valid)*valid=true;return results;
+}
+QStringList ProjectTools::cloudDetailCommand(const QString &provider,const QString &scope,const QString &target,const QString &group){
+    if(scopedCloudCommand(provider,scope,target,group).isEmpty())return {};
+    const auto flags=cloudScopeFlags(provider,scope,group);
+    QStringList args;
+    if(provider==QLatin1String("aws"))args={QStringLiteral("aws"),QStringLiteral("ssm"),QStringLiteral("describe-instance-information"),
+        QStringLiteral("--filters"),QStringLiteral("Key=InstanceIds,Values=")+target,QStringLiteral("--query"),
+        QStringLiteral("InstanceInformationList[0].{target:InstanceId,status:PingStatus,platform:PlatformName,version:PlatformVersion,agent:AgentVersion,lastPing:LastPingDateTime}"),QStringLiteral("--output"),QStringLiteral("json")};
+    else if(provider==QLatin1String("azure"))args={QStringLiteral("az"),QStringLiteral("vm"),QStringLiteral("show"),
+        QStringLiteral("--resource-group"),group,QStringLiteral("--name"),target,QStringLiteral("--query"),
+        QStringLiteral("{target:name,status:provisioningState,location:location,size:hardwareProfile.vmSize,os:storageProfile.osDisk.osType}"),
+        QStringLiteral("--output"),QStringLiteral("json"),QStringLiteral("--only-show-errors")};
+    else if(provider==QLatin1String("gcp"))args={QStringLiteral("gcloud"),QStringLiteral("compute"),QStringLiteral("instances"),QStringLiteral("describe"),target,QStringLiteral("--zone"),group,
+        QStringLiteral("--format=json(name,status,zone,machineType,creationTimestamp)"),QStringLiteral("--quiet")};
+    else if(provider==QLatin1String("kube"))args={QStringLiteral("kubectl"),QStringLiteral("get"),QStringLiteral("pod"),target,
+        QStringLiteral("--namespace"),group,QStringLiteral("--request-timeout=15s"),
+        QStringLiteral("--output=jsonpath={.metadata.name}{\"\\n\"}{.status.phase}{\"\\n\"}{.metadata.creationTimestamp}{\"\\n\"}{range .spec.containers[*]}{.name}{\"\\n\"}{end}")};
+    if(args.isEmpty())return {};
+    return provider==QLatin1String("azure")||provider==QLatin1String("gcp")?args+flags:QStringList{args.first()}+flags+args.mid(1);
+}
+QVariantList ProjectTools::parseCloudDetail(const QByteArray &data,const QString &provider,const QString &target,bool *valid){
+    if(valid)*valid=false;
+    if(data.isEmpty()||data.size()>Limit||cloudCommand(provider,target,QStringLiteral("fixture")).isEmpty())return {};
+    QStringDecoder decoder(QStringDecoder::Utf8);const QString decoded=decoder(data);if(decoder.hasError())return {};
+    QVariantList rows;
+    auto append=[&](const QString &label,const QString &value,bool container=false){
+        if(!safe(value,1024))return false;
+        rows.append(QVariantMap{{QStringLiteral("label"),label},{QStringLiteral("value"),value},{QStringLiteral("container"),container}});return true;
+    };
+    if(provider==QLatin1String("kube")){
+        auto lines=decoded.split(QLatin1Char('\n'));if(!lines.isEmpty()&&lines.last().isEmpty())lines.removeLast();
+        if(lines.size()<4||lines.size()>35||lines.first()!=target||!append(i18n("Pod"),target)||!append(i18n("Phase"),lines[1])||!append(i18n("Created"),lines[2]))return {};
+        QSet<QString> names;
+        for(const auto &name:lines.mid(3)){
+            if(names.contains(name)||!token(name,QStringLiteral("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"))||!append(i18n("Container"),name,true))return {};
+            names.insert(name);
+        }
+    }else{
+        QJsonParseError error;const auto doc=QJsonDocument::fromJson(data,&error);
+        if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
+        const auto object=doc.object();
+        const auto key=provider==QLatin1String("gcp")?QStringLiteral("name"):QStringLiteral("target");
+        if(object.value(key).toString()!=target||!append(i18n("Resource"),target)||!append(i18n("Status"),object.value(QStringLiteral("status")).toString()))return {};
+        const QList<QPair<QString,QString>> fields=provider==QLatin1String("aws")?QList<QPair<QString,QString>>{
+            {QStringLiteral("platform"),i18n("Platform")},{QStringLiteral("version"),i18n("Platform version")},{QStringLiteral("agent"),i18n("Agent version")},{QStringLiteral("lastPing"),i18n("Last ping")}}
+            :provider==QLatin1String("azure")?QList<QPair<QString,QString>>{
+            {QStringLiteral("location"),i18n("Location")},{QStringLiteral("size"),i18n("VM size")},{QStringLiteral("os"),i18n("Operating system")}}
+            :QList<QPair<QString,QString>>{{QStringLiteral("zone"),i18n("Zone")},{QStringLiteral("machineType"),i18n("Machine type")},{QStringLiteral("creationTimestamp"),i18n("Created")}};
+        for(const auto &field:fields){
+            const auto value=object.value(field.first);
+            if(value.isNull()||value.isUndefined())continue;
+            if(!value.isString()||!append(field.second,value.toString()))return {};
+        }
+    }
+    if(valid)*valid=true;return rows;
+}
+QStringList ProjectTools::kubeContainerCommand(const QString &scope,const QString &target,const QString &group,const QString &container,bool logs){
+    if(scopedCloudCommand(QStringLiteral("kube"),scope,target,group).isEmpty()||!token(container,QStringLiteral("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")))return {};
+    QStringList args{QStringLiteral("kubectl"),QStringLiteral("--context"),scope,QStringLiteral("--namespace"),group};
+    if(logs)return args+QStringList{QStringLiteral("logs"),target,QStringLiteral("--container"),container,QStringLiteral("--tail=100"),
+        QStringLiteral("--limit-bytes=16384"),QStringLiteral("--timestamps"),QStringLiteral("--request-timeout=15s")};
+    return args+QStringList{QStringLiteral("exec"),QStringLiteral("-it"),target,QStringLiteral("--container"),container,QStringLiteral("--"),QStringLiteral("sh")};
+}
+bool ProjectTools::listCloudAccounts(const QString &provider,bool confirmed){
+    if(!confirmed||busy())return false;
+    const auto args=cloudAccountsCommand(provider);return !args.isEmpty()&&start(args.first(),args.mid(1),QStringLiteral("accounts/")+provider);
+}
+bool ProjectTools::inspectCloud(const QString &provider,const QString &scope,const QString &target,const QString &group,bool confirmed){
+    if(!confirmed||busy())return false;
+    const auto args=cloudDetailCommand(provider,scope,target,group);if(args.isEmpty())return false;
+    m_cloudTarget=target;return start(args.first(),args.mid(1),QStringLiteral("details/")+provider);
+}
+bool ProjectTools::readKubeLogs(const QString &scope,const QString &target,const QString &group,const QString &container,bool confirmed){
+    if(!confirmed||busy())return false;
+    const auto args=kubeContainerCommand(scope,target,group,container,true);
+    return !args.isEmpty()&&start(args.first(),args.mid(1),QStringLiteral("cloud-logs"));
+}
+bool ProjectTools::openKubeContainer(TabModel *model,const QString &scope,const QString &target,const QString &group,const QString &container,bool confirmed){
+    if(!confirmed||!model||busy())return false;
+    const auto args=kubeContainerCommand(scope,target,group,container,false);
+    return !args.isEmpty()&&model->launchReviewedProvider(args,i18n("Container: %1 / %2",target,container));
+}
 bool ProjectTools::listCloud(const QString &provider,const QString &scope,const QString &group,bool confirmed){
     if(!confirmed||busy())return false;
     const auto args=cloudInventoryCommand(provider,scope,group);
@@ -385,4 +521,5 @@ bool ProjectTools::invokeExtension(TabModel *model,const QString &ext,const QStr
     return false;
 }
 void ProjectTools::cancel(){if(busy()){m_aborted=true;m_process.kill();}m_review.clear();}
+void ProjectTools::clearResults(){cancel();m_rows.clear();m_bytes.clear();m_message.clear();m_mode.clear();m_cloudTarget.clear();Q_EMIT changed();}
 }

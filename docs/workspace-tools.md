@@ -166,3 +166,24 @@ path. Existing source metadata, prefix bytes and final bytes are revalidated, an
 an existing destination refuses the job. Keep checkpoint files private because
 paths and account names may be sensitive. Delete after a successful transfer. A
 crash before the journal records stage ownership may require manual inspection of the partial.
+
+### Cloud account and resource explorer
+
+From Projects, Consoles & Extensions → Cloud, choose a provider and review
+**Choose account…** to list existing AWS profiles, Azure subscriptions, Google
+Cloud projects or kubeconfig contexts (at most 50). Choosing a result fills the
+scope without changing the CLI's global account. Enter the specific region,
+resource group, zone or namespace, discover resources, then review **Inspect
+resource…**. The native inspector projects a small allowlist of instance status,
+platform/type/location fields, or pod identity and container names. It does not
+request whole environment/configuration/credential documents for display.
+
+Kubernetes container selection enables separately reviewed shell and recent log
+actions. Logs are a read-only snapshot (at most 100 lines and 16 KiB), plain text
+with unsafe control characters replaced. Closing the resource inspector drops
+the data; it is not automatically recorded or exported. Logs may contain
+application secrets. The exact account/context, location, resource and container
+are pinned in the modal review; no automatic remote request follows selection.
+Official provider browser consoles continue to use the system browser for
+authentication; the embedded native inspector and PTY are distinct from a
+vendor web-console clone.

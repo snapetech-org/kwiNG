@@ -34,6 +34,18 @@ public:
     static QStringList cloudInventoryCommand(const QString &provider,const QString &scope,const QString &group);
     static QStringList scopedCloudCommand(const QString &provider,const QString &scope,const QString &target,const QString &group);
     static QVariantList parseCloudInventory(const QByteArray &data,const QString &provider,bool *valid=nullptr);
+    static QStringList cloudAccountsCommand(const QString &provider);
+    static QStringList cloudDetailCommand(const QString &provider,const QString &scope,const QString &target,const QString &group);
+    static QStringList kubeContainerCommand(const QString &scope,const QString &target,const QString &group,const QString &container,bool logs);
+    static QVariantList parseCloudAccounts(const QByteArray &data,const QString &provider,bool *valid=nullptr);
+    static QVariantList parseCloudDetail(const QByteArray &data,const QString &provider,const QString &target,bool *valid=nullptr);
+    Q_INVOKABLE bool listCloudAccounts(const QString &provider,bool confirmed);
+    Q_INVOKABLE bool inspectCloud(const QString &provider,const QString &scope,const QString &target,const QString &group,bool confirmed);
+    Q_INVOKABLE bool readKubeLogs(const QString &scope,const QString &target,const QString &group,const QString &container,bool confirmed);
+    Q_INVOKABLE QStringList previewKubeContainer(const QString &scope,const QString &target,const QString &group,const QString &container) const {
+        return kubeContainerCommand(scope,target,group,container,false);
+    }
+    Q_INVOKABLE bool openKubeContainer(TabModel *model,const QString &scope,const QString &target,const QString &group,const QString &container,bool confirmed);
     Q_INVOKABLE QStringList previewCloud(const QString &provider,const QString &scope,const QString &target,const QString &group) const {
         return scopedCloudCommand(provider,scope,target,group);
     }
@@ -55,6 +67,7 @@ public:
     Q_INVOKABLE bool removeExtension(const QString &id,bool confirmed);
     Q_INVOKABLE bool invokeExtension(TabModel *model,const QString &extension,const QString &action,const QString &revision,bool confirmed);
     Q_INVOKABLE void cancel();
+    Q_INVOKABLE void clearResults();
 Q_SIGNALS: void changed();
 private:
     bool start(const QString &binary,const QStringList &args,const QString &mode,const QString &cwd = {});
@@ -63,7 +76,7 @@ private:
     QTimer m_timeout;
     QByteArray m_bytes,m_review;
     QVariantList m_rows;
-    QString m_message,m_mode,m_project;
+    QString m_message,m_mode,m_project,m_cloudTarget;
     bool m_aborted{};
 };
 }

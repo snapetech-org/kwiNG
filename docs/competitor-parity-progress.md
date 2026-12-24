@@ -215,3 +215,15 @@ signed packages are persisted with pinned publisher/revision and revalidated for
 every load. Explicit same-publisher update/removal maintains the trust boundary.
 No network, direct terminal, filesystem or credential access is granted to guests.
 The live Wasmtime test now exercises both protocol versions and registry tampering.
+
+### Native cloud resource explorer
+
+Account/context discovery and explicit scope selection now feed native
+resource inspection across AWS SSM, Azure VM, GCP Compute and Kubernetes.
+Kubernetes adds container-specific interactive consoles and bounded read-only
+log snapshots. Provider results are strictly projected/validated, stored only
+for the active inspector, and displayed as plain text. Local subprocess
+fixtures exercise query argv, scope and target validation, malformed data
+and log sanitization. These are native CLI-backed tools rather than an
+embedded vendor authentication webview; authenticated live accounts remain
+a provider qualification requirement.
