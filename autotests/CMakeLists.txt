@@ -25,6 +25,8 @@ add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGE
     paneLookupUsesStableIdentity tabOrganizationAndSafeReopen managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
     crossPaneSearchAndOneShotWatch groupInputPreflight recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview localSystemSnapshot)
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
+set_tests_properties(remote-workflows-live PROPERTIES TIMEOUT 150 LABELS "integration;remote" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(${policy_tests} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 set_tests_properties(launchsettingstest PROPERTIES LABELS "unit;launch")
 set_tests_properties(terminalpresetstest PROPERTIES LABELS "integration;settings")

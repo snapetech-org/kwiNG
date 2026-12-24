@@ -26,6 +26,8 @@
 #include <QLatin1String>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
+#include <QUrl>
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QStringList>
@@ -33,6 +35,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <memory>
+#include <algorithm>
 #include <signal.h>
 
 using namespace Kwi;
@@ -54,6 +57,7 @@ private Q_SLOTS:
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
     void remoteSystemSnapshotPolicy();
+    void liveRemoteWorkflows();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -540,6 +544,90 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.pasteDraft(paneId, draft));
     // The explicit paste must not append Enter and execute the command.
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
+void TabModelTest::liveRemoteWorkflows()
+{
+    const auto alias = qEnvironmentVariable("KWI_LIVE_ALIAS");
+    if (alias.isEmpty()) QSKIP("Requires the isolated remote-workflows fixture.");
+    const int sshPort = qEnvironmentVariableIntValue("KWI_LIVE_SSH_PORT");
+    const int listenPort = qEnvironmentVariableIntValue("KWI_LIVE_FORWARD_PORT");
+    const int reversePort = qEnvironmentVariableIntValue("KWI_LIVE_REVERSE_PORT");
+    const int targetPort = qEnvironmentVariableIntValue("KWI_LIVE_SERVICE_PORT");
+    const auto fetch = [](int port, bool socks = false, int target = 0) {
+        QProcess process;
+        QStringList args{QStringLiteral("--fail"), QStringLiteral("--silent"), QStringLiteral("--show-error"),
+            QStringLiteral("--max-time"), QStringLiteral("5"), QStringLiteral("--noproxy"), QString{}};
+        if (socks) args.append({QStringLiteral("--socks5-hostname"), QStringLiteral("127.0.0.1:%1").arg(port)});
+        args.append(QStringLiteral("http://127.0.0.1:%1/").arg(socks ? target : port));
+        process.start(QStringLiteral("curl"), args);
+        if (!process.waitForFinished(6000)) return false;
+        return process.exitCode() == 0 && process.readAllStandardOutput().contains("kwiNG forwarding fixture");
+    };
+    ManagedTunnels manager;
+    QVERIFY(manager.start(QStringLiteral("local"), alias, listenPort, QStringLiteral("127.0.0.1"), targetPort, false));
+    QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 15000);
+    QVERIFY(fetch(listenPort));
+    QVERIFY(manager.stop(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+    QVERIFY(manager.start(QStringLiteral("socks"), alias, listenPort, {}, 0, false));
+    QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 15000);
+    QVERIFY(fetch(listenPort, true, targetPort));
+    QVERIFY(manager.stop(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+    QVERIFY(manager.start(QStringLiteral("reverse"), alias, reversePort, QStringLiteral("127.0.0.1"), targetPort, true));
+    QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 15000);
+    QVERIFY(fetch(reversePort));
+    QVERIFY(manager.stop(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+
+    RemoteSystem system;
+    QVERIFY(system.query(alias, true));
+    QTRY_VERIFY_WITH_TIMEOUT(!system.busy(), 15000);
+    QVERIFY2(system.snapshot().value(QStringLiteral("valid")).toBool(), qPrintable(system.message()));
+    QVERIFY(system.snapshot().value(QStringLiteral("memoryTotal")).toULongLong() > 0);
+
+    RemoteFiles files;
+    QVERIFY2(files.available(), "The live fixture requires the KIO SFTP worker.");
+    const auto remotePath = qEnvironmentVariable("KWI_LIVE_PATH");
+    QVERIFY(files.connectDirectory(qEnvironmentVariable("KWI_LIVE_SFTP"), sshPort, remotePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    const auto has = [&](const QString &name) {
+        const auto entries = files.entries();
+        return std::ranges::any_of(entries, [&](const auto &entry) { return entry.toMap().value(QStringLiteral("name")).toString() == name; });
+    };
+    QVERIFY2(has(QStringLiteral("sample.txt")), qPrintable(files.message()));
+    QVERIFY(files.preview(QStringLiteral("sample.txt")));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(), 15000);
+    QVERIFY2(files.previewText().contains(QStringLiteral("kwiNG remote fixture")), qPrintable(files.message()));
+    QTemporaryDir download;
+    QVERIFY(download.isValid());
+    const auto folder = QUrl::fromLocalFile(download.path());
+    QVERIFY(files.queueDownload(QStringLiteral("sample.txt"), folder));
+    QVERIFY(!QFileInfo::exists(download.filePath(QStringLiteral("sample.txt"))));
+    QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(), 15000);
+    QCOMPARE(files.queue().first().toMap().value(QStringLiteral("state")).toString(), QStringLiteral("complete"));
+    QFile received(download.filePath(QStringLiteral("sample.txt")));
+    QVERIFY(received.open(QIODevice::ReadOnly));
+    QCOMPARE(received.readAll(), QByteArray("kwiNG remote fixture\n"));
+    QVERIFY(!files.queueDownload(QStringLiteral("sample.txt"), folder));
+    QFile upload(download.filePath(QStringLiteral("upload.txt")));
+    QVERIFY(upload.open(QIODevice::WriteOnly));
+    QCOMPARE(upload.write("reviewed upload\n"), 16);
+    upload.close();
+    QVERIFY(files.queueUpload(QUrl::fromLocalFile(upload.fileName())));
+    QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(), 15000);
+    QCOMPARE(files.queue().last().toMap().value(QStringLiteral("state")).toString(), QStringLiteral("complete"));
+    QVERIFY(files.navigate(remotePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QVERIFY2(has(QStringLiteral("upload.txt")), qPrintable(files.message()));
+    QVERIFY(!files.queueUpload(QUrl::fromLocalFile(upload.fileName())));
+    QVERIFY(files.preview(QStringLiteral("upload.txt")));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(), 15000);
+    QCOMPARE(files.previewText(), QStringLiteral("reviewed upload\n"));
+    files.disconnectRemote();
 }
 
 void TabModelTest::remoteSystemSnapshotPolicy()
