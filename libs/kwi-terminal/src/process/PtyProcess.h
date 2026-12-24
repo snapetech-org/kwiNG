@@ -55,6 +55,8 @@ public:
     [[nodiscard]] SshProcessInfo sshProcessInfo() const;
 
     void refreshProcessInfo(std::function<void()> callback = {});
+    // Disable read coalescing when the consumer needs finer receipt-time resolution.
+    void setOutputBatchingEnabled(bool enabled) { m_outputBatchingEnabled = enabled; }
 
 Q_SIGNALS:
     void started();
@@ -64,6 +66,7 @@ Q_SIGNALS:
     void processInfoChanged();
 
 private:
+    bool m_outputBatchingEnabled{true};
 #ifdef KWI_NATIVE_PORTABLE_PTY
     void readOutput();
     void flushInput();
