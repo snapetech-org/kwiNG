@@ -611,6 +611,7 @@ void TerminalView::setPadding(qreal padding)
 
     m_padding = padding;
     refresh();
+    updateInputMethod(Qt::ImCursorRectangle);
     update();
 
     if (m_keyboardSelectionMode) {
@@ -710,6 +711,9 @@ void TerminalView::refresh()
 void TerminalView::updatePolish()
 {
     const auto previousOffset = m_frame.scrollOffset;
+    const auto previousScrollTotal = m_frame.scrollTotal;
+    const auto previousVisibleRows = m_frame.rows.size();
+    const QRectF previousInputMethodCursor{inputMethodQuery(Qt::ImCursorRectangle).toRectF()};
     const auto previousCursor = m_frame.cursor;
     const QColor previousForeground{m_frame.foreground};
     const QColor previousBackground{m_frame.background};
@@ -758,14 +762,16 @@ void TerminalView::updatePolish()
             Q_EMIT selectionChanged();
         }
 
-        {
+        if (m_frame.scrollOffset != previousOffset || m_frame.scrollTotal != previousScrollTotal || m_frame.rows.size() != previousVisibleRows) {
             // A size update can clamp the scrollbar position without a user scroll request.
             QScopedValueRollback publishingScroll(m_publishingScroll, true);
 
             Q_EMIT scrollChanged();
         }
 
-        updateInputMethod(Qt::ImCursorRectangle);
+        if (inputMethodQuery(Qt::ImCursorRectangle).toRectF() != previousInputMethodCursor) {
+            updateInputMethod(Qt::ImCursorRectangle);
+        }
         updateAccessibility();
         update();
     }
@@ -795,6 +801,7 @@ void TerminalView::updateMetrics(bool force)
         const auto metrics=GhosttyQt::Quick::fontMetrics(m_font,dpr);
         m_cellWidth=metrics.cellSize.width();
         m_cellHeight=metrics.cellSize.height();
+        updateInputMethod(Qt::ImCursorRectangle);
     }
 
     refresh();
