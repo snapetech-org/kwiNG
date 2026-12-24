@@ -413,7 +413,7 @@ introduced by this feature.
 - [Linux `45e63cdd`](https://github.com/snapetech-org/kwiNG/actions/runs/51633403778) passed the dedicated full-workspace history test and palette-settings tests, alongside the core workflow suite. Fedora, Flatpak and comparative workflows passed; the original action-picker smoke exposed unsupported QML `flatMap`. Subsequent main replaced it with an explicit loop.
 - [Linux `92b49533`](https://github.com/snapetech-org/kwiNG/actions/runs/51634270676) passed core desktop/workflow tests (including serial framing, palette and recipe UI and policy), live keychain/relay, sandboxed WASI, real multiplexer/provider tests, terminal protocol, history and automated input/accessibility tests, and loopback SSH/SFTP. These results are for that revision, not a claim about every later change or physical accessibility testing.
 
-## Current residual product scope (supersedes earlier affected rows)
+## Residual product scope before advanced workflow continuation (historical snapshot)
 
 | Area | Current implemented and qualified boundary | Remaining product work |
 |---|---|---|
@@ -451,7 +451,8 @@ hardware, deployment or external-provider qualification.
   anchors; private/alternate-screen panes are excluded immediately. The selected
   native shell-marked command-output range is an explicit optional scope (up
   to 100 retained ranges counted newest-first independently per pane);
-  unmarked/unavailable panes are reported, not guessed. A 65,536 UTF-16-unit
+  unmarked/unavailable panes are reported, not guessed. Unmarked pre-first
+  prompt fallback is specifically excluded. A 65,536 UTF-16-unit
   logical-line and 50,000 indexed-hit per-pane limit or regex resource limit
   yields an explicit partial-results indication; zero-length matches are
   excluded. The backwards command-range walk also bounds inspected gap cells
@@ -494,6 +495,8 @@ hardware, deployment or external-provider qualification.
   steps; each action requires separate review, and command drafts use the
   existing typed-parameter/paste review. No automatic run-all, implicit
   keystrokes, output-triggered executions or saved filled secrets are introduced.
+  Serial, watch and macro recipes also use the versioned portable workflow
+  import/export dialog, with exact conflict review and private-pane refusal.
 - **Performance (K01):** optional SFTP, session-sharing, tunnel and native file
   dialog objects are created only on first use, then retained for active
   workflows. Per-pane terminal search and native keyboard-lock monitoring are
@@ -532,3 +535,39 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 - [Linux at 538010d9](https://github.com/snapetech-org/kwiNG/actions/runs/51640858300)
   completed successfully, including a real foreground SGR mouse fixture,
   direct keystrokes and native copy-mode navigation.
+
+- [Linux at b0b3c4ce](https://github.com/snapetech-org/kwiNG/actions/runs/51641587544)
+  passed all enabled qualification steps, including reviewed macro storage/UI,
+  interim compression and retained Unicode history. Both Flatpak architectures
+  also passed at that revision.
+- [Comparative at b0b3c4ce](https://github.com/snapetech-org/kwiNG/actions/runs/51641587541)
+  completed 20 successful trials per app. Pooled startup-to-child median ms /
+  peak sampled launcher-tree RSS MiB: kwiNG 551.75 / 303.41, Alacritty
+  116.28 / 145.74, Konsole 153.76 / 83.46, Kitty 238.77 / 219.85, xterm
+  65.55 / 11.16. The previous e55d16c4 run measured kwiNG 455.04 / 324.63.
+  Peak resident memory was 6.5% lower in this comparison, with roughly
+  20–25 MiB reductions on the plain, Unicode and styled scrolling workloads.
+  The rewrite workload's median RSS increased. All reference terminals ran
+  slower in the later run; kwiNG writer throughput and sampled CPU were also
+  worse. This is encouraging retention evidence, not a controlled causal
+  performance win or parity. The optional phase-resolved profiling mode
+  added at 7da90a06 separates pre-output, writing and settled sampled RSS;
+  its six local Python tests passed.
+- The historical range selector (up to 100 newest-first retained marked
+  ranges), explicit refusal of pre-first-prompt fallback, and portable
+  serial/watch/macro review were added after b0b3c4ce. Their own CI results
+  must be checked before claiming they passed.
+
+### Remaining acceptance boundaries
+
+| Area | Implemented code boundary | Still open |
+| --- | --- | --- |
+| K01 | Lazy services, incremental compression, attributable comparative and phase benchmark | Native hardware traces, idle/ten-pane and latency matrix, performance parity; headless CPU and startup remain slower |
+| K08/K09 | Exact/prefix action conflicts, stable edits, route inspection | Global desktop and arbitrary shell/editor routes, native key/AT lab |
+| K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
+| K25 | Reviewed print, selected/retained structured exports and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
+| K33 | Real live tmux keyboard, SGR mouse and copy-mode navigation (Linux CI passed) | Older/newer tmux releases, interactive copy selection/search, other mouse/key protocols and graphics; native Attach compatibility path |
+| K41 | Reviewed compound watches, inert editable macros/runbooks and portable recipe review | Capability-reviewed execution and recovery, timer/dependency orchestration; latest portable revision CI |
+| K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |
+
+Other capability backlog rows are not declared closed by this continuation.
