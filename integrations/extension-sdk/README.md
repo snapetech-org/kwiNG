@@ -72,6 +72,9 @@ All fields except version are optional; at least one message, fact or action is
 required. Facts are limited to 24, actions to eight, with unique conservative IDs.
 Kinds are copy-text, paste-draft (single line, no Enter, pinned non-private pane),
 open-https (no URL credentials) and open-folder (existing canonical directory).
+Before a v2 run, select allowed proposal types. No types selected means
+information only; ungranted proposals are filtered and counted, not applied.
+Grants are ephemeral and do not give WASM direct access to host APIs.
 Every action has a separate exact-value review, tied to the run's unique revision;
 accepted proposals cannot be replayed. No host action is executed by the module.
 No guest network, shell, credential, filesystem or automatic terminal context API.
@@ -85,3 +88,23 @@ them across restarts, reviewed same-publisher updates, and removal. The local
 registry is bounded, atomic, signature/digest-checked at every load, and has no
 automatic execution or update/download path. Damaged entries can be explicitly
 removed without granting them trust.
+
+### Installed revision lifecycle
+
+The local registry keeps the current signed package and at most one previous
+same-publisher signed package. The earlier single-revision record remains
+readable. Installing a distinct reviewed revision atomically replaces the
+record, retains its previous verified bytes, and preserves disabled state.
+The UI shows current and candidate digests, changed proposal capability,
+and the exact previous digest before rollback. Rollback swaps the two
+verified revisions and does not execute them or re-enable a disabled entry.
+
+Disable/re-enable, install/update, rollback and removal change the registry
+authorization generation. A previously reviewed window cannot start another
+run or accept a stale result/action after that change. Results returned after
+revocation are discarded. A newly reviewed file of a disabled installed ID
+cannot bypass that disable. Removal deletes both retained revisions; an
+explicit fresh file review is necessary to install again. Raw unsigned
+development modules are not installed or publisher-revocable. A disabled
+extension is not a global OS execution ban: this policy concerns the kwiNG
+extension runner. Context and grants are per invocation, not persisted.

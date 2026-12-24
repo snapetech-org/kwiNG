@@ -20,13 +20,14 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStringDecoder>
+#include <utility>
 #include <QVariantMap>
 #ifdef KWI_HAVE_ENVELOPE
 #include <openssl/evp.h>
 #endif
 namespace Kwi {
 namespace {
-constexpr qsizetype MaxModule=2*1024*1024,MaxOutput=32*1024,MaxPackage=3*1024*1024,MaxRecord=5*1024*1024;
+constexpr qsizetype MaxModule=2*1024*1024,MaxOutput=32*1024,MaxPackage=3*1024*1024,MaxRecord=9*1024*1024;
 constexpr int MaxInstalled=16;
 bool rawModule(const QByteArray &bytes){
     return bytes.size()>=8&&bytes.size()<=MaxModule&&bytes.startsWith(QByteArray("\0asm\1\0\0\0",8));
@@ -47,7 +48,8 @@ QString registryPath(bool create=false){
     const auto path=QDir(root).filePath(QStringLiteral("signed-extensions"));
     if(QFileInfo(path).isSymLink())return {};
     if(!QFileInfo::exists(path)){
-        if(!create||!QDir().mkpath(path)||!QFile::setPermissions(path,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner))return {};
+        if(!create)return path;
+        if(!QDir().mkpath(path)||!QFile::setPermissions(path,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner))return {};
     }
     return QFileInfo(path).isDir()?path:QString{};
 }
@@ -91,14 +93,10 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
 #endif
 }
 struct InstalledPackage {QByteArray bytes;SignedPackage package;QString revision;};
-InstalledPackage readInstalled(const QString &path,const QString &id){
-    const QFileInfo info(path);
-    QFile file(path);
-    if(path.isEmpty()||!info.isFile()||info.isSymLink()||info.size()>MaxRecord||!file.open(QIODevice::ReadOnly))return {};
-    QJsonParseError error;const auto doc=QJsonDocument::fromJson(file.read(MaxRecord+1),&error);
-    if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
-    const auto object=doc.object();
-    if(object.size()!=4||object.value(QStringLiteral("version")).toInt()!=1)return {};
+struct RegistryEntry {InstalledPackage current,previous;QString generation;bool enabled{true};};
+InstalledPackage decodeInstalled(const QJsonObject &object,const QString &id){
+    if(object.size()!=3||!object.value(QStringLiteral("package")).isString()||
+        !object.value(QStringLiteral("publisher")).isString()||!object.value(QStringLiteral("revision")).isString())return {};
     const auto encoded=object.value(QStringLiteral("package")).toString().toLatin1();
     if(encoded.size()>((MaxPackage+2)/3)*4)return {};
     auto decoded=QByteArray::fromBase64Encoding(encoded,QByteArray::AbortOnBase64DecodingErrors);
@@ -109,6 +107,51 @@ InstalledPackage readInstalled(const QString &path,const QString &id){
         ||revision!=object.value(QStringLiteral("revision")).toString())return {};
     return {std::move(bytes),std::move(package),revision};
 }
+RegistryEntry readRegistry(const QString &path,const QString &id){
+    const QFileInfo info(path);
+    QFile file(path);
+    if(path.isEmpty()||!info.isFile()||info.isSymLink()||info.size()>MaxRecord||!file.open(QIODevice::ReadOnly))return {};
+    const auto bytes=file.read(MaxRecord+1);
+    if(bytes.size()>MaxRecord||file.error()!=QFileDevice::NoError)return {};
+    QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
+    if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
+    auto object=doc.object();
+    const auto version=object.value(QStringLiteral("version")).toInt();
+    if(version==1&&object.size()==4){
+        object.remove(QStringLiteral("version"));
+        auto current=decodeInstalled(object,id);
+        if(current.bytes.isEmpty())return {};
+        return {std::move(current),{},digest(bytes),true};
+    }
+    if(version!=2||object.size()!=5||!object.value(QStringLiteral("enabled")).isBool()||
+        !object.value(QStringLiteral("current")).isObject()||!object.value(QStringLiteral("generation")).isString())return {};
+    const auto generation=object.value(QStringLiteral("generation")).toString();
+    if(QUuid(generation).isNull()||QUuid(generation).toString(QUuid::WithoutBraces)!=generation)return {};
+    auto current=decodeInstalled(object.value(QStringLiteral("current")).toObject(),id);
+    if(current.bytes.isEmpty())return {};
+    InstalledPackage previous;
+    const auto prior=object.value(QStringLiteral("previous"));
+    if(!prior.isNull()){
+        if(!prior.isObject())return {};
+        previous=decodeInstalled(prior.toObject(),id);
+        if(previous.bytes.isEmpty()||previous.revision==current.revision||previous.package.fingerprint!=current.package.fingerprint)return {};
+    }
+    return {std::move(current),std::move(previous),generation,object.value(QStringLiteral("enabled")).toBool()};
+}
+QJsonObject encodeInstalled(const InstalledPackage &entry){
+    return {{QStringLiteral("publisher"),entry.package.fingerprint},{QStringLiteral("revision"),entry.revision},
+        {QStringLiteral("package"),QString::fromLatin1(entry.bytes.toBase64())}};
+}
+bool writeRegistry(const QString &path,const RegistryEntry &entry){
+    const auto record=QJsonDocument(QJsonObject{{QStringLiteral("version"),2},{QStringLiteral("generation"),entry.generation},
+        {QStringLiteral("enabled"),entry.enabled},{QStringLiteral("current"),encodeInstalled(entry.current)},
+        {QStringLiteral("previous"),entry.previous.bytes.isEmpty()?QJsonValue(QJsonValue::Null):QJsonValue(encodeInstalled(entry.previous))}}).toJson(QJsonDocument::Compact);
+    QSaveFile file(path);file.setDirectWriteFallback(false);
+    return record.size()<=MaxRecord&&file.open(QIODevice::WriteOnly)&&file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)
+        &&file.write(record)==record.size()&&file.commit();
+}
+QString newGeneration(){return QUuid::createUuid().toString(QUuid::WithoutBraces);}
+QStringList proposalKinds(){return {QStringLiteral("copy-text"),QStringLiteral("paste-draft"),QStringLiteral("open-https"),QStringLiteral("open-folder")};}
 QString runtime(){return QStandardPaths::findExecutable(QStringLiteral("wasmtime"));}
 }
 SandboxExtension::SandboxExtension(QObject *parent):QObject(parent)
@@ -117,7 +160,8 @@ SandboxExtension::SandboxExtension(QObject *parent):QObject(parent)
     m_process.setStandardErrorFile(QProcess::nullDevice());
     connect(&m_timeout,&QTimer::timeout,this,[this]{m_failed=true;m_process.kill();});
     connect(&m_process,&QProcess::readyReadStandardOutput,this,[this]{
-        m_output+=m_process.readAllStandardOutput();
+        if(m_failed)return;
+        m_output+=m_process.read(MaxOutput+1-m_output.size());
         if(m_output.size()>MaxOutput){m_failed=true;m_process.kill();}
     });
     connect(&m_process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
@@ -139,6 +183,7 @@ bool SandboxExtension::review(const QUrl &url)
     const bool package=info.suffix().compare(QStringLiteral("kwiext"),Qt::CaseInsensitive)==0;
     if(package){
         if(!reviewPackage(bytes)){Q_EMIT changed();return false;}
+        rememberRegistry(false);
     }else if(rawModule(bytes)){
         m_module=bytes;m_revision=QString::fromLatin1(QCryptographicHash::hash(m_module,QCryptographicHash::Sha256).toHex());
         m_message=i18n("Unsigned module reviewed: %1 bytes. Only explicitly entered context is supplied.",m_module.size());
@@ -170,10 +215,49 @@ QStringList SandboxExtension::installedPackages() const
 }
 bool SandboxExtension::installed() const
 {
-    // Only an exact reviewed digest counts as installed. Loading itself
-    // always revalidates signature and pinned metadata.
-    if(m_packageId.isEmpty())return false;
-    return readInstalled(installedPath(registryPath(),m_packageId),m_packageId).revision==m_revision&&!m_revision.isEmpty();
+    return !m_revision.isEmpty()&&m_registryInfo.value(QStringLiteral("currentRevision")).toString()==m_revision;
+}
+void SandboxExtension::rememberRegistry(bool bound)
+{
+    m_registryBound=bound;m_registryGeneration.clear();m_registryInfo.clear();
+    if(!signedPackage())return;
+    const auto root=registryPath(),path=installedPath(root,m_packageId);
+    if(path.isEmpty()){m_registryInfo.insert(QStringLiteral("exists"),true);m_registryInfo.insert(QStringLiteral("valid"),false);return;}
+    if(!QFileInfo::exists(path)&&!QFileInfo(path).isSymLink())return;
+    const auto entry=readRegistry(path,m_packageId);
+    m_registryInfo.insert(QStringLiteral("exists"),true);
+    m_registryInfo.insert(QStringLiteral("valid"),!entry.generation.isEmpty());
+    if(entry.generation.isEmpty())return;
+    m_registryGeneration=entry.generation;
+    m_registryInfo.insert(QStringLiteral("enabled"),entry.enabled);
+    m_registryInfo.insert(QStringLiteral("publisher"),entry.current.package.fingerprint);
+    m_registryInfo.insert(QStringLiteral("currentRevision"),entry.current.revision);
+    m_registryInfo.insert(QStringLiteral("currentTitle"),entry.current.package.title);
+    m_registryInfo.insert(QStringLiteral("currentActions"),entry.current.package.actions);
+    m_registryInfo.insert(QStringLiteral("previousRevision"),entry.previous.revision);
+    m_registryInfo.insert(QStringLiteral("previousTitle"),entry.previous.package.title);
+    m_registryInfo.insert(QStringLiteral("previousActions"),entry.previous.package.actions);
+}
+bool SandboxExtension::reviewedEnabled() const
+{
+    if(!signedPackage())return true;
+    if(!m_registryInfo.value(QStringLiteral("exists")).toBool())return !m_registryBound;
+    return m_registryInfo.value(QStringLiteral("valid")).toBool()&&m_registryInfo.value(QStringLiteral("enabled")).toBool()&&
+        m_registryInfo.value(QStringLiteral("publisher")).toString()==m_fingerprint&&(!m_registryBound||installed());
+}
+bool SandboxExtension::mayUseReviewedPackage() const
+{
+    if(!publisherVerified())return false;
+    if(!signedPackage())return true;
+    // Recheck the actual registry on every run/result/host-action boundary.
+    // A different window can disable, update, roll back, or remove a package.
+    const auto root=registryPath(),path=installedPath(root,m_packageId);
+    if(path.isEmpty())return false;
+    if(!QFileInfo::exists(path)&&!QFileInfo(path).isSymLink())
+        return !m_registryBound&&m_registryGeneration.isEmpty()&&!m_registryInfo.value(QStringLiteral("exists")).toBool();
+    const auto entry=readRegistry(path,m_packageId);
+    return !entry.generation.isEmpty()&&entry.generation==m_registryGeneration&&entry.enabled&&
+        entry.current.package.fingerprint==m_fingerprint&&(!m_registryBound||entry.current.revision==m_revision);
 }
 bool SandboxExtension::installReviewed(const QString &revision,bool confirmed)
 {
@@ -182,33 +266,80 @@ bool SandboxExtension::installReviewed(const QString &revision,bool confirmed)
     if(path.isEmpty()||QFileInfo(path).isSymLink())return false;
     QLockFile lock(QDir(root).filePath(QStringLiteral(".registry.lock")));
     if(!lock.tryLock(0)){m_message=i18n("Another window is changing installed extensions.");Q_EMIT changed();return false;}
+    RegistryEntry next;
     if(QFileInfo::exists(path)){
-        const auto old=readInstalled(path,m_packageId);
-        if(old.bytes.isEmpty()||old.package.fingerprint!=m_fingerprint){
-            m_message=i18n("Installed package is damaged or uses another publisher. Remove the old package explicitly before replacing it.");Q_EMIT changed();return false;
+        next=readRegistry(path,m_packageId);
+        if(next.generation.isEmpty()||next.current.package.fingerprint!=m_fingerprint||next.generation!=m_registryGeneration){
+            m_message=i18n("Installed package changed, is damaged, or uses another publisher. Review it again before replacing it.");Q_EMIT changed();return false;
         }
+        if(next.current.revision==m_revision){rememberRegistry(true);resetResult();Q_EMIT changed();return true;}
+        next.previous=std::move(next.current);
+    }else if(!m_registryGeneration.isEmpty()||m_registryInfo.value(QStringLiteral("exists")).toBool()){
+        m_message=i18n("Installed package was removed since review. Review the file again.");Q_EMIT changed();return false;
     }else if(installedPackages().size()>=MaxInstalled){
         m_message=i18n("Installed extension limit reached. Remove an unused extension.");Q_EMIT changed();return false;
     }
-    const auto record=QJsonDocument(QJsonObject{{QStringLiteral("version"),1},{QStringLiteral("publisher"),m_fingerprint},
-        {QStringLiteral("revision"),m_revision},{QStringLiteral("package"),QString::fromLatin1(m_packageBytes.toBase64())}}).toJson(QJsonDocument::Compact);
-    QSaveFile file(path);file.setDirectWriteFallback(false);
-    if(!file.open(QIODevice::WriteOnly)||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)
-        ||file.write(record)!=record.size()||!file.commit()){
+    next.current={m_packageBytes,verifiedPackage(m_packageBytes),m_revision};
+    if(next.current.package.module.isEmpty())return false;
+    next.generation=newGeneration();
+    if(!writeRegistry(path,next)){
         m_message=i18n("Could not atomically install the reviewed signed package.");Q_EMIT changed();return false;
     }
-    m_message=i18n("Signed package installed with its exact publisher and revision. It will never run automatically.");Q_EMIT changed();return true;
+    rememberRegistry(true);resetResult();
+    m_message=next.enabled?i18n("Signed package installed with its exact publisher and revision. It will never run automatically.")
+        :i18n("Signed update installed but remains disabled. Enable it explicitly before running.");
+    Q_EMIT changed();return true;
 }
 bool SandboxExtension::loadInstalled(const QString &id)
 {
     if(busy()||!validId(id))return false;
     clear();
-    const auto record=readInstalled(installedPath(registryPath(),id),id);
-    if(record.bytes.isEmpty()||!reviewPackage(record.bytes)){
+    const auto entry=readRegistry(installedPath(registryPath(),id),id);
+    if(entry.current.bytes.isEmpty()||!reviewPackage(entry.current.bytes)){
         m_message=i18n("Installed package is missing, damaged, or no longer verifies.");Q_EMIT changed();return false;
     }
-    m_publisherVerified=true;
-    m_message=i18n("Installed package signature and exact pinned revision verified. Each run and host action still requires review.");Q_EMIT changed();return true;
+    m_publisherVerified=true;rememberRegistry(true);
+    m_message=entry.enabled?i18n("Installed package signature and exact pinned revision verified. Each run and host action still requires review.")
+        :i18n("This installed extension is disabled. Review it and explicitly enable it to allow runs.");
+    Q_EMIT changed();return true;
+}
+bool SandboxExtension::setInstalledEnabled(const QString &revision,bool enabled,bool confirmed)
+{
+    if(!confirmed||busy()||!signedPackage()||!publisherVerified()||revision!=m_revision)return false;
+    const auto root=registryPath(),path=installedPath(root,m_packageId);
+    if(path.isEmpty())return false;
+    QLockFile lock(QDir(root).filePath(QStringLiteral(".registry.lock")));
+    if(!lock.tryLock(0))return false;
+    auto entry=readRegistry(path,m_packageId);
+    if(entry.generation.isEmpty()||entry.generation!=m_registryGeneration||entry.current.revision!=revision||
+        entry.current.package.fingerprint!=m_fingerprint){
+        m_message=i18n("Installed revision changed. Reload it before changing authorization.");Q_EMIT changed();return false;
+    }
+    if(entry.enabled==enabled)return false;
+    entry.enabled=enabled;entry.generation=newGeneration();
+    if(!writeRegistry(path,entry))return false;
+    resetResult();rememberRegistry(true);
+    m_message=enabled?i18n("Extension enabled. Every run still requires review."):i18n("Extension disabled. Pending approvals and results in other windows can no longer be used.");
+    Q_EMIT changed();return true;
+}
+bool SandboxExtension::rollbackInstalled(const QString &revision,const QString &previousRevision,bool confirmed)
+{
+    if(!confirmed||busy()||!signedPackage()||!publisherVerified()||revision!=m_revision||previousRevision.isEmpty())return false;
+    const auto root=registryPath(),path=installedPath(root,m_packageId);
+    if(path.isEmpty())return false;
+    QLockFile lock(QDir(root).filePath(QStringLiteral(".registry.lock")));
+    if(!lock.tryLock(0))return false;
+    auto entry=readRegistry(path,m_packageId);
+    if(entry.generation.isEmpty()||entry.generation!=m_registryGeneration||entry.current.revision!=revision||
+        entry.current.package.fingerprint!=m_fingerprint||entry.previous.revision!=previousRevision||entry.previous.bytes.isEmpty()){
+        m_message=i18n("Rollback target changed or no longer verifies. Review the installed revision again.");Q_EMIT changed();return false;
+    }
+    std::swap(entry.current,entry.previous);entry.generation=newGeneration();
+    if(!writeRegistry(path,entry))return false;
+    resetResult();if(!reviewPackage(entry.current.bytes)){clear();return false;}
+    m_publisherVerified=true;rememberRegistry(true);
+    m_message=i18n("Previous signed revision restored. Its enabled state was preserved; no extension was run.");
+    Q_EMIT changed();return true;
 }
 bool SandboxExtension::removeInstalled(const QString &revision,bool confirmed)
 {
@@ -217,11 +348,11 @@ bool SandboxExtension::removeInstalled(const QString &revision,bool confirmed)
     if(path.isEmpty())return false;
     QLockFile lock(QDir(root).filePath(QStringLiteral(".registry.lock")));
     if(!lock.tryLock(0))return false;
-    const auto old=readInstalled(path,m_packageId);
-    if(old.revision!=revision||!QFile::remove(path)){
+    const auto old=readRegistry(path,m_packageId);
+    if(old.generation.isEmpty()||old.generation!=m_registryGeneration||old.current.revision!=revision||!QFile::remove(path)){
         m_message=i18n("Installed package changed or could not be removed. Reload it before retrying.");Q_EMIT changed();return false;
     }
-    clear();m_message=i18n("Installed package and its revision approval removed.");Q_EMIT changed();return true;
+    clear();m_message=i18n("Installed package, rollback revision and its approval removed.");Q_EMIT changed();return true;
 }
 bool SandboxExtension::removeDamagedInstalled(const QString &id,bool confirmed)
 {
@@ -231,13 +362,14 @@ bool SandboxExtension::removeDamagedInstalled(const QString &id,bool confirmed)
     QLockFile lock(QDir(root).filePath(QStringLiteral(".registry.lock")));
     if(!lock.tryLock(0))return false;
     const QFileInfo info(path);
-    if(!info.isFile()||info.isSymLink()||!readInstalled(path,id).bytes.isEmpty()||!QFile::remove(path))return false;
+    if(!info.isFile()||info.isSymLink()||!readRegistry(path,id).current.bytes.isEmpty()||!QFile::remove(path))return false;
     clear();m_message=i18n("Damaged installed package entry removed.");Q_EMIT changed();return true;
 }
 bool SandboxExtension::verifyPublisher(const QString &fingerprint,bool confirmed){
     if(busy()||!signedPackage())return false;
     m_publisherVerified=confirmed&&matches(fingerprint.trimmed().toLower(),QStringLiteral("^[0-9a-f]{64}$"))
         &&fingerprint.trimmed().compare(m_fingerprint,Qt::CaseInsensitive)==0;
+    if(!m_publisherVerified)resetResult();
     m_message=m_publisherVerified?i18n("Publisher fingerprint matched the reviewed package. Explicit run authorization is still required.")
         :i18n("Publisher fingerprint did not match. The package will not run.");
     Q_EMIT changed();return m_publisherVerified;
@@ -304,9 +436,23 @@ QVariantMap SandboxExtension::parseResult(const QByteArray &bytes,bool actionPro
 }
 bool SandboxExtension::run(const QString &revision,const QString &context,bool confirmed)
 {
+    return runWithGrants(revision,context,{},confirmed);
+}
+bool SandboxExtension::runWithGrants(const QString &revision,const QString &context,const QStringList &grants,bool confirmed)
+{
     const auto binary=runtime();
     if(!confirmed||busy()||binary.isEmpty()||m_module.isEmpty()||revision!=m_revision
        ||!publisherVerified()||context.size()>8192||(!context.isEmpty()&&!WorkflowStore::validText(context)))return false;
+    if(!mayUseReviewedPackage()){
+        resetResult();m_message=i18n("Extension authorization changed or is disabled. Review the installed revision again.");Q_EMIT changed();return false;
+    }
+    QSet<QString> selected;
+    const auto allowed=proposalKinds();
+    if(grants.size()>allowed.size())return false;
+    for(const auto &grant:grants){
+        if(!m_actionProtocol||!allowed.contains(grant)||selected.contains(grant))return false;
+        selected.insert(grant);
+    }
     m_dir=std::make_unique<QTemporaryDir>();
     if(!m_dir->isValid()){m_dir.reset();return false;}
     const auto path=m_dir->filePath(QStringLiteral("extension.wasm"));
@@ -320,7 +466,7 @@ bool SandboxExtension::run(const QString &revision,const QString &context,bool c
 #endif
     env.insert(QStringLiteral("HOME"),m_dir->path());env.insert(QStringLiteral("XDG_CACHE_HOME"),m_dir->path());
     m_process.setProcessEnvironment(env);m_process.setWorkingDirectory(m_dir->path());
-    m_output.clear();resetResult();m_pending=true;m_failed=false;
+    m_output.clear();resetResult();m_grants=std::move(selected);m_pending=true;m_failed=false;
     m_message=i18n("Running a capability-limited WebAssembly action…");
     // No host directory, environment, socket, terminal or shell capabilities.
     m_process.start(binary,{QStringLiteral("run"),QStringLiteral("-C"),QStringLiteral("cache=n"),
@@ -335,19 +481,31 @@ bool SandboxExtension::run(const QString &revision,const QString &context,bool c
 void SandboxExtension::finish(bool success)
 {
     if(!m_pending)return;
-    m_timeout.stop();m_output+=m_process.readAllStandardOutput();
-    const auto result=success?parseResult(m_output,m_actionProtocol):QVariantMap{};
+    m_timeout.stop();
+    if(!m_failed&&m_output.size()<=MaxOutput)m_output+=m_process.read(MaxOutput+1-m_output.size());
+    if(m_output.size()>MaxOutput)success=false;
+    const bool authorized=mayUseReviewedPackage();
+    const auto result=success&&authorized?parseResult(m_output,m_actionProtocol):QVariantMap{};
     m_message=result.isEmpty()?(m_actionProtocol?i18n("Extension stopped, exceeded its limits, or returned an invalid v2 result."):i18n("Extension stopped, exceeded its limits, or returned an invalid v1 result.")):result.value(QStringLiteral("message")).toString();
     m_draft=result.value(QStringLiteral("draft")).toString();
-    if(m_actionProtocol&&!result.isEmpty()){
-        m_proposals=result.value(QStringLiteral("actions")).toList();m_facts=result.value(QStringLiteral("facts")).toList();
-        m_resultRevision=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if(!authorized)m_message=i18n("Extension authorization changed while it was running. Results were discarded.");
+    if(!result.isEmpty()){
+        if(m_actionProtocol){
+            int withheld=0;
+            for(const auto &proposal:result.value(QStringLiteral("actions")).toList()){
+                if(m_grants.contains(proposal.toMap().value(QStringLiteral("kind")).toString()))m_proposals.append(proposal);
+                else ++withheld;
+            }
+            m_facts=result.value(QStringLiteral("facts")).toList();
+            if(withheld)m_message+=QStringLiteral("\n")+i18np("%1 proposal withheld because its type was not granted.","%1 proposals withheld because their types were not granted.",withheld);
+        }
+        m_resultRevision=newGeneration();
     }
     m_pending=false;m_output.clear();m_dir.reset();Q_EMIT changed();
 }
 void SandboxExtension::resetResult()
 {
-    m_draft.clear();m_resultRevision.clear();m_proposals.clear();m_facts.clear();
+    m_draft.clear();m_resultRevision.clear();m_proposals.clear();m_facts.clear();m_grants.clear();
 }
 QString SandboxExtension::previewPaneContext(TabModel *model,const QString &pane,bool confirmed)
 {
@@ -357,10 +515,14 @@ QString SandboxExtension::previewPaneContext(TabModel *model,const QString &pane
 bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QString &resultRevision,const QString &pane,bool confirmed)
 {
     if(!confirmed||busy()||!m_actionProtocol||resultRevision.isEmpty()||resultRevision!=m_resultRevision||!model)return false;
+    if(!mayUseReviewedPackage()){
+        resetResult();m_message=i18n("Extension authorization changed. Review the current package before requesting another action.");Q_EMIT changed();return false;
+    }
     for(qsizetype index=0;index<m_proposals.size();++index){
         const auto proposal=m_proposals.at(index).toMap();
         if(proposal.value(QStringLiteral("id")).toString()!=id)continue;
         const auto kind=proposal.value(QStringLiteral("kind")).toString(),value=proposal.value(QStringLiteral("value")).toString();
+        if(!m_grants.contains(kind))return false;
         bool accepted=false;
         if(kind==QLatin1String("copy-text"))accepted=model->copyDraft(value);
         else if(kind==QLatin1String("paste-draft")){
@@ -379,10 +541,19 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
     }
     return false;
 }
+bool SandboxExtension::copyResultDraft(TabModel *model,const QString &resultRevision,bool confirmed)
+{
+    if(!confirmed||busy()||m_actionProtocol||!model||m_draft.isEmpty()||resultRevision.isEmpty()||resultRevision!=m_resultRevision)return false;
+    if(!mayUseReviewedPackage()){
+        resetResult();m_message=i18n("Extension authorization changed. The draft was not copied.");Q_EMIT changed();return false;
+    }
+    if(!model->copyDraft(m_draft))return false;
+    m_draft.clear();m_message=i18n("Reviewed draft copied. No terminal input was sent.");Q_EMIT changed();return true;
+}
 void SandboxExtension::clear()
 {
     m_timeout.stop();m_pending=false;
     if(m_process.state()!=QProcess::NotRunning){m_process.kill();m_process.waitForFinished(1000);}
-    m_module.clear();m_output.clear();m_packageBytes.clear();m_fingerprint.clear();m_packageTitle.clear();m_packageId.clear();m_publisherVerified=false;m_actionProtocol=false;m_revision.clear();resetResult();m_message.clear();m_dir.reset();Q_EMIT changed();
+    m_module.clear();m_output.clear();m_packageBytes.clear();m_fingerprint.clear();m_packageTitle.clear();m_packageId.clear();m_publisherVerified=false;m_actionProtocol=false;m_revision.clear();m_registryGeneration.clear();m_registryInfo.clear();m_registryBound=false;resetResult();m_message.clear();m_dir.reset();Q_EMIT changed();
 }
 }

@@ -1356,7 +1356,16 @@ void TabModelTest::liveSandboxExtension()
     QVERIFY(installed.installedPackages().contains(QStringLiteral("test.actions")));
     QVERIFY(installed.loadInstalled(QStringLiteral("test.actions")));QVERIFY(installed.publisherVerified());
     QCOMPARE(installed.revision(),extension.revision());
+    // Missing grants allow information but never host-action proposals.
+    QVERIFY(!installed.runWithGrants(installed.revision(),{}, {QStringLiteral("unknown")},true));
+    QVERIFY(!installed.runWithGrants(installed.revision(),{}, {QStringLiteral("copy-text"),QStringLiteral("copy-text")},true));
     QVERIFY(installed.run(installed.revision(),QStringLiteral("reviewed"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(!installed.busy(),7000);
+    QCOMPARE(installed.facts().size(),1);
+    QVERIFY(installed.proposals().isEmpty());
+    QVERIFY(installed.message().contains(QStringLiteral("withheld")));
+    const QStringList grants{QStringLiteral("copy-text"),QStringLiteral("paste-draft"),QStringLiteral("open-https"),QStringLiteral("open-folder")};
+    QVERIFY(installed.runWithGrants(installed.revision(),QStringLiteral("reviewed"),grants,true));
     QTRY_VERIFY_WITH_TIMEOUT(!installed.busy(),7000);
     QCOMPARE(installed.message(),QStringLiteral("action fixture"));
     QCOMPARE(installed.facts().size(),1);QCOMPARE(installed.proposals().size(),3);
@@ -1376,11 +1385,73 @@ void TabModelTest::liveSandboxExtension()
     QCOMPARE(QGuiApplication::clipboard()->text(),QStringLiteral("extension report"));
     QVERIFY(!installed.applyProposal(&model,QStringLiteral("copy"),resultRevision,pane,true));
     QCOMPARE(installed.proposals().size(),2);
-    QVERIFY(!installed.removeInstalled(installed.revision(),false));
-    QVERIFY(installed.removeInstalled(installed.revision(),true));
+    const auto originalRevision=installed.revision();
+    // Revocation is visible to an already reviewed instance, including
+    // a result obtained before another window disabled the extension.
+    QVERIFY(!extension.setInstalledEnabled(originalRevision,false,false));
+    QVERIFY(extension.setInstalledEnabled(originalRevision,false,true));
+    QVERIFY(!extension.reviewedEnabled());
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("paste"),resultRevision,pane,true));
+    QVERIFY(installed.proposals().isEmpty());
+    QVERIFY(!installed.runWithGrants(originalRevision,{},grants,true));
+    SandboxExtension external;
+    QVERIFY(external.review(QUrl::fromLocalFile(actionPath)));
+    QVERIFY(external.verifyPublisher(fingerprint,true));
+    QVERIFY(!external.runWithGrants(originalRevision,{},grants,true)); // no bypass via file review
+    QVERIFY(extension.setInstalledEnabled(originalRevision,true,true));
+    QVERIFY(!installed.runWithGrants(originalRevision,{},grants,true)); // generation changed
+    QVERIFY(installed.loadInstalled(QStringLiteral("test.actions")));
+    QVERIFY(installed.runWithGrants(originalRevision,{}, {QStringLiteral("copy-text")},true));
+    QTRY_VERIFY_WITH_TIMEOUT(!installed.busy(),7000);
+    QCOMPARE(installed.proposals().size(),1);
+    QCOMPARE(installed.proposals().first().toMap().value(QStringLiteral("kind")).toString(),QStringLiteral("copy-text"));
+
+    // A same-publisher update retains the previous exact package, including
+    // its signed capability. Stale windows may no longer run or apply results.
+    const auto updatePath=signedFixture.filePath(QStringLiteral("update.kwiext"));
+    QProcess updateMaker;
+    updateMaker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),path,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.actions"),
+        QStringLiteral("--name"),QStringLiteral("Actions"),QStringLiteral("--release"),QStringLiteral("3"),
+        QStringLiteral("--output"),updatePath});
+    QVERIFY(updateMaker.waitForFinished(30000));QCOMPARE(updateMaker.exitCode(),0);
+    SandboxExtension update;
+    QVERIFY(update.review(QUrl::fromLocalFile(updatePath)));QVERIFY(!update.actionProtocol());
+    QVERIFY(update.registryInfo().value(QStringLiteral("currentActions")).toBool());
+    QVERIFY(update.verifyPublisher(fingerprint,true));
+    const auto nextRevision=update.revision();
+    QVERIFY(update.installReviewed(nextRevision,true));
+    QCOMPARE(update.registryInfo().value(QStringLiteral("previousRevision")).toString(),originalRevision);
+    QVERIFY(!installed.runWithGrants(originalRevision,{},grants,true));
+    QVERIFY(!installed.applyProposal(&model,QStringLiteral("copy"),installed.resultRevision(),pane,true));
+    QVERIFY(!update.rollbackInstalled(nextRevision,originalRevision,false));
+    QVERIFY(!update.rollbackInstalled(nextRevision,QStringLiteral("wrong"),true));
+    QVERIFY(update.setInstalledEnabled(nextRevision,false,true));
+    QVERIFY(update.rollbackInstalled(nextRevision,originalRevision,true));
+    QVERIFY(update.actionProtocol());QCOMPARE(update.revision(),originalRevision);
+    QVERIFY(!update.reviewedEnabled()); // rollback never silently re-enables
+    QCOMPARE(update.registryInfo().value(QStringLiteral("previousRevision")).toString(),nextRevision);
+    QVERIFY(update.setInstalledEnabled(originalRevision,true,true));
+    QVERIFY(update.runWithGrants(originalRevision,{},grants,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!update.busy(),7000);
+    QCOMPARE(update.proposals().size(),3);
+    QVERIFY(!update.removeInstalled(originalRevision,false));
+    QVERIFY(update.removeInstalled(originalRevision,true));
     QVERIFY(!installed.loadInstalled(QStringLiteral("test.actions")));
-    QVERIFY(extension.installReviewed(extension.revision(),true));
+    QVERIFY(!extension.installReviewed(extension.revision(),true)); // stale snapshot can't reinstall behind user's back
+
+    // Legacy single-revision registry records are still readable and upgrade
+    // to the new format on an explicit mutation.
     const QDir registry(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+QStringLiteral("/signed-extensions"));
+    QFile originalFile(actionPath);QVERIFY(originalFile.open(QIODevice::ReadOnly));
+    const auto originalBytes=originalFile.readAll();
+    QFile legacy(registry.filePath(QStringLiteral("test.actions.installed")));
+    QVERIFY(legacy.open(QIODevice::WriteOnly|QIODevice::NewOnly));
+    const auto legacyJson=QJsonDocument(QJsonObject{{QStringLiteral("version"),1},{QStringLiteral("publisher"),fingerprint},
+        {QStringLiteral("revision"),originalRevision},{QStringLiteral("package"),QString::fromLatin1(originalBytes.toBase64())}}).toJson(QJsonDocument::Compact);
+    QCOMPARE(legacy.write(legacyJson),legacyJson.size());legacy.close();
+    QVERIFY(installed.loadInstalled(QStringLiteral("test.actions")));QVERIFY(installed.reviewedEnabled());
+    QVERIFY(installed.setInstalledEnabled(originalRevision,false,true));
     QFile damaged(registry.filePath(QStringLiteral("test.actions.installed")));
     QVERIFY(damaged.open(QIODevice::WriteOnly|QIODevice::Truncate));QCOMPARE(damaged.write("damaged"),qint64(7));damaged.close();
     QVERIFY(!installed.loadInstalled(QStringLiteral("test.actions")));

@@ -8,6 +8,7 @@
 #include <QVariantMap>
 #include <QVariantList>
 #include <QStringList>
+#include <QSet>
 Q_MOC_INCLUDE("TabModel.h")
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
@@ -32,6 +33,8 @@ class SandboxExtension : public QObject {
     Q_PROPERTY(QVariantList facts READ facts NOTIFY changed)
     Q_PROPERTY(QStringList installedPackages READ installedPackages NOTIFY changed)
     Q_PROPERTY(bool installed READ installed NOTIFY changed)
+    Q_PROPERTY(QVariantMap registryInfo READ registryInfo NOTIFY changed)
+    Q_PROPERTY(bool reviewedEnabled READ reviewedEnabled NOTIFY changed)
 public:
     explicit SandboxExtension(QObject *parent=nullptr);
     ~SandboxExtension() override;
@@ -51,6 +54,11 @@ public:
     QVariantList facts() const{return m_facts;}
     QStringList installedPackages() const;
     bool installed() const;
+    QVariantMap registryInfo() const{return m_registryInfo;}
+    bool reviewedEnabled() const;
+    Q_INVOKABLE bool setInstalledEnabled(const QString &revision,bool enabled,bool confirmed);
+    Q_INVOKABLE bool rollbackInstalled(const QString &revision,const QString &previousRevision,bool confirmed);
+    Q_INVOKABLE bool copyResultDraft(TabModel *model,const QString &resultRevision,bool confirmed);
     Q_INVOKABLE bool installReviewed(const QString &revision,bool confirmed);
     Q_INVOKABLE bool loadInstalled(const QString &id);
     Q_INVOKABLE bool removeInstalled(const QString &revision,bool confirmed);
@@ -61,6 +69,7 @@ public:
     Q_INVOKABLE bool review(const QUrl &file);
     Q_INVOKABLE bool verifyPublisher(const QString &fingerprint,bool confirmed);
     Q_INVOKABLE bool run(const QString &revision,const QString &context,bool confirmed);
+    Q_INVOKABLE bool runWithGrants(const QString &revision,const QString &context,const QStringList &grants,bool confirmed);
     Q_INVOKABLE void clear();
     static QVariantMap parseResult(const QByteArray &bytes,bool actionProtocol=false);
 Q_SIGNALS:
@@ -69,12 +78,18 @@ private:
     void finish(bool success);
     bool reviewPackage(const QByteArray &bytes);
     void resetResult();
+    void rememberRegistry(bool bound);
+    bool mayUseReviewedPackage() const;
     QProcess m_process;
     QTimer m_timeout;
     std::unique_ptr<QTemporaryDir> m_dir;
     QByteArray m_module,m_output,m_packageBytes;
     QString m_revision,m_message,m_draft,m_fingerprint,m_packageTitle,m_packageId,m_resultRevision;
     QVariantList m_proposals,m_facts;
+    QSet<QString> m_grants;
+    QVariantMap m_registryInfo;
+    QString m_registryGeneration;
+    bool m_registryBound{};
     bool m_actionProtocol{};
     bool m_publisherVerified{};
     bool m_pending{},m_failed{};

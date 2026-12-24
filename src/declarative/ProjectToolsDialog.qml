@@ -21,6 +21,20 @@ Controls.Dialog {
     property var selection: null
     property var manifest: []
     property string status: ""
+    function resetExtensionGrants(): void {
+        grantCopy.checked = false
+        grantPaste.checked = false
+        grantHttps.checked = false
+        grantFolder.checked = false
+    }
+    function extensionGrants(): var {
+        const result = []
+        if (grantCopy.checked) result.push("copy-text")
+        if (grantPaste.checked) result.push("paste-draft")
+        if (grantHttps.checked) result.push("open-https")
+        if (grantFolder.checked) result.push("open-folder")
+        return result
+    }
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 44)
@@ -28,7 +42,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { tmuxControl.close(); webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    onClosed: { tmuxControl.close(); webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); resetExtensionGrants(); manifest = []; selection = null; }
     TmuxControlDialog { id: tmuxControl; parent: Controls.Overlay.overlay }
     Dialogs.FolderDialog {
         id: projectPicker
@@ -46,7 +60,7 @@ Controls.Dialog {
         id: wasmPicker
         title: KI18n.i18nc("@title:window","Review sandboxed WebAssembly extension")
         nameFilters: ["Extension packages (*.kwiext *.wasm)", "Signed packages (*.kwiext)", "Raw WebAssembly (*.wasm)"]
-        onAccepted: { publisherFingerprint.clear(); wasmContext.clear(); wasm.review(selectedFile); consent.checked = false; }
+        onAccepted: { publisherFingerprint.clear(); wasmContext.clear(); dialog.resetExtensionGrants(); wasm.review(selectedFile); consent.checked = false; }
     }
     Controls.Dialog {
         id:webReview
@@ -449,7 +463,7 @@ Controls.Dialog {
                             onActivated:consent.checked=false
                         }
                         Controls.Button { text:KI18n.i18nc("@action:button","Review installed"); enabled:installedExtensions.currentText.length>0&&!wasm.busy
-                            onClicked:{publisherFingerprint.clear();wasmContext.clear();wasm.loadInstalled(installedExtensions.currentText);consent.checked=false;} }
+                            onClicked:{publisherFingerprint.clear();wasmContext.clear();dialog.resetExtensionGrants();wasm.loadInstalled(installedExtensions.currentText);consent.checked=false;} }
                         Controls.Button { text:KI18n.i18nc("@action:button","Review file…"); enabled:!wasm.busy; onClicked:wasmPicker.open() }
                     }
                     Controls.Button {
@@ -476,12 +490,61 @@ Controls.Dialog {
                         Controls.Button { text:KI18n.i18nc("@action:button","Verify publisher"); enabled:publisherFingerprint.text.length===64&&!wasm.busy
                             onClicked:{wasm.verifyPublisher(publisherFingerprint.text,true);consent.checked=false;} }
                     }
-                    RowLayout {
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:wasm.signedPackage&&!!wasm.registryInfo.exists
+                        wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                        text: !wasm.registryInfo.valid
+                            ? KI18n.i18nc("@info","The installed entry is damaged; it must be reviewed or removed before replacing it.")
+                            : KI18n.i18nc("@info","Installed: %1 (%2)",wasm.registryInfo.currentTitle,
+                                wasm.registryInfo.enabled?KI18n.i18nc("@info","enabled"):KI18n.i18nc("@info","disabled"))
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:!!wasm.registryInfo.currentRevision&&!wasm.installed
+                        wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                        text: KI18n.i18nc("@info","Currently installed SHA-256: %1",wasm.registryInfo.currentRevision ?? "")
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:!!wasm.registryInfo.currentRevision&&!wasm.installed
+                            && !!wasm.registryInfo.currentActions!==wasm.actionProtocol
+                        wrapMode:Text.WordWrap
+                        text:wasm.actionProtocol
+                            ? KI18n.i18nc("@info","Capability change: the reviewed file adds independently granted host-action proposals.")
+                            : KI18n.i18nc("@info","Capability change: the reviewed file returns copy-only drafts instead of host-action proposals.")
+                    }
+                    Flow {
                         visible:wasm.signedPackage&&wasm.publisherVerified; Layout.fillWidth:true
-                        Controls.Button { text:KI18n.i18nc("@action:button","Install reviewed revision"); enabled:consent.checked&&!wasm.installed&&!wasm.busy
-                            onClicked:{wasm.installReviewed(wasm.revision,true);consent.checked=false;} }
-                        Controls.Button { text:KI18n.i18nc("@action:button","Remove installed revision"); enabled:consent.checked&&wasm.installed&&!wasm.busy
-                            onClicked:{wasm.removeInstalled(wasm.revision,true);consent.checked=false;} }
+                        spacing:Kirigami.Units.smallSpacing
+                        Controls.Button {
+                            text:wasm.registryInfo.currentRevision?KI18n.i18nc("@action:button","Install reviewed update"):KI18n.i18nc("@action:button","Install reviewed revision")
+                            enabled:consent.checked&&!wasm.installed&&!wasm.busy
+                            onClicked:{wasm.installReviewed(wasm.revision,true);dialog.resetExtensionGrants();consent.checked=false;}
+                        }
+                        Controls.Button {
+                            text:wasm.registryInfo.enabled?KI18n.i18nc("@action:button","Disable extension"):KI18n.i18nc("@action:button","Enable extension")
+                            visible:wasm.installed
+                            enabled:consent.checked&&!wasm.busy
+                            onClicked:{wasm.setInstalledEnabled(wasm.revision,!wasm.registryInfo.enabled,true);dialog.resetExtensionGrants();consent.checked=false;}
+                        }
+                        Controls.Button { text: KI18n.i18nc("@action:button","Remove installed revision"); enabled:consent.checked&&wasm.installed&&!wasm.busy
+                            onClicked:{wasm.removeInstalled(wasm.revision,true);dialog.resetExtensionGrants();consent.checked=false;} }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:wasm.installed&&!!wasm.registryInfo.previousRevision
+                        wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                        text:KI18n.i18nc("@info","Rollback candidate: %1 · SHA-256: %2",wasm.registryInfo.previousTitle ?? "",wasm.registryInfo.previousRevision ?? "")
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:wasm.installed&&!!wasm.registryInfo.previousRevision
+                        wrapMode:Text.WordWrap
+                        text:wasm.registryInfo.previousActions
+                            ? KI18n.i18nc("@info","Previous release supports independently granted host-action proposals.")
+                            : KI18n.i18nc("@info","Previous release supports copy-only drafts.")
+                    }
+                    Controls.Button {
+                        visible:wasm.installed&&!!wasm.registryInfo.previousRevision
+                        text:KI18n.i18nc("@action:button","Restore reviewed previous revision")
+                        enabled:consent.checked&&!wasm.busy
+                        onClicked:{wasm.rollbackInstalled(wasm.revision,wasm.registryInfo.previousRevision,true);wasmContext.clear();dialog.resetExtensionGrants();consent.checked=false;}
                     }
                     Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.actionProtocol
                         ? KI18n.i18nc("@info","Capabilities: reviewed facts, copy, paste draft, HTTPS browser and local folder proposals.")
@@ -503,8 +566,23 @@ Controls.Dialog {
                         Accessible.name:placeholderText; enabled:!wasm.busy; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap
                         onTextChanged:consent.checked=false
                     }
-                    Controls.Button { text:KI18n.i18nc("@action:button","Run reviewed module"); enabled:!!wasm.revision&&wasm.publisherVerified&&wasm.available&&consent.checked&&!wasm.busy&&wasmContext.length<=8192
-                        onClicked:{wasm.run(wasm.revision,wasmContext.text,true);consent.checked=false;} }
+                    Controls.Label {
+                        Layout.fillWidth:true; visible:wasm.actionProtocol && !!wasm.revision
+                        wrapMode:Text.WordWrap
+                        text:KI18n.i18nc("@info","Allow proposal types for this run only. Leave all unchecked for information only. Every returned action still needs separate approval.")
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth:true; visible:wasm.actionProtocol && !!wasm.revision
+                        Controls.CheckBox { id:grantCopy; text:KI18n.i18nc("@option:check","Copy text proposals"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantPaste; text:KI18n.i18nc("@option:check","Paste a single-line draft to a reviewed pane"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantHttps; text:KI18n.i18nc("@option:check","Open HTTPS links"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantFolder; text:KI18n.i18nc("@option:check","Open existing local folders"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                    }
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Run reviewed module")
+                        enabled:!!wasm.revision&&wasm.publisherVerified&&wasm.reviewedEnabled&&wasm.available&&consent.checked&&!wasm.busy&&wasmContext.length<=8192
+                        onClicked:{wasm.runWithGrants(wasm.revision,wasmContext.text,dialog.extensionGrants(),true);dialog.resetExtensionGrants();consent.checked=false;}
+                    }
                     Controls.BusyIndicator { visible:wasm.busy; running:wasm.busy }
                     Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; text:wasm.message; textFormat:Text.PlainText }
                     Repeater {
@@ -536,8 +614,8 @@ Controls.Dialog {
                         }
                     }
                     Controls.TextField { Layout.fillWidth:true; visible:!!wasm.draft; readOnly:true; text:wasm.draft; Accessible.name:KI18n.i18nc("@info","Proposed command draft") }
-                    Controls.Button { visible:!!wasm.draft; text:KI18n.i18nc("@action:button","Copy proposed draft"); onClicked:dialog.sessionModel.copyDraft(wasm.draft) }
-                    Controls.Button { text:KI18n.i18nc("@action:button","Clear module and context"); onClicked:{wasm.clear();wasmContext.clear();publisherFingerprint.clear();consent.checked=false;} }
+                    Controls.Button { visible:!!wasm.draft; text:KI18n.i18nc("@action:button","Copy proposed draft"); onClicked:wasm.copyResultDraft(dialog.sessionModel,wasm.resultRevision,true) }
+                    Controls.Button { text:KI18n.i18nc("@action:button","Clear module and context"); onClicked:{wasm.clear();wasmContext.clear();publisherFingerprint.clear();dialog.resetExtensionGrants();consent.checked=false;} }
                 }
             }
         }
