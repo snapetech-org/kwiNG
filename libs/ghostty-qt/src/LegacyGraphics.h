@@ -27,12 +27,12 @@ private:
     enum class Kind { File,Multipart,Part,End,Sixel,CellSize };
     void startGraphics(Kind kind,bool osc);
     void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,qreal cellScale);
-    void finishCsi(QByteArray &output,QList<Reply> *replies);
+    void finishCsi(QByteArray &output,QList<Reply> *replies,QSize grid,QSize cell);
     void cancelGraphics();
     State m_state{State::Ground};
     Kind m_kind{Kind::File};
     bool m_osc{},m_discard{},m_multipart{};
-    int m_sixelBackground{},m_sixelAspect{2};
+    int m_sixelBackground{},m_sixelAspect{2},m_registerCount{256};
     bool m_privatePalette{true};
     std::optional<std::array<QRgb,256>> m_sharedPalette;
     QByteArray m_probe,m_payload,m_multipartHeader,m_multipartData;

@@ -1044,3 +1044,11 @@ screen-reader qualification.
 - These are code-level improvements, not evidence of full graphics protocol
   coverage, graphical competitor parity, unrestricted extension support,
   or native Windows/macOS qualification.
+
+Sixel capability discovery now advertises static raster support through DA1
+and permits XTSMGRAPHICS negotiation of color-register count (1–256), current
+geometry and a safe maximum raster rectangle. Invalid values, geometry
+mutation and unimplemented ReGIS report errors; RIS restores defaults.
+Fragmented and interleaved query, invalid palette and post-reset fixtures
+exercise the behavior. See the [XTerm control reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+and [workspace guide](workspace-tools.md#legacy-inline-graphics-in-native-terminal-panes).

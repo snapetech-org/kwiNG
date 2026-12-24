@@ -815,6 +815,40 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    void sixelCapabilityNegotiation()
+    {
+        Terminal terminal{30,12};
+        QVERIFY(terminal.resize(30,12,{12,24}));
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1b[c"));
+        QCOMPARE(replies.size(),1);
+        const auto attributes=replies.takeFirst().first().toByteArray();
+        QVERIFY(attributes.startsWith("\x1b[?62;"));
+        QVERIFY(attributes.contains(";4;")); // advertise only implemented static graphics
+        const QByteArray requests="\x1b[?1;1;0S\x1b[?1;4;0S\x1b[?2;1;0S\x1b[?2;4;0S\x1b[?3;1;0S\x1b[?2;3;5;5S\x1b[?1;5;0S";
+        for(const char byte:requests)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
+        const QList<QByteArray> expected{"\x1b[?1;0;256S","\x1b[?1;0;256S","\x1b[?2;0;360;288S","\x1b[?2;0;2048;1024S","\x1b[?3;1S","\x1b[?2;3S","\x1b[?1;2S"};
+        QCOMPARE(replies.size(),expected.size());
+        for(const auto &reply:expected)QCOMPARE(replies.takeFirst().first().toByteArray(),reply);
+        QVERIFY(terminal.feed("\x1b[?1;3;16S\x1b[?1;3;257S\x1b[?1;1S"));
+        QCOMPARE(replies.size(),3);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;16S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;3S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;16S"));
+        QVERIFY(terminal.feed("\x1bP7;1q#16;2;100;0;0~\x1b\\"));
+        Frame frame;QVERIFY(terminal.snapshot(frame));QVERIFY(frame.images.isEmpty());
+        QVERIFY(terminal.feed("\x1bP7;1q#15;2;100;0;0~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+        QVERIFY(terminal.feed("\x1b[?1;2S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;256S"));
+        QVERIFY(terminal.feed("\x1b[3;1H\x1bP7;1q#255;2;0;100;0~\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),2);
+        QVERIFY(terminal.feed("\x1b[?1;3;8S\x1b""c\x1b[?1;1S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;8S"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1;0;256S"));
+        QVERIFY(replies.isEmpty());
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {

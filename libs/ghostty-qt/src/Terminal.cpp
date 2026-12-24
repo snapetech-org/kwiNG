@@ -1230,8 +1230,9 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         const auto *d = static_cast<Private *>(data);
         *attributes = {};
         attributes->primary.conformance_level = GHOSTTY_DA_CONFORMANCE_VT220;
-        attributes->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
-        attributes->primary.num_features = 1;
+        attributes->primary.features[0] = GHOSTTY_DA_FEATURE_SIXEL;
+        attributes->primary.features[1] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
+        attributes->primary.num_features = 2;
 
         if (d->clipboardWriteHandler) {
             attributes->primary.features[attributes->primary.num_features++] = GHOSTTY_DA_FEATURE_CLIPBOARD;

@@ -460,8 +460,15 @@ The Sixel subset supports repeat, absolute raster dimensions, transparent
 background, RGB/HLS registers, carriage return, sixel-band advance and
 explicit raster aspect ratio. Unpainted opaque pixels use the last observed
 terminal background (black until available). Legacy DEC palette defaults
-and cursor/scroll modes are not exact emulations; terminal identification
-does not advertise complete Sixel support.
+and cursor/scroll modes are not exact emulations. Terminal identification
+advertises static Sixel support to applications that probe DA1. XTSMGRAPHICS
+reports the negotiated (1–256) color register count and bounded current and
+maximum geometry. Reset restores 256 registers and clears the shared
+palette; geometry is read-only and unsupported ReGIS requests report an
+error. The maximum reported 2,048 × 1,024 rectangle fits the decoder's area
+budget; other aspect ratios within the dimensional and area limits are also
+accepted. Private/shared color register mode and DPI-aware iTerm cell-size
+queries are supported.
 
 Limits: 1 MiB compressed bitmap, 2 MiB encoded message/data, 2,048 pixels
 per dimension, 2 Mi pixels decoded, bounded Sixel repeat work and per-feed
@@ -474,4 +481,5 @@ complete protocol support in other multiplexers.
 
 Protocol references: [iTerm2 inline images](https://iterm2.com/documentation-images.html),
 [Kitty terminal graphics](https://sw.kovidgoyal.net/kitty/graphics-protocol/),
+[XTerm graphics queries](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
 and [Sixel protocol grammar](https://github.com/cfoust/vtdn.dev/blob/main/docs/graphics/sixel.mdx).
