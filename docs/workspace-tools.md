@@ -40,7 +40,7 @@ Missing programs are shown in the dialog. Install them separately using the oper
 ## Integrated remote tools
 
 - **Managed SSH Tunnels** is an alternative to the interactive client-tab workflow. Select a destination and local, SOCKS or reverse mode; review the endpoints and acknowledge the remote listener for reverse mode. OpenSSH must be able to authenticate with a previously trusted host key without prompting. The status indicates whether OpenSSH accepted the request, not whether the final service responds. Stop the managed tunnel using its row. It remains active while its owning window is open and is stopped when that window closes. The server controls remote listener exposure; local binds are loopback only.
-- **Remote Files (SFTP)** requires KDE's installed KIO SFTP worker. Enter explicit `user@host`, port and absolute directory; the provider handles authentication and host trust. Do not assume an SSH alias resolves identically in this provider. Browse directories, toggle hidden entries, filter names, and preview bounded regular UTF-8 text. Select a local folder for a download or a local regular file for an upload. Review the queued source, destination and progress before starting. Regular transfers reject existing destinations. Each file is copied through a randomly named sibling staging file; Pause or Retry / resume keeps it in the window-owned queue. The app compares each staged prefix byte against the original source, transfers only the remaining bytes, verifies the full result, and publishes via a no-overwrite rename. Retry is explicit; the queue and ownership metadata are not persisted across app restart. Removing an interrupted row leaves the named private partial for explicit cleanup. Do not edit staging files. Folder upload/download builds a bounded 128-item manifest with new directories followed by their children; links, special files and existing destinations are rejected. Review every path in the queue, then start. Cancellation or failure can leave a partial tree: inspect it before retrying. Enable Retry reads for three bounded retries of interrupted directory listings; no writes are replayed. Open a regular UTF-8 preview and choose Edit text. Save as a new sibling by default. Replacement is explicit; the remote source is re-read byte-for-byte, a sibling is staged, the source is rechecked again, and the SFTP worker is asked to rename it (never delete the original first). SFTP has no compare-and-swap guarantee: changes between comparison and rename, server rename semantics, and ownership/special metadata still need provider-specific verification.
+- **Remote Files (SFTP)** requires KDE's installed KIO SFTP worker. Enter explicit `user@host`, port and absolute directory; the provider handles authentication and host trust. Do not assume an SSH alias resolves identically in this provider. Browse directories, toggle hidden entries, filter names, and preview bounded regular UTF-8 text. Select a local folder for a download or a local regular file for an upload. Review the queued source, destination and progress before starting. Regular transfers reject existing destinations. Each file is copied through a randomly named sibling staging file; Pause or Retry / resume keeps it in the window-owned queue. The app compares each staged prefix byte against the original source, transfers only the remaining bytes, verifies the full result, and publishes via a no-overwrite rename. Retry is explicit; an owner-only endpoint journal automatically restores unfinished rows and owned staging metadata on reconnect to that endpoint. Review the entries before restarting writes. Removing an interrupted row leaves the named private partial for explicit cleanup. Do not edit staging files. Folder upload/download builds a bounded 128-item manifest with new directories followed by their children; links, special files and existing destinations are rejected. Review every path in the queue, then start. Cancellation or failure can leave a partial tree: inspect it before retrying. Enable Retry reads for three bounded retries of interrupted directory listings; no writes are replayed. Open a regular UTF-8 preview and choose Edit text. Save as a new sibling by default. Replacement is explicit; the remote source is re-read byte-for-byte, a sibling is staged, the source is rechecked again, and the SFTP worker is asked to rename it (never delete the original first). SFTP has no compare-and-swap guarantee: changes between comparison and rename, server rename semantics, and ownership/special metadata still need provider-specific verification.
 - **Remote Linux System** accepts an SSH destination and queries fixed read-only metrics. It requires a trusted host key and noninteractive OpenSSH authentication. Request once, or opt into refresh every 15 seconds while the dialog is open. Optionally include process names for the authenticated remote user. A failed request stops periodic refresh; no arbitrary commands, logs or process-killing actions are supported.
 - **SSH Key Agent** lists public fingerprints from the currently available OpenSSH agent. Use the reviewed action to choose an identity file, add/remove it, or lock/unlock the shared agent. Add can request a key lifetime or confirmation for each use; the agent controls support. Operations run `ssh-add` with separated arguments in a fresh private pane; any prompts are handled by that client, not by the application. The agent may be shared by other apps. This does not create a password vault or lock the application.
 - Install OpenSSH and the KIO SFTP worker separately where the packaging system does not provide them. The Flatpak manifest allows networking for these tools; provider availability inside the sandbox still determines what works.
@@ -72,7 +72,27 @@ Provider reference: [OpenSSH client configuration](https://man.openbsd.org/OpenB
 
 ## Continuous encrypted profile synchronization
 
-Choose a user-owned launch preset, existing synchronized folder and a common channel name/passphrase on each device. Use the same profile name on each device. Profile changes exchange immutable AES-GCM revisions every thirty seconds while the window remains open. A unique common ancestor enables automatic merges of separate field groups (command, directory mode/path, container/context). The same field edited differently, a new device without known history, or ambiguous ancestry requires explicit resolution. Local environments are preserved during every write; no incoming profile launches a command. Independent passphrase is retained only in process memory while active. A local non-secret revision identifier enables reconnect after restarting and reentering the passphrase. History is capped at 128 encrypted revisions per channel; explicitly start a new channel when archiving. Files are never garbage-collected automatically. Keep an existing encrypted folder provider active on every device; this mode does not yet publish revisions over the HTTPS relay.
+Choose a user-owned launch preset, existing synchronized folder and a common channel name/passphrase on each device. Use the same profile name on each device. Profile changes exchange immutable AES-GCM revisions every thirty seconds while kwiNG is running, independently of individual windows. A unique common ancestor enables automatic merges of separate field groups (command, directory mode/path, container/context). The same field edited differently, a new device without known history, or ambiguous ancestry requires explicit resolution. Local environments are preserved during every write; no incoming profile launches a command. Independent passphrase is retained only in process memory while active. A local non-secret revision identifier enables reconnect after restarting and reentering the passphrase. History is capped at 128 encrypted revisions per channel; explicitly start a new channel when archiving. Files are never garbage-collected automatically. Keep an existing encrypted folder provider active on every device; this mode does not yet publish revisions over the HTTPS relay.
+
+### Account-wide HTTPS sync and device recovery
+
+In **Encrypted Team Workflows → Synchronize all profiles & recover devices**, enter the dedicated
+HTTPS relay origin and account, a distinct writer token for this device, and the same
+separate recovery passphrase used on your other devices. The app synchronizes each
+editable launch profile, merges independent field edits via their authenticated common
+ancestor, and asks you to review competing edits and profiles missing on this device.
+The relay sees bounded encrypted revisions, not profile contents; credentials, environment
+variables, session history and local profile deletions are never synchronized.
+
+Sync continues across windows. Optionally select **Remember this account** to store the
+address, scoped token and recovery passphrase in a separate non-pasteable OS credential
+entry only after the first successful cycle. This enables reconnection when kwiNG starts.
+Without that opt-in the secret is held only while the connection is active. **Forget saved
+account** disables reconnection and removes the OS entry; it does not revoke the relay
+grant or delete remote history or local profiles. Revoke the device grant separately on
+the relay if necessary. If an entry was manually removed and the OS refuses the delete,
+verify its absence in the credential manager before clearing the stale local marker.
+Keep a separate recovery backup; the relay cannot recover the passphrase.
 
 ## Projects, Consoles & Extensions
 
@@ -116,20 +136,27 @@ kill, resurrection-command execution or provider installation occurs. Use
 the explicit consent control before attaching. Installed local clients own
 their terminal behavior and authentication.
 
-The **Sandbox** tab accepts a reviewed raw WASI Preview 1 .wasm module from
+The **Sandbox** tab accepts a reviewed signed Ed25519 `.kwiext` package or a raw WASI Preview 1 `.wasm` development module from
 the [extension SDK](../integrations/extension-sdk/README.md). With the trusted
 Wasmtime runtime installed, enter optional non-secret context, review SHA-256,
-and explicitly invoke. The program receives only the context JSON and
+and explicitly invoke. For signed packages, compare the full publisher fingerprint against an independently obtained value and confirm it for the reviewed package before running. A valid self-contained signature establishes integrity and possession of the signing key, not a certified publisher identity. The program receives only the context JSON and
 returns bounded plain-text guidance and an optional separately copyable
 single-line draft. No filesystem, environment, network or terminal capability
 is granted. Fuel, memory, output and wall-clock limits are enforced. The
 older reviewed declarative extension registry remains separate. For VS Code
 and VSCodium, the [IDE extension](../integrations/vscode/README.md) opens
-reviewed local project roots via the native CLI; it never maps remote paths
-to local directories automatically.
+reviewed local project roots via the native CLI, including an explicit workspace-folder
+choice. For Remote SSH workspaces, it reviews a literal SSH configuration alias and absolute
+POSIX remote path and opens a new local OpenSSH PTY in that directory. Authentication and
+host verification remain with the local client; the editor credentials are not copied.
+Opaque authorities, WSL, containers and unsupported remote providers are refused.
 
 ### Resume after restarting
-Pause a file transfer (or open a failed transfer), then select **Save checkpoint…**.
+On reconnect to the same SFTP endpoint, unfinished rows are restored automatically from
+the local owner-only journal. A recovered row requires explicit review and Start/Resume;
+the application never replays writes on startup. A damaged journal is refused.
+For moving a checkpoint between installations or keeping a separate backup, pause a file
+transfer (or open a failed transfer), then select **Save checkpoint…**.
 The private JSON file records exact source/destination paths, endpoint identity,
 size, modification time and a random transfer ID, not passwords or keys. Retain
 the source and partial file. After restarting, connect to the same SFTP endpoint,
@@ -138,4 +165,4 @@ location is derived from the destination and ID rather than trusted as an arbitr
 path. Existing source metadata, prefix bytes and final bytes are revalidated, and
 an existing destination refuses the job. Keep checkpoint files private because
 paths and account names may be sensitive. Delete after a successful transfer. A
-crash before an explicit checkpoint is saved may require a fresh transfer.
+crash before the journal records stage ownership may require manual inspection of the partial.

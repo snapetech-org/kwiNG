@@ -3,7 +3,7 @@
 
 # Competitor parity implementation progress
 
-This tracker corresponds to the 49 implementation areas in the terminal competitor audit (141 competitor profiles). It distinguishes working code paths from full parity. Existing upstream features are not newly implemented features, and an optional-provider launch is not an integrated replacement for the provider. Linux remains the supported platform; native macOS and Windows ports need independent backends and verification.
+This tracker corresponds to the 49 implementation areas in the terminal competitor audit (141 competitor profiles). It distinguishes working code paths from full parity. Existing upstream features are not newly implemented features, and an optional-provider launch is not an integrated replacement for the provider. Linux is the integrated desktop qualification platform. Native Windows/macOS transport and credential-store code and release workflows exist; complete trusted desktop installer acceptance still needs the approved runners and organization enrollment.
 
 ## Implemented in this series
 
@@ -40,7 +40,7 @@ This tracker corresponds to the 49 implementation areas in the terminal competit
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 
-## 49-area checklist
+## 49-area checklist (original implementation snapshot; continued below)
 
 | ID | Area | Status in this series | Outstanding work |
 |---|---|---|---|
@@ -155,3 +155,46 @@ health endpoint for the user's existing local host, not a new paid service.
   hardware telemetry, and existing-host relay installation remain explicit
   external gates. No release trust or physical observations are fabricated;
   see the native packaging, qualification and relay deployment guides.
+
+
+## December 24 code-level continuation
+
+- Optional workflow tool dialogs are loaded on first use instead of being instantiated
+  during initial window construction. The native window-manager test checks that all
+  24 deferred tools are absent initially, load on demand and preserve modal action
+  gating. Shared sync objects are also checked across windows. Comparative CI now
+  retriggers for startup/renderer changes rather than only benchmark-source changes.
+- Synchronization is application-owned with a profile-only model, rather than
+  stopping when its initiating window closes. The account has optional OS-keychain
+  backed reconnection and a separate credential scope; only preference markers are
+  stored in settings. A failed deletion leaves reconnect disabled, with explicit
+  stale-marker recovery after independent OS credential verification.
+- The WASI SDK now builds and verifies bounded, versioned Ed25519-signed packages.
+  Signatures cover the publisher and metadata and the SHA-256 of the actual module.
+  An independently checked publisher fingerprint and explicit draft-only capability
+  approval are required before invoking the reviewed signed package. Raw modules
+  remain an opt-in development path, never background hooks or unrestricted host
+  extensions.
+- VS Code/VSCodium integration now offers an explicit project-root chooser and a
+  separate Remote SSH project command. A literal reviewed SSH alias and absolute
+  POSIX path are passed as separate CLI arguments; the client quotes the remote
+  path, disables inherited remote commands and forwarding, and requires host trust.
+  Opaque remote authorities, WSL/container paths, and unsupported transport
+  providers are not mapped onto a local directory. Live SSH fixture includes a
+  remote directory with spaces, ampersand and quotes.
+- Multiplexer qualification now checks interactive input/output after actual
+  attachment instead of relying on pre-attachment buffered output. A tab/pipe
+  delimiter-compatible parser fixes tmux list-session discovery with real clients.
+- Automated qualification exercises actual Secret Service plus relay authentication
+  across three independent application processes, with no token/passphrase supplied
+  to the latter two, and checks that persisted device files do not contain those
+  secrets. The local SDK tests also run before Linux builds. Record actual CI
+  outcomes separately; this is a list of gates, not a claim every gate passed.
+
+Remaining product scope is not identical to external release gates: general
+unrestricted extensions, embedded cloud-provider consoles, richer screen-sharing
+control, other remote IDE transports and the original checklist's advanced features
+are not silently represented as implemented. They each require their own safe, useful
+interaction and provider-level acceptance. Physical accessibility/hardware evidence,
+signed and notarized installers and production relay installation still require
+the approved organization infrastructure and operators.

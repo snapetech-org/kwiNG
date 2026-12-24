@@ -3,7 +3,15 @@ name: Comparative terminal benchmark
 on:
   push:
     branches: [main]
-    paths: ['benchmarks/**', '.github/workflows/comparative-benchmark.yml']
+    paths:
+      - 'benchmarks/**'
+      - 'src/declarative/Main.qml'
+      - 'src/declarative/components/DialogLoader.qml'
+      - 'src/WindowManager.*'
+      - 'src/Session.*'
+      - 'src/TerminalSession.*'
+      - 'libs/**'
+      - '.github/workflows/comparative-benchmark.yml'
   workflow_dispatch:
 permissions:
   contents: read
