@@ -37,6 +37,11 @@ changelog section for the release notes and then announces the verified
 release to `#kwing` and `#changelog`. Delivery receipts are release assets, so
 rerunning a successful announcement skips both messages.
 
+If the package jobs pass and publication fails, dispatch the Linux workflow on
+`main` with `recovery_tag` and `recovery_run` set to the original tag and its
+GitHub Actions run ID. It verifies the tag commit and the four package jobs,
+then publishes their existing artifacts.
+
 ## Preparing a package
 
 Run the native build on a compatible host. Test the package in a clean desktop session and verify that Chocula is the initial window scheme, that **kwiNG** appears in the desktop launcher, and that the shell and pane controls work. Check desktop entry IDs along with the bundle’s shared libraries and QML modules. The terminal library still uses some upstream installation names, so the Arch and distro package recipes declare a conflict with binary packages that install those same paths.

@@ -7,12 +7,20 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      recovery_tag:
+        description: Existing tag whose validated packages should be published
+        type: string
+      recovery_run:
+        description: GitHub Actions run ID of the original tag build
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   linux:
+    if: ${{ !inputs.recovery_run && !inputs.recovery_tag }}
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -80,47 +88,84 @@ jobs:
       tag: ${{ github.ref_name }}
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'snapetech-org/kwiNG'
+    if: >-
+      !cancelled() && github.repository == 'snapetech-org/kwiNG' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+        needs.linux.result == 'success' && needs.deb.result == 'success' && needs.appimage.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        (inputs.recovery_run || inputs.recovery_tag)))
     needs: [linux, deb, appimage]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
+    env:
+      TAG: ${{ inputs.recovery_tag || github.ref_name }}
+      SOURCE_RUN: ${{ inputs.recovery_run || github.run_id }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Verify the original release builds
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+            jq -e --arg tag "$TAG" --arg commit "$(git rev-parse HEAD)" '
+              .path == ".github/workflows/linux.yml" and .event == "push" and
+              .head_branch == $tag and .head_sha == $commit and .status == "completed"
+            '
+          gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json jobs |
+            jq -e '
+              [.jobs[] | select(.conclusion == "success") | .name] as $passed |
+              (["linux", "deb / deb (debian, forky)", "deb / deb (ubuntu, stonking)", "appimage / appimage"] - $passed) == []
+            '
       - uses: actions/download-artifact@v4
         with:
           name: kwing-arch-x86_64
+          path: ${{ runner.temp }}/release-assets
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           pattern: kwing-*-amd64
           merge-multiple: true
+          path: ${{ runner.temp }}/release-assets
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: kwing-appimage-x86_64
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+          path: ${{ runner.temp }}/release-assets
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
       - name: Create tagged release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/release-assets"
           package="kwing-${TAG#v}-1-x86_64.pkg.tar.zst"
           appimage="kwiNG-${TAG#v}-linux-x86_64-glibc2.43.AppImage"
           assets=(kwing-arch-x86_64.tar.gz "$package" kwing-debian-forky-amd64.tar.gz kwing-ubuntu-stonking-amd64.tar.gz "$appimage")
           sha256sum "${assets[@]}" > SHA256SUMS
-          python3 scripts/release-notes.py "$TAG" > release-notes.md
+          python3 "$GITHUB_WORKSPACE/scripts/release-notes.py" "$TAG" --changelog "$GITHUB_WORKSPACE/CHANGELOG.md" > release-notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "kwiNG ${TAG#v}" --notes-file release-notes.md \
             "${assets[@]}" SHA256SUMS
 
   announce:
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     needs: release
     uses: ./.github/workflows/discord-release.yml
     permissions:
       contents: write
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ inputs.recovery_tag || github.ref_name }}
     secrets:
       DISCORD_KWING_WEBHOOK: ${{ secrets.DISCORD_KWING_WEBHOOK }}
       DISCORD_CHANGELOG_WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
