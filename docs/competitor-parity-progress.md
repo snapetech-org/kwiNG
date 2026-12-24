@@ -1052,3 +1052,11 @@ mutation and unimplemented ReGIS report errors; RIS restores defaults.
 Fragmented and interleaved query, invalid palette and post-reset fixtures
 exercise the behavior. See the [XTerm control reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 and [workspace guide](workspace-tools.md#legacy-inline-graphics-in-native-terminal-panes).
+
+Extension authors also have a signed offline exercise CLI. It simulates
+reviewed v4 metadata, verifies the trusted publisher and runs the exact
+module with Wasmtime restrictions, validates bounded responses and reports
+granted versus withheld proposals without any host-side dispatch. Structural
+and live sandbox fixtures cover request/privacy boundaries and runtime
+fuel, memory and output limits. The desktop remains authoritative for
+actual workflow and target validation.

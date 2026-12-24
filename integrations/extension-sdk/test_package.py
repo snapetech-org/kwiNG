@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import unittest
 import package
+import exercise
+import shutil
 
 
 class SignedPackageTest(unittest.TestCase):
@@ -68,6 +70,57 @@ class SignedPackageTest(unittest.TestCase):
             wasm.write_bytes(b"invalid")
             with self.assertRaises(ValueError):
                 package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", root / "bad.kwiext")
+
+
+class ExerciseTest(unittest.TestCase):
+    def test_request_and_grants(self):
+        meta = {"columns":80,"rows":24,"alternateScreen":False,"sshMetadataAvailable":False}
+        request = json.loads(exercise.build_request(4,"reviewed",["save-host","copy-text"],pane=True,metadata=meta))
+        self.assertEqual(request["grants"],["copy-text","save-host"])
+        self.assertEqual(request["target"],{"scope":"reviewed-pane","metadata":meta})
+        self.assertEqual(json.loads(exercise.build_request(4))["target"], {"scope":"none"})
+        for kwargs in ({"grants":["save-host"]},{"grants":["copy-text","copy-text"]},
+                       {"pane":True,"metadata":{**meta,"host":"secret"}},{"context":"bad\x1b"}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                exercise.build_request(4,**kwargs)
+        result = b'{"version":4,"actions":[{"id":"h","kind":"save-host","label":"Host","value":"example.invalid"},{"id":"s","kind":"connect-ssh","label":"SSH","value":"example.invalid"}]}'
+        parsed = exercise.validate_result(result,4,["save-host"])
+        self.assertEqual(parsed["allowedActions"],["h"])
+        self.assertEqual(parsed["withheldActions"],["s"])
+        for invalid in (result.replace(b"example.invalid",b"-oProxyCommand=bad",1),
+                        result.replace(b'"id":"s"',b'"id":"h"'),
+                        b'{"version":4,"version":4,"message":"duplicate"}',
+                        b'{"version":4,"message":12}',
+                        b'{"version":4,"message":"bad\\u001b"}',
+                        b' ' * (exercise.MAX_REPLY+1)):
+            with self.subTest(invalid=invalid[:70]), self.assertRaises(ValueError):
+                exercise.validate_result(invalid,4,["save-host"])
+
+    @unittest.skipUnless(shutil.which("wasmtime") and shutil.which("wat2wasm"), "Requires actual WASI runtime")
+    def test_real_signed_module_and_limits(self):
+        root = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as storage:
+            tmp=Path(storage)
+            key=tmp/"fixture.pem"
+            subprocess.run(["openssl","genpkey","-algorithm","ED25519","-out",str(key)],check=True)
+            def signed(name, capability):
+                module=tmp/(name+".wasm")
+                output=tmp/(name+".kwiext")
+                subprocess.run(["wat2wasm",str(root/(name+".wat")),"-o",str(module)],check=True)
+                fingerprint=package.pack(module,key,"test."+name,"SDK fixture","1",output,capability)
+                return output,fingerprint
+            path,fingerprint=signed("actions-v4",package.PANE_CAPABILITY)
+            meta={"columns":80,"rows":24,"alternateScreen":False,"sshMetadataAvailable":False}
+            result=exercise.exercise(path,fingerprint,"reviewed",["save-host"],pane=True,metadata=meta)
+            self.assertTrue(result["simulationOnly"])
+            self.assertEqual(result["allowedActions"],["host"])
+            self.assertEqual(len(result["withheldActions"]),4)
+            with self.assertRaises(ValueError):
+                exercise.exercise(path,"0"*64,"reviewed",["save-host"],pane=True,metadata=meta)
+            for fixture in ("loop","oversized","memory-limit"):
+                path,fingerprint=signed(fixture,package.CAPABILITY)
+                with self.subTest(fixture=fixture),self.assertRaises(ValueError):
+                    exercise.exercise(path,fingerprint)
 
 
 if __name__ == "__main__":

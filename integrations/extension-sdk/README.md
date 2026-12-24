@@ -186,3 +186,26 @@ filesystem preopens, or persistent grants are available to the guest.
 The new session actions are deliberately not an execute-command API.
 `actions-v4.wat` is a signed live fixture that checks the actual v4 request
 metadata and emits all five new proposal types.
+
+## Offline extension exercise tool
+
+Run a signed package in the same restricted Wasmtime CLI configuration as
+the desktop without applying any host actions or reading any live terminal.
+The developer supplies the trusted fingerprint, optional reviewed context,
+explicit proposal grants and (for v4) synthetic pane metadata.
+
+```sh
+printf '%s' '{"columns":80,"rows":24,"alternateScreen":false,"sshMetadataAvailable":false}' > metadata.json
+python3 exercise.py --package example.kwiext --fingerprint APPROVED_FINGERPRINT \
+  --pane --metadata-file metadata.json --grant save-host
+```
+
+The result identifies granted/withheld proposal IDs and returns the validated
+wire response. The tool enforces an output cap and deadline, checks the signed
+capability, and never calls desktop APIs, opens URLs, starts sessions, accesses
+credentials, or saves workflows. It is a developer-side protocol and
+structural policy check; the desktop's native validation remains authoritative
+for runbook graph semantics, platform paths, and actual destination/revision
+checks. The tool does not need a running kwiNG instance. Unit tests and actual
+Wasmtime fixture tests are included in `test_package.py` (live tests require
+Wasmtime and WABT).
