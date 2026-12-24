@@ -147,6 +147,7 @@ Controls.Dialog {
                         width: ListView.view.width
                         enabled: !dialog.dirty
                         highlighted: dialog.selected?.path === modelData.path
+                        Accessible.selected: highlighted
                         icon.name: modelData.directory ? "folder" : modelData.link ? "emblem-symbolic-link" : "text-x-generic"
                         contentItem: RowLayout {
                             Kirigami.Icon {
@@ -257,6 +258,9 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             visible: text.length > 0
             text: dialog.message
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
     footer: Controls.DialogButtonBox {

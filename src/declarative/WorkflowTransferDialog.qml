@@ -164,6 +164,7 @@ Controls.Dialog {
                             && (modelData.status !== "conflict" || replaceCheck.checked)
                         checked: dialog.selectedNames.includes(modelData.name)
                         highlighted: dialog.detail?.name === modelData.name
+                        Accessible.selected: highlighted
                         contentItem: ColumnLayout {
                             Controls.Label {
                                 Layout.fillWidth: true

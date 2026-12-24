@@ -17,6 +17,17 @@ Controls.Dialog {
     readonly property string operation: mode.currentValue ?? "add"
     readonly property bool needsKey: operation === "add" || operation === "remove"
     property string message: ""
+    function refreshReason(): string {
+        if (!agent.available) return KI18n.i18nc("@info:accessibility", "The existing SSH agent or ssh-add provider is unavailable.");
+        if (agent.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current SSH agent operation to finish.");
+        return "";
+    }
+    function continueReason(): string {
+        if (!agent.available) return KI18n.i18nc("@info:accessibility", "The existing SSH agent or ssh-add provider is unavailable.");
+        if (!consent.checked) return KI18n.i18nc("@info:accessibility", "Review this shared-agent action and confirm before continuing.");
+        if (dialog.needsKey && dialog.keyFile.toString().length === 0) return KI18n.i18nc("@info:accessibility", "Choose an identity file for this action.");
+        return "";
+    }
     SshAgent { id: agent }
     modal: true
     anchors.centerIn: parent
@@ -52,15 +63,23 @@ Controls.Dialog {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Controls.Label { Layout.fillWidth: true; text: agent.message; wrapMode: Text.WordWrap }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: agent.message
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Refresh")
                     icon.name: "view-refresh"
                     enabled: agent.available && !agent.busy
+                    Accessible.description: enabled ? "" : dialog.refreshReason()
                     onClicked: agent.refresh()
                 }
             }
-            Controls.BusyIndicator { visible: agent.busy; running: visible }
+            Controls.BusyIndicator { visible: agent.busy; running: visible; Accessible.name: KI18n.i18nc("@info:accessibility", "SSH agent operation in progress") }
             Repeater {
                 model: agent.identities
                 delegate: ColumnLayout {
@@ -148,12 +167,21 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Continue in private terminal…")
                 enabled: agent.available && consent.checked && (!dialog.needsKey || dialog.keyFile.toString().length > 0)
+                Accessible.description: enabled ? "" : dialog.continueReason()
                 onClicked: {
                     if (dialog.sessionModel.openAgentAction(dialog.operation, dialog.keyFile, lifetime.currentValue, each.checked, consent.checked)) dialog.close();
                     else dialog.message = KI18n.i18nc("@info", "Cannot start ssh-add. Check the identity path and provider.")
                 }
             }
-            Controls.Label { Layout.fillWidth: true; text: dialog.message; visible: text.length > 0; wrapMode: Text.WordWrap }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: dialog.message
+                visible: text.length > 0
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            }
         }
     }
 }

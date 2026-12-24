@@ -190,6 +190,14 @@ Controls.Dialog {
             text: KI18n.i18nc("@info", "Up to 128 process rows belonging to the authenticated remote user. Names are supplied by the remote host.")
             wrapMode: Text.WordWrap
         }
-        Controls.Label { Layout.fillWidth: true; text: probe.message; textFormat: Text.PlainText; wrapMode: Text.WordWrap }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: probe.message
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+        }
     }
 }

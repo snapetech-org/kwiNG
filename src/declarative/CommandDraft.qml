@@ -187,7 +187,15 @@ Controls.Dialog {
                 enabled:troubleshoot.selectedDraft.length>0&&(!editor.length||replaceDraft.checked)
                 onClicked:{editor.text=troubleshoot.selectedDraft;dialog.literalBraces=false;troubleshoot.close();editor.forceActiveFocus()}
             }
-            Controls.Label { Layout.fillWidth:true; text:troubleshoot.status; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: troubleshoot.status
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            }
         }
     }
 
@@ -599,7 +607,15 @@ Controls.Dialog {
                     }
                 }
             }
-            Controls.Label { Layout.fillWidth: true; text: runbook.status; textFormat: Text.PlainText; wrapMode: Text.WordWrap }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: runbook.status
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            }
         }
     }
 
@@ -839,6 +855,9 @@ Controls.Dialog {
             text: dialog.message
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 

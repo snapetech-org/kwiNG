@@ -121,6 +121,9 @@ Controls.Dialog {
             text: mux.status
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
         Controls.TabBar {
             id: pages

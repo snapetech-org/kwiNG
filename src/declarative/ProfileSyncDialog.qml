@@ -14,6 +14,23 @@ Controls.Dialog {
     required property ProfileSync sync
     required property bool accountSyncActive
     property url folder
+    function startReason(): string {
+        if (!sync.available) return KI18n.i18nc("@info:accessibility", "The profile sync provider is unavailable.");
+        if (accountSyncActive) return KI18n.i18nc("@info:accessibility", "Stop account-wide sync before starting profile sync.");
+        if (sync.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current profile sync operation to finish.");
+        if (!consent.checked) return KI18n.i18nc("@info:accessibility", "Review and allow automatic profile updates first.");
+        if (names.currentText.length === 0) return KI18n.i18nc("@info:accessibility", "Choose a user-owned profile.");
+        if (channel.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a shared channel name.");
+        if (dialog.folder.toString().length === 0) return KI18n.i18nc("@info:accessibility", "Choose a shared folder.");
+        if (pass.text.length < 12) return KI18n.i18nc("@info:accessibility", "Enter a passphrase with at least 12 characters.");
+        return "";
+    }
+    function resolveReason(): string {
+        if (sync.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current profile sync operation to finish.");
+        if (!review.checked) return KI18n.i18nc("@info:accessibility", "Review and confirm the selected conflict version first.");
+        if (choice.currentIndex < 0) return KI18n.i18nc("@info:accessibility", "Choose a reviewed conflict version.");
+        return "";
+    }
     modal: true; anchors.centerIn: parent
     width: Math.min(parent.width-24,Kirigami.Units.gridUnit*44)
     height: Math.min(parent.height-24,Kirigami.Units.gridUnit*34)
@@ -47,10 +64,13 @@ Controls.Dialog {
         RowLayout {
             Controls.Button { text:KI18n.i18nc("@action:button","Start continuous sync"); visible:!dialog.sync.active
                 enabled:dialog.sync.available&&!dialog.accountSyncActive&&!dialog.sync.busy&&consent.checked&&names.currentText.length>0&&channel.text.length>0&&dialog.folder.toString().length>0&&pass.text.length>=12
+                Accessible.description:enabled?"":dialog.startReason()
                 onClicked:{ if(dialog.sync.start(dialog.sessionModel,dialog.folder,channel.text,names.currentText,pass.text,true))pass.clear();consent.checked=false; } }
-            Controls.Button { text:KI18n.i18nc("@action:button","Sync now"); visible:dialog.sync.active; enabled:!dialog.sync.busy; onClicked:dialog.sync.poll() }
+            Controls.Button { text:KI18n.i18nc("@action:button","Sync now"); visible:dialog.sync.active; enabled:!dialog.sync.busy
+                Accessible.description:enabled?"":KI18n.i18nc("@info:accessibility","Wait for the current profile sync operation to finish.")
+                onClicked:dialog.sync.poll() }
             Controls.Button { text:KI18n.i18nc("@action:button","Stop synchronization"); visible:dialog.sync.active; onClicked:dialog.sync.stop() }
-            Controls.BusyIndicator { running:dialog.sync.busy; visible:running }
+            Controls.BusyIndicator { running:dialog.sync.busy; visible:running; Accessible.name:KI18n.i18nc("@info:accessibility","Profile synchronization in progress") }
         }
         Controls.ScrollView {
             Layout.fillWidth:true; Layout.fillHeight:true; visible:dialog.sync.conflict.length>0
@@ -61,9 +81,18 @@ Controls.Dialog {
             Controls.ComboBox { id:choice; Layout.fillWidth:true; textRole:"label";valueRole:"id";model:dialog.sync.choices; onActivated:review.checked=false; Accessible.name:KI18n.i18nc("@info:accessibility","Choose reviewed version") }
             Controls.CheckBox { id:review; text:KI18n.i18nc("@option:check","Reviewed conflict") }
             Controls.Button { text:KI18n.i18nc("@action:button","Resolve"); enabled:review.checked&&!dialog.sync.busy&&choice.currentIndex>=0
+                Accessible.description:enabled?"":dialog.resolveReason()
                 onClicked:{dialog.sync.resolve(choice.currentValue,true);review.checked=false;} }
         }
-        Controls.Label { Layout.fillWidth:true; text:dialog.sync.message; textFormat:Text.PlainText; wrapMode:Text.WordWrap }
+        Controls.Label {
+            Layout.fillWidth:true
+            text:dialog.sync.message
+            textFormat:Text.PlainText
+            wrapMode:Text.WordWrap
+            Accessible.role:Accessible.StatusBar
+            Accessible.name:text
+            onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite)
+        }
         Item { Layout.fillHeight:true; visible:dialog.sync.conflict.length===0 }
     }
 }

@@ -331,6 +331,7 @@ Controls.Dialog {
                                 required property var modelData
                                 width: ListView.view.width
                                 highlighted: dialog.selected?.name === modelData.name
+                                Accessible.selected: highlighted
                                 icon.name: modelData.directory ? "folder" : modelData.link ? "emblem-symbolic-link" : "text-x-generic"
                                 text: modelData.name
                                 Accessible.description: modelData.link ? KI18n.i18nc("@info", "Symbolic link, not followed")
@@ -372,7 +373,11 @@ Controls.Dialog {
                             enabled: !dialog.browser.editing
                             onClicked: dialog.browser.cancelPreview()
                         }
-                        Controls.BusyIndicator { running: dialog.browser.previewing; visible: running }
+                        Controls.BusyIndicator {
+                            running: dialog.browser.previewing
+                            visible: running
+                            Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file preview loading")
+                        }
                         Controls.ScrollView {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             Controls.TextArea {
@@ -461,7 +466,16 @@ Controls.Dialog {
                                 Controls.Label { Layout.fillWidth: true; visible: transfer.modelData.resumed > 0; text: KI18n.i18nc("@info", "Resumed after verifying %1 bytes", transfer.modelData.resumed); wrapMode: Text.WordWrap }
                                 Controls.Label { Layout.fillWidth: true; visible: transfer.modelData.stage.length > 0 && transfer.modelData.retryable; text: KI18n.i18nc("@info", "Partial: %1", transfer.modelData.stage); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
                                 Controls.ProgressBar { Layout.fillWidth: true; from: 0; to: 100; value: transfer.modelData.progress; Accessible.name: KI18n.i18nc("@info:accessibility", "Transfer progress") }
-                                Controls.Label { Layout.fillWidth: true; text: transfer.modelData.error; textFormat: Text.PlainText; visible: text.length > 0; wrapMode: Text.WordWrap }
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    text: transfer.modelData.error
+                                    textFormat: Text.PlainText
+                                    visible: text.length > 0
+                                    wrapMode: Text.WordWrap
+                                    Accessible.role: Accessible.StatusBar
+                                    Accessible.name: text
+                                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                                }
                                 Kirigami.Separator { Layout.fillWidth: true }
                             }
                         }

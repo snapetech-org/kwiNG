@@ -1987,26 +1987,26 @@ Kirigami.ApplicationWindow {
     component PanesCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Panes")
 
-        Controls.MenuItem { action: paneActions.splitRight }
-        Controls.MenuItem { action: paneActions.splitBelow }
-        Controls.MenuItem { action: paneActions.splitAutomatically }
+        Controls.MenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
+        Controls.MenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
+        Controls.MenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: searchPanesAction }
-        Controls.MenuItem { action: paneActions.maximize }
-        Controls.MenuItem { action: paneActions.equalize }
+        Controls.MenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
+        Controls.MenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
+        Controls.MenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: paneActions.resizeLeft }
-        Controls.MenuItem { action: paneActions.resizeRight }
-        Controls.MenuItem { action: paneActions.resizeUp }
-        Controls.MenuItem { action: paneActions.resizeDown }
-        Controls.MenuItem { action: paneActions.focusDivider }
+        Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
+        Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
+        Controls.MenuItem { action: paneActions.resizeUp; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeUp) }
+        Controls.MenuItem { action: paneActions.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeDown) }
+        Controls.MenuItem { action: paneActions.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.focusDivider) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: groupInputAction }
-        Controls.MenuItem { action: privatePaneAction }
+        Controls.MenuItem { action: groupInputAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(groupInputAction) }
+        Controls.MenuItem { action: privatePaneAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(privatePaneAction) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: paneActions.moveToTab }
-        Controls.MenuItem { action: paneActions.detach }
-        Controls.MenuItem { action: paneActions.close }
+        Controls.MenuItem { action: paneActions.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.moveToTab) }
+        Controls.MenuItem { action: paneActions.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.detach) }
+        Controls.MenuItem { action: paneActions.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.close) }
     }
 
     component OutputCommands: CommandMenu {
@@ -2194,12 +2194,28 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Panes")
-                actions: [paneActions.splitRight, paneActions.splitBelow, paneActions.splitAutomatically, menuSeparator,
-                          searchPanesAction, paneActions.maximize, paneActions.equalize, menuSeparator,
-                          paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown,
-                          paneActions.focusDivider, menuSeparator,
-                          groupInputAction, privatePaneAction, menuSeparator,
-                          paneActions.moveToTab, paneActions.detach, paneActions.close]
+                actions: []
+
+                NativeMenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
+                NativeMenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
+                NativeMenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
+                Platform.MenuSeparator {}
+                NativeMenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
+                NativeMenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
+                NativeMenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
+                Platform.MenuSeparator {}
+                NativeMenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
+                NativeMenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
+                NativeMenuItem { action: paneActions.resizeUp; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeUp) }
+                NativeMenuItem { action: paneActions.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeDown) }
+                NativeMenuItem { action: paneActions.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.focusDivider) }
+                Platform.MenuSeparator {}
+                NativeMenuItem { action: groupInputAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(groupInputAction) }
+                NativeMenuItem { action: privatePaneAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(privatePaneAction) }
+                Platform.MenuSeparator {}
+                NativeMenuItem { action: paneActions.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.moveToTab) }
+                NativeMenuItem { action: paneActions.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.detach) }
+                NativeMenuItem { action: paneActions.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.close) }
             }
 
             NativeMenu {
@@ -2700,9 +2716,15 @@ Kirigami.ApplicationWindow {
                     visible: false
                     type: Kirigami.MessageType.Error
                     text: TextFormatting.plainTextToHtml(root.desktopIntegration.errorString)
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: root.desktopIntegration.errorString
                     showCloseButton: true
 
-                    onTextChanged: visible = text.length > 0
+                    onTextChanged: {
+                        visible = text.length > 0;
+                        if (visible && root.desktopIntegration.errorString.length > 0)
+                            Accessible.announce(root.desktopIntegration.errorString, Accessible.Polite);
+                    }
                     onVisibleChanged: {
                         if (!visible && text.length > 0) {
                             root.desktopIntegration.clearError();
@@ -3100,6 +3122,7 @@ Kirigami.ApplicationWindow {
         id: tabMenu
 
         objectName: "tabContextMenu"
+        title: KI18n.i18nc("@title:menu", "Tab")
         property TerminalTab targetTab: null
 
         function targetIndex(): int {
@@ -3143,6 +3166,9 @@ Kirigami.ApplicationWindow {
             objectName: "tabContextMoveLeft"
             text: moveTabLeftAction.text
             icon.name: moveTabLeftAction.icon.name
+            Accessible.description: enabled ? "" : tabMenu.targetIndex() < 0
+                ? KI18n.i18nc("@info:accessibility", "Select a tab before moving it.")
+                : KI18n.i18nc("@info:accessibility", "This tab is already first.")
 
             onTriggered: root.sessionModel.moveTab(tabMenu.targetIndex(), tabMenu.targetIndex() - 1)
         }
@@ -3153,6 +3179,9 @@ Kirigami.ApplicationWindow {
             objectName: "tabContextMoveRight"
             text: moveTabRightAction.text
             icon.name: moveTabRightAction.icon.name
+            Accessible.description: enabled ? "" : tabMenu.targetIndex() < 0
+                ? KI18n.i18nc("@info:accessibility", "Select a tab before moving it.")
+                : KI18n.i18nc("@info:accessibility", "This tab is already last.")
 
             onTriggered: root.sessionModel.moveTab(tabMenu.targetIndex(), tabMenu.targetIndex() + 1)
         }
@@ -3162,6 +3191,9 @@ Kirigami.ApplicationWindow {
             text: detachTabAction.text
             icon.name: detachTabAction.icon.name
             enabled: tabMenu.targetTab !== null && root.sessionModel.count > 1
+            Accessible.description: enabled ? "" : tabMenu.targetTab === null
+                ? KI18n.i18nc("@info:accessibility", "Select a tab before detaching it.")
+                : KI18n.i18nc("@info:accessibility", "Open another tab before detaching this tab.")
 
             onTriggered: root.sessionModel.detachTab(tabMenu.targetIndex())
         }
@@ -3173,6 +3205,9 @@ Kirigami.ApplicationWindow {
             text: closeTabAction.text
             icon.name: closeTabAction.icon.name
             enabled: tabMenu.targetTab !== null && !tabMenu.targetTab.pinned
+            Accessible.description: enabled ? "" : tabMenu.targetTab?.pinned
+                ? KI18n.i18nc("@info:accessibility", "Unpin this tab before closing it.")
+                : KI18n.i18nc("@info:accessibility", "Select a tab before closing it.")
 
             onTriggered: root.sessionModel.closeTab(tabMenu.targetIndex())
         }

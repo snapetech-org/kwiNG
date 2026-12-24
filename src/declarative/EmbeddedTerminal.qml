@@ -53,6 +53,9 @@ FocusScope {
             visible: text.length > 0
             type: Kirigami.MessageType.Error
             text: TextFormatting.plainTextToHtml(root.hostError || (root.session ? root.session.errorString : ""))
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: root.hostError || (root.session ? root.session.errorString : "")
+            onTextChanged: if (visible) Accessible.announce(root.hostError || (root.session ? root.session.errorString : ""), Accessible.Polite)
         }
 
         TerminalPane {

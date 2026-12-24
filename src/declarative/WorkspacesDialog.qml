@@ -288,6 +288,7 @@ Controls.Dialog {
                     width: ListView.view.width
                     text: modelData.title
                     highlighted: dialog.editingChoices && dialog.selectedPane?.key === modelData.key
+                    Accessible.selected: highlighted
                     onClicked: if (dialog.editingChoices) dialog.selectPane(modelData)
                     Accessible.description: modelData.description + " " + modelData.issue
                     Dialogs.FileDialog {
@@ -447,6 +448,9 @@ Controls.Dialog {
             text: dialog.message
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 

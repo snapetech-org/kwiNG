@@ -136,6 +136,10 @@ Controls.Dialog {
                     required property var modelData
                     width: ListView.view.width
                     highlighted: modelData.pane || modelData.foreground
+                    Accessible.selected: highlighted
+                    Accessible.name: processRow.modelData.name + ", " + KI18n.i18nc("@info:accessibility", "PID %1", processRow.modelData.pid)
+                        + (processRow.modelData.foreground ? ", " + KI18n.i18nc("@info:accessibility", "foreground process") : "")
+                        + (processRow.modelData.pane ? ", " + KI18n.i18nc("@info:accessibility", "pane process") : "")
                     contentItem: RowLayout {
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -189,6 +193,9 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             text: dialog.message
             visible: text.length > 0
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

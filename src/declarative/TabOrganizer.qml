@@ -86,6 +86,7 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     visible: filter.text.length === 0 || (tab.title + " " + tab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())
                     highlighted: dialog.targetTab === tab
+                    Accessible.selected: highlighted
                     text: (tab.pinned ? KI18n.i18nc("@info:status", "Pinned: %1", tab.title) : tab.title)
                           + (tab.group.length ? " · " + tab.group : "")
                     icon.name: tab.pinned ? "pin" : "utilities-terminal"
@@ -186,7 +187,15 @@ Controls.Dialog {
                     }
                 }
             }
-            Controls.Label { Layout.fillWidth: true; text: dialog.message; visible: text.length > 0; wrapMode: Text.WordWrap }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: dialog.message
+                visible: text.length > 0
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            }
         }
     }
 }

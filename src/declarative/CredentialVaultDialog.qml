@@ -14,6 +14,14 @@ Controls.Dialog {
     required property TabModel sessionModel
     property string targetPane: ""
     property string message: ""
+    function actionUnavailableReason(): string {
+        if (!vault.available) return KI18n.i18nc("@info:accessibility", "The native credential provider is unavailable.");
+        if (vault.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current credential operation to finish.");
+        if (!review.checked) return KI18n.i18nc("@info:accessibility", "Review the label and action, then confirm before continuing.");
+        if (labelField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a credential label.");
+        if (action.currentIndex === 0 && secret.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a single-line secret to save.");
+        return "";
+    }
     CredentialVault { id: vault }
     modal: true
     anchors.centerIn: parent
@@ -101,6 +109,7 @@ Controls.Dialog {
                 ? KI18n.i18nc("@action:button", "Authenticate and paste") : KI18n.i18nc("@action:button", "Remove credential")
             enabled: vault.available && !vault.busy && review.checked && labelField.text.trim().length > 0
                 && (action.currentIndex !== 0 || secret.text.length > 0)
+            Accessible.description: enabled ? "" : dialog.actionUnavailableReason()
             onClicked: {
                 let accepted = false;
                 if (action.currentIndex === 0) accepted = vault.store(labelField.text.trim(), secret.text, review.checked);
@@ -110,7 +119,19 @@ Controls.Dialog {
                 else dialog.message = KI18n.i18nc("@info", "Cannot start the selected action. Check the label, credential, provider, and private target.")
             }
         }
-        Controls.BusyIndicator { running: vault.busy; visible: running }
-        Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: dialog.message || vault.message; visible: text.length > 0 }
+        Controls.BusyIndicator {
+            running: vault.busy
+            visible: running
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Credential vault operation in progress")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: dialog.message || vault.message
+            visible: text.length > 0
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+        }
     }
 }

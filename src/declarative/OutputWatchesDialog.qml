@@ -139,6 +139,7 @@ Controls.Dialog {
                     required property var modelData
                     width: ListView.view.width
                     highlighted: dialog.selectedId === modelData.id
+                    Accessible.selected: highlighted
                     contentItem: ColumnLayout {
                         Controls.Label {
                             Layout.fillWidth: true

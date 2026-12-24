@@ -15,6 +15,22 @@ Controls.Dialog {
     required property bool folderSyncActive
     property string selectedName: ""
     readonly property var selected: sync.profiles.find(row => row.name === selectedName)
+    function connectAccountReason(): string {
+        if (!sync.available) return KI18n.i18nc("@info:accessibility", "The encrypted account sync provider is unavailable.");
+        if (folderSyncActive) return KI18n.i18nc("@info:accessibility", "Stop single-profile folder sync before connecting an account.");
+        if (sync.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current account sync operation to finish.");
+        if (!allowed.checked) return KI18n.i18nc("@info:accessibility", "Review and allow future profile sync first.");
+        if (origin.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter the trusted HTTPS relay origin.");
+        if (account.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter the dedicated account or team identifier.");
+        if (token.text.length !== 97) return KI18n.i18nc("@info:accessibility", "Enter the complete 97-character device writer token.");
+        if (passphrase.text.length < 12) return KI18n.i18nc("@info:accessibility", "Enter a recovery passphrase with at least 12 characters.");
+        return "";
+    }
+    function unlockReason(): string {
+        if (folderSyncActive) return KI18n.i18nc("@info:accessibility", "Stop single-profile folder sync before reconnecting the account.");
+        if (sync.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current account sync operation to finish.");
+        return "";
+    }
     modal: true; anchors.centerIn: parent
     width: Math.min(parent.width-24,Kirigami.Units.gridUnit*48)
     height: Math.min(parent.height-24,Kirigami.Units.gridUnit*36)
@@ -127,6 +143,7 @@ Controls.Dialog {
                 text:KI18n.i18nc("@action:button","Connect account")
                 visible:!dialog.sync.active&&!dialog.sync.remembered
                 enabled:dialog.sync.available&&!dialog.folderSyncActive&&!dialog.sync.busy&&allowed.checked&&origin.text.length>0&&account.text.length>0&&token.text.length===97&&passphrase.text.length>=12
+                Accessible.description:enabled?"":dialog.connectAccountReason()
                 onClicked:{
                     if (dialog.sync.connectAccount(dialog.sessionModel,origin.text.trim(),account.text.trim(),token.text,passphrase.text,true,remember.checked)) {
                         token.clear();passphrase.clear();reveal.checked=false;allowed.checked=false;remember.checked=false;
@@ -137,28 +154,36 @@ Controls.Dialog {
                 text:KI18n.i18nc("@action:button","Unlock & reconnect")
                 visible:!dialog.sync.active && dialog.sync.remembered
                 enabled:!dialog.folderSyncActive&&!dialog.sync.busy
+                Accessible.description:enabled?"":dialog.unlockReason()
                 onClicked:dialog.sync.resumeRemembered(dialog.sessionModel,true)
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Forget saved account")
                 visible:dialog.sync.remembered; enabled:!dialog.sync.keychainBusy
+                Accessible.description:enabled?"":KI18n.i18nc("@info:accessibility","Wait for the credential store operation to finish.")
                 onClicked:forgetConfirmation.open()
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Sync now")
                 visible:dialog.sync.active; enabled:!dialog.sync.busy
+                Accessible.description:enabled?"":KI18n.i18nc("@info:accessibility","Wait for the current account sync operation to finish.")
                 onClicked:dialog.sync.poll()
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Stop & lock")
                 visible:dialog.sync.active&&!dialog.sync.remembered; enabled:!dialog.sync.keychainBusy; onClicked:dialog.sync.stop()
+                Accessible.description:enabled?"":KI18n.i18nc("@info:accessibility","Wait for the credential store operation to finish.")
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Cancel unlocking")
                 visible:!dialog.sync.active&&dialog.sync.keychainBusy
                 onClicked:dialog.sync.stop()
             }
-            Controls.BusyIndicator { running:dialog.sync.busy; visible:running }
+            Controls.BusyIndicator {
+                running: dialog.sync.busy
+                visible: running
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Account profile synchronization in progress")
+            }
             Controls.Label { Layout.fillWidth:true; text:dialog.sync.active?KI18n.i18nc("@info","%1 profiles",dialog.sync.profiles.length):"" }
         }
         GridLayout {
@@ -174,6 +199,7 @@ Controls.Dialog {
                         required property var modelData
                         width:ListView.view.width; highlighted:dialog.selectedName===modelData.name
                         Accessible.name:modelData.name + ": " + modelData.status
+                        Accessible.selected:highlighted
                         onClicked:dialog.selectedName=modelData.name
                         contentItem:ColumnLayout {
                             Controls.Label { Layout.fillWidth:true; font.bold:true; text:profileRow.modelData.name; textFormat:Text.PlainText; elide:Text.ElideRight }
@@ -185,7 +211,15 @@ Controls.Dialog {
             ColumnLayout {
                 Layout.fillWidth:true; Layout.fillHeight:true
                 visible:!!dialog.selected
-                Controls.Label { Layout.fillWidth:true; text:dialog.selected?.status??""; textFormat:Text.PlainText; wrapMode:Text.WordWrap }
+            Controls.Label {
+                Layout.fillWidth:true
+                text:dialog.selected?.status??""
+                textFormat:Text.PlainText
+                wrapMode:Text.WordWrap
+                Accessible.role:Accessible.StatusBar
+                Accessible.name:text
+                onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite)
+            }
                 Controls.ScrollView {
                     Layout.fillWidth:true; Layout.fillHeight:true
                     visible:(dialog.selected?.detail??"").length>0
@@ -218,6 +252,8 @@ Controls.Dialog {
             wrapMode:Text.WordWrap
             textFormat:Text.PlainText
             Accessible.name: text
+            Accessible.role:Accessible.StatusBar
+            onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite)
         }
         Item { Layout.fillHeight:true; visible:!dialog.sync.active }
     }

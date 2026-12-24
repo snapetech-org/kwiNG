@@ -34,6 +34,7 @@ For a guide to keyboard use and assistive technology, see
   - [Optional embedded official web consoles](#optional-embedded-official-web-consoles)
   - [Offline troubleshooting](#offline-troubleshooting)
   - [Portable reviewed workflows](#portable-reviewed-workflows)
+  - [Legacy inline graphics in native terminal panes](#legacy-inline-graphics-in-native-terminal-panes)
 
 | Menu | What you can do |
 | --- | --- |
@@ -45,7 +46,7 @@ For a guide to keyboard use and assistive technology, see
 | Output | Review recordings, prompts, marks, and watches, monitor activity, clear history, or reset the terminal. |
 | Tools | Connect over SSH, manage tunnels, inspect remote files and systems, or use console, project, sharing, and workflow tools. |
 | Settings | Configure the terminal, notifications, SSH key agent, or credential vault. |
-| Help | Open workspace tools help, report an issue, or view About. |
+| Help | Open Getting Started or workspace tools help, report an issue, or view About. |
 
 ## Search and pane privacy
 

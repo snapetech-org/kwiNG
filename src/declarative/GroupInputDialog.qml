@@ -127,6 +127,9 @@ Controls.Dialog {
             textFormat: Text.PlainText
             text: dialog.message
             visible: text.length > 0
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 

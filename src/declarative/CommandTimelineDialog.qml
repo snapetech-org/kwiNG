@@ -187,6 +187,7 @@ Controls.Dialog {
                         required property var modelData
                         width: ListView.view.width
                         highlighted: dialog.selectedId === modelData.id
+                        Accessible.selected: highlighted
                         text: modelData.label.length ? modelData.label : modelData.created
                         Accessible.description: dialog.state(modelData) + " · " + Math.max(0, modelData.duration) + " ms"
                         contentItem: ColumnLayout {

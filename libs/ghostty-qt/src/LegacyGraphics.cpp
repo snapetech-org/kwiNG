@@ -468,7 +468,13 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
             bool possible=false;
             for(const auto &prefix:prefixes)if(prefix.bytes.startsWith(QByteArrayView(m_probe))){
                 possible=true;
-                if(prefix.bytes.size()==m_probe.size())startGraphics(prefix.kind,true);
+                if(prefix.bytes.size()==m_probe.size()){
+                    if(prefix.kind==Kind::Mark&&!replies){
+                        output+=m_probe;
+                        m_probe.clear();
+                        m_state=State::String;
+                    }else startGraphics(prefix.kind,true);
+                }
                 break;
             }
             if(!possible)probeMismatch(byte);

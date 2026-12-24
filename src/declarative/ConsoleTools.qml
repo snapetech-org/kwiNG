@@ -189,6 +189,9 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: probe.message
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
             }
 
             Controls.TextField {
@@ -382,6 +385,9 @@ Controls.Dialog {
                 visible: dialog.message.length > 0
                 text: dialog.message
                 textFormat: Text.PlainText
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
             }
         }
     }

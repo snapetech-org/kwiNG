@@ -155,7 +155,14 @@ Controls.Dialog {
                         }
                     }
                 }
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: dialog.manager.error }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: dialog.manager.error
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                }
             }
             Kirigami.Separator { Layout.fillWidth: true }
             Controls.Label {
@@ -196,6 +203,9 @@ Controls.Dialog {
                                 textFormat: Text.PlainText
                                 wrapMode: Text.WordWrap
                                 text: item.modelData.state + (item.modelData.reason.length ? " · " + item.modelData.reason : "")
+                                Accessible.role: Accessible.StatusBar
+                                Accessible.name: item.modelData.destination + " · " + item.modelData.port + " · " + text
+                                onTextChanged: if (visible && text.length > 0) Accessible.announce(Accessible.name, Accessible.Polite)
                             }
                             Controls.Label {
                                 Layout.fillWidth: true

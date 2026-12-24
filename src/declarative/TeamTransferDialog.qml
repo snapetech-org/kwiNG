@@ -20,6 +20,29 @@ Controls.Dialog {
     property string message: ""
     readonly property string itemKind: kinds.currentValue ?? "preset"
     readonly property bool importing: transfer.incoming
+    function decryptReason(): string {
+        if (!transfer.available) return KI18n.i18nc("@info:accessibility", "Encrypted workflow transfer is unavailable.");
+        if (transfer.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current workflow transfer to finish.");
+        if (dialog.sourceFile.toString().length === 0) return KI18n.i18nc("@info:accessibility", "Choose an encrypted package first.");
+        if (password.text.length < 12) return KI18n.i18nc("@info:accessibility", "Enter a passphrase with at least 12 characters.");
+        return "";
+    }
+    function encryptReason(): string {
+        if (transfer.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current workflow transfer to finish.");
+        if (dialog.importing) return KI18n.i18nc("@info:accessibility", "Switch to export mode to create an encrypted package.");
+        if (transfer.preview.length === 0) return KI18n.i18nc("@info:accessibility", "Choose and prepare an item to export.");
+        if (!consent.checked) return KI18n.i18nc("@info:accessibility", "Review the item and intended destination first.");
+        if (password.text.length < 12) return KI18n.i18nc("@info:accessibility", "Enter a passphrase with at least 12 characters.");
+        return "";
+    }
+    function applyReason(): string {
+        if (transfer.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current workflow transfer to finish.");
+        if (!dialog.importing) return KI18n.i18nc("@info:accessibility", "Switch to import mode to apply an incoming package.");
+        if (transfer.preview.length === 0) return KI18n.i18nc("@info:accessibility", "Decrypt and review a package first.");
+        if (!consent.checked) return KI18n.i18nc("@info:accessibility", "Review the item and intended destination first.");
+        if (transfer.conflict && !replace.checked) return KI18n.i18nc("@info:accessibility", "Review and confirm replacement of the conflicting local item.");
+        return "";
+    }
     function resetReview(): void {
         transfer.clear(); consent.checked = false; replace.checked = false;
         command.checked = false; directory.checked = false; container.checked = false;
@@ -144,19 +167,22 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button","Decrypt and review")
                 enabled: transfer.available && !transfer.busy && dialog.sourceFile.toString().length > 0 && password.text.length >= 12
+                Accessible.description: enabled ? "" : dialog.decryptReason()
                 onClicked: { if(!transfer.openEncrypted(dialog.sessionModel,dialog.sourceFile,password.text)) dialog.message=KI18n.i18nc("@info","Cannot open this package."); password.clear(); consent.checked = false; }
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button","Encrypt and save…")
                 enabled: !transfer.busy && !dialog.importing && transfer.preview.length > 0 && consent.checked && password.text.length >= 12
+                Accessible.description: enabled ? "" : dialog.encryptReason()
                 onClicked: saveFile.open()
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button","Apply reviewed item")
                 enabled: !transfer.busy && dialog.importing && transfer.preview.length > 0 && consent.checked && (!transfer.conflict || replace.checked)
+                Accessible.description: enabled ? "" : dialog.applyReason()
                 onClicked: { transfer.apply(replace.checked,command.checked,directory.checked,container.checked,consent.checked); consent.checked = false; }
             }
-            Controls.BusyIndicator { visible: transfer.busy; running: visible }
+            Controls.BusyIndicator { visible: transfer.busy; running: visible; Accessible.name: KI18n.i18nc("@info:accessibility", "Encrypted workflow operation in progress") }
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -164,6 +190,8 @@ Controls.Dialog {
             text: dialog.message || transfer.message
             visible: text.length > 0
             Accessible.name: text
+            Accessible.role: Accessible.StatusBar
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

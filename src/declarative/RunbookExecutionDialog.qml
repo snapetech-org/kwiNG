@@ -333,6 +333,9 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             visible: runner.status.length > 0
             text: runner.status
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
         Controls.CheckBox {
             id: consent

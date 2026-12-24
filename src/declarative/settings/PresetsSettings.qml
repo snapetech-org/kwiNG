@@ -577,6 +577,9 @@ SettingsPage {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: TextFormatting.plainTextToHtml(root.editor.errorString)
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: root.editor.errorString
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(root.editor.errorString, Accessible.Polite)
                 type: Kirigami.MessageType.Error
             }
         }
@@ -778,6 +781,9 @@ SettingsPage {
                     text: transferReview.message
                     visible: text.length > 0
                     wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
                 }
             }
         }

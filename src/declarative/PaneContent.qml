@@ -66,19 +66,31 @@ FocusScope {
 
         Kirigami.InlineMessage {
             objectName: "sessionErrorMessage"
+            readonly property string accessibleStatus: content.session ? content.session.errorString : ""
             Layout.fillWidth: true
             position: Kirigami.InlineMessage.Position.Header
-            visible: text.length > 0
+            visible: accessibleStatus.length > 0
             type: Kirigami.MessageType.Error
-            text: TextFormatting.plainTextToHtml(content.session ? content.session.errorString : "")
+            text: TextFormatting.plainTextToHtml(accessibleStatus)
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: accessibleStatus
+            onAccessibleStatusChanged: if (accessibleStatus.length > 0) Accessible.announce(accessibleStatus, Accessible.Polite)
         }
 
         Kirigami.InlineMessage {
+            readonly property string accessibleStatus: !content.session || !content.session.finished || content.session.errorString
+                ? ""
+                : content.session.exitCode !== 0
+                    ? KI18n.i18nc("@info", "Process exited with status %1.", content.session.exitCode)
+                    : KI18n.i18nc("@info", "Process finished.")
             Layout.fillWidth: true
             position: Kirigami.InlineMessage.Position.Header
-            visible: content.session && content.session.finished && !content.session.errorString
+            visible: accessibleStatus.length > 0
             type: content.session && content.session.exitCode !== 0 ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
-            text: content.session && content.session.exitCode !== 0 ? KI18n.i18nc("@info", "Process exited with status %1.", content.session.exitCode) : KI18n.i18nc("@info", "Process finished.")
+            text: accessibleStatus
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: accessibleStatus
+            onAccessibleStatusChanged: if (accessibleStatus.length > 0) Accessible.announce(accessibleStatus, Accessible.Polite)
         }
     }
 

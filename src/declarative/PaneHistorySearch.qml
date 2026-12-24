@@ -213,7 +213,14 @@ Controls.Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
-            Controls.BusyIndicator { running: !dialog.recent && fullSearch.busy; visible: running; Layout.preferredWidth: Kirigami.Units.gridUnit * 1.5; Layout.preferredHeight: Layout.preferredWidth }
+            Controls.BusyIndicator {
+                running: !dialog.recent && fullSearch.busy
+                visible: running
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 1.5
+                Layout.preferredHeight: Layout.preferredWidth
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Searching retained pane history")
+                Accessible.ignored: !running
+            }
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap

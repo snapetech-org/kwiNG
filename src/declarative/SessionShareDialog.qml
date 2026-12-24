@@ -70,6 +70,9 @@ Controls.Dialog {
             visible: consent.visible
             enabled: consent.checked
             text: hostMode.checked ? KI18n.i18nc("@action:button","Start 10-minute invitation") : KI18n.i18nc("@action:button","Join locally")
+            Accessible.description: enabled ? "" : hostMode.checked
+                ? KI18n.i18nc("@info:accessibility", "Review what will be shared and confirm before starting the invitation.")
+                : KI18n.i18nc("@info:accessibility", "Verify the local peer and tunnel, then confirm before joining.")
             onClicked: {
                 if (hostMode.checked) dialog.sharing.hostWithScope(dialog.sessionModel,drafts.checked,alternate.checked,history.checked,true);
                 else dialog.sharing.join(localPort.value,invite.text,true);
@@ -91,6 +94,9 @@ Controls.Dialog {
             Controls.Label { text: KI18n.i18nc("@info", "%1 of 8 guests", dialog.sharing.peerCount); Layout.fillWidth: true }
             Controls.Button { text: KI18n.i18nc("@action:button","Pause stream"); visible:!dialog.sharing.paused; onClicked:dialog.sharing.setPaused(true,true) }
             Controls.Button { text: KI18n.i18nc("@action:button","New one-time invitation"); enabled: dialog.sharing.peerCount < 8 && !dialog.sharing.paused
+                Accessible.description: enabled ? "" : dialog.sharing.paused
+                    ? KI18n.i18nc("@info:accessibility", "Resume the reviewed sharing stream before creating another invitation.")
+                    : KI18n.i18nc("@info:accessibility", "The maximum of eight guests has already joined.")
                 onClicked: { reveal.checked = false; dialog.sharing.inviteNext(); } }
         }
         Controls.CheckBox {
@@ -102,6 +108,7 @@ Controls.Dialog {
         Controls.Button {
             visible:resumeConsent.visible; enabled:resumeConsent.checked
             text:KI18n.i18nc("@action:button","Resume viewport sharing")
+            Accessible.description: enabled ? "" : KI18n.i18nc("@info:accessibility", "Review the current viewport and confirm before resuming sharing.")
             onClicked:{dialog.sharing.setPaused(false,true);resumeConsent.checked=false;}
         }
         Controls.ScrollView {
@@ -155,7 +162,9 @@ Controls.Dialog {
         RowLayout {
             visible: dialog.sharing.connected && dialog.sharing.joining && dialog.sharing.draftsAllowed && !dialog.sharing.paused
             Controls.TextField { id: draft; Layout.fillWidth: true; maximumLength: 2048; placeholderText: KI18n.i18nc("@info:placeholder","Suggest a draft for host review"); Accessible.name: placeholderText }
-            Controls.Button { text: KI18n.i18nc("@action:button","Suggest"); enabled: draft.text.length > 0; onClicked: { if(dialog.sharing.suggest(draft.text)) draft.clear(); } }
+            Controls.Button { text: KI18n.i18nc("@action:button","Suggest"); enabled: draft.text.length > 0
+                Accessible.description: enabled ? "" : KI18n.i18nc("@info:accessibility", "Enter a draft for the host to review.")
+                onClicked: { if(dialog.sharing.suggest(draft.text)) draft.clear(); } }
         }
         ColumnLayout {
             visible: dialog.sharing.hosting && dialog.sharing.pendingDraft.length > 0
@@ -177,7 +186,15 @@ Controls.Dialog {
             text:KI18n.i18nc("@info","Stream paused. Previously received content cannot be recalled. Resume only after reviewing the current screen.") }
         Item { Layout.fillHeight: true; visible: !dialog.sharing.connected || dialog.sharing.paused }
         RowLayout {
-            Controls.Label { Layout.fillWidth: true; text: dialog.sharing.message; textFormat: Text.PlainText; wrapMode: Text.WordWrap }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: dialog.sharing.message
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+        }
             Controls.Button { visible: dialog.sharing.hosting || dialog.sharing.joining; text: KI18n.i18nc("@action:button","Stop sharing"); onClicked: dialog.sharing.stop() }
         }
     }

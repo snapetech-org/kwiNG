@@ -106,8 +106,15 @@ Controls.Dialog {
         onClosed:{webLoader.source="";providerId=""}
         contentItem:ColumnLayout {
             Loader { id:webLoader; Layout.fillWidth:true; Layout.fillHeight:true }
-            Controls.Label { Layout.fillWidth:true; visible:webLoader.status===Loader.Error; wrapMode:Text.WordWrap
-                text:KI18n.i18nc("@info","Embedded console could not load. Open the official provider website instead.") }
+            Controls.Label {
+                Layout.fillWidth:true
+                visible:webLoader.status===Loader.Error
+                wrapMode:Text.WordWrap
+                text:KI18n.i18nc("@info","Embedded console could not load. Open the official provider website instead.")
+                Accessible.role:Accessible.StatusBar
+                Accessible.name:text
+                onVisibleChanged:if(visible)Accessible.announce(text,Accessible.Polite)
+            }
             Controls.Button { visible:webLoader.status===Loader.Error; text:KI18n.i18nc("@action:button","Open in system browser"); onClicked:cloudTools.openCloudWeb(webReview.providerId,true) }
         }
     }
@@ -122,8 +129,9 @@ Controls.Dialog {
         onClosed:{accountTools.clearResults();providerId=""}
         contentItem:ColumnLayout {
             Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:KI18n.i18nc("@info","Select an existing CLI account or context. This does not change the CLI default or sign in.") }
-            Controls.BusyIndicator { visible:running; running:accountTools.busy }
-            Controls.Label { Layout.fillWidth:true; text:accountTools.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+            Controls.BusyIndicator { visible:running; running:accountTools.busy; Accessible.name:KI18n.i18nc("@info:accessibility","Cloud account query in progress") }
+            Controls.Label { Layout.fillWidth:true; text:accountTools.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText
+                Accessible.role:Accessible.StatusBar; Accessible.name:text; onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite) }
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.fillHeight:true
                 ListView {
@@ -156,8 +164,9 @@ Controls.Dialog {
         contentItem:ColumnLayout {
             Controls.Label { Layout.fillWidth:true; text:resourceReview.scope+" / "+resourceReview.location+" / "+resourceReview.resource; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere; font.bold:true }
             Controls.Label { Layout.fillWidth:true; text:KI18n.i18nc("@info","Read-only projected resource fields. Select an exact container to inspect recent logs or launch a separate terminal."); wrapMode:Text.WordWrap }
-            Controls.BusyIndicator { visible:running; running:resourceTools.busy||logTools.busy }
-            Controls.Label { Layout.fillWidth:true; text:resourceTools.message; textFormat:Text.PlainText; wrapMode:Text.WordWrap }
+            Controls.BusyIndicator { visible:running; running:resourceTools.busy||logTools.busy; Accessible.name:KI18n.i18nc("@info:accessibility","Cloud resource or log request in progress") }
+            Controls.Label { Layout.fillWidth:true; text:resourceTools.message; textFormat:Text.PlainText; wrapMode:Text.WordWrap
+                Accessible.role:Accessible.StatusBar; Accessible.name:text; onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite) }
             Controls.ScrollView {
                 id:resourceScroll
                 Layout.fillWidth:true; Layout.fillHeight:true
@@ -176,7 +185,8 @@ Controls.Dialog {
                                 onClicked:{resourceReview.containerName=resourceRow.modelData.value;resourceReview.requestedLogs=false;logTools.clearResults();containerConsent.checked=false;} }
                         }
                     }
-                    Controls.Label { Layout.fillWidth:true; visible:resourceReview.requestedLogs; text:logTools.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+                    Controls.Label { Layout.fillWidth:true; visible:resourceReview.requestedLogs; text:logTools.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText
+                        Accessible.role:Accessible.StatusBar; Accessible.name:text; onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite) }
                     Controls.TextArea {
                         Layout.fillWidth:true; readOnly:true; selectByMouse:true; visible:resourceReview.requestedLogs&&!logTools.busy
                         text:visible&&logTools.mode==="cloud-logs"&&logTools.rows.length?logTools.rows[0].value:""
@@ -261,7 +271,8 @@ Controls.Dialog {
                     else approveProposal.checked=false
                 }
             }
-            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:wasm.message; textFormat:Text.PlainText }
+            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:wasm.message; textFormat:Text.PlainText
+                Accessible.role:Accessible.StatusBar; Accessible.name:text; onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite) }
         }
     }
     contentItem: ColumnLayout {
@@ -296,6 +307,7 @@ Controls.Dialog {
                             required property var modelData
                             width: ListView.view.width
                             highlighted: modelData.path ? dialog.selection?.path === modelData.path : dialog.selection?.url === modelData.url
+                            Accessible.selected: highlighted
                             contentItem: Controls.Label {
                                 text: projectRow.modelData.path ? (projectRow.modelData.branch ?? "") + "\n" + projectRow.modelData.path
                                     : "#" + projectRow.modelData.number + " · " + projectRow.modelData.title + "\n" + projectRow.modelData.url
@@ -335,8 +347,10 @@ Controls.Dialog {
                     ListView {
                         model: tools.mode === muxProvider.currentText ? tools.rows : []; clip: true
                         delegate: Controls.ItemDelegate {
+                            id: muxRow
                             required property var modelData
                             width: ListView.view.width; highlighted: muxProvider.currentText === "tmux" ? dialog.selection?.pane === modelData.pane : dialog.selection?.session === modelData.session
+                            Accessible.selected: highlighted
                             text: muxProvider.currentText === "tmux" ? modelData.session + " / " + modelData.window + " / " + modelData.pane + " · " + modelData.command + (modelData.active ? " · active" : "") : modelData.session
                             onClicked: { dialog.selection = modelData; consent.checked = false; }
                         }
@@ -405,9 +419,10 @@ Controls.Dialog {
                         }
                     }
                     Controls.Button { text:KI18n.i18nc("@action:button","Cancel query"); visible:cloudTools.busy; onClicked:cloudTools.cancel() }
-                    Controls.BusyIndicator { running:cloudTools.busy; visible:running }
+                    Controls.BusyIndicator { running:cloudTools.busy; visible:running; Accessible.name:KI18n.i18nc("@info:accessibility","Cloud resource query in progress") }
                 }
-                Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:cloudTools.message; textFormat:Text.PlainText }
+                Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:cloudTools.message; textFormat:Text.PlainText
+                    Accessible.role:Accessible.StatusBar; Accessible.name:text; onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite) }
                 Controls.ScrollView {
                     Layout.fillWidth:true; Layout.fillHeight:true
                     ListView {
@@ -417,6 +432,7 @@ Controls.Dialog {
                             required property var modelData
                             width:ListView.view.width; highlighted:target.text===modelData.target
                             Accessible.name:modelData.target+" — "+modelData.status
+                            Accessible.selected: highlighted
                             contentItem:Controls.Label { text:cloudRow.modelData.target+" · "+cloudRow.modelData.status; textFormat:Text.PlainText; wrapMode:Text.WrapAnywhere }
                             onClicked:{target.text=modelData.target;consent.checked=false;}
                         }
@@ -475,6 +491,7 @@ Controls.Dialog {
                         delegate: Controls.ItemDelegate {
                             required property var modelData
                             width: ListView.view.width; highlighted: dialog.selection?.extension === modelData.extension && dialog.selection?.id === modelData.id
+                            Accessible.selected: highlighted
                             id: extensionRow
                             contentItem: Controls.Label { text: extensionRow.modelData.name + " · " + extensionRow.modelData.label + "\n" + extensionRow.modelData.type + ": " + extensionRow.modelData.value; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
                             onClicked: { dialog.selection = modelData; consent.checked = false; }
@@ -519,7 +536,7 @@ Controls.Dialog {
                             enabled:!wasm.busy&&!wasm.catalogBusy
                             onClicked:catalogPicker.open()
                         }
-                        Controls.BusyIndicator { visible:wasm.catalogBusy; running:wasm.catalogBusy }
+                        Controls.BusyIndicator { visible:wasm.catalogBusy; running:wasm.catalogBusy; Accessible.name:KI18n.i18nc("@info:accessibility","Sandboxed extension catalog loading") }
                         Controls.Button {
                             text:KI18n.i18nc("@action:button","Clear catalog")
                             visible:!!wasm.catalogStatus
@@ -715,8 +732,9 @@ Controls.Dialog {
                             dialog.resetExtensionGrants();consent.checked=false
                         }
                     }
-                    Controls.BusyIndicator { visible:wasm.busy; running:wasm.busy }
-                    Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; text:wasm.message; textFormat:Text.PlainText }
+                    Controls.BusyIndicator { visible:wasm.busy; running:wasm.busy; Accessible.name:KI18n.i18nc("@info:accessibility","Sandboxed extension running") }
+                    Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; text:wasm.message; textFormat:Text.PlainText
+                        Accessible.role:Accessible.StatusBar; Accessible.name:text; onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite) }
                     Repeater {
                         model:wasm.facts
                         delegate:ColumnLayout {
