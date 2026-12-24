@@ -148,6 +148,8 @@ private Q_SLOTS:
     void missingSplitTargets();
     void windowPopups();
     void traditionalMenuAutoHides();
+    void applicationMenuStaysVisible_data();
+    void applicationMenuStaysVisible();
     void splitPreservesDialogFocus();
 };
 
@@ -763,6 +765,38 @@ void WindowManagerTest::windowPopups()
     QVERIFY(!window->property("terminalActionsEnabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(chooser, "reject"));
     QTRY_COMPARE(window->activeFocusItem(), terminal);
+}
+
+void WindowManagerTest::applicationMenuStaysVisible_data()
+{
+    QTest::addColumn<TerminalSettings::TabBarPosition>("position");
+    QTest::newRow("top") << TerminalSettings::Top;
+    QTest::newRow("bottom") << TerminalSettings::Bottom;
+    QTest::newRow("left") << TerminalSettings::Left;
+}
+
+void WindowManagerTest::applicationMenuStaysVisible()
+{
+    QFETCH(TerminalSettings::TabBarPosition, position);
+    Windows fixture;
+    fixture.settings.setShowMenuBar(true);
+    fixture.settings.setAutoHideTabBar(true);
+    fixture.settings.setTabBarPosition(position);
+    auto *window = fixture.open();
+    QVERIFY(window);
+
+    auto *button = findVisualItem(window->contentItem(), QStringLiteral("applicationMenuButton"));
+    QVERIFY(button);
+    QTRY_VERIFY(button->isVisible() && button->width() > 0);
+    QVERIFY(!window->property("tabBarVisible").toBool());
+    QVERIFY(!window->findChild<QQuickItem *>(QStringLiteral("traditionalMenuBar")));
+
+    QVERIFY(QMetaObject::invokeMethod(button, "click"));
+    auto *menu = window->findChild<QObject *>(QStringLiteral("applicationMenu"));
+    QVERIFY(menu);
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    QTRY_VERIFY(!menu->property("visible").toBool());
 }
 
 void WindowManagerTest::traditionalMenuAutoHides()

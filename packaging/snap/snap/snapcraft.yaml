@@ -3,7 +3,7 @@
 name: kwing
 title: kwiNG
 base: core24
-version: '0.3.80'
+version: '0.3.81'
 summary: KDE terminal with horizontal sidebar tabs and the Chocula theme
 description: |
   kwiNG is SnapeTech's fork of KDE Kwi. It adds a left-side tab sidebar,

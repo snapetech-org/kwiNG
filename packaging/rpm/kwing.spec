@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 SnapeTech contributors
 # SPDX-License-Identifier: CC0-1.0
 Name:           kwing
-Version:        0.3.80
+Version:        0.3.81
 Release:        1%{?dist}
 Summary:        Kwi terminal fork with sidebar tabs and Chocula
 License:        GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL

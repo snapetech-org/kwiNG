@@ -37,7 +37,7 @@ Kirigami.ApplicationWindow {
     width: 1000
     height: 650
     minimumWidth: Math.max(480, workspace.minimumWidth + (tabsOnLeft && tabBarVisible ? sideTabRail.width : 0))
-    minimumHeight: Math.max(320, workspace.minimumHeight + terminalMessages.implicitHeight + (toolBarVisible ? terminalToolBar.implicitHeight : 0))
+    minimumHeight: Math.max(320, workspace.minimumHeight + terminalMessages.implicitHeight + terminalToolBar.implicitHeight)
     visible: false
 
     // Keep the surface alpha-capable for runtime opacity changes.
@@ -103,7 +103,6 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    readonly property bool toolBarVisible: root.tabBarVisible || root.tabsOnLeft
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
 
@@ -300,7 +299,7 @@ Kirigami.ApplicationWindow {
         terminalToolBar.contentItem.ensurePolished();
         const terminalSize = workspace.activePane.sizeForGrid(root.appSettings.windowColumns, root.appSettings.windowRows);
         return Qt.size(terminalSize.width + (root.tabsOnLeft && root.tabBarVisible ? sideTabRail.width : 0),
-                       terminalSize.height + (root.toolBarVisible ? terminalToolBar.implicitHeight : 0));
+                       terminalSize.height + terminalToolBar.implicitHeight);
     }
 
     function focusTerminal(): void {
@@ -1601,7 +1600,6 @@ Kirigami.ApplicationWindow {
                 // Keep the shared edge with the terminal on whole physical pixels.
                 height: Math.floor(implicitHeight * tabFrame.dpr) / tabFrame.dpr
                 clip: true
-                visible: root.toolBarVisible
                 anchors.left: parent.left
                 anchors.right: parent.right
                 y: root.appSettings.tabBarPosition === AppSettings.Bottom ? Math.round((parent.height - height) * tabFrame.dpr) / tabFrame.dpr : 0
@@ -1632,7 +1630,7 @@ Kirigami.ApplicationWindow {
 
                     readonly property real dpr: typeof root.devicePixelRatio === "number" ? root.devicePixelRatio : Screen.devicePixelRatio
                     readonly property real tabOrigin: terminalToolBar.contentItem.x + toolbarTabSlot.x
-                    readonly property real gapStart: root.tabsOnLeft ? width : Math.max(0, Math.min(width, Math.round((tabOrigin + sessionTabs.selectedTabStart) * dpr) / dpr))
+                    readonly property real gapStart: root.tabsOnLeft || !root.tabBarVisible ? width : Math.max(0, Math.min(width, Math.round((tabOrigin + sessionTabs.selectedTabStart) * dpr) / dpr))
                     readonly property real gapEnd: Math.max(gapStart, Math.min(width, Math.round((tabOrigin + sessionTabs.selectedTabEnd) * dpr) / dpr))
 
                     Kirigami.Separator {
@@ -1689,17 +1687,16 @@ Kirigami.ApplicationWindow {
 
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        implicitHeight: root.tabsOnLeft ? 0 : sessionTabs.implicitHeight
+                        implicitHeight: root.tabsOnLeft || !root.tabBarVisible ? 0 : sessionTabs.implicitHeight
                     }
 
                     MenuButton {
                         id: menuButton
 
                         objectName: "applicationMenuButton"
-                        visible: !root.useLocalMenuBar
                         icon.name: "application-menu"
                         text: KI18n.i18nc("@action:button", "Application Menu")
-                        Controls.ToolTip.text: menuAction.text + (menuAction.shortcut ? " (" + menuAction.shortcut + ")" : "")
+                        Controls.ToolTip.text: !root.useLocalMenuBar && menuAction.shortcut ? text + " (" + menuAction.shortcut + ")" : text
 
                         menuComponent: Controls.Menu {
                             objectName: "applicationMenu"
@@ -2011,7 +2008,7 @@ Kirigami.ApplicationWindow {
                 clip: true
                 anchors.left: sideTabRail.visible ? sideTabRail.right : parent.left
                 anchors.right: parent.right
-                anchors.top: root.toolBarVisible && root.appSettings.tabBarPosition !== AppSettings.Bottom ? terminalToolBar.bottom : parent.top
+                anchors.top: root.appSettings.tabBarPosition !== AppSettings.Bottom ? terminalToolBar.bottom : parent.top
                 spacing: 0
 
                 Kirigami.InlineMessage {
@@ -2040,7 +2037,7 @@ Kirigami.ApplicationWindow {
                     Layout.fillWidth: true
                     terminal: root.terminal
                     text: workspace.activeContent ? workspace.activeContent.searchText : ""
-                    tabBarAtTop: root.toolBarVisible && root.appSettings.tabBarPosition !== AppSettings.Bottom
+                    tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
 
                     onQueryEdited: query => {
                         if (workspace.activeContent)
@@ -2078,7 +2075,7 @@ Kirigami.ApplicationWindow {
                 anchors.left: terminalMessages.left
                 anchors.right: parent.right
                 anchors.top: terminalMessages.bottom
-                anchors.bottom: root.tabBarVisible && root.appSettings.tabBarPosition === AppSettings.Bottom ? terminalToolBar.top : parent.bottom
+                anchors.bottom: root.appSettings.tabBarPosition === AppSettings.Bottom ? terminalToolBar.top : parent.bottom
                 tab: root.currentTab
                 windowManager: root.windowManager
                 sessions: root.sessionModel
@@ -2244,7 +2241,7 @@ Kirigami.ApplicationWindow {
 
                         objectName: "contextConfigureAction"
                         action: settingsAction
-                        visible: !root.toolBarVisible
+                        visible: !root.tabBarVisible && !root.tabsOnLeft
                     }
                 }
             }

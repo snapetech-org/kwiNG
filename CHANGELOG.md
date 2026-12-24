@@ -2,14 +2,18 @@
 
 ## Unreleased
 
+## [0.3.81](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.81) - 2026-12-24
+
+### Fixed
+
+- Keep the hamburger menu available when the traditional menu is enabled and when a single tab is hidden.
+
 ### Added
 
 - Add searchable actions and pane navigation, session details, reviewed command drafts and local snippets.
 - Add named workspace previews, private panes, cross-pane recent-output search and one-shot activity/silence watches.
 - Add one-time reviewed group input with explicit recipients and no implicit Enter.
 - Add local connection bookmarks and optional OpenSSH, SFTP, Mosh, tmux, SSH tunnel/SOCKS and picocom console launch modes.
-
-
 - Advertise XDG terminal launch arguments and expose a local D-Bus API to list and focus panes by session ID.
 
 ### Changed
