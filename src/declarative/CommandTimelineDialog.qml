@@ -99,6 +99,7 @@ Controls.Dialog {
                 Controls.TextArea {
                     text: dialog.shellHook; readOnly: true; textFormat: TextEdit.PlainText; selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Temporary shell integration hook to review and copy")
                 }
             }
             Controls.Button {
@@ -257,6 +258,7 @@ Controls.Dialog {
                         text: dialog.preview?.text ?? ""
                         textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                         selectByMouse: true; readOnly: true
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Recorded command output preview")
                     }
                 }
             }
@@ -272,6 +274,9 @@ Controls.Dialog {
             text: dialog.message
             visible: text.length > 0
             wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

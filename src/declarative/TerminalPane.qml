@@ -10,6 +10,7 @@ TerminalComponents.Terminal {
     id: root
 
     property TerminalSession applicationSession: null
+    property bool activePane: false
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
 
@@ -18,6 +19,11 @@ TerminalComponents.Terminal {
     autoHideScrollBar: settings ? settings.autoHideScrollBar : true
     visualBell: settings ? settings.visualBell : true
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
+    view.Accessible.description: applicationSession ? [
+        activePane ? KI18n.i18nc("@info:accessibility", "Active pane") : KI18n.i18nc("@info:accessibility", "Inactive pane"),
+        applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
+        applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : ""
+    ].filter(text => text.length > 0).join(" ") : KI18n.i18nc("@info:accessibility", "Terminal output and command input.")
     view.fontFamily: settings && !settings.useSystemFont ? settings.fontFamily : ""
     view.fontPointSize: settings && !settings.useSystemFont ? settings.fontPointSize : 0
     view.fontFeatures: settings ? settings.terminalFont.features : ({})

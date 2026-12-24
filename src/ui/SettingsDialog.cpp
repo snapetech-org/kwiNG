@@ -19,6 +19,7 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QString>
+#include <QTimer>
 #include <QVariantMap>
 #include <QWidget>
 
@@ -35,8 +36,8 @@ SettingsDialog::SettingsDialog(QWidget *parent, TerminalSettings *settings, Term
     setWindowTitle(i18nc("@title:window", "Configure kwiNG Terminal"));
     setAttribute(Qt::WA_DeleteOnClose);
     setFaceType(KPageDialog::List);
-    setStandardButtons(QDialogButtonBox::NoButton);
-    buttonBox()->hide();
+    setStandardButtons(QDialogButtonBox::Close);
+    buttonBox()->setAccessibleName(i18nc("@group", "Settings dialog actions"));
     resize(900, 650);
 
     watchLifetime(settings);
@@ -120,6 +121,20 @@ void SettingsDialog::showDialog(QWidget *parent, TerminalSettings *settings, Ter
     dialog->show();
     dialog->raise();
     dialog->activateWindow();
+
+    if (page == Page::Preferences) {
+        QTimer::singleShot(0, dialog, [dialog] {
+            auto *view = dialog->findChild<QQuickWidget *>(QStringLiteral("AppearanceSettings"));
+            if (!view) {
+                return;
+            }
+
+            view->setFocus(Qt::TabFocusReason);
+            if (auto *root = qobject_cast<QQuickItem *>(view->rootObject())) {
+                root->forceActiveFocus(Qt::TabFocusReason);
+            }
+        });
+    }
 }
 
 void SettingsDialog::selectPage(Page page, const QString &presetName)
@@ -157,6 +172,12 @@ bool SettingsDialog::confirmClose()
     if (result == KMessageBox::PrimaryAction) {
         if (!m_presetEditor->save()) {
             setCurrentPage(m_presetsPage);
+            QTimer::singleShot(0, this, [this] {
+                if (auto *view = findChild<QQuickWidget *>(QStringLiteral("PresetsSettings"))) {
+                    view->setFocus(Qt::TabFocusReason);
+                    QMetaObject::invokeMethod(view->rootObject(), "openEditor", Qt::QueuedConnection);
+                }
+            });
 
             return false;
         }

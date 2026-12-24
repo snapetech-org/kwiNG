@@ -20,6 +20,7 @@ QtObject {
     readonly property bool multiplePanesEnabled: enabled && currentTab && currentTab.paneCount > 1
 
     signal focusRequested
+    signal focusDividerRequested
 
     readonly property Kirigami.Action splitRight: Kirigami.Action {
         objectName: "splitRightAction"
@@ -186,6 +187,15 @@ QtObject {
             root.currentTab.focusPane(Qt.BottomEdge);
             root.focusRequested();
         }
+    }
+
+    readonly property Kirigami.Action focusDivider: Kirigami.Action {
+        objectName: "focusPaneDividerAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "focus_pane_divider"
+        enabled: root.multiplePanesEnabled && !root.currentTab.maximized
+
+        onTriggered: root.focusDividerRequested()
     }
 
     readonly property Kirigami.Action resizeLeft: Kirigami.Action {

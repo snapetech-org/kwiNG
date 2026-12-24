@@ -205,6 +205,8 @@ Controls.Dialog {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
                         selectByMouse: true
+                        Accessible.name: dialog.revision.length ? KI18n.i18nc("@info:accessibility", "Incoming workflow value")
+                                                                 : KI18n.i18nc("@info:accessibility", "Local workflow value")
                     }
                     Controls.Label {
                         visible: dialog.detail?.status === "conflict"
@@ -219,6 +221,7 @@ Controls.Dialog {
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
                         selectByMouse: true
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Existing workflow value that would be replaced")
                     }
                 }
             }
@@ -257,6 +260,9 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             visible: text.length > 0
             text: dialog.message
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

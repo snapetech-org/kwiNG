@@ -37,6 +37,11 @@ FocusScope {
             terminal.forceActiveFocus();
     }
 
+    function focusDividerForCurrentPane(): bool {
+        const pane = tab && tab.currentSession ? tab.paneForSession(tab.currentSession) : null;
+        return pane ? tree.focusDividerFor(pane) : false;
+    }
+
     PaneTree {
         id: tree
 

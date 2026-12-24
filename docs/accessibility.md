@@ -10,11 +10,24 @@ keyboard or assistive technology. The action palette, menus, in-app help, and
 public guides should point to the same behavior and explain its prerequisites,
 limits, and consequences.
 
+## Contents
+
+- [In-app routes](#in-app-routes)
+- [Documentation map](#documentation-map)
+- [Interaction expectations](#interaction-expectations)
+- [Completion and qualification](#completion-and-qualification)
+
 ## In-app routes
 
+- The first standard workspace launch opens **Getting Started** once. Reopen it
+  any time from **Help → Getting Started** or search for it with
+  **Ctrl+Shift+P**.
 - Press **Ctrl+Shift+P** to search actions by name, shortcut, group, or synonym.
   Unavailable actions include a reason when kwiNG can identify the missing
   context.
+- Search for **Focus Pane Divider** to move keyboard focus from the terminal to
+  the nearest divider around the active pane. Use the direction arrows shown
+  by the divider to resize it; hold **Shift** for larger steps.
 - Open **Help → Workspace Tools Help** to search short descriptions, review
   privacy and precondition notes, launch a tool, or open its guide.
 - Open **Settings → Keyboard** to inspect shortcut conflicts and likely

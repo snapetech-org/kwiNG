@@ -234,6 +234,7 @@ Controls.Dialog {
                         readOnly: true
                         selectByMouse: true
                         wrapMode: TextEdit.WrapAnywhere
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Connection diagnostics for %1 on port %2", item.modelData.destination, item.modelData.port)
                     }
                     Kirigami.Separator { Layout.fillWidth: true }
                 }

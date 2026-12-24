@@ -28,6 +28,14 @@ Item {
         return split ? split.holderFor(pane) : null;
     }
 
+    function containsPane(pane: PaneNode): bool {
+        return node === pane || (split !== null && split.containsPane(pane));
+    }
+
+    function focusDividerFor(pane: PaneNode): bool {
+        return split ? split.focusDividerFor(pane) : false;
+    }
+
     Loader {
         id: branchLoader
 
@@ -43,6 +51,7 @@ Item {
         readonly property real handleThickness: Math.max(1, Math.floor(dpr)) / dpr
         readonly property real minimumWidth: orientation === Qt.Horizontal ? first.minimumWidth + second.minimumWidth + handleThickness : Math.max(first.minimumWidth, second.minimumWidth)
         readonly property real minimumHeight: orientation === Qt.Vertical ? first.minimumHeight + second.minimumHeight + handleThickness : Math.max(first.minimumHeight, second.minimumHeight)
+        property Item dividerHandle: null
 
         orientation: root.node.orientation
 
@@ -50,14 +59,69 @@ Item {
             id: divider
 
             readonly property bool horizontal: control.orientation === Qt.Horizontal
-            readonly property bool highlighted: Controls.SplitHandle.hovered || Controls.SplitHandle.pressed
+            readonly property bool highlighted: Controls.SplitHandle.hovered || Controls.SplitHandle.pressed || activeFocus
 
             implicitWidth: control.handleThickness
             implicitHeight: control.handleThickness
             color: highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.backgroundColor
             Kirigami.Theme.colorSet: Kirigami.Theme.Window
             Kirigami.Theme.inherit: false
-            Accessible.ignored: true
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Splitter
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Pane divider between %1 and %2", control.firstTitle(root.node.first), control.firstTitle(root.node.second))
+            Accessible.description: horizontal
+                ? KI18n.i18nc("@info:accessibility", "Use the left and right arrow keys to resize the panes. Hold Shift for a larger step.")
+                : KI18n.i18nc("@info:accessibility", "Use the up and down arrow keys to resize the panes. Hold Shift for a larger step.")
+            Accessible.focusable: true
+            Accessible.focused: activeFocus
+
+            Keys.priority: Keys.BeforeItem
+            Keys.onLeftPressed: event => {
+                if (horizontal) {
+                    control.resizeDivider(-((event.modifiers & Qt.ShiftModifier) ? 64 : 16));
+                    event.accepted = true;
+                }
+            }
+            Keys.onRightPressed: event => {
+                if (horizontal) {
+                    control.resizeDivider((event.modifiers & Qt.ShiftModifier) ? 64 : 16);
+                    event.accepted = true;
+                }
+            }
+            Keys.onUpPressed: event => {
+                if (!horizontal) {
+                    control.resizeDivider(-((event.modifiers & Qt.ShiftModifier) ? 64 : 16));
+                    event.accepted = true;
+                }
+            }
+            Keys.onDownPressed: event => {
+                if (!horizontal) {
+                    control.resizeDivider((event.modifiers & Qt.ShiftModifier) ? 64 : 16);
+                    event.accepted = true;
+                }
+            }
+
+            Controls.ToolTip.text: horizontal
+                ? KI18n.i18nc("@info:tooltip", "Resize panes with the left and right arrow keys; hold Shift for a larger step.")
+                : KI18n.i18nc("@info:tooltip", "Resize panes with the up and down arrow keys; hold Shift for a larger step.")
+            Controls.ToolTip.visible: Controls.SplitHandle.hovered || activeFocus
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+            Component.onCompleted: control.dividerHandle = divider
+            Component.onDestruction: {
+                if (control.dividerHandle === divider)
+                    control.dividerHandle = null;
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: divider.horizontal ? Kirigami.Units.gridUnit * 2 : Kirigami.Units.gridUnit / 2
+                height: divider.horizontal ? Kirigami.Units.gridUnit / 2 : Kirigami.Units.gridUnit * 2
+                radius: Kirigami.Units.smallSpacing
+                color: Kirigami.Theme.highlightColor
+                visible: divider.activeFocus
+                Accessible.ignored: true
+            }
 
             containmentMask: Item {
                 x: (divider.width - width) / 2
@@ -79,6 +143,56 @@ Item {
 
         function firstPaneSize(available: real): real {
             return Math.round((available - handleThickness) * root.node.ratio * dpr) / dpr;
+        }
+
+        function firstTitle(node: PaneNode): string {
+            if (!node) return "";
+            if (node.session) return node.session.title;
+            return firstTitle(node.first) || firstTitle(node.second);
+        }
+
+        function focusDivider(): bool {
+            if (!dividerHandle)
+                return false;
+            dividerHandle.forceActiveFocus(Qt.ShortcutFocusReason);
+            return dividerHandle.activeFocus;
+        }
+
+        function containsPane(pane: PaneNode): bool {
+            return first.tree?.containsPane(pane) === true || second.tree?.containsPane(pane) === true;
+        }
+
+        function focusDividerFor(pane: PaneNode): bool {
+            if (first.tree?.containsPane(pane)) {
+                if (first.tree.focusDividerFor(pane))
+                    return true;
+                return focusDivider();
+            }
+
+            if (second.tree?.containsPane(pane)) {
+                if (second.tree.focusDividerFor(pane))
+                    return true;
+                return focusDivider();
+            }
+
+            return false;
+        }
+
+        function resizeDivider(delta: real): void {
+            const horizontal = orientation === Qt.Horizontal;
+            const available = horizontal ? availableWidth : availableHeight;
+            const extent = available - handleThickness;
+            if (extent <= 0) return;
+
+            const firstMinimum = horizontal ? first.minimumWidth : first.minimumHeight;
+            const secondMinimum = horizontal ? second.minimumWidth : second.minimumHeight;
+            const minimumRatio = firstMinimum / extent;
+            const maximumRatio = 1 - secondMinimum / extent;
+            const ratio = Math.max(minimumRatio, Math.min(maximumRatio, root.node.ratio + delta / extent));
+            if (ratio === root.node.ratio) return;
+
+            root.node.ratio = ratio;
+            divider.Accessible.announce(KI18n.i18nc("@info:accessibility", "Divider moved. First pane is %1 percent of the available space.", Math.round(ratio * 100)), Accessible.Polite);
         }
 
         function holderFor(pane: PaneNode): Item {

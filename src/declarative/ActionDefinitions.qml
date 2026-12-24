@@ -10,6 +10,7 @@ AC.ActionCollectionManager {
     standardCollection.text: KI18n.i18nc("@title:group", "Application")
     standardCollection.actions: [
         AC.StandardActionData { standardAction: AC.StandardActionData.ConfigureNotifications },
+        AC.ActionData { name: "getting_started"; text: KI18n.i18nc("@action", "Getting Started…"); icon.name: "help-contextual" },
         AC.ActionData { name: "workflow_help"; text: KI18n.i18nc("@action", "Workspace Tools Help…"); icon.name: "help-contents" },
         AC.ActionData { name: "menu"; text: KI18n.i18nc("@action", "Application Menu"); icon.name: "application-menu"; defaultShortcut: "Shift+F10" },
         AC.ActionData { name: "quit"; text: KI18n.i18nc("@action", "Quit"); icon.name: "window-close"; defaultShortcut: "Ctrl+Shift+Q" }
@@ -80,6 +81,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "focus_pane_right"; text: KI18n.i18nc("@action", "Focus Pane Right"); icon.name: "go-next"; defaultShortcut: "Ctrl+Shift+Right" }
         AC.ActionData { name: "focus_pane_up"; text: KI18n.i18nc("@action", "Focus Pane Up"); icon.name: "go-up"; defaultShortcut: "Ctrl+Shift+Up" }
         AC.ActionData { name: "focus_pane_down"; text: KI18n.i18nc("@action", "Focus Pane Down"); icon.name: "go-down"; defaultShortcut: "Ctrl+Shift+Down" }
+        AC.ActionData { name: "focus_pane_divider"; text: KI18n.i18nc("@action", "Focus Pane Divider"); icon.name: "focus-windows" }
         AC.ActionData { name: "resize_pane_left"; text: KI18n.i18nc("@action", "Move Divider Left"); icon.name: "go-previous" }
         AC.ActionData { name: "resize_pane_right"; text: KI18n.i18nc("@action", "Move Divider Right"); icon.name: "go-next" }
         AC.ActionData { name: "resize_pane_up"; text: KI18n.i18nc("@action", "Move Divider Up"); icon.name: "go-up" }

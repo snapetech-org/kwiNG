@@ -53,6 +53,14 @@ Controls.Dialog {
         confirmingDelete = false;
     }
 
+    function recordingUnavailableReason(): string {
+        if (!targetSession) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
+        if (targetSession.privatePane) return KI18n.i18nc("@info:accessibility", "Private panes cannot be recorded.");
+        if (!targetSession.active) return KI18n.i18nc("@info:accessibility", "The target pane must have a running process.");
+        if (targetSession.recording) return KI18n.i18nc("@info:accessibility", "A recording is already active for this pane.");
+        return "";
+    }
+
     function timeLabel(ms: real): string {
         const seconds = Math.max(0, Math.floor(ms / 1000));
         const minutes = Math.floor(seconds / 60);
@@ -113,11 +121,13 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button", "Start Recording")
                 icon.name: "media-record"
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
+                Accessible.description: enabled ? "" : dialog.recordingUnavailableReason()
                 onClicked: dialog.targetSession.startRecording()
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Start Timestamped Log")
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
+                Accessible.description: enabled ? "" : dialog.recordingUnavailableReason()
                 onClicked: segments.value > 1 ? dialog.targetSession.startRotatingLog(segments.value,true) : dialog.targetSession.startTimestampedLog(true)
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: KI18n.i18nc("@info", "Record new output with UTC receipt timestamps, not historical command times. Export as JSON Lines after stopping.")
@@ -126,12 +136,14 @@ Controls.Dialog {
                 text: dialog.targetSession?.recordingPaused ? KI18n.i18nc("@action:button", "Resume") : KI18n.i18nc("@action:button", "Pause")
                 icon.name: dialog.targetSession?.recordingPaused ? "media-playback-start" : "media-playback-pause"
                 enabled: dialog.targetSession?.recording ?? false
+                Accessible.description: enabled ? "" : KI18n.i18nc("@info:accessibility", "Start a recording before changing its paused state.")
                 onClicked: dialog.targetSession.pauseRecording(!dialog.targetSession.recordingPaused)
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Stop and Save")
                 icon.name: "media-playback-stop"
                 enabled: dialog.targetSession?.recording ?? false
+                Accessible.description: enabled ? "" : KI18n.i18nc("@info:accessibility", "There is no active recording to stop.")
                 onClicked: {
                     dialog.targetSession.stopRecording();
                     dialog.refresh();
@@ -270,7 +282,13 @@ Controls.Dialog {
                 Accessible.name:KI18n.i18nc("@info:accessibility","Replay speed")
                 onActivated:player.speed=[0.5,1.0,2.0,4.0][currentIndex]
             }
-            Controls.BusyIndicator { running: player.busy; visible: running; Layout.preferredWidth: Kirigami.Units.gridUnit * 2; Layout.preferredHeight: Kirigami.Units.gridUnit * 2 }
+            Controls.BusyIndicator {
+                running: player.busy
+                visible: running
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 2
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Loading recording")
+            }
         }
 
         Controls.Label {
@@ -279,6 +297,9 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
             text: player.error.length > 0 ? player.error : dialog.message
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

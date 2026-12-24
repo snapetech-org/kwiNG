@@ -149,7 +149,8 @@ SettingsPage {
                         id: titleFormatField
 
                         objectName: "titleFormatField"
-                        Accessible.description: root.lockedSettingDescription(root.appSettings.isTitleFormatImmutable)
+                        Accessible.description: [root.lockedSettingDescription(root.appSettings.isTitleFormatImmutable), root.appSettings.titleFormatError(text)]
+                            .filter(reason => reason.length > 0).join(" ")
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: root.appSettings.titleFormat
@@ -190,6 +191,9 @@ SettingsPage {
                     objectName: "titleFormatErrorMessage"
                     visible: true
                     text: TextFormatting.plainTextToHtml(root.appSettings.titleFormatError(titleFormatField.text))
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: root.appSettings.titleFormatError(titleFormatField.text)
+                    onTextChanged: if (visible && text.length > 0) Accessible.announce(root.appSettings.titleFormatError(titleFormatField.text), Accessible.Polite)
                     type: Kirigami.MessageType.Error
                 }
             }
@@ -220,7 +224,8 @@ SettingsPage {
                         id: remoteTitleFormatField
 
                         objectName: "remoteTitleFormatField"
-                        Accessible.description: root.lockedSettingDescription(root.appSettings.isRemoteTitleFormatImmutable)
+                        Accessible.description: [root.lockedSettingDescription(root.appSettings.isRemoteTitleFormatImmutable), root.appSettings.titleFormatError(text)]
+                            .filter(reason => reason.length > 0).join(" ")
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: root.appSettings.remoteTitleFormat
@@ -261,6 +266,9 @@ SettingsPage {
                     objectName: "remoteTitleFormatErrorMessage"
                     visible: true
                     text: TextFormatting.plainTextToHtml(root.appSettings.titleFormatError(remoteTitleFormatField.text))
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: root.appSettings.titleFormatError(remoteTitleFormatField.text)
+                    onTextChanged: if (visible && text.length > 0) Accessible.announce(root.appSettings.titleFormatError(remoteTitleFormatField.text), Accessible.Polite)
                     type: Kirigami.MessageType.Error
                 }
             }

@@ -273,6 +273,9 @@ Controls.Dialog {
                 visible: text.length > 0
 
                 text: TextFormatting.plainTextToHtml(root.terminalPalettes.errorString)
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: root.terminalPalettes.errorString
+                onTextChanged: if (visible && text.length > 0) Accessible.announce(root.terminalPalettes.errorString, Accessible.Polite)
                 type: Kirigami.MessageType.Error
             }
 

@@ -157,9 +157,12 @@ desktop, shell and multiplexer bindings are not fully observable.
 
 ## Keyboard and accessibility
 
-Use Tab and Shift+Tab to reach pane controls, tab-close buttons, search actions,
-menus, and dialog actions. Icon-only controls expose their action name and show
-the same hint on keyboard focus as on pointer hover. Search in the terminal
+Use **Ctrl+Shift+P** and search **Focus Pane Divider** to move keyboard focus
+from the active terminal to its nearest divider. Use the direction arrows shown
+by the divider to resize panes; hold **Shift** for larger steps. Tab and
+Shift+Tab move among application controls; when the terminal has focus, Tab is
+sent to the shell. Icon-only controls expose their action name and show the
+same hint on keyboard focus as on pointer hover. Search in the terminal
 with Enter for the next result, Shift+Enter for the previous result, and
 Escape to close the Find bar. Focus a tab and press Shift+F10 or the Menu key
 to open its context menu. Workspace Tools Help returns focus to the terminal

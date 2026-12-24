@@ -378,6 +378,7 @@ Controls.Dialog {
                             Controls.TextArea {
                                 text: dialog.browser.previewText
                                 textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
+                                Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file text preview")
                             }
                         }
                     }
@@ -491,6 +492,9 @@ Controls.Dialog {
             text: dialog.browser.message
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

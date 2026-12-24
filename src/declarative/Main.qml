@@ -65,7 +65,9 @@ Kirigami.ApplicationWindow {
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutError.visible && !settingsView.configViewItem
+    property bool gettingStartedAutoOpenEligible: false
+    property bool gettingStartedAutoOpenQueued: false
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -80,6 +82,16 @@ Kirigami.ApplicationWindow {
     onUseLocalMenuBarChanged: {
         if (!useLocalMenuBar && menuBarRevealed)
             dismissTraditionalMenu();
+    }
+    onVisibleChanged: {
+        if (!visible || !gettingStartedAutoOpenEligible || gettingStartedAutoOpenQueued || appSettings.gettingStartedTourSeen)
+            return;
+
+        gettingStartedAutoOpenQueued = true;
+        Qt.callLater(() => {
+            if (root.visible && root.gettingStartedAutoOpenEligible && !root.quickTerminalWindow && !root.appSettings.gettingStartedTourSeen)
+                root.showGettingStarted();
+        });
     }
 
     Connections {
@@ -315,6 +327,7 @@ Kirigami.ApplicationWindow {
         if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
         if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
         if (action === privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
+        if (action === gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
         if (action === workflowHelpAction) return KI18n.i18nc("@info:keywords", "guide documentation tutorial tips how to");
         return "";
     }
@@ -332,6 +345,14 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Requires a running process");
         if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === detachTabAction) && root.sessionModel.count < 2)
             return KI18n.i18nc("@info:status", "Requires more than one tab");
+        if (action === paneActions.focusDivider && root.currentTab?.maximized)
+            return KI18n.i18nc("@info:status", "Restore the split layout before focusing a divider");
+        if ([paneActions.maximize, paneActions.equalize, paneActions.detach, paneActions.moveToTab,
+             paneActions.next, paneActions.previous, paneActions.focusLeft, paneActions.focusRight,
+             paneActions.focusUp, paneActions.focusDown, paneActions.focusDivider,
+             paneActions.resizeLeft, paneActions.resizeRight,
+             paneActions.resizeUp, paneActions.resizeDown].includes(action) && (root.currentTab?.paneCount ?? 0) < 2)
+            return KI18n.i18nc("@info:status", "Requires more than one pane");
         if (action === findNextAction || action === findPreviousAction)
             return KI18n.i18nc("@info:status", "Enter a search in the Find bar first");
         return KI18n.i18nc("@info:status", "Unavailable in this context");
@@ -374,6 +395,7 @@ Kirigami.ApplicationWindow {
         const docsBase = "https://github.com/snapetech-org/kwiNG/blob/main/docs/";
         const topics = [
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
@@ -409,6 +431,10 @@ Kirigami.ApplicationWindow {
         helpDialog.open();
     }
 
+    function showGettingStarted(): void {
+        (gettingStartedDialog.load()).open();
+    }
+
     function showActionPicker(): void {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
@@ -420,7 +446,8 @@ Kirigami.ApplicationWindow {
                 paneActions.splitAutomatically, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
                 paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
-                paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown]],
+                paneActions.focusDivider, paneActions.resizeLeft, paneActions.resizeRight,
+                paneActions.resizeUp, paneActions.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
@@ -429,7 +456,7 @@ Kirigami.ApplicationWindow {
                 monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
-                workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
+                gettingStartedAction, workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
         ];
         const entries = [];
         for (const group of groups) {
@@ -630,6 +657,7 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled
 
         onFocusRequested: root.focusTerminal()
+        onFocusDividerRequested: workspace.focusDividerForCurrentPane()
     }
 
     Kirigami.Action {
@@ -1718,6 +1746,42 @@ Kirigami.ApplicationWindow {
         onTriggered: root.showWorkflowHelp()
     }
 
+    Kirigami.Action {
+        id: gettingStartedAction
+        objectName: "gettingStartedAction"
+        AC.ActionCollection.collection: "org.kde.globalactions"
+        AC.ActionCollection.action: "getting_started"
+        enabled: !root.desktopIntegration.windowBlocked && !gettingStartedDialog.showing
+        onTriggered: root.showGettingStarted()
+    }
+
+    DialogLoader {
+        id: gettingStartedDialog
+        source: Qt.resolvedUrl("GettingStartedDialog.qml")
+        initialProperties: ({ parent: Controls.Overlay.overlay })
+        returnFocusOnClose: true
+
+        Connections {
+            target: gettingStartedDialog.item
+            ignoreUnknownSignals: true
+
+            function onClosed(): void {
+                if (!root.appSettings.gettingStartedTourSeen) {
+                    root.appSettings.gettingStartedTourSeen = true;
+                    root.appSettings.save();
+                }
+            }
+
+            function onOpenWorkspaceHelp(): void {
+                Qt.callLater(root.showWorkflowHelp);
+            }
+
+            function onOpenDocumentation(url): void {
+                Qt.openUrlExternally(url);
+            }
+        }
+    }
+
     DialogLoader {
         id: workflowHelpDialog
         source: Qt.resolvedUrl("WorkflowHelpDialog.qml")
@@ -1935,6 +1999,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: paneActions.resizeRight }
         Controls.MenuItem { action: paneActions.resizeUp }
         Controls.MenuItem { action: paneActions.resizeDown }
+        Controls.MenuItem { action: paneActions.focusDivider }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: groupInputAction }
         Controls.MenuItem { action: privatePaneAction }
@@ -1995,6 +2060,7 @@ Kirigami.ApplicationWindow {
     component HelpCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Help")
 
+        Controls.MenuItem { action: gettingStartedAction }
         Controls.MenuItem { action: workflowHelpAction }
         Controls.MenuItem { action: reportBugAction }
         Controls.MenuItem { action: aboutAction }
@@ -2130,7 +2196,8 @@ Kirigami.ApplicationWindow {
                 title: KI18n.i18nc("@title:menu", "Panes")
                 actions: [paneActions.splitRight, paneActions.splitBelow, paneActions.splitAutomatically, menuSeparator,
                           searchPanesAction, paneActions.maximize, paneActions.equalize, menuSeparator,
-                          paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown, menuSeparator,
+                          paneActions.resizeLeft, paneActions.resizeRight, paneActions.resizeUp, paneActions.resizeDown,
+                          paneActions.focusDivider, menuSeparator,
                           groupInputAction, privatePaneAction, menuSeparator,
                           paneActions.moveToTab, paneActions.detach, paneActions.close]
             }
@@ -2162,6 +2229,7 @@ Kirigami.ApplicationWindow {
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Help")
                 NativeMenuItem { action: actionPickerAction }
+                NativeMenuItem { action: gettingStartedAction }
                 NativeMenuItem { action: workflowHelpAction }
                 NativeMenuItem { action: reportBugAction }
                 NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
@@ -2680,19 +2748,21 @@ Kirigami.ApplicationWindow {
 
                     sourceComponent: Controls.Menu {
                         objectName: "paneMenu"
+                        title: KI18n.i18nc("@title:menu", "Pane")
                         onClosed: root.focusTerminal()
 
                         Controls.MenuItem { action: paneActions.splitRight }
                         Controls.MenuItem { action: paneActions.splitBelow }
                         Controls.MenuItem { action: paneActions.splitAutomatically }
                         Controls.MenuSeparator {}
-                        Controls.MenuItem { action: paneActions.resizeLeft }
-                        Controls.MenuItem { action: paneActions.resizeRight }
-                        Controls.MenuItem { action: paneActions.resizeUp }
-                        Controls.MenuItem { action: paneActions.resizeDown }
+                        Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: root.actionUnavailableReason(paneActions.resizeLeft) }
+                        Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: root.actionUnavailableReason(paneActions.resizeRight) }
+                        Controls.MenuItem { action: paneActions.resizeUp; Accessible.description: root.actionUnavailableReason(paneActions.resizeUp) }
+                        Controls.MenuItem { action: paneActions.resizeDown; Accessible.description: root.actionUnavailableReason(paneActions.resizeDown) }
+                        Controls.MenuItem { action: paneActions.focusDivider; Accessible.description: root.actionUnavailableReason(paneActions.focusDivider) }
                         Controls.MenuSeparator {}
-                        Controls.MenuItem { action: paneActions.moveToTab }
-                        Controls.MenuItem { action: paneActions.detach }
+                        Controls.MenuItem { action: paneActions.moveToTab; Accessible.description: root.actionUnavailableReason(paneActions.moveToTab) }
+                        Controls.MenuItem { action: paneActions.detach; Accessible.description: root.actionUnavailableReason(paneActions.detach) }
                     }
                 }
 
@@ -2705,6 +2775,7 @@ Kirigami.ApplicationWindow {
                     id: terminalMenu
 
                     objectName: "terminalContextMenu"
+                    title: KI18n.i18nc("@title:menu", "Terminal")
                     modal: true
                     dim: false
                     property url linkUrl
@@ -3184,6 +3255,7 @@ Kirigami.ApplicationWindow {
         text: modelData.label
         Accessible.description: chooserDelegate.choosingLinks ? (modelData.url?.toString() ?? "") : ""
         highlighted: ListView.isCurrentItem
+        Accessible.selected: highlighted
 
         contentItem: KirigamiDelegates.TitleSubtitle {
             title: chooserDelegate.text
@@ -3250,6 +3322,7 @@ Kirigami.ApplicationWindow {
                 text: actionResult.modelData.label
                 enabled: actionResult.modelData.available
                 highlighted: actionResult.ListView.isCurrentItem
+                Accessible.selected: highlighted
                 Accessible.description: actionResult.modelData.description
                 contentItem: KirigamiDelegates.TitleSubtitle {
                     title: actionButton.text
@@ -3325,6 +3398,7 @@ Kirigami.ApplicationWindow {
             text: modelData.label
             Accessible.description: modelData.context
             highlighted: ListView.isCurrentItem
+            Accessible.selected: highlighted
             contentItem: KirigamiDelegates.TitleSubtitle {
                 title: paneResult.text
                 subtitle: paneResult.modelData.context

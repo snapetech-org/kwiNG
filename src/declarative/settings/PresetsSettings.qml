@@ -87,6 +87,9 @@ SettingsPage {
     header: Kirigami.InlineMessage {
         visible: text.length > 0
         text: TextFormatting.plainTextToHtml(root.editor.errorString || root.terminalPresets.errorString)
+        Accessible.role: Accessible.StatusBar
+        Accessible.name: root.editor.errorString || root.terminalPresets.errorString
+        onTextChanged: if (visible && text.length > 0) Accessible.announce(root.editor.errorString || root.terminalPresets.errorString, Accessible.Polite)
         type: Kirigami.MessageType.Error
     }
 

@@ -93,6 +93,7 @@ if(BUILD_APP)
     list(APPEND kwi_qml_files
         declarative/ActionDefinitions.qml
         declarative/Main.qml
+        declarative/GettingStartedDialog.qml
         declarative/CommandDraft.qml
         declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml

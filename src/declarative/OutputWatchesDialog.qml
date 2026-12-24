@@ -34,6 +34,24 @@ Controls.Dialog {
     function condition(): string {
         return ["any", "any", "all", "ordered"][conditionMode.currentIndex];
     }
+    function paneActionReason(): string {
+        if (!target) return KI18n.i18nc("@info:accessibility", "Open a terminal pane first.");
+        if (target.privatePane) return KI18n.i18nc("@info:accessibility", "Output watches are unavailable in a private pane.");
+        if (!target.active) return KI18n.i18nc("@info:accessibility", "The target pane must have a running process.");
+        return "";
+    }
+    function addWatchReason(): string {
+        const paneReason = paneActionReason();
+        if (paneReason.length > 0) return paneReason;
+        if (nameField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a name for the watch.");
+        if (phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
+        if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
+        return "";
+    }
+    function selectedWatchReason(): string {
+        if (!selectedRule) return KI18n.i18nc("@info:accessibility", "Select a watch first.");
+        return paneActionReason();
+    }
     function refresh(): void {
         rules = target ? target.outputRules() : [];
     }
@@ -146,11 +164,15 @@ Controls.Dialog {
             Controls.Button {
                 text: dialog.selectedRule?.armed ? KI18n.i18nc("@action:button", "Disarm") : KI18n.i18nc("@action:button", "Arm Again")
                 enabled: !!dialog.selectedRule && !!dialog.target && dialog.target.active && !dialog.target.privatePane
+                Accessible.description: enabled ? "" : dialog.selectedWatchReason()
                 onClicked: dialog.target.armOutputRule(dialog.selectedId, !dialog.selectedRule.armed)
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Remove Watch")
                 enabled: !!dialog.selectedRule && !!dialog.target
+                Accessible.description: enabled ? "" : (!dialog.selectedRule
+                    ? KI18n.i18nc("@info:accessibility", "Select a watch first.")
+                    : KI18n.i18nc("@info:accessibility", "The target pane is no longer available."))
                 onClicked: {
                     if (dialog.target.removeOutputRule(dialog.selectedId)) dialog.selectedId = "";
                 }
@@ -212,6 +234,11 @@ Controls.Dialog {
                 text: dialog.reviewedRecipe?.name === nameField.text.trim()
                     ? KI18n.i18nc("@action:button", "Update Recipe") : KI18n.i18nc("@action:button", "Save New Recipe")
                 enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0 && phraseField.text.length > 0
+                Accessible.description: enabled ? "" : !dialog.target
+                    ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
+                    : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
+                    : nameField.text.trim().length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a recipe name.")
+                    : KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
                 onClicked: dialog.saveRecipe()
             }
         }
@@ -251,6 +278,10 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Test Phrase")
                 enabled: !!dialog.target && phraseField.text.length > 0 && testField.text.length > 0
+                Accessible.description: enabled ? "" : !dialog.target
+                    ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
+                    : phraseField.text.length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
+                    : KI18n.i18nc("@info:accessibility", "Enter sample text for a dry run.")
                 onClicked: dialog.message = dialog.target.testComposedOutputRule(dialog.selectedTerms(), dialog.condition(), testField.text)
                     ? KI18n.i18nc("@info", "The sample matches. No watch was fired.") : KI18n.i18nc("@info", "No valid match in the sample.")
             }
@@ -266,6 +297,7 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button", "Add and Arm Watch")
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
                     && nameField.text.trim().length > 0 && phraseField.text.length > 0 && dialog.rules.length < 8
+                Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
                     const ok = dialog.target.addComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked);
                     dialog.message = ok ? KI18n.i18nc("@info", "Waiting for new output.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and phrase length (256 UTF-8 bytes).");
@@ -288,6 +320,9 @@ Controls.Dialog {
             textFormat: Text.PlainText
             visible: text.length > 0
             text: dialog.message
+            Accessible.role: Accessible.StatusBar
+            Accessible.name: text
+            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
         }
     }
 }

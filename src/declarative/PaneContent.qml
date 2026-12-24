@@ -91,6 +91,7 @@ FocusScope {
         anchors.top: messages.bottom
         anchors.bottom: parent.bottom
         applicationSession: content.session
+        activePane: content.selected
 
         onActiveFocusChanged: {
             if (activeFocus && content.workspace && content.tab)
