@@ -965,6 +965,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     window->resize(window->width(), window->minimumHeight());
     window->requestActivate();
     QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     auto *menu = window->findChild<QObject *>(QStringLiteral("applicationMenu"));
     QVERIFY(menu);
@@ -977,6 +978,16 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QTRY_VERIFY(popupWindow->height() > window->height());
     QVERIFY(popupWindow->screen());
     QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
+
+    // A window-modal popup blocks its own terminal commands.
+    auto *desktop = window->property("desktopIntegration").value<QObject *>();
+    QVERIFY(desktop);
+    QVERIFY(!desktop->property("windowBlocked").toBool());
+    QVERIFY(window->property("terminalActionsEnabled").toBool());
+    for (const auto *name : {"actionPickerAction", "searchPanesAction", "sessionDetailsAction"}) {
+        auto *action = window->findChild<QObject *>(QString::fromLatin1(name));
+        QVERIFY2(action && action->property("enabled").toBool(), name);
+    }
 
     // Independently exercise scrolling when the menu needs a smaller viewport.
     QVERIFY(menu->setProperty("height", window->height()));
@@ -1023,8 +1034,23 @@ void WindowManagerTest::applicationMenuStaysVisible()
         QTest::keyClick(popupWindow, Qt::Key_Down);
     }
     QTRY_VERIFY_WITH_TIMEOUT(items->property("contentY").toReal() > start, 1000);
-    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    QTest::keyClick(popupWindow, Qt::Key_Escape);
     QTRY_VERIFY(!menu->property("visible").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(button, "click"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QVERIFY(items->setProperty("contentY", start));
+    QQuickItem *first = nullptr;
+    QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, first), Q_ARG(int, 0)));
+    QVERIFY(first && first->isEnabled());
+    QTest::mouseClick(items->window(), Qt::LeftButton, Qt::NoModifier, first->mapToScene(first->boundingRect().center()).toPoint());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(picker->property("visible").toBool());
+    QVERIFY(!window->property("terminalActionsEnabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(picker, "close"));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
 }
 
 void WindowManagerTest::traditionalMenuAutoHides()

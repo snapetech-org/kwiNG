@@ -35,21 +35,24 @@ set_tests_properties(sessionmodeltest PROPERTIES LABELS "integration;application
 set_tests_properties(terminaltabtest PROPERTIES LABELS "unit;application")
 
 if(BUILD_APP)
+    # Desktop services activated by GUI tests can outlive the test and hold CTest's output pipes open.
+    set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
     add_executable(applicationtest applicationtest.cpp)
     target_link_libraries(applicationtest PRIVATE Qt6::Test kwi-ui Qt6::Widgets KirigamiApp)
     target_compile_definitions(applicationtest PRIVATE QT_FORCE_ASSERTS)
     ecm_mark_as_test(applicationtest)
     foreach(workflow IN ITEMS keyboardTabsAndSearch actionPicker keyboardPanes closePaneButton detachPreservesSession pastePreview desktopWallpaperFallback desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}
-            COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:applicationtest> ${workflow})
+            COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${private_bus_config} -- $<TARGET_FILE:applicationtest> ${workflow})
         set_tests_properties(application-${workflow} PROPERTIES
             TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
     endforeach()
 
-    kwi_add_application_test(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml)
+    kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml)
+    add_test(NAME windowmanagertest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest>)
     set_tests_properties(windowmanagertest PROPERTIES TIMEOUT 90 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
 
-    set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
     add_test(NAME windowmanager-privatePaneAutomation COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> privatePaneAutomation)
     add_test(NAME windowmanager-fullWorkspaceHistorySearch COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

@@ -400,18 +400,26 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
         ];
-        dialog.entries = groups.flatMap(group => group[1].filter(action => action.visible).map(action => ({
-            action: action,
-            pinId: action.paletteId ?? action.objectName ?? "",
-            label: action.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
-            description: [group[0], action.shortcut ? String(action.shortcut) : "",
-                action.checkable && action.checked ? KI18n.i18nc("@info:status", "On") : "",
-                root.actionUnavailableReason(action),
-                recentPaletteActions.includes(action) ? KI18n.i18nc("@info:status", "Recent") : ""].filter(value => value).join(" · "),
-            shortcut: action.shortcut ? String(action.shortcut) : "",
-            keywords: root.actionKeywords(action),
-            available: action.enabled
-        })));
+        const entries = [];
+        for (const group of groups) {
+            for (const action of group[1]) {
+                if (!action.visible)
+                    continue;
+                entries.push({
+                    action: action,
+                    pinId: action.paletteId ?? action.objectName ?? "",
+                    label: action.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
+                    description: [group[0], action.shortcut ? String(action.shortcut) : "",
+                        action.checkable && action.checked ? KI18n.i18nc("@info:status", "On") : "",
+                        root.actionUnavailableReason(action),
+                        recentPaletteActions.includes(action) ? KI18n.i18nc("@info:status", "Recent") : ""].filter(value => value).join(" · "),
+                    shortcut: action.shortcut ? String(action.shortcut) : "",
+                    keywords: root.actionKeywords(action),
+                    available: action.enabled
+                });
+            }
+        }
+        dialog.entries = entries;
         dialog.open();
     }
 
@@ -2230,12 +2238,12 @@ Kirigami.ApplicationWindow {
                             Controls.MenuItem { action: sessionDetailsAction }
                             Controls.MenuItem { action: draftAction }
                             Controls.MenuItem { action: workflowTransferAction }
-            Controls.MenuItem { action: teamTransferAction }
-            Controls.MenuItem { action: projectToolsAction }
-            Controls.MenuItem { action: sessionShareAction }
+                            Controls.MenuItem { action: teamTransferAction }
+                            Controls.MenuItem { action: projectToolsAction }
+                            Controls.MenuItem { action: sessionShareAction }
                             Controls.MenuItem { action: sshAction }
                             Controls.MenuItem { action: sshAgentAction }
-            Controls.MenuItem { action: credentialVaultAction }
+                            Controls.MenuItem { action: credentialVaultAction }
                             Controls.MenuItem { action: managedTunnelAction }
                             Controls.MenuItem { action: remoteFilesAction }
                             Controls.MenuItem { action: remoteSystemAction }
@@ -2260,7 +2268,9 @@ Kirigami.ApplicationWindow {
                             Controls.MenuSeparator {}
                             y: root.appSettings.tabBarPosition === AppSettings.Bottom ? -height : menuButton.height
 
-                            modal: true
+                            // A modal popup window sends WindowBlocked to the terminal,
+                            // disabling the very actions offered by this menu.
+                            modal: false
                             dim: false
 
                             Controls.MenuItem {
