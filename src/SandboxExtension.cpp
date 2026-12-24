@@ -33,7 +33,7 @@ bool rawModule(const QByteArray &bytes){
     return bytes.size()>=8&&bytes.size()<=MaxModule&&bytes.startsWith(QByteArray("\0asm\1\0\0\0",8));
 }
 bool matches(const QString &text,const QString &pattern){const auto match=QRegularExpression(pattern).match(text);return match.hasMatch()&&match.capturedLength()==text.size();}
-struct SignedPackage { QByteArray module;QString fingerprint,title,id;bool actions{}; };
+struct SignedPackage { QByteArray module;QString fingerprint,title,id;int protocol{1}; };
 QString digest(const QByteArray &bytes){return QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());}
 bool validId(const QString &id){return matches(id,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$"));}
 bool safeLine(const QString &value,qsizetype max){return !value.isEmpty()&&value.size()<=max&&WorkflowStore::validText(value)
@@ -70,7 +70,7 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
         capability=obj.value(QStringLiteral("capability")).toString(),key=obj.value(QStringLiteral("publisherKey")).toString(),
         signature=obj.value(QStringLiteral("signature")).toString(),encoded=obj.value(QStringLiteral("module")).toString();
     if(!matches(id,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$"))||!matches(name,QStringLiteral("^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,79}$"))
-        ||!matches(release,QStringLiteral("^[0-9][A-Za-z0-9.+-]{0,47}$"))||abi!=QLatin1String("wasi-preview1")||(capability!=QLatin1String("explicit-context-draft")&&capability!=QLatin1String("explicit-context-actions-v2"))
+        ||!matches(release,QStringLiteral("^[0-9][A-Za-z0-9.+-]{0,47}$"))||abi!=QLatin1String("wasi-preview1")||(capability!=QLatin1String("explicit-context-draft")&&capability!=QLatin1String("explicit-context-actions-v2")&&capability!=QLatin1String("explicit-context-actions-v3"))
         ||!matches(key,QStringLiteral("^[0-9a-f]{64}$"))||!matches(signature,QStringLiteral("^[0-9a-f]{128}$"))
         ||encoded.size()>((MaxModule+2)/3)*4)return {};
     const auto base64=encoded.toLatin1();auto decoded=QByteArray::fromBase64Encoding(base64,QByteArray::AbortOnBase64DecodingErrors);
@@ -87,7 +87,7 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
     EVP_MD_CTX_free(ctx);EVP_PKEY_free(pkey);
     if(!ok)return {};
     return {std::move(module),QString::fromLatin1(QCryptographicHash::hash(publicKey,QCryptographicHash::Sha256).toHex()),
-        name+QStringLiteral(" (")+id+QStringLiteral(" · ")+release+QLatin1Char(')'),id,capability==QLatin1String("explicit-context-actions-v2")};
+        name+QStringLiteral(" (")+id+QStringLiteral(" · ")+release+QLatin1Char(')'),id,capability==QLatin1String("explicit-context-actions-v3")?3:capability==QLatin1String("explicit-context-actions-v2")?2:1};
 #else
     Q_UNUSED(bytes);return {};
 #endif
@@ -151,7 +151,11 @@ bool writeRegistry(const QString &path,const RegistryEntry &entry){
         &&file.write(record)==record.size()&&file.commit();
 }
 QString newGeneration(){return QUuid::createUuid().toString(QUuid::WithoutBraces);}
-QStringList proposalKinds(){return {QStringLiteral("copy-text"),QStringLiteral("paste-draft"),QStringLiteral("open-https"),QStringLiteral("open-folder")};}
+QStringList proposalKinds(int protocol){
+    QStringList kinds{QStringLiteral("copy-text"),QStringLiteral("paste-draft"),QStringLiteral("open-https"),QStringLiteral("open-folder")};
+    if(protocol>=3)kinds.append(QStringList{QStringLiteral("save-snippet"),QStringLiteral("save-runbook"),QStringLiteral("save-watch")});
+    return kinds;
+}
 QString runtime(){return QStandardPaths::findExecutable(QStringLiteral("wasmtime"));}
 }
 SandboxExtension::SandboxExtension(QObject *parent):QObject(parent)
@@ -197,7 +201,7 @@ bool SandboxExtension::reviewPackage(const QByteArray &bytes)
     auto verified=verifiedPackage(bytes);
     if(verified.module.isEmpty()){m_message=i18n("Signed extension package is invalid, unsupported, or its signature does not match.");return false;}
     m_module=std::move(verified.module);m_fingerprint=std::move(verified.fingerprint);m_packageTitle=std::move(verified.title);
-    m_packageId=std::move(verified.id);m_actionProtocol=verified.actions;m_packageBytes=bytes;m_revision=digest(bytes);
+    m_packageId=std::move(verified.id);m_protocolVersion=verified.protocol;m_packageBytes=bytes;m_revision=digest(bytes);
     m_message=i18n("Package signature is valid. Verify its publisher fingerprint through a separate trusted source before running.");
     return true;
 }
@@ -233,10 +237,12 @@ void SandboxExtension::rememberRegistry(bool bound)
     m_registryInfo.insert(QStringLiteral("publisher"),entry.current.package.fingerprint);
     m_registryInfo.insert(QStringLiteral("currentRevision"),entry.current.revision);
     m_registryInfo.insert(QStringLiteral("currentTitle"),entry.current.package.title);
-    m_registryInfo.insert(QStringLiteral("currentActions"),entry.current.package.actions);
+    m_registryInfo.insert(QStringLiteral("currentActions"),entry.current.package.protocol>=2);
+    m_registryInfo.insert(QStringLiteral("currentProtocol"),entry.current.package.protocol);
     m_registryInfo.insert(QStringLiteral("previousRevision"),entry.previous.revision);
     m_registryInfo.insert(QStringLiteral("previousTitle"),entry.previous.package.title);
-    m_registryInfo.insert(QStringLiteral("previousActions"),entry.previous.package.actions);
+    m_registryInfo.insert(QStringLiteral("previousActions"),entry.previous.package.protocol>=2);
+    m_registryInfo.insert(QStringLiteral("previousProtocol"),entry.previous.package.protocol);
 }
 bool SandboxExtension::reviewedEnabled() const
 {
@@ -376,14 +382,18 @@ bool SandboxExtension::verifyPublisher(const QString &fingerprint,bool confirmed
 }
 QVariantMap SandboxExtension::parseResult(const QByteArray &bytes,bool actionProtocol)
 {
-    if(bytes.isEmpty()||bytes.size()>MaxOutput)return {};
+    return parseVersionedResult(bytes,actionProtocol?2:1);
+}
+QVariantMap SandboxExtension::parseVersionedResult(const QByteArray &bytes,int protocol)
+{
+    if(protocol<1||protocol>3||bytes.isEmpty()||bytes.size()>MaxOutput)return {};
     QStringDecoder decoder(QStringDecoder::Utf8);
     const QString decoded=decoder(bytes);if(decoded.isEmpty()||decoder.hasError())return {};
     QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
     if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
     const auto object=doc.object();
-    if(actionProtocol){
-        if(object.value(QStringLiteral("version")).toInt()!=2)return {};
+    if(protocol>=2){
+        if(object.value(QStringLiteral("version")).toInt()!=protocol)return {};
         for(const auto &key:object.keys())
             if(!QStringList{QStringLiteral("version"),QStringLiteral("message"),QStringLiteral("facts"),QStringLiteral("actions")}.contains(key))return {};
         if(object.contains(QStringLiteral("message"))&&!object.value(QStringLiteral("message")).isString())return {};
@@ -415,7 +425,11 @@ QVariantMap SandboxExtension::parseResult(const QByteArray &bytes,bool actionPro
             if(kind==QLatin1String("paste-draft")&&!safeLine(value,4096))return {};
             if(kind==QLatin1String("open-https")&&!trustedHttps(value))return {};
             if(kind==QLatin1String("open-folder")&&(!safeLine(value,4096)||!QDir::isAbsolutePath(value)))return {};
-            if(kind!=QLatin1String("copy-text")&&kind!=QLatin1String("paste-draft")&&kind!=QLatin1String("open-https")&&kind!=QLatin1String("open-folder"))return {};
+            if(!proposalKinds(protocol).contains(kind))return {};
+            if(kind.startsWith(QLatin1String("save-"))&&!WorkflowStore::validName(label))return {};
+            if(kind==QLatin1String("save-snippet")&&value.trimmed().isEmpty())return {};
+            if(kind==QLatin1String("save-runbook")&&!WorkflowStore::validMacroRecipe(value))return {};
+            if(kind==QLatin1String("save-watch")&&!WorkflowStore::validWatchPhrase(value))return {};
             identities.insert(id);actions.append(QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("kind"),kind},
                 {QStringLiteral("label"),label},{QStringLiteral("value"),value}});
         }
@@ -447,10 +461,10 @@ bool SandboxExtension::runWithGrants(const QString &revision,const QString &cont
         resetResult();m_message=i18n("Extension authorization changed or is disabled. Review the installed revision again.");Q_EMIT changed();return false;
     }
     QSet<QString> selected;
-    const auto allowed=proposalKinds();
+    const auto allowed=proposalKinds(m_protocolVersion);
     if(grants.size()>allowed.size())return false;
     for(const auto &grant:grants){
-        if(!m_actionProtocol||!allowed.contains(grant)||selected.contains(grant))return false;
+        if(!actionProtocol()||!allowed.contains(grant)||selected.contains(grant))return false;
         selected.insert(grant);
     }
     m_dir=std::make_unique<QTemporaryDir>();
@@ -474,7 +488,9 @@ bool SandboxExtension::runWithGrants(const QString &revision,const QString &cont
         QStringLiteral("-W"),QStringLiteral("max-instances=1"),QStringLiteral("-W"),QStringLiteral("max-memories=1"),
         QStringLiteral("-W"),QStringLiteral("max-tables=2"),QStringLiteral("-W"),QStringLiteral("max-table-elements=4096"),
         QStringLiteral("-S"),QStringLiteral("inherit-network=n"),QStringLiteral("-S"),QStringLiteral("inherit-env=n"),path});
-    const auto payload=QJsonDocument(QJsonObject{{QStringLiteral("version"),m_actionProtocol?2:1},{QStringLiteral("context"),context}}).toJson(QJsonDocument::Compact);
+    QJsonObject request{{QStringLiteral("version"),m_protocolVersion},{QStringLiteral("context"),context}};
+    if(m_protocolVersion>=3){auto ordered=grants;ordered.sort();request.insert(QStringLiteral("grants"),QJsonArray::fromStringList(ordered));}
+    const auto payload=QJsonDocument(request).toJson(QJsonDocument::Compact);
     m_process.write(payload);m_process.closeWriteChannel();m_timeout.start(5000);
     Q_EMIT changed();return true;
 }
@@ -485,12 +501,12 @@ void SandboxExtension::finish(bool success)
     if(!m_failed&&m_output.size()<=MaxOutput)m_output+=m_process.read(MaxOutput+1-m_output.size());
     if(m_output.size()>MaxOutput)success=false;
     const bool authorized=mayUseReviewedPackage();
-    const auto result=success&&authorized?parseResult(m_output,m_actionProtocol):QVariantMap{};
-    m_message=result.isEmpty()?(m_actionProtocol?i18n("Extension stopped, exceeded its limits, or returned an invalid v2 result."):i18n("Extension stopped, exceeded its limits, or returned an invalid v1 result.")):result.value(QStringLiteral("message")).toString();
+    const auto result=success&&authorized?parseVersionedResult(m_output,m_protocolVersion):QVariantMap{};
+    m_message=result.isEmpty()?i18n("Extension stopped, exceeded its limits, or returned an invalid v%1 result.",m_protocolVersion):result.value(QStringLiteral("message")).toString();
     m_draft=result.value(QStringLiteral("draft")).toString();
     if(!authorized)m_message=i18n("Extension authorization changed while it was running. Results were discarded.");
     if(!result.isEmpty()){
-        if(m_actionProtocol){
+        if(actionProtocol()){
             int withheld=0;
             for(const auto &proposal:result.value(QStringLiteral("actions")).toList()){
                 if(m_grants.contains(proposal.toMap().value(QStringLiteral("kind")).toString()))m_proposals.append(proposal);
@@ -514,7 +530,7 @@ QString SandboxExtension::previewPaneContext(TabModel *model,const QString &pane
 }
 bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QString &resultRevision,const QString &pane,bool confirmed)
 {
-    if(!confirmed||busy()||!m_actionProtocol||resultRevision.isEmpty()||resultRevision!=m_resultRevision||!model)return false;
+    if(!confirmed||busy()||!actionProtocol()||resultRevision.isEmpty()||resultRevision!=m_resultRevision||!model)return false;
     if(!mayUseReviewedPackage()){
         resetResult();m_message=i18n("Extension authorization changed. Review the current package before requesting another action.");Q_EMIT changed();return false;
     }
@@ -534,6 +550,19 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
             const QFileInfo path(value);const auto canonical=path.canonicalFilePath();
             accepted=path.isAbsolute()&&path.isDir()&&path.isReadable()&&!path.isSymLink()&&!canonical.isEmpty()
                 &&QDir::cleanPath(value)==canonical&&QDesktopServices::openUrl(QUrl::fromLocalFile(canonical));
+        }else if(kind.startsWith(QLatin1String("save-"))&&m_protocolVersion>=3){
+            auto *session=model->currentSession();
+            const auto name=proposal.value(QStringLiteral("label")).toString();
+            if(session&&!session->privatePane()&&!pane.isEmpty()&&pane==model->currentPaneId()){
+                // Create-only under the workflow store lock. No runbook is
+                // launched, watch armed, or command submitted by importing it.
+                if(kind==QLatin1String("save-snippet"))accepted=WorkflowStore::saveNew(WorkflowStore::Kind::Snippets,name,value);
+                else if(kind==QLatin1String("save-runbook")&&WorkflowStore::validMacroRecipe(value))
+                    accepted=WorkflowStore::saveNew(WorkflowStore::Kind::MacroRecipes,name,value);
+                else if(kind==QLatin1String("save-watch")&&WorkflowStore::validWatchPhrase(value))
+                    accepted=session->saveOutputWatchRecipe(name,value,false,{});
+                if(!accepted){m_message=i18n("Workflow was not saved. Its name may already exist or the local store rejected it. No existing definition was replaced.");Q_EMIT changed();return false;}
+            }
         }
         if(accepted){m_proposals.removeAt(index);m_message=i18n("Reviewed action applied. Other proposals remain independent.");}
         else m_message=i18n("Action was refused: the target changed, is private, or the requested resource is unavailable.");
@@ -543,7 +572,7 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
 }
 bool SandboxExtension::copyResultDraft(TabModel *model,const QString &resultRevision,bool confirmed)
 {
-    if(!confirmed||busy()||m_actionProtocol||!model||m_draft.isEmpty()||resultRevision.isEmpty()||resultRevision!=m_resultRevision)return false;
+    if(!confirmed||busy()||actionProtocol()||!model||m_draft.isEmpty()||resultRevision.isEmpty()||resultRevision!=m_resultRevision)return false;
     if(!mayUseReviewedPackage()){
         resetResult();m_message=i18n("Extension authorization changed. The draft was not copied.");Q_EMIT changed();return false;
     }
@@ -554,6 +583,6 @@ void SandboxExtension::clear()
 {
     m_timeout.stop();m_pending=false;
     if(m_process.state()!=QProcess::NotRunning){m_process.kill();m_process.waitForFinished(1000);}
-    m_module.clear();m_output.clear();m_packageBytes.clear();m_fingerprint.clear();m_packageTitle.clear();m_packageId.clear();m_publisherVerified=false;m_actionProtocol=false;m_revision.clear();m_registryGeneration.clear();m_registryInfo.clear();m_registryBound=false;resetResult();m_message.clear();m_dir.reset();Q_EMIT changed();
+    m_module.clear();m_output.clear();m_packageBytes.clear();m_fingerprint.clear();m_packageTitle.clear();m_packageId.clear();m_publisherVerified=false;m_protocolVersion=1;m_revision.clear();m_registryGeneration.clear();m_registryInfo.clear();m_registryBound=false;resetResult();m_message.clear();m_dir.reset();Q_EMIT changed();
 }
 }

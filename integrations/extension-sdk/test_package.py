@@ -36,6 +36,14 @@ class SignedPackageTest(unittest.TestCase):
             self.assertEqual(action["capability"], package.ACTION_CAPABILITY)
             with self.assertRaises(subprocess.SubprocessError):
                 package.verify({**action,"capability":package.CAPABILITY}, expected)
+            workflow_file = root / "workflow.kwiext"
+            self.assertEqual(package.pack(wasm, key, "example.workflow", "Workflows", "3",
+                                          workflow_file, package.WORKFLOW_CAPABILITY), expected)
+            workflow = package.load_manifest(workflow_file)
+            self.assertEqual(package.verify(workflow, expected), expected)
+            self.assertEqual(workflow["capability"], package.WORKFLOW_CAPABILITY)
+            with self.assertRaises(subprocess.SubprocessError):
+                package.verify({**workflow, "capability": package.ACTION_CAPABILITY}, expected)
             with self.assertRaises(FileExistsError):
                 package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", output)
             output.write_text('{"version":1,"version":1}')

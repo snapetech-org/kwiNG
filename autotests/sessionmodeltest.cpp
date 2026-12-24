@@ -1283,6 +1283,15 @@ void TabModelTest::sandboxExtensionPolicy()
     QVERIFY(SandboxExtension::parseResult(QByteArray(R"({"version":1,"draft":"git status\nanything"})")).isEmpty());
     const QByteArray valid(R"({"version":2,"facts":[{"label":"Check","value":"passed"}],"actions":[{"id":"copy","kind":"copy-text","label":"Copy","value":"report"}]})");
     QVERIFY(SandboxExtension::parseResult(valid).isEmpty());
+    const QByteArray workflow(R"({"version":3,"actions":[{"id":"w","kind":"save-watch","label":"Watch","value":"READY"}]})");
+    QVERIFY(SandboxExtension::parseResult(workflow,true).isEmpty());
+    QVERIFY(!SandboxExtension::parseVersionedResult(workflow,3).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(valid,3).isEmpty());
+    for(const QByteArray &invalid:{
+        QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-watch","label":"Watch","value":"line\nnext"}]})"),
+        QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-snippet","label":" Name ","value":"hello"}]})"),
+        QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-runbook","label":"Recipe","value":"{\"steps\":[{\"label\":\"X\",\"kind\":\"wait\",\"text\":\"7200\"}]}"}]})")})
+        QVERIFY(SandboxExtension::parseVersionedResult(invalid,3).isEmpty());
     const auto result=SandboxExtension::parseResult(valid,true);
     QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
     QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
@@ -1458,6 +1467,63 @@ void TabModelTest::liveSandboxExtension()
     QVERIFY(!extension.installReviewed(extension.revision(),true));
     QVERIFY(installed.removeDamagedInstalled(QStringLiteral("test.actions"),true));
     QVERIFY(!installed.installedPackages().contains(QStringLiteral("test.actions")));
+    // Signed v3 workflow proposals extend, but never bypass, v2 grants.
+    const auto v3Wat=QFINDTESTDATA("../integrations/extension-sdk/actions-v3.wat");
+    QVERIFY(!v3Wat.isEmpty());
+    const auto v3Wasm=signedFixture.filePath(QStringLiteral("v3.wasm"));
+    QCOMPARE(QProcess::execute(QStringLiteral("wat2wasm"),{v3Wat,QStringLiteral("-o"),v3Wasm}),0);
+    const auto v3Path=signedFixture.filePath(QStringLiteral("v3.kwiext"));
+    QProcess v3Maker;
+    v3Maker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),v3Wasm,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.workflow"),
+        QStringLiteral("--name"),QStringLiteral("Workflows"),QStringLiteral("--release"),QStringLiteral("3"),
+        QStringLiteral("--capability"),QStringLiteral("explicit-context-actions-v3"),QStringLiteral("--output"),v3Path});
+    QVERIFY(v3Maker.waitForFinished(30000));QCOMPARE(v3Maker.exitCode(),0);
+    QVERIFY(extension.review(QUrl::fromLocalFile(v3Path)));QCOMPARE(extension.protocolVersion(),3);
+    QVERIFY(extension.verifyPublisher(fingerprint,true));
+    QVERIFY(extension.installReviewed(extension.revision(),true));
+    QVERIFY(extension.run(extension.revision(),QStringLiteral("reviewed"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QVERIFY(extension.proposals().isEmpty());QVERIFY(extension.message().contains(QStringLiteral("withheld")));
+    const QStringList workflowGrants{QStringLiteral("save-snippet"),QStringLiteral("save-runbook"),QStringLiteral("save-watch")};
+    QVERIFY(extension.runWithGrants(extension.revision(),QStringLiteral("reviewed"),{QStringLiteral("save-snippet")},true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);QCOMPARE(extension.proposals().size(),1);
+    QVERIFY(extension.runWithGrants(extension.revision(),QStringLiteral("reviewed"),workflowGrants,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);QCOMPARE(extension.proposals().size(),3);
+    const auto workflowResult=extension.resultRevision();
+    const auto snippetName=QStringLiteral("SDK v3 snippet fixture"),runbookName=QStringLiteral("SDK v3 runbook fixture"),watchName=QStringLiteral("SDK v3 watch fixture");
+    QVERIFY(WorkflowStore::saveNew(WorkflowStore::Kind::Snippets,snippetName,QStringLiteral("existing")));
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("snippet"),workflowResult,pane,true));
+    QVERIFY(!WorkflowStore::saveNew(WorkflowStore::Kind::Snippets,snippetName,QStringLiteral("replacement")));
+    const auto existing=WorkflowStore::entries(WorkflowStore::Kind::Snippets);
+    bool unchanged=false;
+    for(const auto &row:existing)if(row.toMap().value(QStringLiteral("name")).toString()==snippetName)
+        unchanged=row.toMap().value(QStringLiteral("value")).toString()==QStringLiteral("existing");
+    QVERIFY(unchanged);
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::Snippets,snippetName));
+    session->setPrivatePane(true);
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("snippet"),workflowResult,pane,true));
+    session->setPrivatePane(false);
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("runbook"),workflowResult,QStringLiteral("wrong"),true));
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("runbook"),workflowResult,pane,false));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("snippet"),workflowResult,pane,true));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("runbook"),workflowResult,pane,true));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("watch"),workflowResult,pane,true));
+    QVERIFY(extension.proposals().isEmpty());
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("watch"),workflowResult,pane,true));
+    bool runbookSaved=false,watchSaved=false;
+    for(const auto &row:WorkflowStore::macroRecipes())if(row.toMap().value(QStringLiteral("name")).toString()==runbookName){
+        QCOMPARE(row.toMap().value(QStringLiteral("steps")).toList().size(),2);runbookSaved=true;
+    }
+    for(const auto &row:WorkflowStore::outputWatchRecipes())if(row.toMap().value(QStringLiteral("name")).toString()==watchName){
+        QCOMPARE(row.toMap().value(QStringLiteral("phrase")).toString(),QStringLiteral("SDK_V3_WATCH"));
+        QVERIFY(!row.toMap().value(QStringLiteral("repeat")).toBool());watchSaved=true;
+    }
+    QVERIFY(runbookSaved);QVERIFY(watchSaved);
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::Snippets,snippetName));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::MacroRecipes,runbookName));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::OutputWatchRecipes,watchName));
+    QVERIFY(extension.removeInstalled(extension.revision(),true));
     const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
     QVERIFY(!loop.isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(loop)));

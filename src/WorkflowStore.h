@@ -19,6 +19,8 @@ enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroReci
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
+[[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
+[[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool remove(Kind kind, const QString &name);
 [[nodiscard]] bool exportFile(Kind kind, const QUrl &file);
 [[nodiscard]] QByteArray portableEntry(Kind kind, const QString &name);

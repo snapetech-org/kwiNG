@@ -108,3 +108,26 @@ explicit fresh file review is necessary to install again. Raw unsigned
 development modules are not installed or publisher-revocable. A disabled
 extension is not a global OS execution ban: this policy concerns the kwiNG
 extension runner. Context and grants are per invocation, not persisted.
+
+## Workflow proposals (protocol v3)
+
+Use `--capability explicit-context-actions-v3` for signed workflow extensions.
+The request adds the sorted per-run proposal grants, for example
+`{"version":3,"context":"reviewed text","grants":["save-runbook","save-watch"]}`.
+Return version 3 with the same message/facts/actions structure and v2 kinds.
+Three additional create-only proposals are supported:
+
+- `save-snippet`: label is the exact saved name, value is the snippet text.
+- `save-runbook`: label is the exact saved name, value is a JSON **string**
+  containing a single object with a `steps` array, using the existing validated
+  runbook recipe schema (including dependencies, inputs and recovery).
+- `save-watch`: label is the exact saved name, value is a single literal
+  output phrase. The saved watch is initially unarmed and non-repeating.
+
+Each proposal requires its own grant and exact-value review. The host checks
+the pinned current non-private pane and creates the definition atomically only
+if the name does not already exist. A guest cannot replace a saved definition,
+run a recipe, arm a watch, or paste/run a snippet by importing it. Users can
+review and operate the new items from the existing workflow interfaces.
+All previous runtime restrictions still apply and no grants are persisted.
+`actions-v3.wat` is a runnable signed-protocol fixture.

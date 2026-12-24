@@ -26,6 +26,9 @@ Controls.Dialog {
         grantPaste.checked = false
         grantHttps.checked = false
         grantFolder.checked = false
+        grantSnippet.checked = false
+        grantRunbook.checked = false
+        grantWatch.checked = false
     }
     function extensionGrants(): var {
         const result = []
@@ -33,6 +36,11 @@ Controls.Dialog {
         if (grantPaste.checked) result.push("paste-draft")
         if (grantHttps.checked) result.push("open-https")
         if (grantFolder.checked) result.push("open-folder")
+        if (wasm.protocolVersion >= 3) {
+            if (grantSnippet.checked) result.push("save-snippet")
+            if (grantRunbook.checked) result.push("save-runbook")
+            if (grantWatch.checked) result.push("save-watch")
+        }
         return result
     }
     modal: true
@@ -193,13 +201,16 @@ Controls.Dialog {
             case "paste-draft": return KI18n.i18nc("@info","Paste a single-line draft without Enter into the selected non-private pane")
             case "open-https": return KI18n.i18nc("@info","Open an HTTPS address in your browser")
             case "open-folder": return KI18n.i18nc("@info","Open an existing local directory in your file manager")
+            case "save-snippet": return KI18n.i18nc("@info","Create a new reusable snippet; never paste or replace an existing snippet")
+            case "save-runbook": return KI18n.i18nc("@info","Create a new runbook recipe; no steps are executed")
+            case "save-watch": return KI18n.i18nc("@info","Create a new output watch recipe; the watch is not armed")
             default: return KI18n.i18nc("@info","Unsupported action")
             }
         }
         contentItem: ColumnLayout {
             Controls.Label { Layout.fillWidth:true; text:proposalReview.proposal?.label ?? ""; font.bold:true; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText }
             Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:proposalReview.describeKind(proposalReview.proposal?.kind ?? "") }
-            Controls.Label { Layout.fillWidth:true; visible:proposalReview.proposal?.kind==="paste-draft"; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+            Controls.Label { Layout.fillWidth:true; visible:proposalReview.proposal?.kind==="paste-draft" || (proposalReview.proposal?.kind ?? "").startsWith("save-"); wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
                 text:KI18n.i18nc("@info","Target pane: %1",proposalReview.paneTitle) }
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.fillHeight:true
@@ -505,11 +516,9 @@ Controls.Dialog {
                     }
                     Controls.Label {
                         Layout.fillWidth:true; visible:!!wasm.registryInfo.currentRevision&&!wasm.installed
-                            && !!wasm.registryInfo.currentActions!==wasm.actionProtocol
+                            && wasm.registryInfo.currentProtocol!==wasm.protocolVersion
                         wrapMode:Text.WordWrap
-                        text:wasm.actionProtocol
-                            ? KI18n.i18nc("@info","Capability change: the reviewed file adds independently granted host-action proposals.")
-                            : KI18n.i18nc("@info","Capability change: the reviewed file returns copy-only drafts instead of host-action proposals.")
+                        text:KI18n.i18nc("@info","Capability change: installed protocol %1 → reviewed protocol %2. All grants must be chosen again.",wasm.registryInfo.currentProtocol,wasm.protocolVersion)
                     }
                     Flow {
                         visible:wasm.signedPackage&&wasm.publisherVerified; Layout.fillWidth:true
@@ -536,9 +545,7 @@ Controls.Dialog {
                     Controls.Label {
                         Layout.fillWidth:true; visible:wasm.installed&&!!wasm.registryInfo.previousRevision
                         wrapMode:Text.WordWrap
-                        text:wasm.registryInfo.previousActions
-                            ? KI18n.i18nc("@info","Previous release supports independently granted host-action proposals.")
-                            : KI18n.i18nc("@info","Previous release supports copy-only drafts.")
+                        text:KI18n.i18nc("@info","Previous release uses extension protocol %1.",wasm.registryInfo.previousProtocol)
                     }
                     Controls.Button {
                         visible:wasm.installed&&!!wasm.registryInfo.previousRevision
@@ -546,7 +553,9 @@ Controls.Dialog {
                         enabled:consent.checked&&!wasm.busy
                         onClicked:{wasm.rollbackInstalled(wasm.revision,wasm.registryInfo.previousRevision,true);wasmContext.clear();dialog.resetExtensionGrants();consent.checked=false;}
                     }
-                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.actionProtocol
+                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=3
+                        ? KI18n.i18nc("@info","Capabilities: facts, copy, paste draft, HTTPS and folder proposals, plus create-only snippets, runbooks and output watch recipes.")
+                        : wasm.actionProtocol
                         ? KI18n.i18nc("@info","Capabilities: reviewed facts, copy, paste draft, HTTPS browser and local folder proposals.")
                         : KI18n.i18nc("@info","Capabilities: plain message and copy-only draft."); wrapMode:Text.WordWrap }
                     Controls.Button {
@@ -577,6 +586,9 @@ Controls.Dialog {
                         Controls.CheckBox { id:grantPaste; text:KI18n.i18nc("@option:check","Paste a single-line draft to a reviewed pane"); enabled:!wasm.busy; onToggled:consent.checked=false }
                         Controls.CheckBox { id:grantHttps; text:KI18n.i18nc("@option:check","Open HTTPS links"); enabled:!wasm.busy; onToggled:consent.checked=false }
                         Controls.CheckBox { id:grantFolder; text:KI18n.i18nc("@option:check","Open existing local folders"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantSnippet; visible:wasm.protocolVersion>=3; text:KI18n.i18nc("@option:check","Propose new reusable snippets"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantRunbook; visible:wasm.protocolVersion>=3; text:KI18n.i18nc("@option:check","Propose new runbook recipes (never run automatically)"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantWatch; visible:wasm.protocolVersion>=3; text:KI18n.i18nc("@option:check","Propose new output watch recipes (never arm automatically)"); enabled:!wasm.busy; onToggled:consent.checked=false }
                     }
                     Controls.Button {
                         text:KI18n.i18nc("@action:button","Run reviewed module")

@@ -28,6 +28,7 @@ class SandboxExtension : public QObject {
     Q_PROPERTY(QString packageTitle READ packageTitle NOTIFY changed)
     Q_PROPERTY(QString packageId READ packageId NOTIFY changed)
     Q_PROPERTY(bool actionProtocol READ actionProtocol NOTIFY changed)
+    Q_PROPERTY(int protocolVersion READ protocolVersion NOTIFY changed)
     Q_PROPERTY(QString resultRevision READ resultRevision NOTIFY changed)
     Q_PROPERTY(QVariantList proposals READ proposals NOTIFY changed)
     Q_PROPERTY(QVariantList facts READ facts NOTIFY changed)
@@ -48,7 +49,8 @@ public:
     QString publisherFingerprint() const{return m_fingerprint;}
     QString packageTitle() const{return m_packageTitle;}
     QString packageId() const{return m_packageId;}
-    bool actionProtocol() const{return m_actionProtocol;}
+    bool actionProtocol() const{return m_protocolVersion>=2;}
+    int protocolVersion() const{return m_protocolVersion;}
     QString resultRevision() const{return m_resultRevision;}
     QVariantList proposals() const{return m_proposals;}
     QVariantList facts() const{return m_facts;}
@@ -72,6 +74,7 @@ public:
     Q_INVOKABLE bool runWithGrants(const QString &revision,const QString &context,const QStringList &grants,bool confirmed);
     Q_INVOKABLE void clear();
     static QVariantMap parseResult(const QByteArray &bytes,bool actionProtocol=false);
+    static QVariantMap parseVersionedResult(const QByteArray &bytes,int protocol);
 Q_SIGNALS:
     void changed();
 private:
@@ -90,7 +93,7 @@ private:
     QVariantMap m_registryInfo;
     QString m_registryGeneration;
     bool m_registryBound{};
-    bool m_actionProtocol{};
+    int m_protocolVersion{1};
     bool m_publisherVerified{};
     bool m_pending{},m_failed{};
 };

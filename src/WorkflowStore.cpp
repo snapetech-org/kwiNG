@@ -450,6 +450,19 @@ bool save(Kind kind, const QString &name, const QString &value)
     return write(kind, *records);
 }
 
+bool saveNew(Kind kind, const QString &name, const QString &value)
+{
+    if (!validName(name) || !validValue(kind, value)) return false;
+    const auto lock = lockStore(kind);
+    if (!lock) return false;
+    auto records = load(kind);
+    if (!records || records->contains(name)) return false;
+    records->insert(name, value);
+    return write(kind, *records);
+}
+
+bool validMacroRecipe(const QString &value) { return macroRecipe(value).has_value(); }
+
 bool remove(Kind kind, const QString &name)
 {
     const auto lock = lockStore(kind);
