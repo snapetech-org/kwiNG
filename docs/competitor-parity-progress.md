@@ -1084,3 +1084,29 @@ sequence to remain ordinary VT bytes. The first-run guide is now a nonblocking,
 dismissible hint and its explicit launch remains available from Help. The
 qualification fixture verifies both the hint and the original action availability.
 The stream fixture checks the new mark event separately from unchanged VT bytes.
+
+### Final December 24 build and user-local installs (`573caf2`)
+
+- `573caf2` isolates the KPart GUI test on an offscreen Qt platform and a
+  private D-Bus session. This prevents an unrelated desktop portal service
+  from keeping the test process pipe open after its assertions finish.
+- A clean local Release build passed all 49 CTest entries under Xvfb with
+  `QT_QPA_PLATFORM=xcb`; the standalone KPart case is included. The Python
+  extension SDK suite passed 12 tests and 23 subtests on the same source tree
+  at its preceding code revision. The `kwing` CLI reports `0.3.81`.
+- The user-local install is now present on both `kspld0` and `kspls0`. The
+  latter needed its already-declared Arch runtime dependencies
+  `kirigami-app-components` and `libghostty-vt`; its installed executable has
+  no unresolved shared libraries, reports `kwing 0.3.81`, and includes the
+  terminal QML module and application desktop entry. An isolated offscreen
+  startup remained alive for eight seconds. The only captured warnings were
+  from the GTK portal backend trying to open a display over SSH; this does not
+  count as physical display qualification.
+- Hosted Linux, Fedora RPM, Flatpak, and optional embedded-cloud-console runs
+  for `573caf2` all completed successfully: [Linux](https://github.com/snapetech-org/kwiNG/actions/runs/51677940484),
+  [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51677940503),
+  [Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51677940454),
+  and [optional embedded cloud console](https://github.com/snapetech-org/kwiNG/actions/runs/51677940474).
+  Physical screen-reader, compositor, GPU, and native Windows/macOS
+  qualification remain open, as do the broader parity rows in the
+  [full-scope plan](full-scope-plan.md).
