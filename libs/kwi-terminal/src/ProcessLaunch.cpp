@@ -13,6 +13,10 @@ namespace Kwi
 {
 QString systemShell(const QProcessEnvironment &environment)
 {
+#ifdef Q_OS_WIN
+    const QString shell{environment.value(QStringLiteral("COMSPEC"))};
+    return shell.isEmpty() ? QStringLiteral("cmd.exe") : shell;
+#else
     QString shell{environment.value(QStringLiteral("SHELL"))};
 
     if (shell.isEmpty()) {
@@ -20,6 +24,7 @@ QString systemShell(const QProcessEnvironment &environment)
     }
 
     return shell.isEmpty() ? QStringLiteral("/bin/sh") : shell;
+#endif
 }
 
 QMap<QString, std::optional<QString>> TerminalLaunch::resolvedEnvironmentChanges() const

@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
 // SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
 
+#ifndef KWI_NATIVE_PORTABLE_PTY
 #include "HostCommandQuery_p.h"
+#endif
 #include "ProcessQueryLimits_p.h"
 #include "SshMetadataResolver_p.h"
 
@@ -37,9 +39,11 @@ QString unbracketAddress(const QString &hostName)
 void killNativeQuery(QProcess &query)
 {
     // Match exec may have a child: the query owns a separate session/group.
+#ifdef Q_OS_UNIX
     if (query.processId() > 0) {
         kill(-pid_t(query.processId()), SIGKILL);
     }
+#endif
 
     query.kill();
 }
@@ -224,6 +228,7 @@ void SshMetadataResolver::startQuery(const SshConfigurationQuery &command)
 {
     m_remoteCommand = command.remoteCommand;
 
+#ifndef KWI_NATIVE_PORTABLE_PTY
     if (KSandbox::isFlatpak()) {
         auto *query = new HostCommandQuery(QDBusConnection::sessionBus(), this);
         m_hostQuery = query;
@@ -239,13 +244,16 @@ void SshMetadataResolver::startQuery(const SshConfigurationQuery &command)
         return;
     }
 
+#endif
     auto *query = new KProcess(this);
     m_nativeQuery = query;
     query->setProgram(m_process.executable, command.arguments);
     query->setWorkingDirectory(m_process.directory);
     query->setStandardInputFile(QProcess::nullDevice());
     query->setOutputChannelMode(KProcess::SeparateChannels);
+#ifdef Q_OS_UNIX
     query->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
+#endif
 
     connect(query, &QProcess::readyReadStandardOutput, this, [this] {
         readOutput(false);
@@ -289,7 +297,9 @@ const SshMetadata &SshMetadataResolver::info() const
 void SshMetadataResolver::cancel()
 {
     m_deadline.stop();
+#ifndef KWI_NATIVE_PORTABLE_PTY
     delete m_hostQuery.data();
+#endif
     m_output.clear();
     m_errorBytes = 0;
 

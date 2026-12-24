@@ -30,6 +30,15 @@ include(FeatureSummary)
 
 option(BUILD_APP "Build the Kwi application" ON)
 option(BUILD_KPART "Build the Kwi terminal KPart" ON)
+if(WIN32 OR APPLE)
+    set(_kwi_portable_default ON)
+else()
+    set(_kwi_portable_default OFF)
+endif()
+option(KWI_NATIVE_PORTABLE_PTY "Use the native ConPTY/POSIX PTY transport rather than KDE's Unix host process adapter" ${_kwi_portable_default})
+if(KWI_NATIVE_PORTABLE_PTY AND BUILD_KPART)
+    message(FATAL_ERROR "The KPart external-master protocol is not supported by the portable native PTY backend; configure with -DBUILD_KPART=OFF.")
+endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test QuickTest)
@@ -41,7 +50,10 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core Gui GuiPrivate Quick Qml QmlIntegration QuickControls2 Concurrent DBus Network
     ShaderTools)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
-    CoreAddons Config GuiAddons I18n Kirigami Pty)
+    CoreAddons Config GuiAddons I18n Kirigami)
+if(NOT KWI_NATIVE_PORTABLE_PTY)
+    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Pty)
+endif()
 
 if(BUILD_APP OR BUILD_KPART)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Widgets Svg)
@@ -84,6 +96,7 @@ endif()
 ecm_setup_version(PROJECT VARIABLE_PREFIX KWI
     VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/kwi-version.h")
 
+add_subdirectory(platform)
 add_subdirectory(libs/ghostty-qt)
 add_subdirectory(libs/ghostty-qt-quick)
 add_subdirectory(libs/kwi-terminal)

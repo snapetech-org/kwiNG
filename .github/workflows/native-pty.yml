@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Native PTY qualification
+on:
+  push:
+    branches: [main]
+    paths: ['platform/**', '.github/workflows/native-pty.yml']
+  pull_request:
+    paths: ['platform/**', '.github/workflows/native-pty.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure native transport
+        run: cmake -S platform -B native-build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build native-build --config Release --parallel 2
+      - name: Native PTY lifecycle
+        run: ctest --test-dir native-build -C Release --output-on-failure

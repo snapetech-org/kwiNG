@@ -63,7 +63,9 @@ private:
     SshMetadata m_info;
     QString m_remoteCommand;
     QPointer<KProcess> m_nativeQuery;
+#ifndef KWI_NATIVE_PORTABLE_PTY
     QPointer<HostCommandQuery> m_hostQuery;
+#endif
     QTimer m_deadline;
     QByteArray m_output;
     qsizetype m_errorBytes{0};

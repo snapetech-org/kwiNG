@@ -20,6 +20,7 @@ class KPtyDevice;
 namespace Kwi
 {
 class ProcessController;
+namespace Platform { class NativePty; }
 struct TerminalLaunch;
 
 class KWI_TERMINAL_EXPORT PtyProcess final : public QObject
@@ -63,6 +64,17 @@ Q_SIGNALS:
     void processInfoChanged();
 
 private:
+#ifdef KWI_NATIVE_PORTABLE_PTY
+    void readOutput();
+    void flushInput();
+    std::unique_ptr<Platform::NativePty> m_portable;
+    QTimer m_portableTimer;
+    QString m_portableDirectory, m_portableProgram;
+    QByteArray m_pendingInput;
+    qsizetype m_inputOffset{0};
+    qint64 m_portablePid{-1};
+    bool m_portableRunning{}, m_closing{};
+#else
     [[nodiscard]] KPtyDevice *device() const;
     bool initialize(std::unique_ptr<ProcessController> controller, int masterFd, int columns, int rows);
     void invalidateProcessInfo(bool input);
@@ -86,6 +98,7 @@ private:
     bool m_readScheduled{false};
     bool m_exitEmitted{false};
     bool m_refreshPending{false};
+#endif
 };
 
 }
