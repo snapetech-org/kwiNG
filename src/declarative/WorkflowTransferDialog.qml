@@ -13,7 +13,15 @@ Controls.Dialog {
     id: dialog
     objectName: "workflowTransferDialog"
     required property TabModel sessionModel
-    readonly property bool hosts: kindBox.currentIndex === 1
+    readonly property string kind: kindBox.currentValue ?? "snippets"
+    readonly property bool eligible: !!sessionModel.currentSession && !sessionModel.currentSession.privatePane
+    onEligibleChanged: {
+        if (!eligible && visible) {
+            openFile.close();
+            saveFile.close();
+            close();
+        }
+    }
     property var localEntries: []
     property var incoming: []
     property var selectedNames: []
@@ -38,11 +46,18 @@ Controls.Dialog {
         replaceCheck.checked = false;
     }
     function refreshLocal(): void {
-        localEntries = hosts ? sessionModel.sshHosts() : sessionModel.snippets();
+        localEntries = eligible ? sessionModel.portableWorkflowEntries(kind) : [];
+    }
+    function formatValue(raw: string): string {
+        if (["snippets", "hosts"].includes(kind)) return raw;
+        // The local importer validates the schema before supplying a preview.
+        // A pretty-printed inert document exposes exactly what will be saved.
+        try { return JSON.stringify(JSON.parse(raw), null, 2); }
+        catch (_) { return raw; }
     }
     function review(url: url): void {
         resetReview();
-        const result = sessionModel.reviewWorkflowImport(hosts, url);
+        const result = sessionModel.reviewPortableWorkflow(kind, url);
         if (!result.valid) {
             message = result.error;
             return;
@@ -77,21 +92,29 @@ Controls.Dialog {
         fileMode: Dialogs.FileDialog.SaveFile
         nameFilters: [KI18n.i18nc("@item:inlistbox", "JSON documents (*.json)")]
         defaultSuffix: "json"
-        onAccepted: dialog.message = dialog.sessionModel.exportWorkflow(dialog.hosts, selectedFile)
+        onAccepted: dialog.message = dialog.sessionModel.exportPortableWorkflow(dialog.kind, selectedFile)
             ? KI18n.i18nc("@info", "Local workflow document exported.") : KI18n.i18nc("@info", "Export failed. Check the destination and local store.")
     }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Portable local JSON documents contain user-authored snippets or SSH destinations. They do not include terminal history, private keys, or passwords from a credential store. Check your own entries for sensitive text before exporting.")
+            text: KI18n.i18nc("@info", "Portable local JSON contains saved recipes, snippets or connection settings. Nothing is armed, pasted, connected or run on import. Credential-store secrets and captured output are excluded, but check user-authored text for sensitive values before exporting.")
         }
         RowLayout {
             Layout.fillWidth: true
             Controls.ComboBox {
                 id: kindBox
                 Layout.fillWidth: true
-                model: [KI18n.i18nc("@item:inlistbox", "Command snippets"), KI18n.i18nc("@item:inlistbox", "Saved SSH hosts")]
+                textRole: "label"
+                valueRole: "value"
+                model: [
+                    {label: KI18n.i18nc("@item:inlistbox", "Command snippets"), value: "snippets"},
+                    {label: KI18n.i18nc("@item:inlistbox", "Saved SSH hosts"), value: "hosts"},
+                    {label: KI18n.i18nc("@item:inlistbox", "Serial framing"), value: "serial"},
+                    {label: KI18n.i18nc("@item:inlistbox", "Output watches"), value: "watches"},
+                    {label: KI18n.i18nc("@item:inlistbox", "Macros and runbooks"), value: "macros"}
+                ]
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Workflow type")
                 onActivated: {
                     dialog.resetReview();
@@ -101,13 +124,20 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Export %1 Entry(s)…", dialog.localEntries.length)
-                enabled: dialog.localEntries.length > 0
+                enabled: dialog.eligible && dialog.localEntries.length > 0
                 onClicked: saveFile.open()
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Review Import…")
+                enabled: dialog.eligible
                 onClicked: openFile.open()
             }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: !dialog.eligible
+            text: KI18n.i18nc("@info", "Switch to a normal pane to import or export workflows.")
+            wrapMode: Text.WordWrap
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -170,7 +200,7 @@ Controls.Dialog {
                     }
                     Controls.TextArea {
                         Layout.fillWidth: true
-                        text: dialog.detail ? (dialog.revision.length ? dialog.detail.incoming : dialog.detail.value) : ""
+                        text: dialog.detail ? dialog.formatValue(dialog.revision.length ? dialog.detail.incoming : dialog.detail.value) : ""
                         readOnly: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
@@ -184,7 +214,7 @@ Controls.Dialog {
                     Controls.TextArea {
                         visible: dialog.detail?.status === "conflict"
                         Layout.fillWidth: true
-                        text: dialog.detail?.existing ?? ""
+                        text: dialog.formatValue(dialog.detail?.existing ?? "")
                         readOnly: true
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.Wrap
@@ -211,9 +241,9 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Import %1 Selected", dialog.selectedNames.length)
-                enabled: dialog.selectedNames.length > 0
+                enabled: dialog.eligible && dialog.selectedNames.length > 0
                 onClicked: {
-                    const ok = dialog.sessionModel.importWorkflow(dialog.hosts, dialog.sourceFile, dialog.revision, dialog.selectedNames, replaceCheck.checked);
+                    const ok = dialog.sessionModel.importPortableWorkflow(dialog.kind, dialog.sourceFile, dialog.revision, dialog.selectedNames, replaceCheck.checked);
                     dialog.resetReview();
                     dialog.refreshLocal();
                     dialog.message = ok ? KI18n.i18nc("@info", "Selected entries imported. No commands or connections were started.")

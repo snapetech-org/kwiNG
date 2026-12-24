@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -674,6 +675,43 @@ QVariantMap TabModel::reviewWorkflowImport(bool hosts, const QUrl &file) const
 bool TabModel::importWorkflow(bool hosts, const QUrl &file, const QString &revision, const QStringList &selected, bool replace)
 {
     return WorkflowStore::importFile(hosts ? WorkflowStore::Kind::Hosts : WorkflowStore::Kind::Snippets, file, revision, selected, replace);
+}
+
+namespace {
+std::optional<WorkflowStore::Kind> portableWorkflowKind(const QString &kind)
+{
+    using Kind = WorkflowStore::Kind;
+    if (kind == QLatin1String("snippets")) return Kind::Snippets;
+    if (kind == QLatin1String("hosts")) return Kind::Hosts;
+    if (kind == QLatin1String("serial")) return Kind::SerialProfiles;
+    if (kind == QLatin1String("watches")) return Kind::OutputWatchRecipes;
+    if (kind == QLatin1String("macros")) return Kind::MacroRecipes;
+    return {};
+}
+}
+
+QVariantList TabModel::portableWorkflowEntries(const QString &kind) const
+{
+    const auto type = portableWorkflowKind(kind);
+    return type && currentSession() && !currentSession()->privatePane()
+        ? WorkflowStore::entries(*type) : QVariantList{};
+}
+bool TabModel::exportPortableWorkflow(const QString &kind, const QUrl &file) const
+{
+    const auto type = portableWorkflowKind(kind);
+    return type && currentSession() && !currentSession()->privatePane() && WorkflowStore::exportFile(*type, file);
+}
+QVariantMap TabModel::reviewPortableWorkflow(const QString &kind, const QUrl &file) const
+{
+    const auto type = portableWorkflowKind(kind);
+    if (type && currentSession() && !currentSession()->privatePane()) return WorkflowStore::reviewImport(*type, file);
+    return {{QStringLiteral("valid"), false}, {QStringLiteral("error"), i18n("Select a normal pane and supported workflow type first.")}};
+}
+bool TabModel::importPortableWorkflow(const QString &kind, const QUrl &file, const QString &revision, const QStringList &selected, bool replace)
+{
+    const auto type = portableWorkflowKind(kind);
+    return type && currentSession() && !currentSession()->privatePane()
+        && WorkflowStore::importFile(*type, file, revision, selected, replace);
 }
 
 QVariantList TabModel::sshHosts() const

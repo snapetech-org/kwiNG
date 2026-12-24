@@ -82,6 +82,10 @@ public:
     Q_INVOKABLE bool exportWorkflow(bool hosts, const QUrl &file) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkflowImport(bool hosts, const QUrl &file) const;
     Q_INVOKABLE bool importWorkflow(bool hosts, const QUrl &file, const QString &revision, const QStringList &selected, bool replace);
+    Q_INVOKABLE QVariantList portableWorkflowEntries(const QString &kind) const;
+    Q_INVOKABLE bool exportPortableWorkflow(const QString &kind, const QUrl &file) const;
+    Q_INVOKABLE QVariantMap reviewPortableWorkflow(const QString &kind, const QUrl &file) const;
+    Q_INVOKABLE bool importPortableWorkflow(const QString &kind, const QUrl &file, const QString &revision, const QStringList &selected, bool replace);
     [[nodiscard]] Q_INVOKABLE QVariantList sshHosts() const;
     [[nodiscard]] QByteArray teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container) const;
     [[nodiscard]] QVariantMap teamReview(const QString &kind,const QString &name,const QByteArray &bytes) const;

@@ -276,3 +276,16 @@ template. Selecting one places it into the existing Draft Command review, with
 explicit replacement consent for an existing draft. It never pastes or executes
 from the diagnostic result alone; no model, network, or persistent transcript
 is involved.
+
+
+### Portable reviewed workflows
+
+From **Import and Export Workflows**, choose command snippets, saved SSH hosts,
+serial framing profiles, output watches, or macros/runbooks. The local JSON
+file has a version and exact workflow type; incompatible or invalid documents
+are refused. Inspect incoming and existing values, select new entries or
+explicit replacements, and apply only against the reviewed revision. Import
+only saves recipes; it never opens a connection, arms a watch or runs a
+runbook step. Saving a portable file is explicit and owner-only. It can contain
+sensitive user-authored text, so inspect entries before export. The dialog
+closes and discards review on entry into a private pane.

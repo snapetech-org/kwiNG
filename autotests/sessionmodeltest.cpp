@@ -425,8 +425,25 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     session->setPrivatePane(true);
     QVERIFY(model.macroRecipes().isEmpty());
     QVERIFY(!model.removeMacroRecipe(QStringLiteral("Runbook"),macro.value(QStringLiteral("revision")).toString()));
+    QTemporaryDir portable;
+    QVERIFY(portable.isValid());
+    const auto macroFile = QUrl::fromLocalFile(portable.filePath(QStringLiteral("runbooks.json")));
+    QVERIFY(!model.exportPortableWorkflow(QStringLiteral("macros"),macroFile));
+    QVERIFY(model.portableWorkflowEntries(QStringLiteral("macros")).isEmpty());
     session->setPrivatePane(false);
+    QVERIFY(model.exportPortableWorkflow(QStringLiteral("macros"),macroFile));
     QVERIFY(model.removeMacroRecipe(QStringLiteral("Runbook"),macro.value(QStringLiteral("revision")).toString()));
+    const auto review=model.reviewPortableWorkflow(QStringLiteral("macros"),macroFile);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!model.reviewPortableWorkflow(QStringLiteral("watches"),macroFile).value(QStringLiteral("valid")).toBool());
+    const auto reviewedRevision=review.value(QStringLiteral("revision")).toString();
+    session->setPrivatePane(true);
+    QVERIFY(!model.importPortableWorkflow(QStringLiteral("macros"),macroFile,reviewedRevision,{QStringLiteral("Runbook")},false));
+    session->setPrivatePane(false);
+    QVERIFY(model.importPortableWorkflow(QStringLiteral("macros"),macroFile,reviewedRevision,{QStringLiteral("Runbook")},false));
+    QCOMPARE(model.macroRecipes().first().toMap().value(QStringLiteral("steps")).toList(),steps);
+    QVERIFY(session->outputRules().isEmpty());
+    QVERIFY(model.removeMacroRecipe(QStringLiteral("Runbook"),model.macroRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
 }
 
 void TabModelTest::marksAndExitWatch()
