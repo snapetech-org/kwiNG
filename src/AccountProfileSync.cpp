@@ -142,9 +142,19 @@ bool AccountProfileSync::resumeRemembered(TabModel *model,bool confirmed){
 }
 bool AccountProfileSync::forgetRemembered(bool confirmed){
     if(!confirmed||m_credentialPending||!remembered())return false;
-    disableAutostart();if(active())stop();
-    if(!keychainAvailable()){m_message=i18n("Automatic reconnection disabled. Open the system credential store to remove the saved account.");Q_EMIT changed();return false;}
+    m_removeFailed=false;disableAutostart();if(active())stop();
+    if(!keychainAvailable()){m_removeFailed=true;m_message=i18n("Automatic reconnection disabled. Open the system credential store to remove the saved account.");Q_EMIT changed();return false;}
     credentialOperation(CredentialMode::Remove);return true;
+}
+bool AccountProfileSync::resetSavedPreference(bool confirmed){
+    // This is deliberately separate from forgetting the keychain item. The
+    // operating system may not distinguish a missing entry from access denial.
+    if(!confirmed||!canResetSavedPreference())return false;
+    QSettings settings;settings.remove(SavedSetting);settings.remove(AutoSetting);settings.sync();
+    if(settings.status()!=QSettings::NoError){
+        m_message=i18n("Could not clear the local account marker. No system credential was changed.");Q_EMIT changed();return false;
+    }
+    m_removeFailed=false;m_message=i18n("Local account marker cleared. This did not delete or verify any system credential.");Q_EMIT changed();return true;
 }
 void AccountProfileSync::credentialOperation(CredentialMode mode,QByteArray secret){
     m_credentialMode=mode;m_credentialPending=true;
@@ -177,7 +187,7 @@ void AccountProfileSync::credentialFinished(){
     }else{
         QSettings settings;
         if(result.ok){settings.remove(SavedSetting);settings.remove(AutoSetting);settings.sync();m_message=i18n("Saved account removed. Automatic reconnection is disabled.");}
-        else m_message=i18n("Automatic reconnection disabled; the credential store refused removal or the item was missing. Retry or remove it in the system credential store.");
+        else {m_removeFailed=true;m_message=i18n("Automatic reconnection disabled; the credential store refused removal or the item was missing. Retry or verify removal in the system credential store before clearing the local marker.");}
     }
     wipe(result.secret);Q_EMIT changed();
 }

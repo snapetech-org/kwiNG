@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify encrypted-team relay TLS and ACL
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
+      - name: Verify signed WASI package SDK
+        run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s integrations/extension-sdk -p test_package.py -v
       - name: Build and test
         id: build
         run: |
@@ -73,6 +75,7 @@ jobs:
                 gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SetAlias default /org/freedesktop/secrets/collection/login >/dev/null
               fi
               setpriv --ambient-caps=-all --inh-caps=-all "$1" liveCredentialVault
+              setpriv --ambient-caps=-all --inh-caps=-all env KWI_RELAY_CLIENT_BINARY="$1" PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -p test_relay.py -k test_qt_remembered_account_https -v
             ' bash "$PWD/build/bin/sessionmodeltest"
       - name: Exercise sandboxed WASI extension runtime
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

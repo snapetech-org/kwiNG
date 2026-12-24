@@ -122,6 +122,40 @@ class RelayTest(unittest.TestCase):
                 relay.shutdown()
                 thread.join(5)
 
+    @unittest.skipUnless(os.environ.get("KWI_RELAY_CLIENT_BINARY") and os.environ.get("KWI_QUALIFY_KEYCHAIN"),
+                         "Requires Qt client and isolated native credential store")
+    def test_qt_remembered_account_https(self):
+        cert, key = (os.path.join(self.temp.name, name) for name in ("remembered-cert.pem", "remembered-key.pem"))
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                        "-days", "1", "-keyout", key, "-out", cert],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        settings = Path(self.temp.name) / "device"
+        settings.mkdir(mode=0o700)
+        with server.tls_server(self.db, "127.0.0.1", 0, cert, key) as relay:
+            thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            try:
+                env = dict(os.environ, KWI_RELAY_TEST_ORIGIN=f"https://localhost:{relay.server_port}",
+                           KWI_RELAY_TEST_CERT=cert, KWI_TEST_ACCOUNT_CONFIG=str(settings), QT_QPA_PLATFORM="offscreen")
+                env.pop("KWI_RELAY_TEST_WRITER", None)
+                env.pop("KWI_TEST_ACCOUNT_PASSPHRASE", None)
+                command = [os.environ["KWI_RELAY_CLIENT_BINARY"], "liveRememberedAccount"]
+                password = os.urandom(24).hex()
+                subprocess.run(command, env=dict(env, KWI_REMEMBERED_STAGE="store",
+                               KWI_RELAY_TEST_WRITER=self.writer, KWI_TEST_ACCOUNT_PASSPHRASE=password),
+                               check=True, timeout=120)
+                for path in settings.rglob("*"):
+                    if path.is_file():
+                        data = path.read_bytes()
+                        self.assertNotIn(self.writer.encode(), data)
+                        self.assertNotIn(password.encode(), data)
+                for stage in ("resume", "forgotten"):
+                    subprocess.run(command, env=dict(env, KWI_REMEMBERED_STAGE=stage), check=True, timeout=120)
+            finally:
+                relay.shutdown()
+                thread.join(5)
+
     def test_https(self):
         cert, key = (os.path.join(self.temp.name, name) for name in ("cert.pem", "key.pem"))
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",

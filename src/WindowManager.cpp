@@ -135,7 +135,7 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     // Only an explicitly opted-in account may access the keychain at launch.
     // Defer this work until the first shell window can become responsive.
     QTimer::singleShot(1500,this,[this]{
-        if(m_accountSync->autoReconnectEnabled()&&!m_folderSync->active()&&!m_accountSync->busy()&&!m_accountSync->active())
+        if(m_accountSync->autoReconnectEnabled()&&!m_folderSync->active()&&!m_folderSync->busy()&&!m_accountSync->busy()&&!m_accountSync->active())
             m_accountSync->resumeRemembered(profileSyncModel(),true);
     });
 }

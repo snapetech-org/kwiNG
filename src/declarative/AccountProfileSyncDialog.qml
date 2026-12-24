@@ -34,6 +34,17 @@ Controls.Dialog {
             wrapMode:Text.WordWrap; width:Kirigami.Units.gridUnit*25
         }
     }
+    Controls.Dialog {
+        id:resetConfirmation
+        parent:Controls.Overlay.overlay; anchors.centerIn:parent; modal:true
+        title:KI18n.i18nc("@title:window","Clear the local account marker?")
+        standardButtons:Controls.Dialog.Cancel|Controls.Dialog.Ok
+        onAccepted:dialog.sync.resetSavedPreference(true)
+        contentItem:Controls.Label {
+            text:KI18n.i18nc("@info","Only continue after verifying the kwiNG account-sync entry is absent in your system credential manager. This clears only the local reconnect preference; it cannot delete any remaining secret. Local profiles and encrypted relay history remain unchanged.")
+            wrapMode:Text.WordWrap; width:Kirigami.Units.gridUnit*25
+        }
+    }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth:true; wrapMode:Text.WordWrap
@@ -103,6 +114,11 @@ Controls.Dialog {
             text:dialog.sync.autoReconnectEnabled?KI18n.i18nc("@info","Account saved in the system credential store. Sync continues across windows and reconnects at launch."):
                 KI18n.i18nc("@info","An account credential is saved, but automatic reconnection is disabled.")
             wrapMode:Text.WordWrap
+        }
+        Controls.Button {
+            visible:dialog.sync.canResetSavedPreference
+            text:KI18n.i18nc("@action:button","Credential already removed? Clear local marker…")
+            onClicked:resetConfirmation.open()
         }
         RowLayout {
             Controls.Button {

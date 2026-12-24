@@ -22,6 +22,7 @@ class AccountProfileSync : public QObject {
     Q_PROPERTY(bool keychainBusy READ keychainBusy NOTIFY changed)
     Q_PROPERTY(bool keychainAvailable READ keychainAvailable CONSTANT)
     Q_PROPERTY(bool remembered READ remembered NOTIFY changed)
+    Q_PROPERTY(bool canResetSavedPreference READ canResetSavedPreference NOTIFY changed)
     Q_PROPERTY(bool autoReconnectEnabled READ autoReconnectEnabled NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY changed)
@@ -39,10 +40,12 @@ public:
     bool keychainBusy() const{return m_credentialPending;}
     bool keychainAvailable() const;
     bool remembered() const;
+    bool canResetSavedPreference() const{return m_removeFailed&&!busy()&&!active()&&remembered();}
     bool autoReconnectEnabled() const;
     Q_INVOKABLE bool connectAccount(TabModel *model,const QString &origin,const QString &account,const QString &token,const QString &passphrase,bool confirmed,bool remember);
     Q_INVOKABLE bool resumeRemembered(TabModel *model,bool confirmed);
     Q_INVOKABLE bool forgetRemembered(bool confirmed);
+    Q_INVOKABLE bool resetSavedPreference(bool confirmed);
     Q_INVOKABLE void poll();
     Q_INVOKABLE bool choose(const QString &name,const QString &revision,bool confirmed);
     Q_INVOKABLE void stop();
@@ -61,7 +64,7 @@ private:
     QFutureWatcher<CredentialVault::Result> m_credentialJob;
     QPointer<TabModel> m_resumeModel;
     CredentialMode m_credentialMode{CredentialMode::Read};
-    bool m_credentialPending{},m_rememberAfterAuth{},m_resumeAfterAuth{};
+    bool m_credentialPending{},m_rememberAfterAuth{},m_resumeAfterAuth{},m_removeFailed{};
     QString m_origin,m_account;
     enum class Phase {Idle,Index,Download,Catalog,Profiles,Upload,Resolution};
     struct Entry {QString digest; qint64 size{};};

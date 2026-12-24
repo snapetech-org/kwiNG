@@ -41,6 +41,7 @@
 #include <QUuid>
 #include <QSignalSpy>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QSslConfiguration>
 #include <QSslCertificate>
 #include <QNetworkProxy>
@@ -85,6 +86,7 @@ private Q_SLOTS:
     void liveTeamRelayClient();
     void liveAccountProfileSync();
     void savedAccountPolicy();
+    void liveRememberedAccount();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
@@ -562,6 +564,85 @@ void TabModelTest::savedAccountPolicy()
     bad=account;bad.pass=QByteArray(1025,'p');
     QVERIFY(AccountProfileSync::encodeSavedAccount(bad).isEmpty());
     QVERIFY(!AccountProfileSync::decodeSavedAccount(QByteArray(2401,'a'),decoded));
+}
+
+void TabModelTest::liveRememberedAccount()
+{
+    const auto stage=qEnvironmentVariable("KWI_REMEMBERED_STAGE");
+    if(stage.isEmpty()||!qEnvironmentVariableIsSet("KWI_QUALIFY_KEYCHAIN"))
+        QSKIP("Requires isolated native credential store and TLS account relay.");
+    const auto cert=QSslCertificate::fromPath(qEnvironmentVariable("KWI_RELAY_TEST_CERT"));
+    QVERIFY(!cert.isEmpty());
+    const auto oldSsl=QSslConfiguration::defaultConfiguration();
+    const auto oldProxy=QNetworkProxy::applicationProxy();
+    auto restore=qScopeGuard([&]{QSslConfiguration::setDefaultConfiguration(oldSsl);QNetworkProxy::setApplicationProxy(oldProxy);});
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+    auto ssl=oldSsl;auto authorities=ssl.caCertificates();authorities.append(cert);ssl.setCaCertificates(authorities);
+    QSslConfiguration::setDefaultConfiguration(ssl);
+    TerminalSettings settings;TerminalPresets presets{&settings};TabModel model{&settings,&presets};
+    AccountProfileSync sync;
+    QVERIFY(sync.available()&&sync.keychainAvailable());
+    const auto profile=QStringLiteral("Remembered account profile");
+    const auto scope=QStringLiteral("io.github.snapetech_org.kwing.account-sync");
+    const auto label=QStringLiteral("profile-sync-v1");
+    using Mode=CredentialVault::Mode;
+    if(stage==QLatin1String("store")){
+        QVERIFY(!sync.remembered());QVERIFY(!sync.autoReconnectEnabled());
+        const auto token=qEnvironmentVariable("KWI_RELAY_TEST_WRITER");
+        const auto origin=qEnvironmentVariable("KWI_RELAY_TEST_ORIGIN");
+        const auto pass=qEnvironmentVariable("KWI_TEST_ACCOUNT_PASSPHRASE");
+        QVERIFY(!token.isEmpty()&&!pass.isEmpty()&&!origin.isEmpty());
+        LaunchSettings launch;launch.command={QStringLiteral("/bin/sh")};
+        QVERIFY(presets.savePreset(profile,launch));
+        QVERIFY(!sync.connectAccount(&model,origin,QStringLiteral("alpha"),token,pass,false,true));
+        QVERIFY(sync.connectAccount(&model,origin,QStringLiteral("alpha"),token,pass,true,true));
+        QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),90000);
+        QVERIFY2(sync.remembered()&&sync.autoReconnectEnabled(),qPrintable(sync.message()));
+        QVERIFY(!CredentialVault::operate(Mode::Read,label,{}).ok);
+        QSettings preferences;preferences.sync();
+        for(const auto &key:preferences.allKeys()){
+            const auto setting=preferences.value(key).toString();
+            QVERIFY(!setting.contains(token)&&!setting.contains(pass));
+        }
+        sync.stop();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),10000);
+        QVERIFY(sync.remembered());
+    }else if(stage==QLatin1String("resume")){
+        QVERIFY(!qEnvironmentVariableIsSet("KWI_RELAY_TEST_WRITER"));
+        QVERIFY(!qEnvironmentVariableIsSet("KWI_TEST_ACCOUNT_PASSPHRASE"));
+        QVERIFY(sync.remembered()&&sync.autoReconnectEnabled());
+        QVERIFY(presets.preset(profile).has_value());
+        QVERIFY(!sync.resumeRemembered(&model,false));
+        QVERIFY(sync.resumeRemembered(&model,true));
+        QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),90000);
+        QVERIFY2(sync.active(),qPrintable(sync.message()));
+        QVERIFY2(sync.message().contains(QStringLiteral("cycle completed")),qPrintable(sync.message()));
+        QVERIFY(sync.autoReconnectEnabled());
+        QVERIFY(!sync.forgetRemembered(false));
+        QVERIFY(sync.forgetRemembered(true));
+        QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
+        QVERIFY(!sync.active()&&!sync.remembered()&&!sync.autoReconnectEnabled());
+        QVERIFY(!CredentialVault::operateScoped(Mode::Read,scope,label,{},2400).ok);
+    }else{
+        QCOMPARE(stage,QStringLiteral("forgotten"));
+        QVERIFY(!sync.remembered()&&!sync.autoReconnectEnabled());
+        QVERIFY(!sync.resumeRemembered(&model,true));
+        QVERIFY(!CredentialVault::operateScoped(Mode::Read,scope,label,{},2400).ok);
+        QVERIFY(presets.preset(profile).has_value());
+        QVERIFY(!sync.resetSavedPreference(true)); // no unreviewed reset path
+        // Simulate an externally deleted entry with the old local marker.
+        QSettings marker;marker.setValue(QStringLiteral("accountSync/hasSaved"),true);
+        marker.setValue(QStringLiteral("accountSync/autostart"),true);marker.sync();
+        QVERIFY(sync.remembered());
+        QVERIFY(sync.forgetRemembered(true));
+        QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
+        QVERIFY(!sync.autoReconnectEnabled());
+        if(sync.remembered()){
+            QVERIFY(sync.canResetSavedPreference());
+            QVERIFY(!sync.resetSavedPreference(false));
+            QVERIFY(sync.resetSavedPreference(true));
+        }
+        QVERIFY(!sync.remembered());
+    }
 }
 
 void TabModelTest::liveAccountProfileSync()
@@ -1929,8 +2010,15 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    qputenv("XDG_CONFIG_HOME", QFile::encodeName(configuration.path()));
-    qputenv("XDG_DATA_HOME", QFile::encodeName(configuration.filePath(QStringLiteral("data"))));
+    // Optional shared settings directory for the three-process keychain restart fixture only.
+    QString configPath=configuration.path();
+    if(qEnvironmentVariableIsSet("KWI_QUALIFY_KEYCHAIN")&&qEnvironmentVariableIsSet("KWI_REMEMBERED_STAGE")){
+        const QFileInfo fixture(qEnvironmentVariable("KWI_TEST_ACCOUNT_CONFIG"));
+        if(!fixture.isAbsolute()||!fixture.isDir()||fixture.isSymLink())return 1;
+        configPath=fixture.canonicalFilePath();
+    }
+    qputenv("XDG_CONFIG_HOME", QFile::encodeName(configPath));
+    qputenv("XDG_DATA_HOME", QFile::encodeName(QDir(configPath).filePath(QStringLiteral("data"))));
     qputenv("SHELL", "/bin/sh");
     QGuiApplication application{argc, argv};
     KLocalizedString::setApplicationDomain("kwi");
