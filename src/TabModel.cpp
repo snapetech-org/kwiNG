@@ -455,6 +455,21 @@ bool TabModel::removeSnippet(const QString &name)
     return WorkflowStore::remove(WorkflowStore::Kind::Snippets, name);
 }
 
+bool TabModel::exportWorkflow(bool hosts, const QUrl &file) const
+{
+    return WorkflowStore::exportFile(hosts ? WorkflowStore::Kind::Hosts : WorkflowStore::Kind::Snippets, file);
+}
+
+QVariantMap TabModel::reviewWorkflowImport(bool hosts, const QUrl &file) const
+{
+    return WorkflowStore::reviewImport(hosts ? WorkflowStore::Kind::Hosts : WorkflowStore::Kind::Snippets, file);
+}
+
+bool TabModel::importWorkflow(bool hosts, const QUrl &file, const QString &revision, const QStringList &selected, bool replace)
+{
+    return WorkflowStore::importFile(hosts ? WorkflowStore::Kind::Hosts : WorkflowStore::Kind::Snippets, file, revision, selected, replace);
+}
+
 QVariantList TabModel::sshHosts() const
 {
     return WorkflowStore::entries(WorkflowStore::Kind::Hosts);

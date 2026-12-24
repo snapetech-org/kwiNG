@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QUrl>
 
 namespace Kwi::WorkflowStore
 {
@@ -17,6 +18,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool remove(Kind kind, const QString &name);
+[[nodiscard]] bool exportFile(Kind kind, const QUrl &file);
+[[nodiscard]] QVariantMap reviewImport(Kind kind, const QUrl &file);
+[[nodiscard]] bool importFile(Kind kind, const QUrl &file, const QString &revision, const QStringList &selected, bool replace);
 [[nodiscard]] bool validName(const QString &name);
 [[nodiscard]] bool validText(const QString &text);
 // Inspect and expand explicit {{name[:arg|int|secret|raw]}} parameters.

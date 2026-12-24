@@ -50,6 +50,7 @@ private Q_SLOTS:
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
+    void workflowImportReview();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
 
@@ -202,6 +203,35 @@ void TabModelTest::localFileReviewAndConflict()
     QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
     file.close();
     QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
+}
+
+void TabModelTest::workflowImportReview()
+{
+    using namespace WorkflowStore;
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto url = QUrl::fromLocalFile(dir.filePath(QStringLiteral("portable.json")));
+    const auto name = QStringLiteral("Portable example");
+    QVERIFY(save(Kind::Snippets, name, QStringLiteral("original {{path}}")));
+    QVERIFY(exportFile(Kind::Snippets, url));
+    QVERIFY(save(Kind::Snippets, name, QStringLiteral("new local")));
+    auto review = reviewImport(Kind::Snippets, url);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("entries")).toList().first().toMap().value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
+    auto revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(!importFile(Kind::Snippets, url, revision, {name}, false));
+    QCOMPARE(entries(Kind::Snippets).first().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("new local"));
+    QVERIFY(!reviewImport(Kind::Hosts, url).value(QStringLiteral("valid")).toBool());
+    QVERIFY(save(Kind::Snippets, name, QStringLiteral("external local change")));
+    QVERIFY(!importFile(Kind::Snippets, url, revision, {name}, true));
+    review = reviewImport(Kind::Snippets, url);
+    revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(importFile(Kind::Snippets, url, revision, {name}, true));
+    QCOMPARE(entries(Kind::Snippets).first().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("original {{path}}"));
+    QVERIFY(remove(Kind::Snippets, name));
+    review = reviewImport(Kind::Snippets, url);
+    QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
+    QVERIFY(remove(Kind::Snippets, name));
 }
 
 void TabModelTest::outputRulePrivacyAndCooldown()

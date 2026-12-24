@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <QVariantMap>
+#include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <optional>
 
@@ -74,6 +75,9 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList snippets() const;
     Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text);
     Q_INVOKABLE bool removeSnippet(const QString &name);
+    Q_INVOKABLE bool exportWorkflow(bool hosts, const QUrl &file) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkflowImport(bool hosts, const QUrl &file) const;
+    Q_INVOKABLE bool importWorkflow(bool hosts, const QUrl &file, const QString &revision, const QStringList &selected, bool replace);
     [[nodiscard]] Q_INVOKABLE QVariantList sshHosts() const;
     [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;
     Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);

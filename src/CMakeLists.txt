@@ -73,6 +73,7 @@ if(BUILD_APP)
         declarative/PaneMarksDialog.qml
         declarative/LocalFilesDialog.qml
         declarative/OutputWatchesDialog.qml
+        declarative/WorkflowTransferDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml

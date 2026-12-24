@@ -94,6 +94,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "paste_selection"; text: KI18n.i18nc("@action", "Paste Selection"); icon.name: "edit-paste"; defaultShortcut: "Ctrl+Shift+Ins" }
         AC.ActionData { name: "select_all"; text: KI18n.i18nc("@action", "Select All"); icon.name: "edit-select-all" }
         AC.ActionData { name: "selection_mode"; text: KI18n.i18nc("@action", "Keyboard Selection Mode"); icon.name: "edit-select"; defaultShortcut: "Ctrl+Shift+D" }
+        AC.ActionData { name: "workflow_transfer"; text: KI18n.i18nc("@action", "Import and Export Workflows…"); icon.name: "document-import" }
         AC.ActionData { name: "output_watches"; text: KI18n.i18nc("@action", "Output Watches…"); icon.name: "notifications" }
         AC.ActionData { name: "pane_marks"; text: KI18n.i18nc("@action", "Bookmarks and Exit Watch…"); icon.name: "bookmark-new" }
         AC.ActionData { name: "local_files"; text: KI18n.i18nc("@action", "Browse Local Files…"); icon.name: "folder-open" }

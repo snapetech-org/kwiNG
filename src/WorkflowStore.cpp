@@ -4,6 +4,11 @@
 #include "WorkflowStore.h"
 
 #include <QDir>
+#include <QCryptographicHash>
+#include <QLockFile>
+#include <QSet>
+#include <memory>
+#include <KLocalizedString>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -66,6 +71,76 @@ std::optional<QJsonObject> load(Kind kind)
         }
     }
     return records;
+}
+
+std::unique_ptr<QLockFile> lockStore(Kind kind)
+{
+    const QString name = path(kind);
+    if (name.isEmpty() || !QDir().mkpath(QFileInfo(name).absolutePath())) return {};
+    const QString lockPath = name + QStringLiteral(".lock");
+    auto lock = std::make_unique<QLockFile>(lockPath);
+    return lock->tryLock(0) ? std::move(lock) : nullptr;
+}
+
+QString kindName(Kind kind)
+{
+    return kind == Kind::Snippets ? QStringLiteral("snippets") : QStringLiteral("ssh-hosts");
+}
+
+QString portablePath(const QUrl &url)
+{
+    if (!url.isLocalFile() || (!url.host().isEmpty() && url.host() != QLatin1String("localhost"))) return {};
+    const QString file = url.toLocalFile();
+    if (!QDir::isAbsolutePath(file) || QFileInfo(file).isSymLink()) return {};
+    const QString clean = QDir::cleanPath(file);
+    // Never export a portable document over either live application store.
+    const QFileInfo info(clean);
+    const QString canonicalParent = QFileInfo(info.absolutePath()).canonicalFilePath();
+    if (canonicalParent.isEmpty()) return {};
+    const QString resolved = QDir(canonicalParent).filePath(info.fileName());
+    for (const auto stored : {Kind::Snippets, Kind::Hosts}) {
+        const QFileInfo internal(path(stored));
+        if (!internal.fileName().isEmpty()
+            && (clean == internal.absoluteFilePath() || resolved == internal.canonicalFilePath()
+                || resolved == QDir(QFileInfo(internal.absolutePath()).canonicalFilePath()).filePath(internal.fileName()))) return {};
+    }
+    return resolved;
+}
+
+struct ImportDocument {
+    QJsonObject entries;
+    QByteArray bytes;
+};
+
+std::optional<ImportDocument> portableDocument(Kind kind, const QUrl &url)
+{
+    const QString name = portablePath(url);
+    const QFileInfo info(name);
+    if (name.isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxBytes) return std::nullopt;
+    QFile file(name);
+    if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
+    const auto bytes = file.read(MaxBytes + 1);
+    if (bytes.size() > MaxBytes || file.error() != QFileDevice::NoError) return std::nullopt;
+    const auto doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
+        || doc.object().value(QStringLiteral("format")).toString() != QLatin1String("kwing-workflow")
+        || doc.object().value(QStringLiteral("kind")).toString() != kindName(kind)
+        || !doc.object().value(QStringLiteral("entries")).isObject()) return std::nullopt;
+    const auto records = doc.object().value(QStringLiteral("entries")).toObject();
+    if (records.size() > MaxEntries) return std::nullopt;
+    for (auto it = records.constBegin(); it != records.constEnd(); ++it) {
+        if (!validName(it.key()) || !it.value().isString() || !validValue(kind, it.value().toString())) return std::nullopt;
+    }
+    return ImportDocument{records, bytes};
+}
+
+QString importRevision(const ImportDocument &document, const QJsonObject &local)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(document.bytes);
+    hash.addData(QByteArrayView("\0", 1));
+    hash.addData(QJsonDocument(local).toJson(QJsonDocument::Compact));
+    return QString::fromLatin1(hash.result().toHex());
 }
 
 bool write(Kind kind, const QJsonObject &records)
@@ -240,6 +315,8 @@ QVariantList entries(Kind kind)
 
 bool save(Kind kind, const QString &name, const QString &value)
 {
+    const auto lock = lockStore(kind);
+    if (!lock) return false;
     auto records = load(kind);
     if (!records || !validName(name) || !validValue(kind, value)) {
         return false;
@@ -250,12 +327,66 @@ bool save(Kind kind, const QString &name, const QString &value)
 
 bool remove(Kind kind, const QString &name)
 {
+    const auto lock = lockStore(kind);
+    if (!lock) return false;
     auto records = load(kind);
     if (!records || !records->contains(name)) {
         return false;
     }
     records->remove(name);
     return write(kind, *records);
+}
+
+bool exportFile(Kind kind, const QUrl &url)
+{
+    const auto records = load(kind);
+    const QString name = portablePath(url);
+    if (!records || name.isEmpty() || QFileInfo(name).isSymLink()
+        || (QFileInfo::exists(name) && !QFileInfo(name).isFile())) return false;
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwing-workflow")},
+        {QStringLiteral("version"), 1}, {QStringLiteral("kind"), kindName(kind)}, {QStringLiteral("entries"), *records}}).toJson(QJsonDocument::Compact);
+    if (bytes.size() > MaxBytes) return false;
+    QSaveFile file(name);
+    file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
+}
+
+QVariantMap reviewImport(Kind kind, const QUrl &url)
+{
+    const auto document = portableDocument(kind, url);
+    const auto local = load(kind);
+    if (!document || !local) {
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("error"), i18n("The file is invalid, the wrong workflow type, or the local store is unreadable.")}};
+    }
+    QVariantList review;
+    for (auto it = document->entries.constBegin(); it != document->entries.constEnd(); ++it) {
+        const bool exists = local->contains(it.key());
+        const bool same = exists && local->value(it.key()) == it.value();
+        review.append(QVariantMap{{QStringLiteral("name"), it.key()}, {QStringLiteral("incoming"), it.value().toString()},
+            {QStringLiteral("existing"), local->value(it.key()).toString()},
+            {QStringLiteral("status"), same ? QStringLiteral("same") : exists ? QStringLiteral("conflict") : QStringLiteral("new")}});
+    }
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("entries"), review}, {QStringLiteral("revision"), importRevision(*document, *local)}};
+}
+
+bool importFile(Kind kind, const QUrl &url, const QString &revision, const QStringList &selected, bool replace)
+{
+    if (selected.isEmpty() || selected.size() > MaxEntries) return false;
+    const auto lock = lockStore(kind);
+    if (!lock) return false;
+    const auto document = portableDocument(kind, url);
+    auto local = load(kind);
+    if (!document || !local || importRevision(*document, *local) != revision) return false;
+    QSet<QString> seen;
+    for (const auto &name : selected) {
+        if (seen.contains(name) || !document->entries.contains(name)) return false;
+        seen.insert(name);
+        const auto incoming = document->entries.value(name);
+        if (local->contains(name) && local->value(name) != incoming && !replace) return false;
+        local->insert(name, incoming);
+    }
+    return write(kind, *local);
 }
 
 QString remoteProgram(const QString &mode)
