@@ -101,6 +101,9 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
         const bool compensation=step.contains(QStringLiteral("rollback"));
         const bool timeout=step.contains(QStringLiteral("timeoutSeconds"));
         const bool undoTimeout=step.contains(QStringLiteral("rollbackTimeoutSeconds"));
+        const bool inputs=step.contains(QStringLiteral("inputs"));
+        if(inputs&&(kind!=QStringLiteral("command")||!step.value(QStringLiteral("inputs")).isObject()||
+            step.value(QStringLiteral("inputs")).toObject().isEmpty()))return std::nullopt;
         const auto validTimeout=[](const QJsonValue &value){const int seconds=value.toInt(-1);return seconds>=1&&seconds<=3600;};
         if(timeout&&(kind!=QStringLiteral("command")||!validTimeout(step.value(QStringLiteral("timeoutSeconds")))))return std::nullopt;
         if(undoTimeout&&(!compensation||!validTimeout(step.value(QStringLiteral("rollbackTimeoutSeconds")))))return std::nullopt;
@@ -110,7 +113,7 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
             if(kind!=QStringLiteral("command")||!validText(undo)||undo.trimmed().isEmpty()||undo.size()>4096)return std::nullopt;
         }
         if(graph&&(!step.value(QStringLiteral("id")).isString()||!step.value(QStringLiteral("requires")).isArray()))return std::nullopt;
-        if(step.size()!=3+(graph?2:0)+(compensation?1:0)+(timeout?1:0)+(undoTimeout?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
+        if(step.size()!=3+(graph?2:0)+(compensation?1:0)+(timeout?1:0)+(undoTimeout?1:0)+(inputs?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
            (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")&&
             kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")))return std::nullopt;
         if(kind==QStringLiteral("wait")){
@@ -118,7 +121,7 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
             if(!ok||seconds<1||seconds>3600||QString::number(seconds)!=text)return std::nullopt;
         }
     }
-    if(orderedMacroSteps(steps.toVariantList()).isEmpty())return std::nullopt;
+    if(!macroInputs(steps.toVariantList())||orderedMacroSteps(steps.toVariantList()).isEmpty())return std::nullopt;
     return object;
 }
 bool validValue(Kind kind, const QString &value)
@@ -788,6 +791,27 @@ bool removeSerialProfile(const QString &name, const QString &revision)
 
 // Stable topological order, preserving authored order whenever multiple nodes
 // are available. Legacy linear recipes have no IDs and retain exact order.
+std::optional<QVariantMap> macroInputs(const QVariantList &steps)
+{
+    QVariantMap result;
+    const QRegularExpression namePattern(QStringLiteral("^[A-Z][A-Z0-9_]{0,31}$"));
+    const QStringList kinds{QStringLiteral("text"),QStringLiteral("integer"),QStringLiteral("boolean"),QStringLiteral("path")};
+    for(const auto &entry:steps){
+        const auto step=entry.toMap();
+        if(!step.contains(QStringLiteral("inputs")))continue;
+        const auto declarations=QJsonValue::fromVariant(step.value(QStringLiteral("inputs")));
+        if(step.value(QStringLiteral("kind")).toString()!=QStringLiteral("command")||!declarations.isObject()||declarations.toObject().isEmpty())return {};
+        const auto object=declarations.toObject();
+        for(auto it=object.constBegin();it!=object.constEnd();++it){
+            if(!namePattern.match(it.key()).hasMatch()||!it.value().isString()||!kinds.contains(it.value().toString())||
+                (result.contains(it.key())&&result.value(it.key()).toString()!=it.value().toString()))return {};
+            result.insert(it.key(),it.value().toString());
+            if(result.size()>8)return {};
+        }
+    }
+    return result;
+}
+
 QVariantList orderedMacroSteps(const QVariantList &steps)
 {
     if(steps.isEmpty()||steps.size()>16)return {};

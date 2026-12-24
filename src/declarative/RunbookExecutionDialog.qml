@@ -19,6 +19,8 @@ Controls.Dialog {
     property string requestedName: ""
     property string requestedRevision: ""
     property var checkpoint: ({})
+    property var inputSchema: ({})
+    property var inputValues: ({})
     readonly property var selected: recipes[recipeBox.currentIndex] ?? null
     readonly property var rows: runner.opened ? runner.steps : (selected?.executionSteps ?? selected?.steps ?? [])
     readonly property var next: runner.nextIndex >= 0 ? rows[runner.nextIndex] : null
@@ -50,6 +52,8 @@ Controls.Dialog {
         }
     }
     function refreshCheckpoint(): void {
+        inputValues = ({})
+        inputSchema = selected && runner.eligible ? runner.inputs(selected.name, selected.revision) : ({})
         checkpoint = selected && runner.eligible ? runner.checkpoint(selected.name) : ({})
         if (checkpoint.valid) directory.text = checkpoint.directory
         consent.checked = false
@@ -89,6 +93,7 @@ Controls.Dialog {
         discardConsent.checked = false
         recipes = []
         checkpoint = ({})
+        inputValues = ({}); inputSchema = ({})
         directory.clear()
     }
     RunbookRunner {
@@ -103,6 +108,7 @@ Controls.Dialog {
             if (!eligible) {
                 dialog.recipes = []
                 dialog.checkpoint = ({})
+                dialog.inputValues = ({}); dialog.inputSchema = ({})
                 if (directory) directory.clear()
                 if (dialog.visible) dialog.close()
             }
@@ -112,7 +118,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Commands run in separate local terminal tabs and use their real exit status. Delays and commands can run consecutively after review. Other steps stop for individual confirmation. Closing this dialog pauses the sequence, not the current command.")
+            text: KI18n.i18nc("@info", "Commands run in separate local terminal tabs and use their real exit status. Delays and commands can run consecutively or in reviewed independent batches. Other steps stop for confirmation. Closing this dialog pauses new work, not active commands.")
         }
         RowLayout {
             visible: !runner.opened
@@ -169,7 +175,7 @@ Controls.Dialog {
             textFormat: Text.PlainText
             text: !dialog.checkpoint.valid
                 ? KI18n.i18nc("@info", "Checkpoint is unreadable. Archive it before opening a different run, and inspect any prior effects. Oversized or unsafe files need manual local inspection.")
-                : dialog.checkpoint.version === 2 ? KI18n.i18nc("@info","Saved compensation checkpoint · %1 · Forward execution cannot resume.",dialog.checkpoint.updated)
+                : (dialog.checkpoint.version === 2 || (dialog.checkpoint.forwardStates ?? []).length > 0) ? KI18n.i18nc("@info","Saved compensation checkpoint · %1 · Forward execution cannot resume.",dialog.checkpoint.updated)
                 : KI18n.i18nc("@info", "Saved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume.", dialog.checkpoint.updated, (dialog.checkpoint.states ?? []).filter(row => ["done","skipped"].includes(row.state)).length)
         }
         RowLayout {
@@ -193,6 +199,44 @@ Controls.Dialog {
             contentWidth: availableWidth
             ColumnLayout {
                 width: stepScroll.availableWidth
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !runner.opened && Object.keys(dialog.inputSchema).length > 0
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info","Enter non-secret runtime inputs. Values are supplied as environment variables, not inserted into command text. They are not saved in the checkpoint; re-enter original values to resume. Child processes and output may expose them.")
+                }
+                Repeater {
+                    model: runner.opened ? [] : Object.keys(dialog.inputSchema)
+                    delegate: RowLayout {
+                        id: inputRow
+                        required property string modelData
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            text: inputRow.modelData + " (" + dialog.inputSchema[inputRow.modelData] + ")"
+                            textFormat: Text.PlainText
+                        }
+                        Controls.TextField {
+                            Layout.fillWidth: true
+                            Accessible.name: inputRow.modelData
+                            maximumLength: 1024
+                            text: dialog.inputValues[inputRow.modelData] ?? ""
+                            placeholderText: dialog.inputSchema[inputRow.modelData] === "boolean" ? "true / false" : ""
+                            onTextEdited: {
+                                const values = Object.assign({}, dialog.inputValues)
+                                values[inputRow.modelData] = text
+                                dialog.inputValues = values
+                                consent.checked = false
+                            }
+                        }
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: runner.opened && Object.keys(runner.bindingValues).length > 0
+                    wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
+                    text: Object.keys(runner.bindingValues).map(key => "KWI_INPUT_" + key + " = " + runner.bindingValues[key]).join("\n")
+                }
                 Repeater {
                     model: dialog.rows
                     delegate: ColumnLayout {
@@ -240,6 +284,12 @@ Controls.Dialog {
                             text: stepRow.modelData.text
                             Accessible.name: stepRow.modelData.label
                         }
+                        Controls.Button {
+                            visible: !!stepRow.modelData.hasTerminal
+                            enabled: runner.eligible
+                            text: KI18n.i18nc("@action:button","Inspect this step’s terminal")
+                            onClicked: if (runner.showStepTerminal(stepRow.index)) { dialog.close(); dialog.inspectRequested() }
+                        }
                         Controls.Label {
                             visible: !!stepRow.modelData.rollback
                             text: stepRow.modelData.rollbackTimeoutSeconds ? KI18n.i18nc("@info","Compensating command available · %1 sec timeout",stepRow.modelData.rollbackTimeoutSeconds) : KI18n.i18nc("@info","Compensating command available")
@@ -260,7 +310,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: runner.eligible && !runner.running && (!runner.opened || dialog.pending || dialog.canResolve)
             text: !runner.opened
-                ? KI18n.i18nc("@option:check", "Review recipe, local shell and directory")
+                ? KI18n.i18nc("@option:check", "Review recipe, local shell, directory and input values")
                 : dialog.canResolve
                     ? KI18n.i18nc("@option:check", "I inspected effects and confirm the selected recovery decision")
                     : dialog.canSequence
@@ -274,7 +324,31 @@ Controls.Dialog {
                 enabled: runner.eligible && !!dialog.selected && consent.checked && directory.length > 0
                     && (!dialog.checkpoint.exists || !!dialog.checkpoint.valid)
                 text: dialog.checkpoint.exists ? KI18n.i18nc("@action:button", "Resume checkpoint") : KI18n.i18nc("@action:button", "Open runbook")
-                onClicked: runner.open(dialog.selected.name, dialog.selected.revision, directory.text, true)
+                onClicked: {
+                    if (runner.openWithInputs(dialog.selected.name, dialog.selected.revision, directory.text, dialog.inputValues, true)) {
+                        dialog.inputValues = ({}); dialog.inputSchema = ({})
+                    }
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: runner.parallelAvailable && dialog.canSequence && !runner.running
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info","Independent steps per batch. Only use concurrent execution when commands do not interfere with each other.")
+            }
+            Controls.SpinBox {
+                id: concurrency
+                from: 2; to: 4; value: 2
+                Accessible.name: KI18n.i18nc("@label","Maximum concurrent commands and delays")
+                onValueModified: consent.checked = false
+            }
+            Controls.Button {
+                enabled: runner.healthy && runner.eligible && consent.checked && !runner.running
+                text: KI18n.i18nc("@action:button","Run parallel batches")
+                onClicked: runner.runParallel(concurrency.value, true)
             }
         }
         Flow {
@@ -295,12 +369,12 @@ Controls.Dialog {
             }
             Controls.Button {
                 visible: runner.sequence
-                text: KI18n.i18nc("@action:button", "Pause after current step")
+                text: KI18n.i18nc("@action:button", "Pause new steps")
                 onClicked: runner.pauseSequence()
             }
             Controls.Button {
                 visible: runner.running
-                text: KI18n.i18nc("@action:button", "Stop current step…")
+                text: KI18n.i18nc("@action:button", "Stop %1 active steps…",runner.activeCount)
                 onClicked: stopDialog.open()
             }
             Controls.Button {
@@ -359,7 +433,7 @@ Controls.Dialog {
         contentItem: ColumnLayout {
             Controls.Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info","Only commands with recorded successful exits and authored compensation are included, in reverse execution order. Other effects, including failed or manually resolved steps, may remain. Starting rollback closes forward execution for this checkpoint.")
+                text: KI18n.i18nc("@info","Only commands with recorded successful exits and authored compensation are included, in reverse dependency order (independent commands use reverse planned order). Other effects, including failed or manually resolved steps, may remain. Starting rollback closes forward execution for this checkpoint.")
             }
             Controls.ScrollView {
                 id: rollbackScroll
@@ -418,13 +492,13 @@ Controls.Dialog {
         parent: Controls.Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        title: KI18n.i18nc("@title:window", "Stop this step?")
+        title: KI18n.i18nc("@title:window", "Stop active runbook steps?")
         standardButtons: Controls.Dialog.Yes | Controls.Dialog.No
         onAccepted: runner.stop(true)
         contentItem: Controls.Label {
             width: Kirigami.Units.gridUnit * 22
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Stop only the runner-owned process or delay. Effects may already have occurred. Review the result before retrying.")
+            text: KI18n.i18nc("@info", "Stop only the active runner-owned processes and delays. Effects may already have occurred. Review each result before retrying.")
         }
     }
 }

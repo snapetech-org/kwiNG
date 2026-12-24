@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #pragma once
+#include <optional>
 
 #include <QString>
 #include <QByteArray>
@@ -33,6 +34,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList outputWatchRecipes();
 [[nodiscard]] QVariantList macroRecipes();
 [[nodiscard]] QVariantList orderedMacroSteps(const QVariantList &steps);
+// Nullopt indicates incompatible or invalid declarations. Empty is a valid unparameterized recipe.
+[[nodiscard]] std::optional<QVariantMap> macroInputs(const QVariantList &steps);
 [[nodiscard]] bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
 [[nodiscard]] bool removeMacroRecipe(const QString &name,const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);

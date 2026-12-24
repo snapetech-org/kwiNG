@@ -15,6 +15,7 @@
 #include <QJsonObject>
 #include <QLockFile>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUuid>
 #include <optional>
@@ -69,28 +70,32 @@ std::optional<Journal> readJournal(const QString &path,const QString &name)
     const auto shell=object.value(QStringLiteral("shell")).toString();
     const auto runId=object.value(QStringLiteral("runId")).toString();
     const auto version=object.value(QStringLiteral("version")).toInt();
-    if((version!=1&&version!=2)||object.size()!=(version==2?10:9)||object.value(QStringLiteral("format")).toString()!=QStringLiteral("kwing-runbook-progress")||
+    if((version!=1&&version!=2&&version!=3)||object.size()!=(version==3?12:version==2?10:9)||object.value(QStringLiteral("format")).toString()!=QStringLiteral("kwing-runbook-progress")||
         object.value(QStringLiteral("name")).toString()!=name||
         !validHash(object.value(QStringLiteral("revision")).toString())||QUuid(runId).isNull()||
         shell.isEmpty()||!QDir::isAbsolutePath(shell)||!WorkflowStore::validText(shell)||
         directory.isEmpty()||!QDir::isAbsolutePath(directory)||!WorkflowStore::validText(directory)||
         !object.value(QStringLiteral("updated")).isString()||states.isEmpty()||states.size()>MaxSteps)return {};
-    const auto validProgress=[](const QJsonArray &progress){
+    const auto inputDigest=object.value(QStringLiteral("inputDigest"));
+    const auto parallel=object.value(QStringLiteral("parallel"));
+    if(version==3&&(!inputDigest.isString()||(!inputDigest.toString().isEmpty()&&!validHash(inputDigest.toString()))||!parallel.isBool()||
+        !object.value(QStringLiteral("forwardStates")).isArray()||(inputDigest.toString().isEmpty()&&!parallel.toBool())))return {};
+    const auto validProgress=[](const QJsonArray &progress,bool sparse=false){
     if(progress.isEmpty()||progress.size()>MaxSteps)return false;
     bool unresolved=false;
     for(const auto &entry:progress) {
         const auto state=entry.toObject();
         if(!validState(state))return false;
         const auto label=state.value(QStringLiteral("state")).toString();
-        if(unresolved && label!=QStringLiteral("pending"))return false; // no completed side effect after an unresolved step
+        if(!sparse && unresolved && label!=QStringLiteral("pending"))return false; // no completed side effect after an unresolved step
         unresolved|=!isTerminalState(label);
     }
     return true;
     };
-    if(!validProgress(states))return {};
-    if(version==2){
-        const auto forward=object.value(QStringLiteral("forwardStates")).toArray();
-        if(!validProgress(forward))return {};
+    const auto forward=object.value(QStringLiteral("forwardStates")).toArray();
+    if(!validProgress(states,version==3&&parallel.toBool()&&forward.isEmpty()))return {};
+    if(version==2||(version==3&&!forward.isEmpty())){
+        if(!validProgress(forward,version==3&&parallel.toBool()))return {};
         for(const auto &entry:forward){
             const auto state=entry.toObject().value(QStringLiteral("state")).toString();
             if(!isTerminalState(state)&&state!=QStringLiteral("pending"))return {};
@@ -105,6 +110,36 @@ QVariantMap recipe(const QString &name,const QString &revision)
         if(row.value(QStringLiteral("name")).toString()==name&&row.value(QStringLiteral("revision")).toString()==revision)return row;
     }
     return {};
+}
+std::optional<QVariantMap> validatedInputs(const QVariantMap &schema,const QVariantMap &values)
+{
+    if(schema.keys()!=values.keys())return {};
+    QVariantMap validated;
+    const QRegularExpression integer(QStringLiteral("^-?(0|[1-9][0-9]{0,15})$"));
+    for(auto it=schema.cbegin();it!=schema.cend();++it){
+        const auto value=values.value(it.key());
+        if(value.metaType().id()!=QMetaType::QString)return {};
+        QString text=value.toString();
+        if(text.isEmpty()||text.size()>1024||!WorkflowStore::validText(text)||
+            std::any_of(text.cbegin(),text.cend(),[](QChar c){return c.category()==QChar::Other_Control;}))return {};
+        const auto type=it.value().toString();
+        if(type==QStringLiteral("integer")){
+            bool ok=false;const auto number=text.toLongLong(&ok);
+            if(!ok||!integer.match(text).hasMatch()||QString::number(number)!=text)return {};
+        }else if(type==QStringLiteral("boolean")){
+            if(text!=QStringLiteral("true")&&text!=QStringLiteral("false"))return {};
+        }else if(type==QStringLiteral("path")){
+            if(!QDir::isAbsolutePath(text))return {};
+            text=QDir::cleanPath(text);
+        }
+        validated.insert(it.key(),text);
+    }
+    return validated;
+}
+QString bindingDigest(const QVariantMap &values,const QString &runId)
+{
+    if(values.isEmpty())return {};
+    return digest(runId.toUtf8()+QJsonDocument(QJsonObject::fromVariantMap(values)).toJson(QJsonDocument::Compact));
 }
 QString shellProgram()
 {
@@ -137,6 +172,7 @@ QVariantList compensationSteps(const QVariantList &steps,const QJsonArray &state
             label!=QStringLiteral("done")||state.value(QStringLiteral("exitCode")).toInt(-1)!=0)continue;
         QVariantMap compensation{{QStringLiteral("label"),row.value(QStringLiteral("label"))},
             {QStringLiteral("kind"),QStringLiteral("command")},{QStringLiteral("text"),undo}};
+        if(row.contains(QStringLiteral("inputs")))compensation.insert(QStringLiteral("inputs"),row.value(QStringLiteral("inputs")));
         if(row.contains(QStringLiteral("rollbackTimeoutSeconds")))
             compensation.insert(QStringLiteral("timeoutSeconds"),row.value(QStringLiteral("rollbackTimeoutSeconds")));
         out.append(compensation);
@@ -145,26 +181,12 @@ QVariantList compensationSteps(const QVariantList &steps,const QJsonArray &state
 }
 QJsonObject pending(){return {{QStringLiteral("state"),QStringLiteral("pending")},{QStringLiteral("attempts"),0},{QStringLiteral("exitCode"),-1}};}
 }
-RunbookRunner::RunbookRunner(QObject *parent):QObject(parent)
-{
-    m_delay.setSingleShot(true);
-    connect(&m_delay,&QTimer::timeout,this,[this]{finish(QStringLiteral("done"));});
-    m_timeout.setSingleShot(true);
-    connect(&m_timeout,&QTimer::timeout,this,[this]{
-        // Timeout is part of the reviewed command, not an instruction to
-        // another pane. It cannot establish whether side effects happened.
-        if(!running()||!m_process)return;
-        m_timedOut=true;m_stopping=true;pauseSequence();
-        m_status=i18n("Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.");
-        Q_EMIT changed();
-        if(m_process)m_process->close();
-    });
-}
+RunbookRunner::RunbookRunner(QObject *parent):QObject(parent){}
 RunbookRunner::~RunbookRunner()
 {
-    // An owned terminal may still be working. Do not mark it successful or
-    // replay/kill it implicitly when UI/window ownership disappears.
-    disconnectProcess();
+    // Leave owned processes alone on destruction; their persisted intent
+    // becomes uncertain on recovery.
+    for(auto *active:m_active)disconnectProcess(active);
 }
 TabModel *RunbookRunner::model() const{return m_model;}
 void RunbookRunner::setModel(TabModel *model)
@@ -217,6 +239,10 @@ QStringList RunbookRunner::blockedBy(int index) const
     }
     return blocked;
 }
+bool RunbookRunner::parallelAvailable() const
+{
+    return eligible()&&opened()&&!rollingBack()&&!m_steps.isEmpty()&&m_steps.first().toMap().contains(QStringLiteral("id"));
+}
 QVariantList RunbookRunner::rollbackPreview() const
 {
     if(!eligible()||!opened()||running()||!m_healthy||rollingBack()||!freshRecipe())return {};
@@ -239,6 +265,7 @@ QVariantList RunbookRunner::steps() const
         }
         const auto blocked=blockedBy(i);
         row.insert(QStringLiteral("dependencies"),dependencies);
+        row.insert(QStringLiteral("hasTerminal"),m_stepPanes.contains(i));
         row.insert(QStringLiteral("blockedBy"),blocked);
         if(i==nextIndex()&&!blocked.isEmpty()&&row.value(QStringLiteral("state")).toString()==QStringLiteral("pending"))
             row.insert(QStringLiteral("state"),QStringLiteral("blocked"));
@@ -275,6 +302,16 @@ QVariantMap RunbookRunner::checkpoint(const QString &name) const
 }
 bool RunbookRunner::open(const QString &name,const QString &revision,const QString &directory,bool confirmed)
 {
+    return openWithInputs(name,revision,directory,{},confirmed);
+}
+QVariantMap RunbookRunner::inputs(const QString &name,const QString &revision) const
+{
+    if(!eligible())return {};
+    const auto schema=WorkflowStore::macroInputs(recipe(name,revision).value(QStringLiteral("steps")).toList());
+    return schema.value_or(QVariantMap{});
+}
+bool RunbookRunner::openWithInputs(const QString &name,const QString &revision,const QString &directory,const QVariantMap &values,bool confirmed)
+{
     if(!confirmed||!eligible()||opened())return false;
     const auto reviewed=recipe(name,revision);
     const auto dir=canonicalDirectory(directory),file=journalPath(name),program=shellProgram();
@@ -287,7 +324,11 @@ bool RunbookRunner::open(const QString &name,const QString &revision,const QStri
     if(!lock->tryLock(0))return reject(i18n("This runbook is already open in another window or process."));
     auto all=WorkflowStore::orderedMacroSteps(reviewed.value(QStringLiteral("steps")).toList());
     if(all.isEmpty())return reject(i18n("Invalid runbook dependency graph."));
+    const auto schema=WorkflowStore::macroInputs(all);
+    const auto bindings=schema?validatedInputs(*schema,values):std::nullopt;
+    if(!bindings)return reject(i18n("Enter every declared non-secret input with its required type. No command was launched."));
     QJsonArray states,forwardStates;
+    bool parallelJournal=false;
     QString id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     bool recovered=false;
     if(QFileInfo::exists(file)||QFileInfo(file).isSymLink()){
@@ -297,10 +338,28 @@ bool RunbookRunner::open(const QString &name,const QString &revision,const QStri
            previous->object.value(QStringLiteral("shell")).toString()!=program)
             return reject(i18n("Existing checkpoint is invalid or belongs to a different recipe revision, directory or shell. Review it before discarding."));
         states=previous->object.value(QStringLiteral("states")).toArray();
-        if(previous->object.value(QStringLiteral("version")).toInt()==2){
-            forwardStates=previous->object.value(QStringLiteral("forwardStates")).toArray();
-            all=compensationSteps(all,forwardStates);
+        id=previous->object.value(QStringLiteral("runId")).toString();
+        if(previous->object.value(QStringLiteral("inputDigest")).toString()!=bindingDigest(*bindings,id))
+            return reject(i18n("Checkpoint requires the original input values. Enter them again or review and discard the checkpoint."));
+        parallelJournal=previous->object.value(QStringLiteral("parallel")).toBool();
+        if(parallelJournal&&!all.first().toMap().contains(QStringLiteral("id")))return reject(i18n("Parallel checkpoint requires an explicit dependency graph."));
+        forwardStates=previous->object.value(QStringLiteral("forwardStates")).toArray();
+        if(parallelJournal){
+            const auto graphStates=forwardStates.isEmpty()?states:forwardStates;
+            if(graphStates.size()!=all.size())return reject(i18n("Parallel checkpoint does not match the reviewed graph."));
+            QHash<QString,QString> prior;
+            for(int i=0;i<all.size();++i){
+                const auto step=all[i].toMap();
+                const auto row=graphStates[i].toObject();
+                const auto state=row.value(QStringLiteral("state")).toString();
+                if(state!=QStringLiteral("pending")&&state!=QStringLiteral("skipped")){
+                    for(const auto &requirement:step.value(QStringLiteral("requires")).toList())
+                        if(prior.value(requirement.toString())!=QStringLiteral("done"))return reject(i18n("Parallel checkpoint has an unresolved prerequisite."));
+                }
+                prior.insert(step.value(QStringLiteral("id")).toString(),state);
+            }
         }
+        if(!forwardStates.isEmpty())all=compensationSteps(all,forwardStates);
         if(all.isEmpty()||states.size()!=all.size())return reject(i18n("Checkpoint step count or rollback plan does not match the reviewed recipe."));
         id=previous->object.value(QStringLiteral("runId")).toString();
         for(int i=0;i<states.size();++i){
@@ -312,7 +371,8 @@ bool RunbookRunner::open(const QString &name,const QString &revision,const QStri
         }
     }else for(int i=0;i<all.size();++i)states.append(pending());
     m_lock=std::move(lock);m_steps=all;m_states=states;m_forwardStates=forwardStates;m_file=file;m_name=name;m_revision=revision;m_directory=dir;m_shell=program;m_runId=id;
-    m_healthy=true;m_sequence=false;m_lastPane.clear();
+    m_inputs=*bindings;m_inputDigest=bindingDigest(m_inputs,id);m_parallelJournal=parallelJournal;
+    m_healthy=true;m_sequence=false;m_parallelLimit=1;m_lastPane.clear();m_stepPanes.clear();
     if(!save()){release();return false;}
     m_status=recovered?i18n("Recovered an interrupted step. Inspect its effects before retrying, marking complete or skipping.")
         :i18n("Runbook ready. No pending step was automatically performed.");
@@ -322,6 +382,7 @@ bool RunbookRunner::release()
 {
     if(running())return reject(i18n("A step is running. Stop or let it finish before opening another runbook."));
     pauseSequence();
+    m_inputs.clear();m_inputDigest.clear();m_parallelJournal=false;m_parallelLimit=1;m_stepPanes.clear();
     m_lock.reset();m_steps.clear();m_states=QJsonArray{};m_forwardStates=QJsonArray{};m_file.clear();m_name.clear();m_revision.clear();m_directory.clear();m_shell.clear();m_runId.clear();m_lastPane.clear();m_healthy=false;
     Q_EMIT changed();return true;
 }
@@ -352,11 +413,15 @@ bool RunbookRunner::save()
 {
     if(!m_lock||!m_healthy)return false;
     QJsonObject record{
-        {QStringLiteral("format"),QStringLiteral("kwing-runbook-progress")},{QStringLiteral("version"),rollingBack()?2:1},
+        {QStringLiteral("format"),QStringLiteral("kwing-runbook-progress")},{QStringLiteral("version"),(!m_inputDigest.isEmpty()||m_parallelJournal)?3:rollingBack()?2:1},
         {QStringLiteral("name"),m_name},{QStringLiteral("revision"),m_revision},{QStringLiteral("directory"),m_directory},
         {QStringLiteral("shell"),m_shell},{QStringLiteral("runId"),m_runId},{QStringLiteral("updated"),QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
         {QStringLiteral("states"),m_states}};
-    if(rollingBack())record.insert(QStringLiteral("forwardStates"),m_forwardStates);
+    if(!m_inputDigest.isEmpty()||m_parallelJournal){
+        record.insert(QStringLiteral("inputDigest"),m_inputDigest);
+        record.insert(QStringLiteral("parallel"),m_parallelJournal);
+        record.insert(QStringLiteral("forwardStates"),m_forwardStates);
+    }else if(rollingBack())record.insert(QStringLiteral("forwardStates"),m_forwardStates);
     const auto bytes=QJsonDocument(record).toJson(QJsonDocument::Compact);
     QSaveFile file(m_file);file.setDirectWriteFallback(false);
     if(bytes.size()>MaxJournal||QFileInfo(m_file).isSymLink()||!file.open(QIODevice::WriteOnly)||
@@ -390,13 +455,14 @@ bool RunbookRunner::beginRollback(bool confirmed)
     m_steps=plan;m_states=QJsonArray{};
     for(int i=0;i<m_steps.size();++i)m_states.append(pending());
     if(!save()){m_steps=oldSteps;m_states=m_forwardStates;m_forwardStates=QJsonArray{};Q_EMIT changed();return false;}
+    m_stepPanes.clear();m_lastPane.clear();m_parallelLimit=1;
     m_status=i18n("Rollback checkpoint created. Review and run the compensating commands. No command has run yet.");
     Q_EMIT changed();return true;
 }
 bool RunbookRunner::perform(bool confirmed)
 {
     if(!confirmed)return false;
-    pauseSequence();
+    pauseSequence();m_parallelLimit=1;
     return performInternal();
 }
 bool RunbookRunner::runSequence(bool confirmed)
@@ -406,17 +472,46 @@ bool RunbookRunner::runSequence(bool confirmed)
     if(index<0)return false;
     const auto kind=m_steps[index].toMap().value(QStringLiteral("kind")).toString();
     if(kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait"))return reject(i18n("The next step requires individual review."));
-    m_sequence=true;m_sequencePane=m_model->currentPaneId();
+    m_parallelLimit=1;m_sequence=true;m_sequencePane=m_model->currentPaneId();
     if(!performInternal()){pauseSequence();return false;}
     return true;
 }
-void RunbookRunner::pauseSequence(){if(m_sequence){m_sequence=false;Q_EMIT changed();}}
-bool RunbookRunner::performInternal()
+bool RunbookRunner::runParallel(int limit,bool confirmed)
 {
-    if(!eligible()||!opened()||running()||!m_healthy||!freshRecipe())
+    if(!confirmed||!parallelAvailable()||running()||!m_healthy||!freshRecipe()||limit<2||limit>4)return false;
+    m_parallelLimit=limit;m_sequence=true;m_sequencePane=m_model->currentPaneId();
+    m_parallelJournal=true;
+    if(!save()||!launchWave()){pauseSequence();return false;}
+    return true;
+}
+bool RunbookRunner::launchWave()
+{
+    if(!m_sequence||running()||!eligible()||!freshRecipe()||!m_healthy)return false;
+    // Gather a bounded wave before launching any command. Dependencies
+    // within this wave cannot be satisfied until a later wave.
+    QList<int> ready;
+    const int next=nextIndex();
+    for(int i=next;i>=0&&i<m_steps.size()&&ready.size()<m_parallelLimit;++i){
+        const auto state=m_states[i].toObject().value(QStringLiteral("state")).toString();
+        if(isTerminalState(state))continue;
+        const auto kind=m_steps[i].toMap().value(QStringLiteral("kind")).toString();
+        if(state!=QStringLiteral("pending")||!blockedBy(i).isEmpty()||
+            (kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")))break;
+        ready.append(i);
+    }
+    if(ready.isEmpty())return reject(i18n("Parallel sequence paused for prerequisite completion or individual review."));
+    for(const int index:ready){
+        if(!m_sequence||!performInternal(index)){pauseSequence();break;}
+    }
+    return running()||m_sequence;
+}
+void RunbookRunner::pauseSequence(){if(m_sequence){m_sequence=false;Q_EMIT changed();}}
+bool RunbookRunner::performInternal(int index)
+{
+    if(!eligible()||!opened()||(running()&&(index<0||!m_sequence||m_parallelLimit<2))||!m_healthy||!freshRecipe())
         return reject(i18n("The runbook or pane context changed. Review the current recipe before proceeding."));
-    const int index=nextIndex();
-    if(index<0)return reject(i18n("Runbook completed."));
+    if(index<0)index=nextIndex();
+    if(index<0||index>=m_steps.size()||m_active.contains(index))return reject(i18n("Runbook completed."));
     if(m_states[index].toObject().value(QStringLiteral("state")).toString()!=QStringLiteral("pending"))
         return reject(i18n("Resolve the interrupted, failed or awaiting-review step before proceeding."));
     if(!blockedBy(index).isEmpty())return reject(i18n("A prerequisite was skipped. This step cannot run; review and skip the blocked step."));
@@ -438,69 +533,93 @@ bool RunbookRunner::performInternal()
     if(kind==QStringLiteral("wait")){
         bool ok=false;const int seconds=text.toInt(&ok);
         if(!ok||seconds<1||seconds>3600)return false;
-        m_active=index;
-        if(!changeState(index,QStringLiteral("running"),-1,true)){m_active=-1;return false;}
-        m_delay.start(seconds*1000);m_status=i18n("Timer running for %1 seconds.",seconds);Q_EMIT changed();return true;
+        auto *active=new Active(this);
+        m_active.insert(index,active);
+        if(!changeState(index,QStringLiteral("running"),-1,true)){m_active.remove(index);active->deleteLater();return false;}
+        connect(&active->delay,&QTimer::timeout,this,[this,index]{finish(index,QStringLiteral("done"));});
+        active->delay.start(seconds*1000);m_status=i18n("Timer running for %1 seconds.",seconds);Q_EMIT changed();return true;
     }
     if(kind!=QStringLiteral("command")||canonicalDirectory(m_directory)!=m_directory||shellProgram()!=m_shell)
         return reject(i18n("The reviewed local directory or shell changed. No command was launched."));
     // Commit intent before creating the tab. A crash in either direction
     // leaves an uncertain step rather than authorizing another launch.
-    m_active=index;
-    if(!changeState(index,QStringLiteral("running"),-1,true)){m_active=-1;return false;}
-    m_started=false;m_stopping=false;m_timedOut=false;m_launching=true;
+    auto *active=new Active(this);
+    m_active.insert(index,active);
+    if(!changeState(index,QStringLiteral("running"),-1,true)){m_active.remove(index);active->deleteLater();return false;}
+    m_launching=true;
 #ifdef Q_OS_WIN
     const QStringList args{m_shell,QStringLiteral("-NoLogo"),QStringLiteral("-NoProfile"),QStringLiteral("-Command"),text};
 #else
     const QStringList args{m_shell,QStringLiteral("-c"),text};
 #endif
     const auto previous=m_model->currentPaneId();
-    const bool launched=m_model->launchTab({.command=args,.directory=m_directory,.container=QString{}},
+    QMap<QString,std::optional<QString>> environment;
+    // Do not interpolate values into executable text. Shell scripts explicitly
+    // reference the variables as data (e.g. "$KWI_INPUT_TARGET").
+    const auto declared=step.value(QStringLiteral("inputs")).toMap();
+    for(auto it=m_inputs.cbegin();it!=m_inputs.cend();++it)
+        environment.insert(QStringLiteral("KWI_INPUT_")+it.key(),declared.contains(it.key())?std::optional<QString>{it.value().toString()}:std::nullopt);
+    const bool launched=m_model->launchTab({.command=args,.directory=m_directory,.container=QString{},.environmentChanges=environment},
         TerminalPresets::builtinPresetName(),true,i18n("Runbook: %1",step.value(QStringLiteral("label")).toString()));
     m_launching=false;
-    m_process=launched?m_model->currentSession():nullptr;
-    if(!m_process||m_model->currentPaneId()==previous){finish(QStringLiteral("failed"));return false;}
-    m_lastPane=m_model->currentPaneId();m_sequencePane=m_lastPane;
-    auto *process=m_process.data();
-    m_processConnections.append(connect(process,&Session::started,this,[this]{m_started=true;Q_EMIT changed();}));
-    m_processConnections.append(connect(process,&Session::stateChanged,this,[this]{
-        if(m_process&&m_process->state()==Session::State::Closing){m_stopping=true;pauseSequence();}
+    active->process=launched?m_model->currentSession():nullptr;
+    if(!active->process||m_model->currentPaneId()==previous){finish(index,QStringLiteral("failed"));return false;}
+    m_lastPane=m_model->currentPaneId();m_sequencePane=m_lastPane;m_stepPanes.insert(index,m_lastPane);
+    auto *process=active->process.data();
+    active->connections.append(connect(process,&Session::started,this,[this,active]{active->started=true;Q_EMIT changed();}));
+    active->connections.append(connect(process,&Session::stateChanged,this,[this,active]{
+        if(active->process&&active->process->state()==Session::State::Closing){active->stopping=true;pauseSequence();}
     }));
-    m_processConnections.append(connect(process,&TerminalSession::privatePaneChanged,this,[this]{
-        if(m_process&&m_process->privatePane()){pauseSequence();disconnectProcess();finish(QStringLiteral("uncertain"));}
+    active->connections.append(connect(process,&TerminalSession::privatePaneChanged,this,[this,index,active]{
+        if(active->process&&active->process->privatePane()){
+            pauseSequence();if(m_lastPane==m_stepPanes.value(index))m_lastPane.clear();
+            m_stepPanes.remove(index);finish(index,QStringLiteral("uncertain"));
+        }
     }));
-    m_processConnections.append(connect(process,&Session::exited,this,[this](int code){
-        const bool success=m_process&&m_started&&!m_stopping&&m_process->state()==Session::State::Exited&&code==0;
-        const auto state=m_stopping?QStringLiteral("uncertain"):success?QStringLiteral("done"):QStringLiteral("failed");
-        disconnectProcess();finish(state,qMax(-1,code));
+    active->connections.append(connect(process,&Session::exited,this,[this,index,active](int code){
+        const bool success=active->process&&active->started&&!active->stopping&&active->process->state()==Session::State::Exited&&code==0;
+        const auto state=active->stopping?QStringLiteral("uncertain"):success?QStringLiteral("done"):QStringLiteral("failed");
+        finish(index,state,qMax(-1,code));
     }));
-    m_processConnections.append(connect(process,&QObject::destroyed,this,[this]{
-        disconnectProcess();if(running())finish(QStringLiteral("uncertain"));
+    active->connections.append(connect(process,&QObject::destroyed,this,[this,index]{
+        m_stepPanes.remove(index);finish(index,QStringLiteral("uncertain"));
     }));
-    QTimer::singleShot(10000,this,[this,guard=QPointer<TerminalSession>(process)]{
-        if(guard&&m_process==guard&&!m_started&&running()){
-            pauseSequence();disconnectProcess();finish(QStringLiteral("uncertain"));
+    QTimer::singleShot(10000,this,[this,index,guard=QPointer<Active>(active)]{
+        if(guard&&m_active.value(index)==guard.data()&&!guard->started){
+            pauseSequence();finish(index,QStringLiteral("uncertain"));
         }
     });
+    connect(&active->timeout,&QTimer::timeout,this,[this,active]{
+        if(!active->process)return;
+        active->timedOut=true;active->stopping=true;pauseSequence();
+        m_status=i18n("Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.");
+        Q_EMIT changed();
+        if(active->process)active->process->close();
+    });
     const int timeout=step.value(QStringLiteral("timeoutSeconds")).toInt();
-    if(timeout>0)m_timeout.start(timeout*1000);
+    if(timeout>0)active->timeout.start(timeout*1000);
     m_status=i18n("Command launched in a separate terminal. Waiting for its actual process result.");
     Q_EMIT changed();return true;
 }
-void RunbookRunner::disconnectProcess()
+void RunbookRunner::disconnectProcess(Active *active)
 {
-    for(const auto &connection:m_processConnections)disconnect(connection);
-    m_processConnections.clear();m_process.clear();
+    for(const auto &connection:active->connections)disconnect(connection);
+    active->connections.clear();active->process.clear();
+    active->delay.stop();active->timeout.stop();
 }
-void RunbookRunner::finish(const QString &state,int code)
+void RunbookRunner::finish(int index,const QString &state,int code)
 {
-    if(m_active<0)return;
-    const int index=m_active;m_active=-1;m_delay.stop();m_timeout.stop();m_started=m_stopping=false;
-    const bool timedOut=m_timedOut;m_timedOut=false;
+    auto *active=m_active.take(index);
+    if(!active)return;
+    const bool timedOut=active->timedOut;
+    disconnectProcess(active);active->deleteLater();
     if(!changeState(index,state,code)){pauseSequence();return;}
     if(state!=QStringLiteral("done")){
-        m_sequence=false;m_status=timedOut?i18n("Step reached its reviewed timeout. Inspect its effects before retrying, marking complete or skipping."):i18n("Step did not complete successfully. Inspect the result before deciding whether to retry.");
-    }else m_status=i18n("Step completed.");
+        m_sequence=false;m_status=timedOut?i18n("Step reached its reviewed timeout. Inspect its effects before retrying, marking complete or skipping."):i18n("Step did not complete successfully. Inspect the result before deciding whether to retry. Other running steps may still finish.");
+    }else if(std::none_of(m_states.constBegin(),m_states.constEnd(),[](const QJsonValue &entry){
+        const auto state=entry.toObject().value(QStringLiteral("state")).toString();
+        return state==QStringLiteral("failed")||state==QStringLiteral("uncertain");
+    }))m_status=i18n("Step completed.");
     Q_EMIT changed();
     maybeNext();
 }
@@ -513,16 +632,22 @@ void RunbookRunner::maybeNext()
         const int index=nextIndex();
         const auto kind=index>=0?m_steps[index].toMap().value(QStringLiteral("kind")).toString():QString{};
         if(kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")){pauseSequence();return;}
-        if(!performInternal())pauseSequence();
+        if(m_parallelLimit>1){if(!launchWave())pauseSequence();}
+        else if(!performInternal())pauseSequence();
     });
 }
 bool RunbookRunner::stop(bool confirmed)
 {
     if(!confirmed||!eligible()||!running())return false;
-    pauseSequence();m_timeout.stop();m_stopping=true;
-    if(m_process){
-        m_process->close(); // terminate only this runner-owned terminal, not the original shell
-    } else {m_delay.stop();finish(QStringLiteral("uncertain"));}
+    pauseSequence();
+    const auto indices=m_active.keys();
+    for(const int index:indices){
+        auto *active=m_active.value(index);
+        if(!active)continue;
+        active->timeout.stop();active->stopping=true;
+        if(active->process)active->process->close(); // only runner-owned terminals
+        else finish(index,QStringLiteral("uncertain"));
+    }
     return true;
 }
 bool RunbookRunner::resolve(const QString &decision,bool confirmed)
@@ -543,6 +668,17 @@ bool RunbookRunner::resolve(const QString &decision,bool confirmed)
 }
 bool RunbookRunner::showTerminal()
 {
-    return eligible()&&!m_lastPane.isEmpty()&&m_model->activatePaneId(m_lastPane);
+    if(!eligible()||m_lastPane.isEmpty())return false;
+    for(const auto &session:m_model->sessionSnapshot())
+        if(session&&session->id()==QUuid(m_lastPane)&&!session->privatePane())return m_model->activatePaneId(m_lastPane);
+    return false;
+}
+bool RunbookRunner::showStepTerminal(int index)
+{
+    const auto pane=m_stepPanes.value(index);
+    if(!eligible()||pane.isEmpty())return false;
+    for(const auto &session:m_model->sessionSnapshot())
+        if(session&&session->id()==QUuid(pane)&&!session->privatePane())return m_model->activatePaneId(pane);
+    return false;
 }
 }

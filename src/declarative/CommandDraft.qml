@@ -225,6 +225,7 @@ Controls.Dialog {
         property string compensation: ""
         property int commandTimeout: 0
         property int compensationTimeout: 0
+        property string inputDeclarations: ""
         readonly property bool graphEnabled: steps.length > 0 && !!steps[0].id
         property string status: ""
         readonly property bool eligible: dialog.sessionModel.currentPaneId() === dialog.targetId
@@ -246,7 +247,7 @@ Controls.Dialog {
         function newStep(): void {
             selected = -1; stepLabel.clear(); stepKind.currentIndex = 0; stepText.clear(); replaceExisting.checked = false;
             prerequisites = graphEnabled ? [steps[steps.length - 1].id] : [];
-            compensation = ""; commandTimeout = 0; compensationTimeout = 0;
+            compensation = ""; commandTimeout = 0; compensationTimeout = 0; inputDeclarations = "";
         }
         function selectStep(index: int): void {
             const step = steps[index];
@@ -256,6 +257,7 @@ Controls.Dialog {
             prerequisites = (step.requires ?? []).slice();
             compensation = step.rollback ?? "";
             commandTimeout = step.timeoutSeconds ?? 0; compensationTimeout = step.rollbackTimeoutSeconds ?? 0;
+            inputDeclarations = Object.keys(step.inputs ?? {}).map(key => key + ":" + step.inputs[key]).join(", ");
             replaceExisting.checked = false;
         }
         function enableGraph(): void {
@@ -284,6 +286,17 @@ Controls.Dialog {
                 step.requires = prerequisites.slice();
             }
             if (step.kind === "command") {
+                const inputs = {};
+                for (const entry of inputDeclarations.split(",")) {
+                    if (!entry.trim().length) continue;
+                    const match = /^([A-Z][A-Z0-9_]{0,31}):(text|integer|boolean|path)$/.exec(entry.trim());
+                    if (!match || inputs[match[1]] || Object.keys(inputs).length >= 8) {
+                        status = KI18n.i18nc("@info","Invalid input declaration. Use up to eight distinct NAME:type entries.");
+                        return;
+                    }
+                    inputs[match[1]] = match[2];
+                }
+                if (Object.keys(inputs).length) step.inputs = inputs;
                 if (commandTimeout) step.timeoutSeconds = commandTimeout;
                 if (compensation.trim().length) {
                     step.rollback = compensation;
@@ -323,17 +336,19 @@ Controls.Dialog {
                 rollbackText.text = runbook.compensation
                 forwardTimeout.value = runbook.commandTimeout
                 undoTimeout.value = runbook.compensationTimeout
+                inputSpec.text = runbook.inputDeclarations
             }
             onAboutToHide: if (runbook.eligible) {
                 runbook.compensation = rollbackText.text
                 runbook.commandTimeout = forwardTimeout.value
                 runbook.compensationTimeout = undoTimeout.value
+                runbook.inputDeclarations = inputSpec.text
             }
-            onClosed: rollbackText.clear()
+            onClosed: { rollbackText.clear(); inputSpec.clear() }
             contentItem: ColumnLayout {
                 Controls.Label {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info","Dependencies determine execution order. Skipped prerequisites block dependent steps. All commands still run one at a time.")
+                    text: KI18n.i18nc("@info","Dependencies determine execution order. Skipped prerequisites block dependent steps. Independent command or delay steps may run in reviewed parallel batches.")
                 }
                 Controls.Button {
                     visible: !runbook.graphEnabled
@@ -382,6 +397,18 @@ Controls.Dialog {
                         enabled: rollbackText.text.trim().length > 0
                         Accessible.name: KI18n.i18nc("@label","Compensation command timeout in seconds")
                     }
+                }
+                Controls.Label {
+                    visible: stepKind.currentIndex === 3
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info","Non-secret runtime inputs: comma-separated NAME:type (text, integer, boolean, path). Read them as quoted environment variables, e.g. \"$KWI_INPUT_TARGET\" in sh or $env:KWI_INPUT_TARGET in PowerShell. Never evaluate an input as code.")
+                }
+                Controls.TextField {
+                    id: inputSpec
+                    visible: stepKind.currentIndex === 3
+                    Layout.fillWidth: true
+                    placeholderText: "TARGET:path, COUNT:integer"
+                    Accessible.name: KI18n.i18nc("@label","Runtime input declarations")
                 }
                 Controls.Label {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap

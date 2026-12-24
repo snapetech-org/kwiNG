@@ -152,6 +152,8 @@ TerminalLaunch resolveLaunch(const LaunchSettings &settings, const LaunchRequest
         launch.environmentChanges.insert(entry.left(separator), entry.mid(separator + 1));
     }
 
+    for (auto it=request.environmentChanges.cbegin();it!=request.environmentChanges.cend();++it)
+        launch.environmentChanges.insert(it.key(),it.value());
     return launch;
 }
 

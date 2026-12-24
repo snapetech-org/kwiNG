@@ -35,6 +35,7 @@ struct LaunchRequest {
     QString contextDirectory{};
     /** Disengaged uses the preset's container; engaged (even empty) overrides it. */
     std::optional<QString> container{};
+    QMap<QString, std::optional<QString>> environmentChanges{};
 };
 
 [[nodiscard]] bool validateLaunchSettings(const LaunchSettings &settings, QString *error = nullptr);

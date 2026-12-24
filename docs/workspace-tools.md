@@ -38,27 +38,36 @@ the pin stores a hash of the name, not a command. Opening a named result
 selects the reviewed revision and never starts it.
 
 - A command runs in a separate held local terminal using the displayed POSIX
-  shell or PowerShell executable. It runs the literal saved script, not a
-  parameter expansion, and advances only on the actual successful process exit.
+  shell or PowerShell executable. It runs the literal saved script and advances only on the actual successful process exit.
+  Command steps can declare up to eight shared non-secret typed inputs using
+  `NAME:type` in Step execution options (text, integer, boolean, absolute path).
+  Review runtime values before opening the journal. The command reads only
+  its declared values through `KWI_INPUT_NAME` environment variables, e.g.
+  `"$KWI_INPUT_TARGET"` in POSIX sh or `$env:KWI_INPUT_TARGET` in PowerShell.
+  Values are never interpolated into executable text. Treat values as data;
+  never eval them. They may be visible to child processes or command output.
 - In **Step execution options**, enable explicit prerequisites to convert an
   existing linear recipe to a graph with the same order. Edit which steps must
   complete before the selected step. Save rejects duplicate or missing IDs,
-  self-dependencies and cycles. The executor uses deterministic serial
-  topological order; skipping a prerequisite blocks its dependents, which must
-  be explicitly skipped before continuing independent work.
+  self-dependencies and cycles. Default execution is deterministic serial topological order. Explicit graph
+  recipes support reviewed parallel batches of two to four independent commands
+  or delays; each wave completes before the next launches. A manual review or
+  unsatisfied dependency forms a barrier. Skipping a prerequisite blocks
+  its dependents, which must be explicitly skipped before continuing.
 - Local commands and optional compensating commands can have a reviewed 1–3600
   second timeout (0 means no automatic stop). A timeout stops the owned process
   and enters uncertain recovery, because effects may already have occurred.
 - A delay is a whole number of seconds (1–3600). Consecutive reviewed commands
   and delays may run as a sequence. Drafts, literal clipboard actions and notes
   still require individual review; draft execution remains entirely manual.
-- Pause after the current step, inspect the owned terminal, or explicitly stop
-  it. Failure or interruption blocks further execution until the operator
+- Pause new work, inspect individual owned terminals, or explicitly stop all
+  active runner-owned processes and delays. Failure or interruption pauses new
+  launches while already active work may finish; recovery blocks further execution until the operator
   inspects effects and confirms retry, completion or skip. No automatic replay
   or implicit rollback is attempted, including after a crash.
 - Optionally author an exact compensating shell command for each forward
   command. After resolving interrupted or failed effects, **Review rollback…**
-  lists compensations in reverse execution order, only for observed exit-zero
+  lists compensations in reverse dependency/planned order, only for observed exit-zero
   commands. Manual completion and skipped/failed commands never qualify.
   Confirm to create a compensation checkpoint, then separately confirm its
   execution. The forward checkpoint is retained as evidence and can no longer
@@ -68,7 +77,11 @@ selects the reviewed revision and never starts it.
 - Progress is atomically saved in the local application-data
   `runbook-progress` directory. It records recipe revision, canonical
   working directory, shell, run identity, attempt count and exit result, not
-  script text, terminal output or filled values. Only one runner per recipe
+  script text, terminal output or filled values. A parameterized checkpoint
+  stores a run-salted binding digest (not a secret store) and requires the
+  same normalized values on recovery. Parallel checkpoints preserve sparse
+  per-step results; in-flight work is treated as uncertain after an interruption.
+  Only one runner per recipe
   may hold its checkpoint. A changed recipe, directory or shell cannot resume
   the old checkpoint. An unreadable bounded checkpoint can be archived without
   deleting evidence; unsafe paths and oversized files are refused. Discarding

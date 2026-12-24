@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
 #include <QObject>
+#include <QHash>
 #include <QJsonArray>
 #include <QPointer>
 #include <QTimer>
@@ -25,6 +26,9 @@ class RunbookRunner : public QObject {
     Q_PROPERTY(bool eligible READ eligible NOTIFY changed)
     Q_PROPERTY(bool opened READ opened NOTIFY changed)
     Q_PROPERTY(bool running READ running NOTIFY changed)
+    Q_PROPERTY(int activeCount READ activeCount NOTIFY changed)
+    Q_PROPERTY(bool parallelAvailable READ parallelAvailable NOTIFY changed)
+    Q_PROPERTY(QVariantMap bindingValues READ bindingValues NOTIFY changed)
     Q_PROPERTY(bool sequence READ sequence NOTIFY changed)
     Q_PROPERTY(bool healthy READ healthy NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
@@ -43,7 +47,10 @@ public:
     void setModel(TabModel *model);
     bool eligible() const;
     bool opened() const { return bool(m_lock); }
-    bool running() const { return m_active>=0; }
+    bool running() const { return !m_active.isEmpty(); }
+    int activeCount() const { return int(m_active.size()); }
+    bool parallelAvailable() const;
+    QVariantMap bindingValues() const { return eligible()&&opened()?m_inputs:QVariantMap{}; }
     bool sequence() const { return m_sequence; }
     bool healthy() const { return m_healthy; }
     QString name() const { return eligible()?m_name:QString{}; }
@@ -60,15 +67,19 @@ public:
     Q_INVOKABLE QString directoryFromUrl(const QUrl &url) const;
     Q_INVOKABLE QVariantMap checkpoint(const QString &name) const;
     Q_INVOKABLE bool open(const QString &name,const QString &revision,const QString &directory,bool confirmed);
+    Q_INVOKABLE QVariantMap inputs(const QString &name,const QString &revision) const;
+    Q_INVOKABLE bool openWithInputs(const QString &name,const QString &revision,const QString &directory,const QVariantMap &values,bool confirmed);
     Q_INVOKABLE bool release();
     Q_INVOKABLE bool discard(const QString &name,const QString &checkpointToken,bool confirmed);
     Q_INVOKABLE bool perform(bool confirmed);
     Q_INVOKABLE bool beginRollback(bool confirmed);
     Q_INVOKABLE bool runSequence(bool confirmed);
+    Q_INVOKABLE bool runParallel(int limit,bool confirmed);
     Q_INVOKABLE void pauseSequence();
     Q_INVOKABLE bool stop(bool confirmed);
     Q_INVOKABLE bool resolve(const QString &decision,bool confirmed);
     Q_INVOKABLE bool showTerminal();
+    Q_INVOKABLE bool showStepTerminal(int index);
 Q_SIGNALS:
     void changed();
     void draftRequested(const QString &text);
@@ -78,21 +89,32 @@ private:
     bool freshRecipe() const;
     bool save();
     bool changeState(int index,const QString &state,int exitCode=-1,bool attempt=false);
-    bool performInternal();
+    bool performInternal(int index=-1);
+    bool launchWave();
     QStringList blockedBy(int index) const;
-    void finish(const QString &state,int code=-1);
+    void finish(int index,const QString &state,int code=-1);
     void maybeNext();
-    void disconnectProcess();
+    struct Active : QObject {
+        explicit Active(QObject *parent):QObject(parent){delay.setSingleShot(true);timeout.setSingleShot(true);}
+        QPointer<TerminalSession> process;
+        QList<QMetaObject::Connection> connections;
+        QTimer delay,timeout;
+        bool started{},stopping{},timedOut{};
+    };
+    void disconnectProcess(Active *active);
     QPointer<TabModel> m_model;
-    QPointer<TerminalSession> m_context,m_process;
+    QPointer<TerminalSession> m_context;
     QMetaObject::Connection m_privateConnection,m_alternateConnection;
-    QList<QMetaObject::Connection> m_processConnections;
     std::unique_ptr<QLockFile> m_lock;
-    QTimer m_delay,m_timeout;
     QVariantList m_steps;
+    QVariantMap m_inputs;
+    QString m_inputDigest;
+    bool m_parallelJournal{};
     QJsonArray m_states,m_forwardStates;
     QString m_file,m_name,m_revision,m_directory,m_shell,m_runId,m_status,m_sequencePane,m_lastPane;
-    int m_active{-1};
-    bool m_healthy{},m_sequence{},m_started{},m_stopping{},m_launching{},m_timedOut{};
+    QHash<int,Active*> m_active;
+    QHash<int,QString> m_stepPanes;
+    int m_parallelLimit{1};
+    bool m_healthy{},m_sequence{},m_launching{};
 };
 }

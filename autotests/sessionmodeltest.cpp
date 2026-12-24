@@ -40,6 +40,7 @@
 #include <QStandardPaths>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLatin1String>
@@ -109,6 +110,7 @@ private Q_SLOTS:
     void workflowImportReview();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
+    void runbookParametersAndParallel();
     void localSystemSnapshot();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
@@ -499,6 +501,95 @@ void TabModelTest::runbookExecutionRecovery()
     QCOMPARE(archives.size(),1);
     QVERIFY(QFile::remove(root.filePath(archives.first())));
     QVERIFY(model.removeMacroRecipe(timerName,timerRevision));
+}
+
+void TabModelTest::runbookParametersAndParallel()
+{
+#ifdef Q_OS_WIN
+    QSKIP("This fixture uses POSIX shell commands; Windows environment launch is covered separately.");
+#endif
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};TabModel model{&settings,&presets};
+    QTemporaryDir dir;QVERIFY(dir.isValid());
+    QVERIFY(model.launchTab({.directory=dir.path()}));
+    QTRY_COMPARE(model.currentSession()->state(),Session::State::Running);
+    const auto step=[](const QString &id,const QString &kind,const QString &text,const QStringList &requiresSteps){
+        return QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("label"),id},{QStringLiteral("kind"),kind},
+            {QStringLiteral("text"),text},{QStringLiteral("requires"),requiresSteps}};
+    };
+    auto slow=step(QStringLiteral("slow"),QStringLiteral("wait"),QStringLiteral("2"),{});
+    auto fast=step(QStringLiteral("fast"),QStringLiteral("command"),QStringLiteral("printf '%s' \"$KWI_INPUT_VALUE\" > result"),{});
+    const QVariantMap declarations{{QStringLiteral("VALUE"),QStringLiteral("text")}};
+    fast.insert(QStringLiteral("inputs"),declarations);
+    fast.insert(QStringLiteral("rollback"),QStringLiteral("printf '%s' \"$KWI_INPUT_VALUE\" > undone"));
+    auto join=step(QStringLiteral("join"),QStringLiteral("command"),QStringLiteral("test -f result && test -z \"${KWI_INPUT_VALUE+x}\""),{QStringLiteral("slow"),QStringLiteral("fast")});
+    const QString name=QStringLiteral("Bound parallel run ")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    auto invalid=fast;invalid.insert(QStringLiteral("inputs"),QVariantMap{{QStringLiteral("VALUE"),QStringLiteral("raw")}});
+    QVERIFY(!model.saveMacroRecipe(name,{slow,invalid,join},{}));
+    invalid=join;invalid.insert(QStringLiteral("inputs"),QVariantMap{{QStringLiteral("VALUE"),QStringLiteral("integer")}});
+    QVERIFY(!model.saveMacroRecipe(name,{slow,fast,invalid},{}));
+    QVERIFY(model.saveMacroRecipe(name,{slow,fast,join},{}));
+    QString revision;
+    for(const auto &entry:model.macroRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==name)
+        revision=entry.toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(!revision.isEmpty());
+    RunbookRunner runner;runner.setModel(&model);
+    QCOMPARE(runner.inputs(name,revision),declarations);
+    QVERIFY(!runner.open(name,revision,dir.path(),true));
+    const QString literal=QStringLiteral("literal '; touch injected; # $(touch injected)");
+    const QVariantMap values{{QStringLiteral("VALUE"),literal}};
+    QVERIFY(runner.openWithInputs(name,revision,dir.path(),values,true));
+    QVERIFY(runner.parallelAvailable());
+    QVERIFY(!runner.runParallel(5,true));
+    QVERIFY(!runner.runParallel(2,false));
+    QVERIFY(runner.runParallel(2,true));
+    QCOMPARE(runner.activeCount(),2);
+    QTRY_COMPARE_WITH_TIMEOUT(runner.steps().at(1).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("done"),10000);
+    QVERIFY(runner.checkpoint(name).value(QStringLiteral("valid")).toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),15000);
+    QCOMPARE(runner.nextIndex(),-1);
+    QFile result(dir.filePath(QStringLiteral("result")));QVERIFY(result.open(QIODevice::ReadOnly));QCOMPARE(result.readAll(),literal.toUtf8());
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("injected"))));
+    QVERIFY(runner.release());
+    auto checkpoint=runner.checkpoint(name);
+    QCOMPARE(checkpoint.value(QStringLiteral("version")).toInt(),3);
+    QVERIFY(!QJsonDocument::fromVariant(checkpoint).toJson().contains(literal.toUtf8()));
+    QVERIFY(!runner.openWithInputs(name,revision,dir.path(),{{QStringLiteral("VALUE"),QStringLiteral("wrong")}},true));
+    QVERIFY(runner.openWithInputs(name,revision,dir.path(),values,true));
+    QVERIFY(runner.beginRollback(true));
+    QVERIFY(!runner.parallelAvailable());
+    QVERIFY(runner.runSequence(true));
+    QTRY_VERIFY_WITH_TIMEOUT(!runner.running()&&!runner.sequence(),10000);
+    QFile undone(dir.filePath(QStringLiteral("undone")));QVERIFY(undone.open(QIODevice::ReadOnly));QCOMPARE(undone.readAll(),literal.toUtf8());
+    QVERIFY(runner.release());
+    QVERIFY(runner.discard(name,runner.checkpoint(name).value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(name,revision));
+
+    // Persist a sparse wave, then destroy its owner while a delay is still
+    // running. Recovery must retain the later success and never replay.
+    const QString recovery=name+QStringLiteral(" recovery");
+    auto longDelay=slow;longDelay.insert(QStringLiteral("text"),QStringLiteral("15"));
+    auto immediate=step(QStringLiteral("immediate"),QStringLiteral("command"),QStringLiteral("exit 0"),{});
+    QVERIFY(model.saveMacroRecipe(recovery,{longDelay,immediate},{}));
+    for(const auto &entry:model.macroRecipes())if(entry.toMap().value(QStringLiteral("name")).toString()==recovery)
+        revision=entry.toMap().value(QStringLiteral("revision")).toString();
+    {
+        RunbookRunner interrupted;interrupted.setModel(&model);
+        QVERIFY(interrupted.open(recovery,revision,dir.path(),true));
+        QVERIFY(interrupted.runParallel(2,true));
+        QTRY_COMPARE_WITH_TIMEOUT(interrupted.steps().at(1).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("done"),10000);
+        QCOMPARE(interrupted.steps().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("running"));
+    }
+    QVERIFY(runner.open(recovery,revision,dir.path(),true));
+    QCOMPARE(runner.steps().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("uncertain"));
+    QCOMPARE(runner.steps().at(1).toMap().value(QStringLiteral("state")).toString(),QStringLiteral("done"));
+    QVERIFY(!runner.perform(true));
+    QVERIFY(runner.resolve(QStringLiteral("skip"),true));
+    QCOMPARE(runner.nextIndex(),-1);
+    QVERIFY(runner.release());
+    QVERIFY(runner.discard(recovery,runner.checkpoint(recovery).value(QStringLiteral("token")).toString(),true));
+    QVERIFY(model.removeMacroRecipe(recovery,revision));
 }
 
 void TabModelTest::runbookGraphRollback()
