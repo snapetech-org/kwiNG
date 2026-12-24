@@ -3,6 +3,7 @@
 
 include(ECMAddTests)
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session REQUIRED)
+set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
 
 function(kwi_add_test_program name)
     add_executable(${name} ${name}.cpp)
@@ -36,7 +37,6 @@ set_tests_properties(terminaltabtest PROPERTIES LABELS "unit;application")
 
 if(BUILD_APP)
     # Desktop services activated by GUI tests can outlive the test and hold CTest's output pipes open.
-    set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
     add_executable(applicationtest applicationtest.cpp)
     target_link_libraries(applicationtest PRIVATE Qt6::Test kwi-ui Qt6::Widgets KirigamiApp)
     target_compile_definitions(applicationtest PRIVATE QT_FORCE_ASSERTS)
@@ -82,10 +82,13 @@ if(BUILD_APP)
 endif()
 
 if(BUILD_KPART)
-    kwi_add_application_test(kpartplugintest Qt6::Widgets KF6::Parts KF6::I18n KF6::Pty)
+    kwi_add_test_program(kpartplugintest Qt6::Widgets KF6::Parts KF6::I18n KF6::Pty)
+    add_test(NAME kpartplugintest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:kpartplugintest>)
     target_compile_definitions(kpartplugintest PRIVATE KWI_PART_PLUGIN_PATH="$<TARGET_FILE:kwipart>")
     add_dependencies(kpartplugintest kwipart)
-    set_tests_properties(kpartplugintest PROPERTIES TIMEOUT 60 LABELS "integration;kpart;gui" RESOURCE_LOCK kwi_gui)
+    set_tests_properties(kpartplugintest PROPERTIES TIMEOUT 60 LABELS "integration;kpart;gui" RESOURCE_LOCK kwi_gui
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 get_property(application_tests DIRECTORY PROPERTY TESTS)
