@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantList>
@@ -27,6 +28,7 @@ namespace RecordingStore
 constexpr qint64 MaxFileBytes = 8 * 1024 * 1024;
 constexpr qint64 MaxTotalBytes = 128 * 1024 * 1024;
 constexpr int MaxEvents = 50000;
+constexpr int MaxSegments = 8;
 constexpr qint64 MaxDuration = 24 * 60 * 60 * 1000;
 struct Event {
     qint64 time{};
@@ -38,6 +40,8 @@ struct Event {
 struct Recording {
     QSize initialGrid;
     bool wallClock{};
+    QString group;
+    int segment{};
     QVector<Event> events;
     qint64 duration{};
 };
@@ -51,17 +55,23 @@ class Writer final
 public:
     Writer();
     ~Writer();
-    [[nodiscard]] bool start(QSize grid, bool wallClock = false);
+    [[nodiscard]] bool start(QSize grid, bool wallClock = false, int segments = 1);
     [[nodiscard]] bool append(const QByteArray &bytes);
     [[nodiscard]] bool resize(QSize grid);
     [[nodiscard]] bool resume(QSize grid);
     [[nodiscard]] bool finish();
     [[nodiscard]] const QString &id() const { return m_id; }
+    [[nodiscard]] int segment() const { return m_segment; }
+    [[nodiscard]] int savedSegments() const { return m_savedSegments; }
+    [[nodiscard]] bool wallClock() const { return m_wallClock; }
 private:
     bool event(const QVariantMap &fields);
+    bool startSegment(QSize grid);
     std::unique_ptr<QSaveFile> m_file;
     QElapsedTimer m_clock;
-    QString m_id;
+    QString m_id,m_group;
+    QSize m_grid;
+    int m_segment{},m_segments{1},m_savedSegments{};
     qint64 m_written{};
     qint64 m_limit{};
     int m_events{};
@@ -101,6 +111,7 @@ public:
     Q_INVOKABLE QVariantList entries() const;
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);
+    Q_INVOKABLE bool exportLogSegments(const QStringList &ids,const QUrl &destination,bool confirmed);
     Q_INVOKABLE bool load(const QString &id);
     Q_INVOKABLE void seek(qint64 target);
     Q_INVOKABLE void setPlaying(bool enabled);

@@ -36,14 +36,14 @@ Controls.Dialog {
         fileMode: Dialogs.FileDialog.SaveFile
         defaultSuffix: "jsonl"
         nameFilters: [KI18n.i18nc("@item:inlistbox", "JSON Lines (*.jsonl)")]
-        property string reviewedId: ""
+        property var reviewedIds: []
         onAccepted: {
-            dialog.message = player.exportLiveLog(reviewedId,selectedFile,true)
+            dialog.message = player.exportLogSegments(reviewedIds,selectedFile,true)
                 ? KI18n.i18nc("@info", "Timestamped output log exported.")
-                : KI18n.i18nc("@info", "Log export failed. Choose a new local filename; existing files are never overwritten.")
-            reviewedId = "";
+                : KI18n.i18nc("@info", "Log export failed. Choose a new filename and review available segments; missing segments or existing destinations are refused.")
+            reviewedIds = [];
         }
-        onRejected: reviewedId = ""
+        onRejected: reviewedIds = []
     }
 
     function refresh(): void {
@@ -62,11 +62,13 @@ Controls.Dialog {
     onAboutToShow: {
         targetSession = session;
         message = "";
+        segments.value = 1;
         refresh();
     }
     onClosed: {
         player.clear();
         records = [];
+        logDestination.close(); logDestination.reviewedIds = [];
         targetSession = null;
     }
 
@@ -82,11 +84,31 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Record incoming output only from now on. Echoed commands, passwords, or tokens can appear in output. Recordings stay locally on this machine, and a private pane cannot record. Recording stops after 8 MiB, a storage limit, or when the pane exits.")
+            text: KI18n.i18nc("@info", "Record incoming output only from now on. Echoed commands, passwords, or tokens can appear in output. Recordings stay locally on this machine, and a private pane cannot record. Each file holds up to 8 MiB; timestamped logs can continue into reviewed segments without deleting older recordings. Capture stops at its segment count, a storage limit, or when the pane exits.")
         }
 
         RowLayout {
             Layout.fillWidth: true
+            Controls.Label {
+                text: KI18n.i18nc("@label","Timestamped log segments")
+            }
+            Controls.SpinBox {
+                id: segments
+                from: 1; to: 8; value: 1
+                enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && !dialog.targetSession.recording
+                Accessible.name: KI18n.i18nc("@label","Maximum timestamped log segments")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: KI18n.i18nc("@info","One segment disables rotation. Up to eight segments use existing storage quotas and never delete old logs.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info","Maximum %1 MiB stored",segments.value * 8)
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Start Recording")
                 icon.name: "media-record"
@@ -96,7 +118,7 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Start Timestamped Log")
                 enabled: !!dialog.targetSession && !dialog.targetSession.privatePane && dialog.targetSession.active && !dialog.targetSession.recording
-                onClicked: dialog.targetSession.startTimestampedLog(true)
+                onClicked: segments.value > 1 ? dialog.targetSession.startRotatingLog(segments.value,true) : dialog.targetSession.startTimestampedLog(true)
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: KI18n.i18nc("@info", "Record new output with UTC receipt timestamps, not historical command times. Export as JSON Lines after stopping.")
             }
@@ -115,7 +137,6 @@ Controls.Dialog {
                     dialog.refresh();
                 }
             }
-            Item { Layout.fillWidth: true }
         }
 
         Controls.Label {
@@ -137,7 +158,7 @@ Controls.Dialog {
             Controls.ComboBox {
                 id: listBox
                 Layout.fillWidth: true
-                model: dialog.records.map(record => record.started + " · " + (record.wallClock ? KI18n.i18nc("@info", "Timestamped log") + " · " : "") + Math.ceil(record.size / 1024) + " KiB")
+                model: dialog.records.map(record => record.started + " · " + (record.group ? KI18n.i18nc("@info","Capture %1 · segment %2",record.group.slice(0,8),record.segment) + " · " : "") + (record.wallClock ? KI18n.i18nc("@info", "Timestamped log") + " · " : "") + Math.ceil(record.size / 1024) + " KiB")
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved recording…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved recordings")
                 onActivated: {
@@ -153,7 +174,23 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Export Log…")
                 enabled: listBox.currentIndex >= 0 && !!dialog.records[listBox.currentIndex]?.wallClock
-                onClicked: { logDestination.reviewedId = dialog.selectedId; logDestination.open(); }
+                onClicked: { logDestination.reviewedIds = [dialog.selectedId]; logDestination.open(); }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button","Export saved segments…")
+                visible: !!dialog.records[listBox.currentIndex]?.group
+                enabled: {
+                    const group=dialog.records[listBox.currentIndex]?.group;
+                    const rows=dialog.records.filter(row => row.group === group).sort((a,b) => a.segment-b.segment);
+                    return !!group && rows.length > 1 && rows.every((row,index) => row.segment === index+1);
+                }
+                onClicked: {
+                    const group=dialog.records[listBox.currentIndex].group;
+                    logDestination.reviewedIds=dialog.records.filter(row => row.group === group).sort((a,b) => a.segment-b.segment).map(row => row.id);
+                    logDestination.open();
+                }
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: KI18n.i18nc("@info","Export the currently listed consecutive saved segments, not uncommitted live output. Elapsed time resets per segment.")
             }
             Controls.Button {
                 text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion") : KI18n.i18nc("@action:button", "Delete")

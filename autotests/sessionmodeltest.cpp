@@ -257,6 +257,51 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(json.contains(QByteArray("TIMESTAMPED\r\n").toBase64()));
     QVERIFY(!json.contains(QByteArray("SECRET_PAUSE\r\n").toBase64()));
     QVERIFY(RecordingStore::remove(logId));
+    QVERIFY(!session->startRotatingLog(9,true));
+    QVERIFY(!session->startRotatingLog(2,false));
+    // Full-sized packet rotation must not duplicate chunks or lose the event
+    // that crossed a segment boundary. Use the actual bounded file writer.
+    RecordingStore::Writer writer;
+    QVERIFY(!writer.start(QSize(80,24),false,2));
+    QVERIFY(writer.start(QSize(80,24),true,2));
+    QByteArray payload;
+    for(int i=0;i<150;++i)payload.append(QByteArray(65536,char(i)));
+    QVERIFY(writer.append(payload));
+    QCOMPARE(writer.segment(),2);
+    QVERIFY(writer.resize(QSize(100,30)));
+    QVERIFY(writer.finish());
+    QCOMPARE(writer.savedSegments(),2);
+    const auto rotated=RecordingStore::entries();
+    QCOMPARE(rotated.size(),before+2);
+    QByteArray recovered[2];
+    QString ids[2];
+    QString group;
+    for(const auto &entry:rotated){
+        const auto row=entry.toMap();
+        if(row.value(QStringLiteral("group")).toString().isEmpty())continue;
+        const auto segment=row.value(QStringLiteral("segment")).toInt();
+        QVERIFY(segment>=1&&segment<=2);
+        QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),data));
+        if(group.isEmpty())group=data.group;
+        QCOMPARE(data.group,group);
+        QCOMPARE(data.segment,segment);
+        for(const auto &event:data.events)recovered[segment-1]+=event.output;
+        ids[segment-1]=row.value(QStringLiteral("id")).toString();
+    }
+    QVERIFY(!group.isEmpty());
+    QCOMPARE(recovered[0]+recovered[1],payload);
+    const auto combined=QUrl::fromLocalFile(logDir.filePath(QStringLiteral("combined.jsonl")));
+    QVERIFY(!player.exportLogSegments({ids[1],ids[0]},combined,true));
+    QVERIFY(!QFileInfo::exists(combined.toLocalFile()));
+    QVERIFY(player.exportLogSegments({ids[0],ids[1]},combined,true));
+    QFile combinedFile(combined.toLocalFile());
+    QVERIFY(combinedFile.open(QIODevice::ReadOnly));
+    const auto combinedHeader=combinedFile.readLine();
+    QVERIFY(combinedHeader.contains("\"version\":2"));
+    QVERIFY(combinedHeader.contains("\"segments\":2"));
+    QVERIFY(RecordingStore::remove(ids[0]));
+    QVERIFY(RecordingStore::remove(ids[1]));
+
 }
 
 void TabModelTest::localSystemSnapshot()

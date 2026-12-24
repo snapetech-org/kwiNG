@@ -57,6 +57,7 @@ public:
     [[nodiscard]] QString recordingStatus() const { return m_recordingStatus; }
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE bool startTimestampedLog(bool confirmed);
+    Q_INVOKABLE bool startRotatingLog(int segments,bool confirmed);
     void setSshReconnect(const TerminalLaunch &launch);
     bool reconnectPending() const {return m_reconnectTimer.isActive();}
     QString reconnectStatus() const {return m_reconnectStatus;}
@@ -139,7 +140,7 @@ private:
     void updatePreset(TerminalPreset preset);
     void updateTitleFormat();
     void finishPendingTitle();
-    bool beginRecording(bool wallClock);
+    bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
     void clearOutputRules();
