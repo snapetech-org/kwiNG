@@ -84,6 +84,7 @@ Controls.Dialog {
     }
     onOpened: editor.forceActiveFocus()
     onClosed: {
+        troubleshoot.close();
         editor.text = "";
         snippetName.text = "";
         targetId = "";
@@ -92,6 +93,91 @@ Controls.Dialog {
         deleting = false;
         literalBraces = false;
         resetParameters();
+    }
+
+    Controls.Dialog {
+        id:troubleshoot
+        parent:Controls.Overlay.overlay; anchors.centerIn:parent; modal:true
+        width:Math.min(parent.width-32,Kirigami.Units.gridUnit*39)
+        height:Math.min(parent.height-32,Kirigami.Units.gridUnit*31)
+        title:KI18n.i18nc("@title:window","Offline troubleshooting")
+        standardButtons:Controls.Dialog.Close
+        property var advice:[]
+        property bool analyzed:false
+        property string selectedDraft:""
+        property string status:""
+        onAboutToShow:{excerpt.clear();advice=[];analyzed=false;selectedDraft="";replaceDraft.checked=false;status="";shellType.currentIndex=0;}
+        onClosed:{excerpt.clear();advice=[];analyzed=false;selectedDraft="";replaceDraft.checked=false;status="";}
+        contentItem:ColumnLayout {
+            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap
+                text:KI18n.i18nc("@info","Match common error signatures locally. This is not an inferred root cause or an AI response. Nothing is sent, stored or executed. Review or redact the excerpt first.") }
+            RowLayout {
+                Layout.fillWidth:true
+                Controls.Button {
+                    text:KI18n.i18nc("@action:button","Preview recent pane output")
+                    enabled:dialog.sessionModel.currentPaneId()===dialog.targetId&&!!dialog.sessionModel.currentSession&&!dialog.sessionModel.currentSession.privatePane
+                    onClicked:{
+                        const text=dialog.sessionModel.previewPaneOutput(dialog.targetId,true)
+                        if(text.length){excerpt.text=text;troubleshoot.status=""}
+                        else troubleshoot.status=KI18n.i18nc("@info","No safe complete recent output is available in the original normal-screen pane.")
+                    }
+                }
+                Controls.ComboBox {
+                    id:shellType
+                    Layout.fillWidth:true
+                    textRole:"label";valueRole:"value"
+                    model:[{label:KI18n.i18nc("@item","Shell unknown"),value:"unknown"},{label:KI18n.i18nc("@item","POSIX shell"),value:"posix"},{label:"PowerShell",value:"powershell"}]
+                    Accessible.name:KI18n.i18nc("@info:accessibility","Shell used by diagnostic drafts")
+                    onActivated:{troubleshoot.advice=[];troubleshoot.analyzed=false;troubleshoot.selectedDraft="";replaceDraft.checked=false}
+                }
+            }
+            Controls.ScrollView {
+                Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*6
+                Controls.TextArea {
+                    id:excerpt; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
+                    placeholderText:KI18n.i18nc("@info:placeholder","Paste or preview up to 8,192 characters of error output")
+                    Accessible.name:placeholderText
+                    onTextChanged:{troubleshoot.advice=[];troubleshoot.analyzed=false;troubleshoot.selectedDraft="";replaceDraft.checked=false;}
+                }
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Analyze reviewed text")
+                enabled:excerpt.length>0&&excerpt.length<=8192&&dialog.sessionModel.validDraft(excerpt.text)
+                onClicked:{troubleshoot.advice=dialog.sessionModel.terminalAdvice(excerpt.text,shellType.currentValue);troubleshoot.analyzed=true;troubleshoot.selectedDraft="";troubleshoot.status="";}
+            }
+            Controls.Label { Layout.fillWidth:true; visible:troubleshoot.analyzed&&!troubleshoot.advice.length; wrapMode:Text.WordWrap
+                text:KI18n.i18nc("@info","No known error signature matched. Check the exact command, operating system and provider documentation; no diagnostic is guessed.") }
+            Controls.ScrollView {
+                id:resultsScroll; Layout.fillWidth:true; Layout.fillHeight:true
+                ColumnLayout {
+                    width:resultsScroll.availableWidth
+                    Repeater {
+                        model:troubleshoot.advice
+                        delegate:ColumnLayout {
+                            id:adviceRow
+                            required property var modelData
+                            Layout.fillWidth:true
+                            Controls.Label { Layout.fillWidth:true; text:adviceRow.modelData.title; font.bold:true; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+                            Controls.Label { Layout.fillWidth:true; text:adviceRow.modelData.detail; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+                            Controls.RadioButton {
+                                visible:adviceRow.modelData.draft.length>0
+                                text:adviceRow.modelData.draft; font.family:"monospace"
+                                checked:troubleshoot.selectedDraft===adviceRow.modelData.draft
+                                onClicked:{troubleshoot.selectedDraft=adviceRow.modelData.draft;replaceDraft.checked=false}
+                            }
+                        }
+                    }
+                }
+            }
+            Controls.CheckBox { id:replaceDraft; visible:editor.length>0&&troubleshoot.selectedDraft.length>0
+                text:KI18n.i18nc("@option:check","Replace the current unsubmitted draft") }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Review selected diagnostic draft")
+                enabled:troubleshoot.selectedDraft.length>0&&(!editor.length||replaceDraft.checked)
+                onClicked:{editor.text=troubleshoot.selectedDraft;dialog.literalBraces=false;troubleshoot.close();editor.forceActiveFocus()}
+            }
+            Controls.Label { Layout.fillWidth:true; text:troubleshoot.status; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+        }
     }
 
     contentItem: ColumnLayout {
@@ -124,6 +210,10 @@ Controls.Dialog {
                         dialog.message = "";
                     }
                 }
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Troubleshoot…")
+                onClicked:troubleshoot.open()
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "New Draft")

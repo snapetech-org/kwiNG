@@ -351,15 +351,8 @@ void SandboxExtension::resetResult()
 }
 QString SandboxExtension::previewPaneContext(TabModel *model,const QString &pane,bool confirmed)
 {
-    if(!confirmed||busy()||!model||pane.isEmpty()||pane!=model->currentPaneId())return {};
-    auto *session=model->currentSession();
-    if(!session||session->privatePane()||session->alternateScreen())return {};
-    bool complete=false;
-    const auto sample=session->recentHistorySample(complete);
-    if(!complete)return {};
-    QString text=sample.right(8192);
-    if(!text.isEmpty()&&text.at(0).isLowSurrogate())text.remove(0,1);
-    return WorkflowStore::validText(text)?text:QString{};
+    if(busy()||!model)return {};
+    return model->previewPaneOutput(pane,confirmed);
 }
 bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QString &resultRevision,const QString &pane,bool confirmed)
 {

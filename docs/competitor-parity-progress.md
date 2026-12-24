@@ -267,3 +267,12 @@ from the exact source files tested through real interactive PTYs. The picker
 does not modify shell startup configuration or send command text. Bash and
 Zsh PTY qualification was run locally; the Linux gate includes Fish and
 verifies all three plus the exact embedded hook bytes and parser tests.
+
+### Local-first troubleshooting
+
+Draft Command now includes explicit editable non-private pane preview and a
+bounded offline error-signature matcher, with shell-appropriate fixed
+diagnostic drafts and existing typed-template review. Unknown inputs remain
+unknown, output is not interpolated into commands, and an existing draft is
+never overwritten without consent. This closes the built-in deterministic
+assistance path; optional model-backed advice is a distinct future provider.

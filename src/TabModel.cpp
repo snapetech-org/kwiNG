@@ -832,6 +832,20 @@ QVariantMap TabModel::expandTemplate(const QString &text, const QStringList &val
 }
 
 QString TabModel::commandTimelineHook(const QString &shell) const { return CommandTimeline::setupHook(shell); }
+QString TabModel::previewPaneOutput(const QString &paneId,bool confirmed)
+{
+    auto *session=currentSession();
+    if(!confirmed||paneId.isEmpty()||paneId!=currentPaneId()||!session||session->privatePane()||session->alternateScreen())return {};
+    bool complete=false;const auto sample=session->recentHistorySample(complete);
+    if(!complete)return {};
+    QString text=sample.right(8192);
+    if(!text.isEmpty()&&text.at(0).isLowSurrogate())text.remove(0,1);
+    return WorkflowStore::validText(text)?text:QString{};
+}
+QVariantList TabModel::terminalAdvice(const QString &reviewedText,const QString &shell) const
+{
+    return WorkflowStore::terminalAdvice(reviewedText,shell);
+}
 
 bool TabModel::copyDraft(const QString &text) const
 {

@@ -241,3 +241,18 @@ The WebEngine build workflow compiles the real viewer and tests the origin
 policy without authenticating to accounts; run `ctest -R '^cloudwebtest$'` on
 a non-root graphical machine with the optional SDK to qualify the blank viewer.
 Actual console login and terminal workflows require authorized provider accounts.
+
+### Offline troubleshooting
+
+Open Draft Command → Troubleshoot… to review pasted error text or explicitly
+preview recent output from the original non-private normal-screen pane. Choose
+the actual shell (unknown, POSIX or PowerShell), then analyze the reviewed
+excerpt. The bounded local matcher recognizes common SSH, Git, filesystem,
+command resolution, network/TLS, container, Kubernetes, WSL and permissions
+errors. It supplies diagnostic guidance, never a guessed root cause or
+interpolated command from terminal output. Unknown input returns no guess.
+Where appropriate it offers fixed read-only commands or a typed command
+template. Selecting one places it into the existing Draft Command review, with
+explicit replacement consent for an existing draft. It never pastes or executes
+from the diagnostic result alone; no model, network, or persistent transcript
+is involved.

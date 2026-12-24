@@ -634,6 +634,58 @@ QStringList serialCommand(const QString &device, int baud, int dataBits, int sto
 #endif
 }
 
+QVariantList terminalAdvice(const QString &reviewedText,const QString &shell)
+{
+    // Deliberately deterministic, bounded and local. No text is interpolated
+    // into a command, persisted, sent to a provider, or automatically pasted.
+    if(reviewedText.isEmpty()||reviewedText.size()>8192||!validText(reviewedText)
+        ||(shell!=QLatin1String("posix")&&shell!=QLatin1String("powershell")&&shell!=QLatin1String("unknown")))return {};
+    const auto text=reviewedText.toCaseFolded();
+    QVariantList rows;
+    auto contains=[&](const QStringList &patterns){return std::any_of(patterns.cbegin(),patterns.cend(),[&](const auto &p){return text.contains(p);});};
+    auto add=[&](const QString &id,const QStringList &patterns,const QString &title,const QString &detail,const QString &posix={},const QString &powershell={}){
+        if(rows.size()>=8||!contains(patterns))return;
+        const auto draft=shell==QLatin1String("posix")?posix:shell==QLatin1String("powershell")?powershell:QString{};
+        rows.append(QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("title"),title},{QStringLiteral("detail"),detail},{QStringLiteral("draft"),draft}});
+    };
+    add(QStringLiteral("ssh-host-key"),{QStringLiteral("remote host identification has changed"),QStringLiteral("host key verification failed")},
+        i18n("SSH host identity"),i18n("The saved or expected host key may differ. Verify the server fingerprint through a trusted independent channel before accepting it. Do not remove the saved key or disable host checking just to connect."));
+    add(QStringLiteral("ssh-key"),{QStringLiteral("permission denied (publickey"),QStringLiteral("no supported authentication methods available")},
+        i18n("SSH authentication"),i18n("Check the intended user and host, public-key authorization and the configured key agent. Listing loaded public fingerprints does not disclose the private key."),
+        QStringLiteral("ssh-add -l"),QStringLiteral("ssh-add -l"));
+    add(QStringLiteral("disk"),{QStringLiteral("no space left on device"),QStringLiteral("disk quota exceeded"),QStringLiteral("not enough space on the disk")},
+        i18n("Filesystem capacity or quota"),i18n("Check free space and the filesystem or account quota. A filesystem can also run out of inodes. Inspect before deleting any files."),
+        QStringLiteral("df -h"),QStringLiteral("Get-PSDrive -PSProvider FileSystem"));
+    add(QStringLiteral("git-nonfastforward"),{QStringLiteral("non-fast-forward"),QStringLiteral("failed to push some refs")},
+        i18n("Git push rejected"),i18n("Inspect the current branch and its tracking state; remote changes or policy may have prevented the push. Avoid a force push until you understand the divergence."),
+        QStringLiteral("git status --short --branch"),QStringLiteral("git status --short --branch"));
+    add(QStringLiteral("git-context"),{QStringLiteral("not a git repository"),QStringLiteral("detected dubious ownership")},
+        i18n("Git working directory or ownership"),i18n("Verify the current directory, repository worktree and owner. Do not blanket-disable Git's ownership check."),
+        QStringLiteral("pwd"),QStringLiteral("Get-Location"));
+    add(QStringLiteral("command-not-found"),{QStringLiteral("command not found"),QStringLiteral("not recognized as the name of a cmdlet"),QStringLiteral("is not recognized as an internal or external command")},
+        i18n("Command or PATH resolution"),i18n("Check the command spelling, the current shell and whether it is installed and on PATH. Choose the actual command rather than copying it from untrusted output."),
+        QStringLiteral("command -v {{command:arg}}"),QStringLiteral("Get-Command"));
+    add(QStringLiteral("connection"),{QStringLiteral("connection refused"),QStringLiteral("could not resolve hostname"),QStringLiteral("temporary failure in name resolution")},
+        i18n("Connection or name resolution"),i18n("Confirm the reviewed destination, DNS or local configuration, service state and required network route. A refused TCP connection is not the same as a failed login."));
+    add(QStringLiteral("tls"),{QStringLiteral("certificate verify failed"),QStringLiteral("certificate verification failed"),QStringLiteral("certificate has expired"),QStringLiteral("unable to get local issuer certificate")},
+        i18n("Certificate trust or validity"),i18n("Check your system clock and the expected trusted certificate chain. Do not bypass TLS verification to work around this error."),
+        QStringLiteral("date"),QStringLiteral("Get-Date"));
+    add(QStringLiteral("container"),{QStringLiteral("cannot connect to the docker daemon"),QStringLiteral("is the docker daemon running"),QStringLiteral("cannot connect to podman")},
+        i18n("Container runtime connection"),i18n("Check the intended container runtime, context/connection and daemon or machine status. Do not broaden access to the runtime socket."),
+        {},{});
+    add(QStringLiteral("kubernetes"),{QStringLiteral("crashloopbackoff"),QStringLiteral("imagepullbackoff"),QStringLiteral("errimagepull")},
+        i18n("Kubernetes pod state"),i18n("Verify the intended Kubernetes context and namespace, then inspect the exact pod, its container events and bounded logs. Do not delete workloads or restart them automatically."),
+        QStringLiteral("kubectl config current-context"),QStringLiteral("kubectl config current-context"));
+    add(QStringLiteral("wsl"),{QStringLiteral("wslregisterdistribution failed"),QStringLiteral("wsl/service/")},
+        i18n("WSL distribution or service"),i18n("Inspect registered distributions and their state. A registration or service error can have several causes; do not unregister a distribution as a diagnostic step."),
+        {},QStringLiteral("wsl.exe --list --verbose"));
+    if(!contains({QStringLiteral("permission denied (publickey"),QStringLiteral("no supported authentication methods available")}))
+        add(QStringLiteral("permissions"),{QStringLiteral("permission denied"),QStringLiteral("access is denied")},
+            i18n("Permissions or policy"),i18n("Inspect the current identity and the intended resource's permissions. Avoid granting global write access or automatically elevating the command."),
+            QStringLiteral("id"),QStringLiteral("whoami"));
+    return rows;
+}
+
 QStringList telnetCommand(const QString &host, int port, bool confirmed)
 {
     if (!confirmed || !validDestination(host) || host.contains(QLatin1Char('@')) || port < 1 || port > 65535) return {};
