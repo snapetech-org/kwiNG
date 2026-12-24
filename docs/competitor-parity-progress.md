@@ -18,7 +18,7 @@ This tracker corresponds to the 49 implementation areas in the terminal competit
 - **Connections:** local named SSH destinations and literal top-level Host names from the user's OpenSSH config. SSH, SFTP console, Mosh, loopback-only local SSH tunnels and SOCKS proxies delegate authentication and routing to installed programs. No passwords, key material or remote commands are stored in these bookmarks.
 - **Console tools:** exact-name tmux attach / explicit create-if-missing; Linux serial-device listing and picocom launch with a recognized character device and current permissions. Missing client programs are surfaced rather than installed automatically.
 
-- **Record and replay:** consent-based incoming-output capture with pane recording/paused cues, 8 MiB per recording, 128 MiB aggregate reservations, bounded events/duration and owner-only atomic local files. Pause skips output and starts a fresh replay screen on resume. Seek and play in a standalone emulator with no PTY or clipboard-write handler. Playback is currently a text view, not a full graphical or colored reproduction.
+- **Record and replay:** consent-based incoming-output capture with pane recording/paused cues, 8 MiB per recording, 128 MiB aggregate reservations, bounded events/duration and owner-only atomic local files. Pause skips output and starts a fresh replay screen on resume. Seek and play in a standalone emulator with no PTY or clipboard-write handler. Playback now includes styled graphical viewport and accessible text; see the later replay entry for details.
 - **Pane bookmarks and process-exit watch:** named retained-grid positions with optional in-memory notes, jump/edit/remove, expiry on history clear/reset/reflow, and removal when private mode is enabled. One-shot any/success/failure process-exit watches keep a matching exited pane open for review. These are terminal-process exit statuses, not status for every interactive shell command.
 - **Typed command templates:** prompt once per unique parameter, POSIX argument quoting in an unquoted argument position, integer validation, masked ephemeral secret values and explicit raw-text acknowledgement. Separate template and exact expanded-text review; no automatic Enter or persistence of entered values.
 - **Local files:** bounded directory browsing and filtering, local/remote context cues, hidden entries, path copy and fresh local shells. Preview regular UTF-8 files up to 128 KiB; explicit edit/replace with byte-revision checks, atomic save and preservation of BOM and uniform CRLF. Symlink files, special files, binary files and unsupported encodings are not previewed/edited.
@@ -198,11 +198,11 @@ health endpoint for the user's existing local host, not a new paid service.
   parsing path. Live cloud accounts and optional provider extensions still need
   authorized qualification; this is not an embedded identity broker or console.
 
-Remaining product scope is not identical to external release gates: general
-unrestricted extensions, embedded cloud-provider consoles, richer screen-sharing
-control, other remote IDE transports and the original checklist's advanced features
-are not silently represented as implemented. They each require their own safe, useful
-interaction and provider-level acceptance. Physical accessibility/hardware evidence,
+Remaining product scope is not identical to external release gates. The original
+checklist's advanced features are not silently represented as implemented. The
+signed extension capability system, optional embedded provider console, remote
+IDE transports and sharing controls are described in the subsequent entries;
+additional provider acceptance and any further capability expansion are distinct. Physical accessibility/hardware evidence,
 signed and notarized installers and production relay installation still require
 the approved organization infrastructure and operators.
 
@@ -286,3 +286,36 @@ ciphertext; reader/writer access and team boundaries remain unchanged.
 Service tests cover migration, retention, pagination, expiration, role and
 scope preservation, revocation, idempotency, CLI confirmation and secret
 exclusion. Actual infrastructure installation remains an operator task.
+
+### Workflow help refresh
+
+The searchable in-app guide reflects the actual controls for Bash/Zsh/Fish,
+graphical recording and multiparty sharing, signed extension proposals,
+provider discovery, native serial adapters, persistent SFTP queues and
+account recovery. It describes the important review and privacy boundaries
+next to the real action rather than directing the user to superseded workflows.
+
+## December 24 qualification evidence
+
+These are results for specific revisions, not a blanket release certification.
+
+- The [Linux job at fc4c1a96](https://github.com/snapetech-org/kwiNG/actions/runs/51625025215)
+  passed real interactive Bash, Zsh and Fish PTY integration, application/UI
+  tests, actual Linux Secret Service, live Wasmtime, IDE/multiplexer providers,
+  HTTPS account synchronization, protocol/input/accessibility/history checks,
+  loopback SSH and SFTP, and package staging. Earlier Fish fixture failures are
+  superseded by the corrected terminal-query fixture; the test emits real
+  terminal capability responses, never fabricated shell marks.
+- [Optional WebEngine desktop build and origin-policy qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51624173093)
+  passed. This qualifies compilation and navigation policy, not live vendor
+  authentication or a non-root graphical Chromium runtime.
+- The local relay administration batch at `a861fe65` passed five standalone
+  Python tests, with three client/keychain-dependent tests reserved for Linux CI.
+
+Trusted release signing/notarization, full native desktop builds and installer
+acceptance on the approved SDKs, physical screen-reader/hardware measurement,
+real provider accounts/hardware and installation on the authorized existing
+relay host remain release-lab/operator work. The original 49-area ledger also
+contains further product enhancements, such as exact whole-history multi-window
+search and tmux control-mode rendering; the shipped bounded search and
+interactive provider attachment are not described as those features.

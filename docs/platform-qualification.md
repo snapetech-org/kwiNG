@@ -72,13 +72,16 @@ The preset keeps the existing GUI, session renderer and tools, selects the nativ
 - The native credential transport tests use the real Windows and macOS vault
   APIs, and the Linux fixture exercises actual Secret Service operations.
 - SFTP resume verifies private partial bytes of both upload and download
-  before resuming offset; final destination is not overwritten. Save an
-  explicit owner-only checkpoint for restore after restarting/reconnecting;
-  an unexpected crash before saving a checkpoint still loses its queue entry.
+  before resuming offset; final destination is not overwritten. The endpoint-keyed owner-only journal now restores unfinished queue items
+  automatically on reconnect; an explicit start and current revision/path review
+  remain required. A narrow crash interval before a stage identity is recorded
+  may require manual inspection; final files are never overwritten.
 - Continuous encrypted profile sync merges independent launch field groups in
   an approved shared folder, preserves local environment/credential data, and
-  presents divergent changes for explicit selection. One channel per active
-  window; direct relay push synchronization remains separate.
+  presents divergent changes for explicit selection. The application-owned account workflow now pulls and pushes immutable encrypted
+  profile revisions through HTTPS, merges independent groups across profiles,
+  offers reviewed device recovery and optionally remembers credentials through
+  the native keychain. Each device requires its own grant.
 - Graphical sharing sends bounded styled raster frames and accessible text to
   up to eight independently authenticated/revocable peers over reviewed SSH
   transport; no remote keyboard control.
