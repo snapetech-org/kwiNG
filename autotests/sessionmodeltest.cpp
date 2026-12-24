@@ -6,6 +6,7 @@
 #include "WorkflowStore.h"
 #include "RecordingStore.h"
 #include "LocalFiles.h"
+#include "LocalSystem.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -51,6 +52,7 @@ private Q_SLOTS:
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
+    void localSystemSnapshot();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
 
@@ -165,6 +167,28 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(!player.text().contains(QStringLiteral("NOT_RECORDED")));
     player.clear();
     QVERIFY(RecordingStore::remove(id));
+}
+
+void TabModelTest::localSystemSnapshot()
+{
+    const auto snapshot = LocalSystem::snapshot(QDir::tempPath());
+    QVERIFY(!snapshot.value(QStringLiteral("os")).toString().isEmpty());
+    QVERIFY(!snapshot.value(QStringLiteral("summary")).toString().isEmpty());
+    QVERIFY(snapshot.value(QStringLiteral("diskValid")).toBool());
+    const double diskUsed = snapshot.value(QStringLiteral("diskUsed")).toDouble();
+    QVERIFY(diskUsed >= 0.0 && diskUsed <= 1.0);
+#ifdef Q_OS_LINUX
+    if (snapshot.value(QStringLiteral("processAvailable")).toBool()) {
+        const auto processes = snapshot.value(QStringLiteral("processes")).toList();
+        QVERIFY(processes.size() <= 512);
+        for (const auto &entry : processes) {
+            const auto process = entry.toMap();
+            QVERIFY(process.value(QStringLiteral("pid")).toLongLong() > 0);
+            QVERIFY(!process.contains(QStringLiteral("command")));
+            QVERIFY(!process.contains(QStringLiteral("environment")));
+        }
+    }
+#endif
 }
 
 void TabModelTest::localFileReviewAndConflict()

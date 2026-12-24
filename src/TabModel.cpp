@@ -4,6 +4,7 @@
 #include "TabModel.h"
 #include "WorkflowStore.h"
 #include "LocalFiles.h"
+#include "LocalSystem.h"
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
@@ -542,6 +543,13 @@ bool TabModel::openMux(const QString &name, bool create)
 bool TabModel::openSerial(const QString &device, int baud)
 {
     return launchProvider(WorkflowStore::serialCommand(device, baud), i18nc("@title", "Serial console"));
+}
+
+QVariantMap TabModel::localSystemSnapshot() const
+{
+    const auto *session = currentSession();
+    const bool local = session && !session->privatePane() && !session->hasSshInfo() && session->launchContainerId().isEmpty();
+    return LocalSystem::snapshot(localBrowserStart(), local ? session->processId() : 0, local ? session->foregroundCommandId() : 0);
 }
 
 QString TabModel::localBrowserStart() const

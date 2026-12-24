@@ -7,6 +7,7 @@ add_library(kwi-core STATIC
     WorkflowStore.cpp WorkflowStore.h
     RecordingStore.cpp RecordingStore.h
     LocalFiles.cpp LocalFiles.h
+    LocalSystem.cpp LocalSystem.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -74,6 +75,7 @@ if(BUILD_APP)
         declarative/LocalFilesDialog.qml
         declarative/OutputWatchesDialog.qml
         declarative/WorkflowTransferDialog.qml
+        declarative/LocalSystemDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml
