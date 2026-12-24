@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QPointer>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
@@ -51,6 +52,8 @@ public:
     int nextIndex() const;
     QVariantList steps() const;
 
+    Q_INVOKABLE QUrl directoryUrl(const QString &directory) const;
+    Q_INVOKABLE QString directoryFromUrl(const QUrl &url) const;
     Q_INVOKABLE QVariantMap checkpoint(const QString &name) const;
     Q_INVOKABLE bool open(const QString &name,const QString &revision,const QString &directory,bool confirmed);
     Q_INVOKABLE bool release();

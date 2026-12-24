@@ -304,6 +304,12 @@ Controls.Dialog {
                     }
                 }
             }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: mux.copyState.selectionActive === 1 && mux.copyState.selection !== 1
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Selection started. Move the copy-mode cursor to include some text.")
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Controls.CheckBox {

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as Dialogs
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import io.github.snapetech_org.kwing
@@ -69,6 +70,7 @@ Controls.Dialog {
     }
     onClosed: {
         runner.pauseSequence()
+        folderPicker.close()
         consent.checked = false
         discardConsent.checked = false
         recipes = []
@@ -121,13 +123,24 @@ Controls.Dialog {
             font.bold: true
             textFormat: Text.PlainText
         }
-        Controls.TextField {
-            id: directory
+        RowLayout {
             visible: !runner.opened
             Layout.fillWidth: true
-            placeholderText: KI18n.i18nc("@info:placeholder", "Existing absolute local working directory")
-            Accessible.name: placeholderText
-            onTextEdited: consent.checked = false
+            Controls.TextField {
+                id: directory
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Existing absolute local working directory")
+                Accessible.name: placeholderText
+                onTextEdited: consent.checked = false
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Browse…")
+                enabled: runner.eligible
+                onClicked: {
+                    folderPicker.currentFolder = runner.directoryUrl(directory.text)
+                    folderPicker.open()
+                }
+            }
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -285,6 +298,15 @@ Controls.Dialog {
             text: KI18n.i18nc("@info", "All steps completed or explicitly skipped. Close the checkpoint to keep the record, or discard it to run again.")
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
+        }
+    }
+    Dialogs.FolderDialog {
+        id: folderPicker
+        title: KI18n.i18nc("@title:window", "Choose a local runbook directory")
+        onAccepted: {
+            const path = runner.directoryFromUrl(selectedFolder)
+            if (path.length) directory.text = path
+            consent.checked = false
         }
     }
     Controls.Dialog {

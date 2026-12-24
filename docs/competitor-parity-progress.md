@@ -597,7 +597,8 @@ Other capability backlog rows are not declared closed by this continuation.
   pane readiness and recaptures the screen. Control parsing is time/chunk
   bounded. Unsupported capture-mode metadata falls back to an explicitly
   labeled history slice. Actual provider coverage includes SGR and classic
-  byte checks, native search and selection; graphics passthrough and broad
+  and UTF-8 byte checks, native search and selection, plus a forced control
+  stream pause and recapture; graphics passthrough and broad
   tmux version coverage are separate qualification work.
 - **K41:** Executable saved macros and runbooks have reviewed local command,
   delay, draft, note and clipboard capabilities, actual held terminal exit
@@ -611,3 +612,15 @@ Other capability backlog rows are not declared closed by this continuation.
 
 The follow-up changes must pass their own CI; external hardware, native OS
 signing, and real-provider qualification remain separate.
+
+The first Linux build with the reviewed executor and lazy services
+([88b95aab CI](https://github.com/snapetech-org/kwiNG/actions/runs/51646502538))
+passed compilation, the core desktop/workflow suite (including runbook
+execution), native Linux Secret Service, extension, relay and SSH/SFTP
+fixtures. It exposed two qualification failures: an Emacs copy-mode
+selection begins at an anchor before it has non-empty content, and a
+PTY drain lost one byte at exit. The follow-up separates active selection
+from selectable content, waits for movement in the live fixture, and adds
+a short EOF/quiet drain check with several exact-byte-count cases. Rerun
+the full qualification against the corrected revision; the earlier run
+was not green.

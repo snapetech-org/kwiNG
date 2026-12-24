@@ -415,6 +415,23 @@ Controls.Dialog {
                 }
             }
             Controls.Button {
+                text: KI18n.i18nc("@action:button", "New Draft")
+                onClicked: {
+                    editor.clear();
+                    snippetName.clear();
+                    snippetBox.currentIndex = -1;
+                    dialog.deleting = false;
+                    dialog.message = "";
+                    editor.forceActiveFocus();
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            visible: !dialog.filling
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Button {
                 text: KI18n.i18nc("@action:button","Edit macros…")
                 enabled: runbook.eligible
                 onClicked: runbook.open()
@@ -427,17 +444,6 @@ Controls.Dialog {
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Troubleshoot…")
                 onClicked:troubleshoot.open()
-            }
-            Controls.Button {
-                text: KI18n.i18nc("@action:button", "New Draft")
-                onClicked: {
-                    editor.clear();
-                    snippetName.clear();
-                    snippetBox.currentIndex = -1;
-                    dialog.deleting = false;
-                    dialog.message = "";
-                    editor.forceActiveFocus();
-                }
             }
         }
 

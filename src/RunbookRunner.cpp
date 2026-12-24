@@ -168,6 +168,15 @@ QVariantList RunbookRunner::steps() const
     }
     return out;
 }
+QUrl RunbookRunner::directoryUrl(const QString &directory) const
+{
+    const auto local=eligible()?canonicalDirectory(directory):QString{};
+    return local.isEmpty()?QUrl{}:QUrl::fromLocalFile(local);
+}
+QString RunbookRunner::directoryFromUrl(const QUrl &url) const
+{
+    return eligible()&&url.isLocalFile()?canonicalDirectory(url.toLocalFile()):QString{};
+}
 QVariantMap RunbookRunner::checkpoint(const QString &name) const
 {
     if(!eligible())return {};

@@ -31,7 +31,8 @@ Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or
 From **Draft Command → Edit macros…**, author and reorder up to 16 draft,
 clipboard, note, local command or delay steps. Choose **Run Macros and
 Runbooks…** from Edit, the action palette, or Draft Command to review a
-saved recipe's exact shell and working directory and create/resume a checkpoint.
+saved recipe's exact shell and working directory (type a path or browse for a
+local folder), then create/resume a checkpoint.
 
 - A command runs in a separate held local terminal using the displayed POSIX
   shell or PowerShell executable. It runs the literal saved script, not a
@@ -48,7 +49,9 @@ saved recipe's exact shell and working directory and create/resume a checkpoint.
   working directory, shell, run identity, attempt count and exit result, not
   script text, terminal output or filled values. Only one runner per recipe
   may hold its checkpoint. A changed recipe, directory or shell cannot resume
-  the old checkpoint. Discarding a checkpoint never undoes side effects.
+  the old checkpoint. An unreadable bounded checkpoint can be archived without
+  deleting evidence; unsafe paths and oversized files are refused. Discarding
+  a checkpoint never undoes side effects.
 - Private and alternate-screen panes cannot start or review execution.
   Switching to another pane pauses a sequence; a current command may finish
   in its own terminal. Closing the dialog pauses future automatic steps.

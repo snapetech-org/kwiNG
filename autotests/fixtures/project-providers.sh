@@ -41,7 +41,7 @@ dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software KWI_
 
 # Dedicated existing tmux session: two real panes, an ANSI colored marker and
 # separate stable IDs. The control-mode test must not resize or kill it.
-tmux new-session -d -s kwi-control-fixture -x 100 -y 30 '/bin/sh -i'
+tmux new-session -d -s kwi-control-fixture -x 240 -y 30 '/bin/sh -i'
 control_session="$(tmux display-message -p -t kwi-control-fixture '#{session_id}')"
 control_left="$(tmux display-message -p -t kwi-control-fixture '#{pane_id}')"
 control_right="$(tmux split-window -h -d -P -F '#{pane_id}' -t "$control_left" '/bin/sh -i')"
@@ -58,19 +58,21 @@ import os, select, sys, termios, time, tty
 fd = 0
 previous = termios.tcgetattr(fd)
 data = b""
-classic = len(sys.argv) > 1 and sys.argv[1] == "classic"
-label = b"KWI_CLASSIC" if classic else b"KWI_MOUSE"
+mode = sys.argv[1] if len(sys.argv) > 1 else "sgr"
+classic = mode == "classic"
+utf8 = mode == "utf8"
+label = b"KWI_CLASSIC" if classic else b"KWI_UTF8" if utf8 else b"KWI_MOUSE"
 try:
     tty.setraw(fd)
-    os.write(1, b"\x1b[?1000h" + (b"\x1b[?1006l\x1b[?1005l" if classic else b"\x1b[?1006h") + b"\r\n" + label + b"_READY\r\n")
+    os.write(1, b"\x1b[?1000h" + (b"\x1b[?1006l\x1b[?1005l" if classic else b"\x1b[?1006l\x1b[?1005h" if utf8 else b"\x1b[?1006h") + b"\r\n" + label + b"_READY\r\n")
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline and len(data) < 128:
         readable, _, _ = select.select([fd], [], [], 0.25)
         if readable:
             data += os.read(fd, 128 - len(data))
-            if (classic and len(data) >= 6) or (not classic and data.endswith(b"M")):
+            if (classic and len(data) >= 6) or (utf8 and len(data) >= 7) or (not classic and not utf8 and data.endswith(b"M")):
                 break
-    os.write(1, b"\x1b[?1000l\x1b[?1006l\r\n" + label + b"_HEX_" + data.hex().encode() + b"\r\n")
+    os.write(1, b"\x1b[?1000l\x1b[?1006l\x1b[?1005l\r\n" + label + b"_HEX_" + data.hex().encode() + b"\r\n")
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, previous)
 PYFIXTURE

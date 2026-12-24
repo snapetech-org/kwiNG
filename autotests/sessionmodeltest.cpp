@@ -1391,7 +1391,7 @@ void TabModelTest::liveTmuxControl()
         QVERIFY(red);
         QVERIFY(view.selectPane(right));
         QTRY_VERIFY_WITH_TIMEOUT(view.selectedText().contains(QStringLiteral("KWI_CONTROL_RIGHT")),5000);
-        QCOMPARE(view.gridWidth(),100);
+        QCOMPARE(view.gridWidth(),240);
         QCOMPARE(view.gridHeight(),30);
         view.stop();
         QVERIFY(view.panes().isEmpty()&&view.selectedText().isEmpty());
@@ -1439,6 +1439,15 @@ void TabModelTest::liveTmuxControl()
         QTRY_VERIFY_WITH_TIMEOUT(mouseSent || (mouseSent=interactive.directMouse(right,QPointF(0.1,0.1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier,0)),5000);
         QTRY_VERIFY_WITH_TIMEOUT(interactive.active() && interactive.selectedText().contains(QStringLiteral("KWI_CLASSIC_HEX_1b5b4d20")),12000);
     }
+    if(!mouseScript.isEmpty()){
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+mouseScript+QStringLiteral("' utf8")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_UTF8_READY")),10000);
+        bool mouseSent=false;
+        QTRY_VERIFY_WITH_TIMEOUT(mouseSent || (mouseSent=interactive.directMouse(right,QPointF(0.95,0.1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier,0)),5000);
+        // The fixture's right pane is wide enough to require a two-byte UTF-8 x coordinate.
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_UTF8_HEX_1b5b4d20c2")),12000);
+    }
     interactive.disarmDirect();
     QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),15000);
     QVERIFY(!interactive.copyModeAction(QStringLiteral("enter"),false));
@@ -1482,6 +1491,32 @@ void TabModelTest::liveTmuxControl()
     bool cancelSent=false;
     QTRY_VERIFY_WITH_TIMEOUT(cancelSent || (cancelSent=interactive.copyModeAction(QStringLiteral("cancel"),true)),5000);
     QTRY_VERIFY_WITH_TIMEOUT(!interactive.copyMode()&&interactive.canSend(),10000);
+
+    QProcess clients;
+    clients.start(QStringLiteral("tmux"),{QStringLiteral("list-clients"),QStringLiteral("-F"),
+        QStringLiteral("#{client_name}|#{session_id}|#{client_control_mode}")});
+    QVERIFY(clients.waitForFinished(5000));
+    QCOMPARE(clients.exitCode(),0);
+    QStringList targets;
+    for(const auto &line:clients.readAllStandardOutput().split('\n')){
+        const auto fields=line.split('|');
+        if(fields.size()==3&&QString::fromUtf8(fields[1])==session&&fields[2]=="1")
+            targets.append(QString::fromUtf8(fields[0]));
+    }
+    QCOMPARE(targets.size(),1);
+    bool recovering=false;
+    connect(&interactive,&TmuxControl::changed,this,[&]{
+        if(interactive.status().contains(QStringLiteral("Recovering a paused tmux stream")))recovering=true;
+    });
+    QCOMPARE(QProcess::execute(QStringLiteral("tmux"),{QStringLiteral("refresh-client"),QStringLiteral("-t"),targets.first(),
+        QStringLiteral("-A"),right+QStringLiteral(":pause")}),0);
+    QTRY_VERIFY_WITH_TIMEOUT(recovering,10000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.active()&&interactive.canSend(),10000);
+    QVERIFY(interactive.sendText(right,QStringLiteral("printf 'KWI_%s\\n' STREAM_RECOVERED"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+    QVERIFY(interactive.sendKey(right,QStringLiteral("Enter"),true));
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_STREAM_RECOVERED")),15000);
+    QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
     QVERIFY(interactive.armDirect(true));
     // A real external topology change must reconcile to the new layout without
     // selecting an unrelated pane or mutating other clients.
