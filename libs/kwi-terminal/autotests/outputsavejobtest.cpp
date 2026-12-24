@@ -87,7 +87,8 @@ void OutputSaveJobTest::structuredHistoryAndSelection()
 {
     GhosttyQt::Terminal terminal{500, 24, GhosttyQt::Terminal::UnlimitedScrollback};
     const QByteArray line = QStringLiteral("🙂界é\"\\").toUtf8().repeated(125) + "\r\n";
-    QVERIFY(terminal.feed(line.repeated(400) + "last"));
+    const QByteArray input = line.repeated(400) + "last";
+    QVERIFY(terminal.feed(input));
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const auto textPath=dir.filePath(QStringLiteral("plain.txt"));
