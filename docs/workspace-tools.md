@@ -55,7 +55,10 @@ selects the reviewed revision and never starts it.
   unsatisfied dependency forms a barrier. Skipping a prerequisite blocks
   its dependents, which must be explicitly skipped before continuing.
 - Local commands and optional compensating commands can have a reviewed 1–3600
-  second timeout (0 means no automatic stop). A timeout stops the owned process
+  second timeout (0 means no automatic stop). A command can explicitly accept
+  up to eight exit codes (0–255; defaults to 0) for tools that report a normal
+  nonzero result. Actual exit codes remain recorded. Only a recorded exit 0
+  is eligible for authored compensation. A timeout stops the owned process
   and enters uncertain recovery, because effects may already have occurred.
 - A delay is a whole number of seconds (1–3600). Consecutive reviewed commands
   and delays may run as a sequence. Drafts, literal clipboard actions and notes
@@ -79,7 +82,7 @@ selects the reviewed revision and never starts it.
   working directory, shell, run identity, attempt count and exit result, not
   script text, terminal output or filled values. A parameterized checkpoint
   stores a run-salted binding digest (not a secret store) and requires the
-  same normalized values on recovery. Parallel checkpoints preserve sparse
+  same reviewed values on recovery. Parallel checkpoints preserve sparse
   per-step results; in-flight work is treated as uncertain after an interruption.
   Only one runner per recipe
   may hold its checkpoint. A changed recipe, directory or shell cannot resume

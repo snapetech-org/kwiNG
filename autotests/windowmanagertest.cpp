@@ -206,6 +206,13 @@ void WindowManagerTest::compactTabGeometry()
 void WindowManagerTest::workflowDialogs()
 {
     Windows fixture;
+    QVERIFY(!fixture.manager.launch({.presetName=QStringLiteral("not-an-existing-qualification-preset")}));
+    QCOMPARE(fixture.manager.count(),0);
+    QVERIFY(!fixture.manager.launch({.launch={.container=QStringLiteral("unknown-provider:missing")}}));
+    QTRY_COMPARE(fixture.manager.count(),0);
+    // Rejected initial launches must not retain hidden windows or affect
+    // the successful subsequent launch.
+
     auto *window = fixture.open();
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);

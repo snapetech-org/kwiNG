@@ -226,6 +226,7 @@ Controls.Dialog {
         property int commandTimeout: 0
         property int compensationTimeout: 0
         property string inputDeclarations: ""
+        property string acceptedExitCodes: "0"
         readonly property bool graphEnabled: steps.length > 0 && !!steps[0].id
         property string status: ""
         readonly property bool eligible: dialog.sessionModel.currentPaneId() === dialog.targetId
@@ -247,7 +248,7 @@ Controls.Dialog {
         function newStep(): void {
             selected = -1; stepLabel.clear(); stepKind.currentIndex = 0; stepText.clear(); replaceExisting.checked = false;
             prerequisites = graphEnabled ? [steps[steps.length - 1].id] : [];
-            compensation = ""; commandTimeout = 0; compensationTimeout = 0; inputDeclarations = "";
+            compensation = ""; commandTimeout = 0; compensationTimeout = 0; inputDeclarations = ""; acceptedExitCodes = "0";
         }
         function selectStep(index: int): void {
             const step = steps[index];
@@ -258,6 +259,7 @@ Controls.Dialog {
             compensation = step.rollback ?? "";
             commandTimeout = step.timeoutSeconds ?? 0; compensationTimeout = step.rollbackTimeoutSeconds ?? 0;
             inputDeclarations = Object.keys(step.inputs ?? {}).map(key => key + ":" + step.inputs[key]).join(", ");
+            acceptedExitCodes = (step.successExitCodes ?? [0]).join(", ");
             replaceExisting.checked = false;
         }
         function enableGraph(): void {
@@ -297,6 +299,13 @@ Controls.Dialog {
                     inputs[match[1]] = match[2];
                 }
                 if (Object.keys(inputs).length) step.inputs = inputs;
+                const accepted = acceptedExitCodes.split(",").map(value => value.trim());
+                if (accepted.length > 8 || accepted.some(value => !/^(0|[1-9][0-9]{0,2})$/.test(value) || Number(value) > 255)
+                    || accepted.some((value,index) => accepted.indexOf(value) !== index)) {
+                    status = KI18n.i18nc("@info","Enter one to eight distinct exit codes from 0 to 255.");
+                    return;
+                }
+                if (accepted.length !== 1 || accepted[0] !== "0") step.successExitCodes = accepted.map(Number);
                 if (commandTimeout) step.timeoutSeconds = commandTimeout;
                 if (compensation.trim().length) {
                     step.rollback = compensation;
@@ -329,7 +338,7 @@ Controls.Dialog {
             anchors.centerIn: parent
             modal: true
             width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 36)
-            height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 29)
+            height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 35)
             title: KI18n.i18nc("@title:window","Step execution options")
             standardButtons: Controls.Dialog.Close
             onAboutToShow: {
@@ -337,102 +346,122 @@ Controls.Dialog {
                 forwardTimeout.value = runbook.commandTimeout
                 undoTimeout.value = runbook.compensationTimeout
                 inputSpec.text = runbook.inputDeclarations
+                acceptedCodes.text = runbook.acceptedExitCodes
             }
             onAboutToHide: if (runbook.eligible) {
                 runbook.compensation = rollbackText.text
                 runbook.commandTimeout = forwardTimeout.value
                 runbook.compensationTimeout = undoTimeout.value
                 runbook.inputDeclarations = inputSpec.text
+                runbook.acceptedExitCodes = acceptedCodes.text
             }
-            onClosed: { rollbackText.clear(); inputSpec.clear() }
-            contentItem: ColumnLayout {
-                Controls.Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info","Dependencies determine execution order. Skipped prerequisites block dependent steps. Independent command or delay steps may run in reviewed parallel batches.")
-                }
-                Controls.Button {
-                    visible: !runbook.graphEnabled
-                    enabled: runbook.steps.length > 0
-                    text: KI18n.i18nc("@action:button","Enable explicit prerequisites")
-                    onClicked: runbook.enableGraph()
-                }
-                Controls.ScrollView {
-                    id: prerequisiteScroll
-                    visible: runbook.graphEnabled
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    contentWidth: availableWidth
-                    ColumnLayout {
-                        width: prerequisiteScroll.availableWidth
-                        Repeater {
-                            model: runbook.steps
-                            delegate: Controls.CheckBox {
-                                required property var modelData
-                                required property int index
-                                visible: index !== runbook.selected
-                                Layout.fillWidth: true
-                                text: modelData.label
-                                checked: (runbook.prerequisites ?? []).includes(modelData.id)
-                                onToggled: runbook.togglePrerequisite(modelData.id, checked)
+            onClosed: { rollbackText.clear(); inputSpec.clear(); acceptedCodes.clear() }
+            contentItem: Controls.ScrollView {
+                id: advancedScroll
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: advancedScroll.availableWidth
+                    Controls.Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info","Dependencies determine execution order. Skipped prerequisites block dependent steps. Independent command or delay steps may run in reviewed parallel batches.")
+                    }
+                    Controls.Button {
+                        visible: !runbook.graphEnabled
+                        enabled: runbook.steps.length > 0
+                        text: KI18n.i18nc("@action:button","Enable explicit prerequisites")
+                        onClicked: runbook.enableGraph()
+                    }
+                    Controls.ScrollView {
+                        id: prerequisiteScroll
+                        visible: runbook.graphEnabled
+                        Layout.fillWidth: true; Layout.preferredHeight: Kirigami.Units.gridUnit * 7
+                        contentWidth: availableWidth
+                        ColumnLayout {
+                            width: prerequisiteScroll.availableWidth
+                            Repeater {
+                                model: runbook.steps
+                                delegate: Controls.CheckBox {
+                                    required property var modelData
+                                    required property int index
+                                    visible: index !== runbook.selected
+                                    Layout.fillWidth: true
+                                    text: modelData.label
+                                    checked: (runbook.prerequisites ?? []).includes(modelData.id)
+                                    onToggled: runbook.togglePrerequisite(modelData.id, checked)
+                                }
                             }
                         }
                     }
-                }
-                Controls.Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    visible: stepKind.currentIndex === 3
-                    text: KI18n.i18nc("@info","Optional command timeout in seconds (0 means no automatic stop). A timeout requires inspection, not automatic retry.")
-                }
-                RowLayout {
-                    visible: stepKind.currentIndex === 3
-                    Controls.Label { text: KI18n.i18nc("@label","Forward timeout") }
-                    Controls.SpinBox {
-                        id: forwardTimeout
-                        from: 0; to: 3600; editable: true
-                        Accessible.name: KI18n.i18nc("@label","Forward command timeout in seconds")
+                    Controls.Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        visible: stepKind.currentIndex === 3
+                        text: KI18n.i18nc("@info","Optional command timeout in seconds (0 means no automatic stop). A timeout requires inspection, not automatic retry.")
                     }
-                    Controls.Label { text: KI18n.i18nc("@label","Compensation timeout") }
-                    Controls.SpinBox {
-                        id: undoTimeout
-                        from: 0; to: 3600; editable: true
-                        enabled: rollbackText.text.trim().length > 0
-                        Accessible.name: KI18n.i18nc("@label","Compensation command timeout in seconds")
+                    RowLayout {
+                        visible: stepKind.currentIndex === 3
+                        Controls.Label { text: KI18n.i18nc("@label","Forward timeout") }
+                        Controls.SpinBox {
+                            id: forwardTimeout
+                            from: 0; to: 3600; editable: true
+                            Accessible.name: KI18n.i18nc("@label","Forward command timeout in seconds")
+                        }
+                        Controls.Label { text: KI18n.i18nc("@label","Compensation timeout") }
+                        Controls.SpinBox {
+                            id: undoTimeout
+                            from: 0; to: 3600; editable: true
+                            enabled: rollbackText.text.trim().length > 0
+                            Accessible.name: KI18n.i18nc("@label","Compensation command timeout in seconds")
+                        }
                     }
-                }
-                Controls.Label {
-                    visible: stepKind.currentIndex === 3
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info","Non-secret runtime inputs: comma-separated NAME:type (text, integer, boolean, path). Read them as quoted environment variables, e.g. \"$KWI_INPUT_TARGET\" in sh or $env:KWI_INPUT_TARGET in PowerShell. Never evaluate an input as code.")
-                }
-                Controls.TextField {
-                    id: inputSpec
-                    visible: stepKind.currentIndex === 3
-                    Layout.fillWidth: true
-                    placeholderText: "TARGET:path, COUNT:integer"
-                    Accessible.name: KI18n.i18nc("@label","Runtime input declarations")
-                }
-                Controls.Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    visible: stepKind.currentIndex === 3
-                    text: KI18n.i18nc("@info","Optional exact local shell command to compensate for this successful step. Rollback requires a separate review; it cannot guarantee undoing every effect.")
-                }
-                Controls.ScrollView {
-                    visible: stepKind.currentIndex === 3
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    contentWidth: availableWidth
-                    Controls.TextArea {
-                        id: rollbackText
-                        placeholderText: KI18n.i18nc("@info:placeholder","Optional compensating shell command")
-                        Accessible.name: placeholderText
-                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                    Controls.Label {
+                        visible: stepKind.currentIndex === 3
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info","Non-secret runtime inputs: comma-separated NAME:type (text, integer, boolean, path). Read them as quoted environment variables, e.g. \"$KWI_INPUT_TARGET\" in sh or $env:KWI_INPUT_TARGET in PowerShell. Never evaluate an input as code.")
                     }
-                }
-                Controls.Label {
-                    visible: stepKind.currentIndex === 3
-                    text: KI18n.i18nc("@info","%1 / 4,096 characters",rollbackText.length)
-                }
-                Controls.Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info","Use Insert or Update step, then Save runbook to persist changes.")
+                    Controls.TextField {
+                        id: inputSpec
+                        visible: stepKind.currentIndex === 3
+                        Layout.fillWidth: true
+                        placeholderText: "TARGET:path, COUNT:integer"
+                        Accessible.name: KI18n.i18nc("@label","Runtime input declarations")
+                    }
+                    RowLayout {
+                        visible: stepKind.currentIndex === 3
+                        Controls.Label {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: KI18n.i18nc("@label","Accepted exit codes (0 normally means success; some tools use other results). Only exit 0 qualifies for compensation.")
+                        }
+                        Controls.TextField {
+                            id: acceptedCodes
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                            Accessible.name: KI18n.i18nc("@label","Comma-separated accepted exit codes")
+                            placeholderText: "0"
+                        }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        visible: stepKind.currentIndex === 3
+                        text: KI18n.i18nc("@info","Optional exact local shell command to compensate for this successful step. Rollback requires a separate review; it cannot guarantee undoing every effect.")
+                    }
+                    Controls.ScrollView {
+                        visible: stepKind.currentIndex === 3
+                        Layout.fillWidth: true; Layout.preferredHeight: Kirigami.Units.gridUnit * 7
+                        contentWidth: availableWidth
+                        Controls.TextArea {
+                            id: rollbackText
+                            placeholderText: KI18n.i18nc("@info:placeholder","Optional compensating shell command")
+                            Accessible.name: placeholderText
+                            textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                        }
+                    }
+                    Controls.Label {
+                        visible: stepKind.currentIndex === 3
+                        text: KI18n.i18nc("@info","%1 / 4,096 characters",rollbackText.length)
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info","Use Insert or Update step, then Save runbook to persist changes.")
+                    }
                 }
             }
         }

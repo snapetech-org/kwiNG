@@ -219,20 +219,11 @@ TerminalSearch *TerminalView::ensureSearch()
 
 TerminalView::TerminalView(QQuickItem *parent)
     : QQuickItem{parent}
-    , m_paletteWatch{new KDirWatch(this)}
 {
     m_paletteReloadTimer.setSingleShot(true);
     m_paletteReloadTimer.setInterval(0);
 
     connect(&m_paletteReloadTimer, &QTimer::timeout, this, &TerminalView::reloadColors);
-    const auto reloadPalette = [this] {
-        m_paletteReloadTimer.start();
-    };
-
-    connect(m_paletteWatch, &KDirWatch::dirty, this, reloadPalette);
-    connect(m_paletteWatch, &KDirWatch::created, this, reloadPalette);
-    connect(m_paletteWatch, &KDirWatch::deleted, this, reloadPalette);
-
     installAccessibility();
     setFlag(ItemHasContents);
     setFlag(ItemAcceptsInputMethod);
@@ -298,7 +289,7 @@ bool TerminalView::eventFilter(QObject *watched, QEvent *event)
         reloadColors();
     } else if (watched == qGuiApp && (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::ThemeChange)
                && (m_fontFamily.isEmpty() || m_pointSize == 0)) {
-        updateMetrics();
+        updateMetrics(true);
 
         Q_EMIT fontChanged();
     }
@@ -501,7 +492,7 @@ void TerminalView::setColorScheme(const QString &scheme)
 
     m_colorScheme = scheme;
 
-    if (!m_palettePath.isEmpty()) {
+    if (m_paletteWatch && !m_palettePath.isEmpty()) {
         m_paletteWatch->removeFile(m_palettePath);
     }
 
@@ -510,7 +501,16 @@ void TerminalView::setColorScheme(const QString &scheme)
     m_palettePath = palette ? palette->path : ownedTerminalPalettePath(scheme);
 
     if (!m_palettePath.isEmpty()) {
+        if(!m_paletteWatch){
+            m_paletteWatch=new KDirWatch(this);
+            const auto reloadPalette=[this]{m_paletteReloadTimer.start();};
+            connect(m_paletteWatch,&KDirWatch::dirty,this,reloadPalette);
+            connect(m_paletteWatch,&KDirWatch::created,this,reloadPalette);
+            connect(m_paletteWatch,&KDirWatch::deleted,this,reloadPalette);
+        }
         m_paletteWatch->addFile(m_palettePath);
+    }else if(m_paletteWatch){
+        delete m_paletteWatch;m_paletteWatch=nullptr;
     }
 
     applyColors(palette ? palette->colors : terminalColors(u"system", applicationPalette));
@@ -773,11 +773,11 @@ void TerminalView::updatePolish()
     updateHoveredLink(m_hoverPosition, QGuiApplication::keyboardModifiers());
 }
 
-void TerminalView::updateMetrics()
+void TerminalView::updateMetrics(bool force)
 {
-    m_font = m_fontFamily.isEmpty() ? QFontDatabase::systemFont(QFontDatabase::FixedFont) : QFont(m_fontFamily);
-    m_font.setStyleHint(QFont::Monospace, m_font.styleStrategy());
-    m_font.setPointSizeF(qBound(6.0, fontPointSize() + m_zoom, 72.0));
+    QFont font=m_fontFamily.isEmpty()?QFontDatabase::systemFont(QFontDatabase::FixedFont):QFont(m_fontFamily);
+    font.setStyleHint(QFont::Monospace,font.styleStrategy());
+    font.setPointSizeF(qBound(6.0,fontPointSize()+m_zoom,72.0));
 
     for (const auto &[name, value] : std::as_const(m_fontFeatures).asKeyValueRange()) {
         const auto tag = QFont::Tag::fromString(name);
@@ -785,14 +785,17 @@ void TerminalView::updateMetrics()
         const auto number = value.toUInt(&ok);
 
         if (tag && ok) {
-            m_font.setFeature(*tag, number);
+            font.setFeature(*tag, number);
         }
     }
 
     const qreal dpr{window() ? window()->effectiveDevicePixelRatio() : 1};
-    const auto metrics = GhosttyQt::Quick::fontMetrics(m_font, dpr);
-    m_cellWidth = metrics.cellSize.width();
-    m_cellHeight = metrics.cellSize.height();
+    if(force||m_metricsDpr!=dpr||m_font!=font){
+        m_font=std::move(font);m_metricsDpr=dpr;
+        const auto metrics=GhosttyQt::Quick::fontMetrics(m_font,dpr);
+        m_cellWidth=metrics.cellSize.width();
+        m_cellHeight=metrics.cellSize.height();
+    }
 
     refresh();
     update();

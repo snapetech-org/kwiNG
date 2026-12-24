@@ -571,7 +571,7 @@ private:
     void reloadColors();
     void applyColors(const TerminalColors &colors);
     void updateBoldRendering();
-    void updateMetrics();
+    void updateMetrics(bool force=false);
     void resizeTerminal();
     void updateCursorDefaults();
     void updateBlinkTimers();
@@ -620,7 +620,7 @@ private:
     QTimer m_textBlinkTimer;
     QTimer m_selectionScrollTimer;
 
-    KDirWatch *m_paletteWatch;
+    KDirWatch *m_paletteWatch{};
     QTimer m_paletteReloadTimer;
     QString m_palettePath;
 
@@ -628,6 +628,7 @@ private:
     QRegion m_highlightedLink;
     std::optional<QPointF> m_hoverPosition;
 
+    qreal m_metricsDpr{-1};
     qreal m_cellWidth{10};
     qreal m_cellHeight{20};
     qreal m_zoom{0};

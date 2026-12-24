@@ -1133,6 +1133,8 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     const bool newWindow{!context};
 
     if (newWindow) {
+        // Reject a missing explicit preset before creating any QML window.
+        if(!options.presetName.isEmpty()&&!m_presets->preset(options.presetName))return nullptr;
         context = createWindow();
     }
 
@@ -1156,6 +1158,7 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     }
 
     if (!context->sessions->launchTab(request, presetName, options.hold, options.title)) {
+        if(newWindow)disposeWindow(context);
         return nullptr;
     }
 

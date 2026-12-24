@@ -102,6 +102,17 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
         const bool timeout=step.contains(QStringLiteral("timeoutSeconds"));
         const bool undoTimeout=step.contains(QStringLiteral("rollbackTimeoutSeconds"));
         const bool inputs=step.contains(QStringLiteral("inputs"));
+        const bool successCodes=step.contains(QStringLiteral("successExitCodes"));
+        if(successCodes){
+            const auto codes=step.value(QStringLiteral("successExitCodes")).toArray();
+            if(kind!=QStringLiteral("command")||codes.isEmpty()||codes.size()>8)return std::nullopt;
+            QSet<int> seen;
+            for(const auto &entry:codes){
+                const int code=entry.toInt(-1);
+                if(code<0||code>255||seen.contains(code))return std::nullopt;
+                seen.insert(code);
+            }
+        }
         if(inputs&&(kind!=QStringLiteral("command")||!step.value(QStringLiteral("inputs")).isObject()||
             step.value(QStringLiteral("inputs")).toObject().isEmpty()))return std::nullopt;
         const auto validTimeout=[](const QJsonValue &value){const int seconds=value.toInt(-1);return seconds>=1&&seconds<=3600;};
@@ -113,7 +124,7 @@ std::optional<QJsonObject> macroRecipe(const QString &value)
             if(kind!=QStringLiteral("command")||!validText(undo)||undo.trimmed().isEmpty()||undo.size()>4096)return std::nullopt;
         }
         if(graph&&(!step.value(QStringLiteral("id")).isString()||!step.value(QStringLiteral("requires")).isArray()))return std::nullopt;
-        if(step.size()!=3+(graph?2:0)+(compensation?1:0)+(timeout?1:0)+(undoTimeout?1:0)+(inputs?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
+        if(step.size()!=3+(graph?2:0)+(compensation?1:0)+(timeout?1:0)+(undoTimeout?1:0)+(inputs?1:0)+(successCodes?1:0)||!validName(label)||!validText(text)||text.trimmed().isEmpty()||text.size()>4096||size>16384||
            (kind!=QStringLiteral("draft")&&kind!=QStringLiteral("copy")&&kind!=QStringLiteral("note")&&
             kind!=QStringLiteral("command")&&kind!=QStringLiteral("wait")))return std::nullopt;
         if(kind==QStringLiteral("wait")){

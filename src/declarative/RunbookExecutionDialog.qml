@@ -257,6 +257,10 @@ Controls.Dialog {
                             text: KI18n.i18nc("@info","Reviewed timeout: %1 seconds",stepRow.modelData.timeoutSeconds ?? 0)
                         }
                         Controls.Label {
+                            visible: (stepRow.modelData.successExitCodes ?? []).length > 0
+                            text: KI18n.i18nc("@info","Accepted exit codes: %1",(stepRow.modelData.successExitCodes ?? []).join(", "))
+                        }
+                        Controls.Label {
                             visible: !!stepRow.modelData.attempts
                             text: KI18n.i18nc("@info", "Attempts: %1 · Exit: %2", stepRow.modelData.attempts ?? 0, (stepRow.modelData.exitCode ?? -1) >= 0 ? String(stepRow.modelData.exitCode) : "—")
                         }
