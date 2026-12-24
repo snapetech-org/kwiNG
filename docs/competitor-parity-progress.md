@@ -1134,8 +1134,21 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   QML load/create, session/tab creation, event-loop entry, and first frame to
   stderr. Unset or `0` stays silent. A single isolated software-X11 launch
   measured 57 ms to load Main QML, 148 ms to create it, and 409 ms from process
-  entry to first frame. That makes initial QML construction the next profiling
-  target; no optimization is claimed yet.
+  entry to first frame. This remains the end-to-end launch baseline; no
+  comparable Release after-measurement is available yet.
+- Qt 6.12.1 QML-profiler traces showed a 26.33 ms top-level creation range for
+  the hidden layout-save error prompt. The prompt now uses `DialogLoader` and
+  is created only when the save error path runs. The post-change trace has no
+  prompt creation range (the type still takes 1.26 ms to compile). The trace
+  is instrumented, so this verifies the specific object cost without claiming
+  a comparable end-to-end startup reduction. The focused workflow-dialog case
+  and all 49 CTest targets pass with the lazy path.
+- Commit `5b65353` is installed on both `kspld0` and `kspls0`. Each reports
+  version `0.3.81`, has no unresolved shared libraries, and contains the
+  terminal QML module and application entry. Installed GUI smoke runs reached
+  first frame under Xvfb on both hosts without QML load errors; their 600 ms
+  and 543 ms startup samples are separate smoke runs, not a cross-machine
+  performance comparison.
 - `perf record` could not open sampling events under this host's
   `perf_event_paranoid=2` policy. The policy was left unchanged. Native
   compositor frame latency, a same-hardware comparator run, and a measured

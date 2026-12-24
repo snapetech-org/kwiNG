@@ -222,6 +222,14 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(hint);
     QTRY_VERIFY(hint->isVisible());
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("layoutError")));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "showLayoutError"));
+    auto *layoutError = window->findChild<QObject *>(QStringLiteral("layoutError"));
+    QVERIFY(layoutError);
+    QTRY_VERIFY(layoutError->property("visible").toBool());
+    QVERIFY(!window->property("terminalActionsEnabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(layoutError, "close"));
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     const QList<QPair<QString, QString>> dialogs{
         {QStringLiteral("actionPickerAction"), QStringLiteral("actionPicker")},

@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -1823,18 +1823,27 @@ Kirigami.ApplicationWindow {
 
     function saveTerminalLayout(): void {
         if (!root.sessionModel.saveLayout())
-            layoutError.open();
+            showLayoutError();
+    }
+
+    function showLayoutError(): void {
+        layoutErrorLoader.load().open();
     }
 
     function restoreTerminalLayout(): void {
         (workspacesDialog.load()).openWorkspace("");
     }
 
-    Kirigami.PromptDialog {
-        id: layoutError
-        title: KI18n.i18nc("@title:window", "Terminal Layout")
-        subtitle: KI18n.i18nc("@info", "The terminal layout could not be saved or restored. Save a layout before trying to restore it.")
-        standardButtons: Controls.Dialog.Ok
+    DialogLoader {
+        id: layoutErrorLoader
+
+        sourceComponent: Kirigami.PromptDialog {
+            objectName: "layoutError"
+            parent: Controls.Overlay.overlay
+            title: KI18n.i18nc("@title:window", "Terminal Layout")
+            subtitle: KI18n.i18nc("@info", "The terminal layout could not be saved or restored. Save a layout before trying to restore it.")
+            standardButtons: Controls.Dialog.Ok
+        }
     }
 
     function revealTraditionalMenu(): void {
