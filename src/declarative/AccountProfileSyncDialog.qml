@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.ki18n
+import org.kde.kirigami as Kirigami
+import io.github.snapetech_org.kwing
+
+Controls.Dialog {
+    id: dialog
+    required property TabModel sessionModel
+    required property AccountProfileSync sync
+    required property bool folderSyncActive
+    property string selectedName: ""
+    readonly property var selected: sync.profiles.find(row => row.name === selectedName)
+    modal: true; anchors.centerIn: parent
+    width: Math.min(parent.width-24,Kirigami.Units.gridUnit*48)
+    height: Math.min(parent.height-24,Kirigami.Units.gridUnit*36)
+    title: KI18n.i18nc("@title:window","Account Profile Sync & Device Recovery")
+    standardButtons: Controls.Dialog.Close
+    onClosed: { token.clear(); passphrase.clear(); allowed.checked=false; reviewed.checked=false; }
+    onSelectedNameChanged: reviewed.checked=false
+    onSelectedChanged: reviewed.checked=false
+    contentItem: ColumnLayout {
+        Controls.Label {
+            Layout.fillWidth:true; wrapMode:Text.WordWrap
+            text: KI18n.i18nc("@info","Synchronize every editable launch profile through a dedicated account/team on your trusted HTTPS relay. On another device, use the same origin, account name and recovery passphrase with its own writer token. Review missing profiles before restoring them. Environment variables, credentials, session content and local deletions are not synchronized.")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth:true
+            visible: dialog.folderSyncActive && !dialog.sync.active
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info","Stop single-profile folder sync first to avoid competing channels.")
+        }
+        GridLayout {
+            Layout.fillWidth:true; columns:2; visible:!dialog.sync.active
+            Controls.Label { text:KI18n.i18nc("@label","Relay origin") }
+            Controls.TextField {
+                id:origin; Layout.fillWidth:true; placeholderText:"https://relay.example.org"
+                Accessible.name:KI18n.i18nc("@info:accessibility","Trusted HTTPS relay origin")
+                onTextChanged:allowed.checked=false
+            }
+            Controls.Label { text:KI18n.i18nc("@label","Account") }
+            Controls.TextField {
+                id:account; Layout.fillWidth:true; maximumLength:64; placeholderText:"my-devices"
+                Accessible.name:KI18n.i18nc("@info:accessibility","Dedicated relay team identifier")
+                onTextChanged:allowed.checked=false
+            }
+            Controls.Label { text:KI18n.i18nc("@label","Device writer token") }
+            Controls.TextField {
+                id:token; Layout.fillWidth:true; maximumLength:97; echoMode:TextInput.Password
+                inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText|Qt.ImhHiddenText
+                Accessible.name:KI18n.i18nc("@info:accessibility","Scoped device writer token")
+                onTextChanged:allowed.checked=false
+            }
+            Controls.Label { text:KI18n.i18nc("@label","Recovery passphrase") }
+            Controls.TextField {
+                id:passphrase; Layout.fillWidth:true; maximumLength:1024; echoMode:TextInput.Password
+                inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText|Qt.ImhHiddenText
+                Accessible.name:KI18n.i18nc("@info:accessibility","Separate long account recovery passphrase")
+                onTextChanged:allowed.checked=false
+            }
+        }
+        Controls.CheckBox {
+            id:allowed; visible:!dialog.sync.active
+            text:KI18n.i18nc("@option:check","Allow future launch settings of all editable profiles to sync automatically")
+        }
+        RowLayout {
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Connect account")
+                visible:!dialog.sync.active
+                enabled:dialog.sync.available&&!dialog.folderSyncActive&&!dialog.sync.busy&&allowed.checked&&origin.text.length>0&&account.text.length>0&&token.text.length===97&&passphrase.text.length>=12
+                onClicked:{
+                    if (dialog.sync.start(dialog.sessionModel,origin.text.trim(),account.text.trim(),token.text,passphrase.text,true)) {
+                        token.clear();passphrase.clear();allowed.checked=false;
+                    }
+                }
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Sync now")
+                visible:dialog.sync.active; enabled:!dialog.sync.busy
+                onClicked:dialog.sync.poll()
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Stop & lock")
+                visible:dialog.sync.active; onClicked:dialog.sync.stop()
+            }
+            Controls.BusyIndicator { running:dialog.sync.busy; visible:running }
+            Controls.Label { Layout.fillWidth:true; text:dialog.sync.active?KI18n.i18nc("@info","%1 profiles",dialog.sync.profiles.length):"" }
+        }
+        GridLayout {
+            Layout.fillWidth:true; Layout.fillHeight:true
+            columns:width<Kirigami.Units.gridUnit*35?1:2
+            visible:dialog.sync.active
+            Controls.ScrollView {
+                Layout.fillWidth:true; Layout.fillHeight:true
+                ListView {
+                    clip:true; model:dialog.sync.profiles
+                    delegate:Controls.ItemDelegate {
+                        id:profileRow
+                        required property var modelData
+                        width:ListView.view.width; highlighted:dialog.selectedName===modelData.name
+                        Accessible.name:modelData.name + ": " + modelData.status
+                        onClicked:dialog.selectedName=modelData.name
+                        contentItem:ColumnLayout {
+                            Controls.Label { Layout.fillWidth:true; font.bold:true; text:profileRow.modelData.name; textFormat:Text.PlainText; elide:Text.ElideRight }
+                            Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:profileRow.modelData.status; textFormat:Text.PlainText }
+                        }
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth:true; Layout.fillHeight:true
+                visible:!!dialog.selected
+                Controls.Label { Layout.fillWidth:true; text:dialog.selected?.status??""; textFormat:Text.PlainText; wrapMode:Text.WordWrap }
+                Controls.ScrollView {
+                    Layout.fillWidth:true; Layout.fillHeight:true
+                    visible:(dialog.selected?.detail??"").length>0
+                    Controls.TextArea {
+                        text:dialog.selected?.detail??""; textFormat:TextEdit.PlainText; readOnly:true; wrapMode:TextEdit.WrapAnywhere
+                        Accessible.name:KI18n.i18nc("@info:accessibility","Review account revisions before recovery or conflict resolution")
+                    }
+                }
+                Controls.ComboBox {
+                    id:branch; Layout.fillWidth:true
+                    visible:(dialog.selected?.choices??[]).length>0
+                    model:dialog.selected?.choices??[]; textRole:"label"; valueRole:"id"
+                    Accessible.name:KI18n.i18nc("@info:accessibility","Reviewed revision")
+                    onActivated:reviewed.checked=false
+                }
+                Controls.CheckBox {
+                    id:reviewed; visible:branch.visible
+                    text:KI18n.i18nc("@option:check","I reviewed these launch settings")
+                }
+                Controls.Button {
+                    visible:branch.visible; enabled:reviewed.checked&&!dialog.sync.busy&&branch.currentIndex>=0
+                    text:KI18n.i18nc("@action:button","Apply reviewed version")
+                    onClicked:{dialog.sync.choose(dialog.selectedName,branch.currentValue,true);reviewed.checked=false;}
+                }
+            }
+        }
+        Controls.Label { Layout.fillWidth:true; text:dialog.sync.message; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+        Item { Layout.fillHeight:true; visible:!dialog.sync.active }
+    }
+}

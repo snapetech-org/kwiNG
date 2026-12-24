@@ -39,3 +39,27 @@ monitoring, certificate renewal, access controls and real client smoke test.
 Only after those pass is the deployment qualified. This service carries
 encrypted team packages; interactive terminal sharing remains separate over
 the reviewed SSH transport.
+
+
+### Account-wide profile synchronization
+Upgrade the same service and database; initialize() adds the separate immutable
+profile_revisions table in place. Always take a verified online backup before
+upgrading. Use one dedicated relay team per account/trust domain. Issue separate
+writer grants for each device; reader tokens cannot modify the revision graph.
+In kwiNG, choose Encrypted Team Workflows → Synchronize all profiles & recover
+devices. Use the identical HTTPS origin and team name on each device (the origin
+is included in routing-key derivation). Keep the long independent recovery
+passphrase in a private password manager/secure offline backup. The passphrase
+and bearer are not persisted by the desktop. Losing the passphrase makes prior
+ciphertext unrecoverable; issue a fresh token if a device is lost, revoke the old
+token, and rotate to a new reviewed account if the passphrase was compromised.
+
+Initial connection lists and authenticates the complete bounded revision graph.
+Recovery of new profiles is individually reviewed; independent edits to existing
+profiles are merged, competing edits stay unresolved until selected by the user.
+Local environment, credentials and deletions do not propagate. Back up the
+whole database: it contains both package and account revision tables. Each team
+has an independent 1024-revision / 64 MiB account-history quota (in addition to
+the old package quota); no silent pruning or destructive history compaction.
+When approaching quota, export/review current profiles, create a fresh dedicated
+team and recovery secret, and retain the old database as an encrypted archive.

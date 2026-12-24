@@ -13,6 +13,7 @@ Controls.Dialog {
     objectName: "teamTransferDialog"
     required property TabModel sessionModel
     required property ProfileSync profileSync
+    required property AccountProfileSync accountSync
     TeamTransfer { id: transfer }
     property url sourceFile
     property string message: ""
@@ -31,7 +32,8 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { resetReview(); names.model = sessionModel.teamNames(itemKind); sourceFile = ""; }
     onClosed: { resetReview(); sourceFile = ""; }
-    ProfileSyncDialog { id: continuous; parent: Controls.Overlay.overlay; sessionModel: dialog.sessionModel; sync: dialog.profileSync }
+    ProfileSyncDialog { id: continuous; parent: Controls.Overlay.overlay; sessionModel: dialog.sessionModel; sync: dialog.profileSync; accountSyncActive: dialog.accountSync.active }
+    AccountProfileSyncDialog { id: accountDialog; parent: Controls.Overlay.overlay; sessionModel: dialog.sessionModel; sync: dialog.accountSync; folderSyncActive: dialog.profileSync.active }
     TeamSyncDialog {
         id: relayDialog
         parent: Controls.Overlay.overlay
@@ -73,6 +75,7 @@ Controls.Dialog {
             Controls.Button { text: dialog.profileSync.active ? KI18n.i18nc("@action:button","Active profile sync…") : KI18n.i18nc("@action:button","Continuous sync…"); onClicked: continuous.open() }
             Controls.Label { Layout.fillWidth: true; text: transfer.folder || KI18n.i18nc("@info", "No folder selected"); textFormat: Text.PlainText; elide: Text.ElideMiddle }
         }
+        Controls.Button { text: dialog.accountSync.active ? KI18n.i18nc("@action:button","Active account sync…") : KI18n.i18nc("@action:button","Synchronize all profiles & recover devices…"); onClicked: accountDialog.open() }
         RowLayout {
             Layout.fillWidth: true
             Controls.ComboBox {

@@ -18,6 +18,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 MAX_PACKAGE = 2 * 1024 * 1024 + 52
 MAX_ITEMS = 256
 MAX_TEAM_BYTES = 64 * 1024 * 1024
+MAX_REVISION = 128 * 1024 + 64
+MAX_REVISIONS = 1024
+REVISION = re.compile(r"kwi-live-a-[0-9a-f]{32}-[0-9a-f]{32}\.kwisync\Z")
+PROFILE_PATH = re.compile(r"/v1/teams/([a-z0-9][a-z0-9-]{0,63})/profile-revisions(?:/(kwi-live-a-[0-9a-f]{32}-[0-9a-f]{32}\.kwisync))?\Z")
 TEAM = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
 ID = re.compile(r"[0-9a-f]{64}\Z")
 TOKEN = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{64})\Z")
@@ -44,6 +48,10 @@ def initialize(path):
                 team TEXT NOT NULL REFERENCES teams(id), id TEXT NOT NULL,
                 created INTEGER NOT NULL, uploader TEXT NOT NULL,
                 bytes BLOB NOT NULL, PRIMARY KEY(team,id));
+            CREATE TABLE IF NOT EXISTS profile_revisions(
+                team TEXT NOT NULL REFERENCES teams(id), name TEXT NOT NULL,
+                digest TEXT NOT NULL, bytes BLOB NOT NULL,
+                PRIMARY KEY(team,name));
         """)
 
 
@@ -115,6 +123,29 @@ def publish(db, team, token, payload):
     db.execute("INSERT INTO packages VALUES(?,?,?,?,?)", (team, ident, int(time.time()), label, payload))
     db.commit()
     return 201, ident
+
+
+def publish_revision(db, team, token, name, payload):
+    """Immutable, separately bounded opaque profile DAG objects."""
+    if not REVISION.fullmatch(name) or not (52 < len(payload) <= MAX_REVISION) or not payload.startswith(b"KWISYNC1"):
+        return 400, None
+    digest = hashlib.sha256(payload).hexdigest()
+    db.execute("BEGIN IMMEDIATE")
+    member = authorize(db, team, token)
+    if member is None or member[1] != "writer":
+        db.rollback()
+        return 403, None
+    current = db.execute("SELECT digest FROM profile_revisions WHERE team=? AND name=?", (team, name)).fetchone()
+    if current:
+        db.commit()
+        return (200, digest) if hmac.compare_digest(current[0], digest) else (409, None)
+    count, size = db.execute("SELECT count(*),coalesce(sum(length(bytes)),0) FROM profile_revisions WHERE team=?", (team,)).fetchone()
+    if count >= MAX_REVISIONS or size + len(payload) > MAX_TEAM_BYTES:
+        db.rollback()
+        return 507, None
+    db.execute("INSERT INTO profile_revisions VALUES(?,?,?,?)", (team, name, digest, payload))
+    db.commit()
+    return 201, digest
 
 
 class Relay(ThreadingHTTPServer):
@@ -225,6 +256,46 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def profile_request(self, match, write=False):
+        team, name = match.groups()
+        token = self.headers.get("Authorization", "")
+        token = token[7:] if token.startswith("Bearer ") else ""
+        try:
+            with connection(self.server.database) as db:
+                member = authorize(db, team, token)
+                if member is None:
+                    self.response(401, {"error": "unauthorized"})
+                    return
+                if write:
+                    if member[1] != "writer" or not name:
+                        self.response(403, {"error": "not permitted"})
+                        return
+                    length = self.headers.get("Content-Length", "")
+                    if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) != 1 or self.headers.get_content_type() != "application/octet-stream":
+                        self.response(400, {"error": "unsupported body"})
+                        return
+                    if not re.fullmatch(r"[0-9]{1,8}", length) or not (52 < int(length) <= MAX_REVISION):
+                        self.response(413, {"error": "invalid revision size"})
+                        return
+                    payload = self.rfile.read(int(length))
+                    if len(payload) != int(length):
+                        self.response(400, {"error": "incomplete revision"})
+                        return
+                    status, digest = publish_revision(db, team, token, name, payload)
+                    self.response(status, {"digest": digest} if digest else {"error": "revision rejected"})
+                elif name:
+                    row = db.execute("SELECT bytes FROM profile_revisions WHERE team=? AND name=?", (team, name)).fetchone()
+                    self.response(200, row[0], "application/octet-stream") if row else self.response(404, {"error": "not found"})
+                else:
+                    rows = db.execute("SELECT name,digest,length(bytes) FROM profile_revisions WHERE team=? ORDER BY name LIMIT ?", (team, MAX_REVISIONS)).fetchall()
+                    self.response(200, {"version": 1, "role": member[1], "revisions": [
+                        {"name": row[0], "digest": row[1], "size": row[2]} for row in rows]})
+        except (sqlite3.Error, OSError, TimeoutError):
+            try:
+                self.response(503, {"error": "relay unavailable"})
+            except OSError:
+                pass
+
     def do_GET(self):
         if self.path == "/healthz":
             try:
@@ -234,10 +305,18 @@ class Handler(BaseHTTPRequestHandler):
             except sqlite3.Error:
                 self.response(503, {"status": "unavailable"})
             return
-        self.relay_request()
+        profile = PROFILE_PATH.fullmatch(self.path)
+        if profile:
+            self.profile_request(profile)
+        else:
+            self.relay_request()
 
     def do_POST(self):
-        self.relay_request(write=True)
+        profile = PROFILE_PATH.fullmatch(self.path)
+        if profile:
+            self.profile_request(profile, write=True)
+        else:
+            self.relay_request(write=True)
 
 
 def tls_server(database, host, port, cert, key):

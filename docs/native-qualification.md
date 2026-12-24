@@ -123,4 +123,4 @@ and manual screen-reader acceptance remain outstanding.
   checkpoint restoration, real Wasmtime sandbox fixture, and HTTPS relay
   integration passed. The Linux Secret Service fixture failed because its
   file-capability launch prevented the daemon from connecting to D-Bus;
-  the replacement ambient-capability launch still requires a passing run.
+  the replacement ambient-capability launch passed in [51512632550](https://github.com/snapetech-org/kwiNG/actions/runs/51512632550). The complete Linux job, including real Secret Service, WASI and SSH/SFTP, passed again in [51593238217](https://github.com/snapetech-org/kwiNG/actions/runs/51593238217) with durable transfer queue recovery.

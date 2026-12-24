@@ -70,6 +70,31 @@ class RelayTest(unittest.TestCase):
                 relay.shutdown()
                 thread.join(5)
 
+    @unittest.skipUnless(os.environ.get("KWI_RELAY_CLIENT_BINARY"), "Qt client not provided")
+    def test_qt_account_sync_https(self):
+        cert, key = (os.path.join(self.temp.name, name) for name in ("account-cert.pem", "account-key.pem"))
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                        "-days", "1", "-keyout", key, "-out", cert],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with server.tls_server(self.db, "127.0.0.1", 0, cert, key) as relay:
+            thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for stage in ("seed", "recover", "verify"):
+                    token = server.issue(self.db, "alpha", stage, "writer", 1)
+                    environ = dict(os.environ, KWI_RELAY_TEST_ORIGIN=f"https://localhost:{relay.server_port}",
+                                   KWI_RELAY_TEST_WRITER=token, KWI_RELAY_TEST_CERT=cert,
+                                   QT_QPA_PLATFORM="offscreen", KWI_ACCOUNT_STAGE=stage)
+                    subprocess.run([os.environ["KWI_RELAY_CLIENT_BINARY"], "liveAccountProfileSync"],
+                                   env=environ, check=True, timeout=240)
+                    with server.connection(self.db) as db:
+                        count = db.execute("SELECT count(*) FROM profile_revisions WHERE team='alpha'").fetchone()[0]
+                        self.assertGreaterEqual(count, 3 if stage == "seed" else 4)
+            finally:
+                relay.shutdown()
+                thread.join(5)
+
     def test_https(self):
         cert, key = (os.path.join(self.temp.name, name) for name in ("cert.pem", "key.pem"))
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -102,6 +127,22 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(request("GET", self.reader, path + "/" + ident), (200, self.envelope))
                 self.assertEqual(json.loads(request("GET", self.reader)[1])["packages"][0]["id"], ident)
                 self.assertEqual(request("GET", self.other, "/v1/teams/beta/packages/" + ident)[0], 404)
+                revisions = "/v1/teams/alpha/profile-revisions"
+                name = "kwi-live-a-" + "a" * 32 + "-" + "b" * 32 + ".kwisync"
+                node = revisions + "/" + name
+                self.assertEqual(request("POST", self.reader, node, self.envelope)[0], 403)
+                self.assertEqual(request("GET", self.other, revisions)[0], 401)
+                self.assertEqual(request("POST", self.writer, node, b"plaintext")[0], 413)
+                self.assertEqual(request("POST", self.writer, node, self.envelope)[0], 201)
+                self.assertEqual(request("POST", self.writer, node, self.envelope)[0], 200)
+                self.assertEqual(request("POST", self.writer, node, b"KWISYNC1" + os.urandom(128))[0], 409)
+                self.assertEqual(request("GET", self.reader, node), (200, self.envelope))
+                self.assertEqual(json.loads(request("GET", self.reader, revisions)[1])["revisions"],
+                                 [{"name": name, "digest": ident, "size": len(self.envelope)}])
+                self.assertEqual(request("GET", self.other, node.replace("/alpha/", "/beta/"))[0], 404)
+                with server.connection(self.db) as db, db:
+                    db.execute("UPDATE members SET revoked=1 WHERE id=?", (self.writer.split(".")[0],))
+                self.assertEqual(request("POST", self.writer, node, self.envelope)[0], 401)
             finally:
                 relay.shutdown()
                 thread.join(5)

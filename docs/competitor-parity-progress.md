@@ -126,3 +126,23 @@ as automatic release qualification.
 
 The team relay has production configuration, verified online DB backup and
 health endpoint for the user's existing local host, not a new paid service.
+
+
+## December 24 continuation
+- Endpoint-keyed atomic owner-only queue journal with a single local writer,
+  automatic recovery of uncompleted transfers on reconnect, revision/path
+  revalidation, explicit start (never auto-write), and safe refusal of a damaged
+  journal or a competing window. Completed rows are not restored. A crash in
+  the narrow interval before stage ownership is recorded may require manual
+  inspection; final files are never overwritten.
+- The dedicated relay account revision API stores only authenticated-envelope
+  ciphertext under immutable opaque names. Account mode on the desktop pulls
+  the complete bounded revision index, verifies hashes and prior receipts,
+  invokes the existing independent-field merge engine across editable profiles,
+  uploads new immutable revisions and offers reviewed recovery of missing
+  profiles on a fresh installation. Requires per-device writer grants, the same
+  relay origin/team, and a separate recovery passphrase. Local deletion does not
+  propagate; environment and vault secrets remain local. History quota requires
+  an administrator-reviewed migration to a new account when exhausted.
+- Windows/macOS native credential lifecycle and actual Linux Secret Service
+  qualification passed. See native-qualification.md for exact evidence.

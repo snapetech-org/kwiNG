@@ -42,6 +42,7 @@ public:
     static Scan readGraph(const QString &directory,const QString &channel,const QString &name,QByteArray pass,QMap<QString,Node> cache={});
     static bool writeNode(const QString &directory,const QString &channel,const QString &name,const Node &node,QByteArray pass);
     Q_INVOKABLE bool start(TabModel *model,const QUrl &folder,const QString &channel,const QString &name,const QString &passphrase,bool confirmed);
+    bool startManaged(TabModel *model,const QUrl &folder,const QString &channel,const QString &name,const QString &passphrase);
     Q_INVOKABLE void poll();
     Q_INVOKABLE bool resolve(const QString &choice,bool confirmed);
     Q_INVOKABLE void stop();

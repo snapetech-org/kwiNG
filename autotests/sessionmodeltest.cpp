@@ -18,6 +18,7 @@
 #include "SessionShare.h"
 #include "TeamSyncClient.h"
 #include "ProfileSync.h"
+#include "AccountProfileSync.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -81,6 +82,7 @@ private Q_SLOTS:
     void teamRelayPolicy();
     void continuousProfileSync();
     void liveTeamRelayClient();
+    void liveAccountProfileSync();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
@@ -538,6 +540,62 @@ void TabModelTest::liveTeamRelayClient()
     QFile received(target);QVERIFY(received.open(QIODevice::ReadOnly));QCOMPARE(received.readAll(),envelope);received.close();
     QVERIFY(!reader.download(id,QUrl::fromLocalFile(target),true));
     reader.disconnectTeam();QVERIFY(!reader.connected());QVERIFY(reader.packages().isEmpty());
+}
+
+void TabModelTest::liveAccountProfileSync()
+{
+    const auto stage=qEnvironmentVariable("KWI_ACCOUNT_STAGE");
+    if(stage.isEmpty())QSKIP("Requires isolated TLS account relay and separate device fixture.");
+    const auto origin=qEnvironmentVariable("KWI_RELAY_TEST_ORIGIN"),token=qEnvironmentVariable("KWI_RELAY_TEST_WRITER");
+    const auto cert=QSslCertificate::fromPath(qEnvironmentVariable("KWI_RELAY_TEST_CERT"));
+    QVERIFY(!cert.isEmpty());
+    const auto oldSsl=QSslConfiguration::defaultConfiguration();const auto oldProxy=QNetworkProxy::applicationProxy();
+    auto restore=qScopeGuard([&]{QSslConfiguration::setDefaultConfiguration(oldSsl);QNetworkProxy::setApplicationProxy(oldProxy);});
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+    auto ssl=oldSsl;auto authorities=ssl.caCertificates();authorities.append(cert);ssl.setCaCertificates(authorities);QSslConfiguration::setDefaultConfiguration(ssl);
+    TerminalSettings settings;TerminalPresets presets{&settings};TabModel model{&settings,&presets};
+    AccountProfileSync sync;
+    if(!sync.available())QSKIP("Envelope support unavailable.");
+    const auto first=QStringLiteral("Account shell"),second=QStringLiteral("Account project");
+    const auto pass=QStringLiteral("fixture recovery passphrase only");
+    LaunchSettings launch;launch.command={QStringLiteral("/bin/sh"),QStringLiteral("-i")};launch.environment={QStringLiteral("LOCAL_ONLY=fixture")};
+    if(stage==QLatin1String("seed")){
+        QVERIFY(presets.savePreset(first,launch));
+        auto project=launch;project.directoryMode=LaunchSettings::DirectoryMode::Home;
+        QVERIFY(presets.savePreset(second,project));
+    }else{
+        QVERIFY(!presets.preset(first).has_value());QVERIFY(!presets.preset(second).has_value());
+    }
+    QVERIFY(sync.start(&model,origin,QStringLiteral("alpha"),token,pass,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),90000);
+    QVERIFY2(sync.message().contains(QStringLiteral("cycle completed")),qPrintable(sync.message()));
+    auto row=[&](const QString &name){for(const auto &v:sync.profiles())if(v.toMap().value(QStringLiteral("name")).toString()==name)return v.toMap();return QVariantMap{};};
+    QVERIFY(!row(first).isEmpty());QVERIFY(!row(second).isEmpty());
+    if(stage!=QLatin1String("seed")){
+        QVERIFY(!presets.preset(first).has_value());QVERIFY(!presets.preset(second).has_value());
+        for(const auto &name:{first,second}){
+            const auto branches=row(name).value(QStringLiteral("choices")).toList();
+            QCOMPARE(branches.size(),1);
+            const auto id=branches.first().toMap().value(QStringLiteral("id")).toString();
+            QVERIFY(!sync.choose(name,id,false));
+            QVERIFY(sync.choose(name,id,true));
+            QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),90000);
+            QVERIFY2(presets.preset(name).has_value(),qPrintable(sync.message()));
+            QVERIFY(presets.preset(name)->launch.environment.isEmpty());
+        }
+        if(stage==QLatin1String("recover")){
+            auto updated=presets.preset(first)->launch;
+            updated.command.append(QStringLiteral("-l"));updated.environment={QStringLiteral("DEVICE_ONLY=yes")};
+            QVERIFY(presets.savePreset(first,updated));
+            sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),90000);
+            QVERIFY2(sync.message().contains(QStringLiteral("cycle completed")),qPrintable(sync.message()));
+            QCOMPARE(presets.preset(first)->launch.environment,updated.environment);
+        }else{
+            QVERIFY(presets.preset(first)->launch.command.contains(QStringLiteral("-l")));
+            QVERIFY(presets.preset(second)->launch.directoryMode==LaunchSettings::DirectoryMode::Home);
+        }
+    }
+    sync.stop();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),10000);
 }
 
 void TabModelTest::continuousProfileSync()

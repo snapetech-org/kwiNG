@@ -12,6 +12,7 @@ Controls.Dialog {
     id: dialog
     required property TabModel sessionModel
     required property ProfileSync sync
+    required property bool accountSyncActive
     property url folder
     modal: true; anchors.centerIn: parent
     width: Math.min(parent.width-24,Kirigami.Units.gridUnit*44)
@@ -24,6 +25,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info","Choose one user-owned launch profile and the same channel name, shared folder, profile name and passphrase on each device. Sync runs every 30 seconds while this window exists, even when the dialog closes. Independent edits merge automatically; competing edits require review. No profile executes automatically. Local environment variables and credentials are never synchronized.") }
+        Kirigami.InlineMessage { Layout.fillWidth:true; visible:dialog.accountSyncActive&&!dialog.sync.active; type:Kirigami.MessageType.Warning; text:KI18n.i18nc("@info","Stop account-wide sync before starting a separate profile channel.") }
         GridLayout {
             Layout.fillWidth: true; columns: 2; visible: !dialog.sync.active
             Controls.Label { text: KI18n.i18nc("@label","Profile") }
@@ -44,7 +46,7 @@ Controls.Dialog {
         Controls.CheckBox { id:consent; visible:!dialog.sync.active; text:KI18n.i18nc("@option:check","Allow automatic updates to this profile's future launch command, directory and container") }
         RowLayout {
             Controls.Button { text:KI18n.i18nc("@action:button","Start continuous sync"); visible:!dialog.sync.active
-                enabled:dialog.sync.available&&!dialog.sync.busy&&consent.checked&&names.currentText.length>0&&channel.text.length>0&&dialog.folder.toString().length>0&&pass.text.length>=12
+                enabled:dialog.sync.available&&!dialog.accountSyncActive&&!dialog.sync.busy&&consent.checked&&names.currentText.length>0&&channel.text.length>0&&dialog.folder.toString().length>0&&pass.text.length>=12
                 onClicked:{ if(dialog.sync.start(dialog.sessionModel,dialog.folder,channel.text,names.currentText,pass.text,true))pass.clear();consent.checked=false; } }
             Controls.Button { text:KI18n.i18nc("@action:button","Sync now"); visible:dialog.sync.active; enabled:!dialog.sync.busy; onClicked:dialog.sync.poll() }
             Controls.Button { text:KI18n.i18nc("@action:button","Stop synchronization"); visible:dialog.sync.active; onClicked:dialog.sync.stop() }

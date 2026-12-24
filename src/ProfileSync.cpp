@@ -70,7 +70,7 @@ ProfileSync::ProfileSync(QObject *parent):QObject(parent){
         m_publishing={};m_expected.clear();m_publishId.clear();m_writePending=false;Q_EMIT changed();
     });
 }
-ProfileSync::~ProfileSync(){stop();}
+ProfileSync::~ProfileSync(){stop();m_scan.waitForFinished();m_write.waitForFinished();}
 bool ProfileSync::available() const {
 #ifdef KWI_HAVE_ENVELOPE
     return true;
@@ -186,6 +186,10 @@ bool ProfileSync::start(TabModel *model,const QUrl &folder,const QString &channe
     if(!info.isDir()||info.isSymLink()||info.canonicalFilePath().isEmpty()||model->teamDocument(QStringLiteral("preset"),name,true,true,true).isEmpty())return false;
     m_directory=info.canonicalFilePath();m_channel=channel;m_name=name;m_model=model;m_pass=pass;m_graph.clear();
     m_base=QSettings().value(markerKey()).toString();m_active=true;m_conflict.clear();m_timer.start();poll();return true;
+}
+bool ProfileSync::startManaged(TabModel *model,const QUrl &folder,const QString &channel,const QString &name,const QString &passphrase){
+    if(!start(model,folder,channel,name,passphrase,true))return false;
+    m_timer.stop();return true;
 }
 void ProfileSync::poll(){
     if(!m_active||busy()||!m_model)return;
