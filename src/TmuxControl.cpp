@@ -1044,7 +1044,9 @@ bool TmuxControl::pasteText(const QString &paneId,const QString &text,bool confi
     auto command=pasteInputCommand(paneId,text);
     if(command.isEmpty())return false;
     const auto target=scopedTarget(paneId);
-    command.replace(QByteArray("-t ")+paneId.toLatin1()+" ",QByteArray("-t ")+target+" ");
+    const QByteArray original=QByteArray("-t ")+paneId.toLatin1()+" ";
+    const QByteArray scoped=QByteArray("-t ")+target+" ";
+    command.replace(original,scoped);
     m_inputReady=false;m_poll.stop();
     // Recheck the live server mode at dispatch. Never degrade a multiline
     // paste into unbracketed typing or an implicit Enter.
