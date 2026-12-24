@@ -1004,3 +1004,26 @@ real Wasmtime, live tmux control and Secret Service, SSH/SFTP and package
 staging passed. Both [Flatpak architectures](https://github.com/snapetech-org/kwiNG/actions/runs/51664232156)
 passed. This is actual Linux CI evidence, not physical Windows/macOS or
 screen-reader qualification.
+
+### Accessibility and user-local install qualification (2026-12-24)
+
+- `c4aa03e` adds accessible labels, role-aware names, keyboard guidance, and
+  help links across the main window, terminal controls, settings, session
+  sharing, and workflow dialogs. These changes improve automated and
+  keyboard-accessible discovery; they do not replace physical screen-reader
+  testing.
+- The merged `ce73081` head passed [Linux](https://github.com/snapetech-org/kwiNG/actions/runs/51665581928),
+  [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51665581830),
+  [Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51665581820),
+  and the [comparative terminal benchmark](https://github.com/snapetech-org/kwiNG/actions/runs/51665581900).
+- A local x86_64 Release build of `ce73081` plus `9dc6f8d` and `6610914`
+  passed all 47 Xvfb CTest entries, the standalone KPart test, and all eight
+  Python qualification tests. The installed `/home/keith/.local/bin/kwing`
+  reports version `0.3.81`; its installed terminal QML module is present and
+  the offscreen startup log has no QML import or JavaScript errors. The
+  isolated D-Bus startup did report that `/run/user/1000/doc` was already in
+  use by another document-portal instance, so this check is not a claim of
+  physical-display qualification.
+- `kspls0` could not be reached over SSH (`No route to host`), so the user-local
+  install was completed only on `kspld0`. Recheck the secondary host when its
+  network route is available.

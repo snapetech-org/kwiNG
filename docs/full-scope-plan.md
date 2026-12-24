@@ -8,7 +8,7 @@
 ## Contents
 
 - [1. Start here](#1-start-here)
-  - [Execution snapshot through 39bcd5e](#execution-snapshot-through-39bcd5e)
+  - [Execution snapshot through 6610914](#execution-snapshot-through-6610914)
   - [First three changes](#first-three-changes)
 - [2. Delivery sequence and owners](#2-delivery-sequence-and-owners)
   - [Architecture that can carry the whole product](#architecture-that-can-carry-the-whole-product)
@@ -30,13 +30,13 @@
 3. Run the first three changes below. Start hardware, signing, account and accessibility arrangements immediately. Continue all independent work while a dependency is unavailable.
 4. Deliver small, reviewable changes with tests, docs and evidence. Keep the application usable between changes. Every cycle should retire defects and advance capabilities. End a cycle with exact remaining work and the next executable task.
 
-### Execution snapshot through 39bcd5e
+### Execution snapshot through 6610914
 
-- The recent buildout adds indexed full-history search, bounded command ranges, shortcut-route diagnostics, printing and rotated logs, native tmux copy search/selection and mouse protocols, reviewed executable runbooks with dependency graphs and compensation, hidden-view memory release, renderer batching, and ten-tab performance evidence. The [implementation ledger](competitor-parity-progress.md) records exact boundaries and hosted results; those rows supersede the older 8546062 snapshot below.
-- Hosted Linux, Fedora RPM and Flatpak passed for `f6a6187`; the comparable benchmark is from an earlier revision and is not evidence for the final renderer change. At `39bcd5e`, upstream added the combined benchmark and provider evidence to the ledger. Native display/GPU, screen-reader, hardware, signing and release-credential qualification remain open.
-- A local Release build of the `f6a6187` code plus the two small worktree fixes passed all 47 CTest targets under Xvfb. Eight fixture-dependent cases inside `sessionmodeltest` were skipped because this workstation lacks the isolated remote, credential-store, tmux, Wasmtime and relay fixtures. The menu, runbook, tmux renderer and exact PTY-drain tests passed. The appearance-settings test also passed but printed three null-property QML warnings while closing its Kirigami settings window; the exact application test reproduces them, and the dependency-level cause remains open.
-- All eight Python benchmark/evidence tests passed. A local ten-tab diagnostic completed with nine concurrent 100,000-line writers, but its small idle sample count and lack of a physical display fence make it profile evidence only. Keep the hosted comparative run as the reproducible baseline and do not claim a native performance win from this workstation run.
-- The public v0.3.81 release predates this work. Track source, built, installed and publicly downloadable capability separately. An installer that launches a version string has passed only a smoke test.
+- The current main includes indexed full-history search, bounded command ranges, shortcut-route diagnostics, printing and rotated logs, native tmux copy search/selection and mouse protocols, reviewed executable runbooks with dependency graphs and compensation, hidden-view memory release, renderer batching, signed extensions, advanced static terminal graphics, and native PTY integration. The [implementation ledger](competitor-parity-progress.md) records exact boundaries and hosted results; none of these rows imply complete competitor parity.
+- `c4aa03e` expanded accessible names, roles, keyboard guidance, and help discoverability across the main window, terminal controls, settings, sharing, and workflow dialogs. The merged `ce73081` revision passed hosted Linux, Fedora RPM, Flatpak, and comparative benchmark runs. Native display/GPU, physical screen-reader, hardware, signing, and release-credential qualification remain open.
+- The local x86_64 Release build of `ce73081` plus commits `9dc6f8d` and `6610914` passed 47 CTest targets under Xvfb, the KPart test separately, and all eight Python qualification tests. The latest QML-backed UI, workflow, settings, session, and window-manager cases passed. The build installs its QML module under the configured user-local prefix, and the installed executable reports `kwing 0.3.81`.
+- An offscreen startup check kept the installed app alive for eight seconds and logged no QML import or JavaScript errors. The temporary D-Bus session did report that `/run/user/1000/doc` was already mounted by another document-portal instance. This is startup evidence, not physical-display interaction qualification. The separate `kspls0` host was unreachable by SSH (`No route to host`), so installation there remains blocked.
+- The public v0.3.81 release predates this work. Track source, built, installed, and publicly downloadable capability separately. Native screen-reader and display qualification, real provider/platform matrices, signing, and release installation still need their own evidence.
 
 ### First three changes
 
