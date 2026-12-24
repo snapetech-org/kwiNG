@@ -13,9 +13,23 @@ organization-managed KDE Craft SDK). Use a consistent architecture and
 compiler ABI, including Ghostty and all Qt/KDE dependencies; populate the
 specified SDK prefix with their CMake files, libraries, QML modules and
 runtime plugins. The Windows runner needs an activated Visual Studio x64
-developer environment, Inno Setup (`KWI_ISCC` absolute compiler path), SDK
+developer environment, Inno Setup (`KWI_ISCC` absolute compiler path), ECM native icon tool (png2ico), SDK
 SignTool (`KWI_SIGNTOOL` absolute path). macOS needs Xcode command line tools
 and matching architecture SDK. Set `KWI_NATIVE_SDK_PREFIX` on each runner.
+Use the [KDE Craft Windows setup guide](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/)
+and [Craft project](https://github.com/KDE/craft) as the dependency manager
+where supported. Confirm actual Qt/KF/Kirigami versions against the project's
+CMake minima rather than relying on an older binary cache. Install the
+[official Ghostty VT release](https://lib.ghostty.org/vt/installing.html) in
+the same prefix or specify its CMake package location; use an ABI-compatible
+signed/checksummed Windows SDK release or build source against the selected
+compiler, never copy a mismatched MSVC/GNU import library. macOS uses the
+source-built library or compatible CMake package; record architecture and
+resolved CMake versions. The macOS bundle identifier is
+`io.github.snapetech-org.kwing` (Apple forbids underscores); the existing
+Linux/QML ID remains unchanged. Native package metadata and the original
+project icon are compiled into the respective application bundles.
+
 Register approved runners under `kwing-native-sdk` (Windows X64 and macOS).
 Do not expose these signing runners to untrusted PRs; workflow runs only on
 main and only by manual dispatch.

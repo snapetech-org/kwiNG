@@ -177,9 +177,28 @@ if(BUILD_APP)
         target_link_libraries(kwi PRIVATE KF6::DBusAddons)
     endif()
     if(APPLE)
-        set_target_properties(kwi PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_GUI_IDENTIFIER "${KWI_APP_ID}" MACOSX_BUNDLE_BUNDLE_NAME "${KWI_DISPLAY_NAME}")
+        # Apple bundle IDs cannot contain underscores. Keep the Linux/QML ID
+        # unchanged and assign a stable valid identifier for native bundles.
+        set_target_properties(kwi PROPERTIES MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.snapetech-org.kwing"
+            MACOSX_BUNDLE_BUNDLE_NAME "${KWI_DISPLAY_NAME}"
+            MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}")
     elseif(WIN32)
         set_target_properties(kwi PROPERTIES WIN32_EXECUTABLE TRUE)
+        enable_language(RC)
+        configure_file("${PROJECT_SOURCE_DIR}/packaging/native/windows-version.rc.in" "${CMAKE_CURRENT_BINARY_DIR}/kwing-version.rc" @ONLY)
+        target_sources(kwi PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/kwing-version.rc")
+    endif()
+    if(WIN32 OR APPLE)
+        include(ECMAddAppIcon)
+        configure_file("${PROJECT_SOURCE_DIR}/logo.png" "${CMAKE_CURRENT_BINARY_DIR}/256-apps-kwing.png" COPYONLY)
+        ecm_add_app_icon(kwi ICONS
+            "${PROJECT_SOURCE_DIR}/data/icons/16-apps-io.github.snapetech_org.kwing.png"
+            "${PROJECT_SOURCE_DIR}/data/icons/32-apps-io.github.snapetech_org.kwing.png"
+            "${PROJECT_SOURCE_DIR}/data/icons/48-apps-io.github.snapetech_org.kwing.png"
+            "${CMAKE_CURRENT_BINARY_DIR}/256-apps-kwing.png"
+            OUTFILE_BASENAME kwing)
     endif()
     target_include_directories(kwi PRIVATE "${PROJECT_BINARY_DIR}")
     if(KWI_PACKAGE_NATIVE)
