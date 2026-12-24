@@ -88,6 +88,10 @@ public:
     Q_INVOKABLE QVariantMap previewPaneMetadata(TabModel *model,const QString &pane,bool confirmed) const;
     Q_INVOKABLE bool runForPane(TabModel *model,const QString &revision,const QString &context,const QStringList &grants,
                                const QString &pane,const QVariantMap &reviewedMetadata,bool confirmed);
+    Q_INVOKABLE QVariantMap previewSavedState(const QString &revision,bool confirmed) const;
+    Q_INVOKABLE bool clearSavedState(const QString &revision,const QString &stateRevision,bool confirmed);
+    Q_INVOKABLE bool runWithState(TabModel *model,const QString &revision,const QString &context,const QStringList &grants,
+                                  const QString &pane,const QVariantMap &metadata,const QString &stateRevision,bool includeState,bool confirmed);
     Q_INVOKABLE void clear();
     static QVariantMap parseResult(const QByteArray &bytes,bool actionProtocol=false);
     static QVariantMap parseVersionedResult(const QByteArray &bytes,int protocol);
@@ -97,7 +101,9 @@ Q_SIGNALS:
 private:
     void finish(bool success);
     bool runInternal(const QString &revision,const QString &context,const QStringList &grants,
-                     TabModel *model,const QString &pane,const QVariantMap &metadata,bool confirmed);
+                     TabModel *model,const QString &pane,const QVariantMap &metadata,bool confirmed,
+                     const QString &stateRevision={},bool includeState=false);
+    bool replaceSavedState(const QString &stateRevision,const QString &value,bool requireEnabled);
     bool reviewPackage(const QByteArray &bytes);
     void resetResult();
     void rememberRegistry(bool bound);
@@ -116,7 +122,7 @@ private:
     QPointer<TabModel> m_boundModel;
     QString m_boundPane;
     QVariantMap m_registryInfo;
-    QString m_registryGeneration;
+    QString m_registryGeneration,m_stateRevision;
     bool m_registryBound{};
     int m_protocolVersion{1};
     bool m_publisherVerified{};

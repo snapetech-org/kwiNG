@@ -62,6 +62,14 @@ class SignedPackageTest(unittest.TestCase):
             self.assertEqual(package.inspect_package(pane_file)["capability"], package.PANE_CAPABILITY)
             with self.assertRaises(subprocess.SubprocessError):
                 package.verify({**pane, "capability": package.WORKFLOW_CAPABILITY}, expected)
+            state_file = root / "state.kwiext"
+            self.assertEqual(package.pack(wasm, key, "example.state", "State", "5", state_file,
+                                          package.STATE_CAPABILITY), expected)
+            state = package.load_manifest(state_file)
+            self.assertEqual(package.verify(state, expected), expected)
+            self.assertEqual(package.inspect_package(state_file)["capability"], package.STATE_CAPABILITY)
+            with self.assertRaises(subprocess.SubprocessError):
+                package.verify({**state, "capability": package.PANE_CAPABILITY}, expected)
             with self.assertRaises(FileExistsError):
                 package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", output)
             output.write_text('{"version":1,"version":1}')
@@ -96,6 +104,25 @@ class ExerciseTest(unittest.TestCase):
             with self.subTest(invalid=invalid[:70]), self.assertRaises(ValueError):
                 exercise.validate_result(invalid,4,["save-host"])
 
+    def test_explicit_state_review(self):
+        self.assertNotIn("storage", json.loads(exercise.build_request(5)))
+        self.assertNotIn("storage", json.loads(exercise.build_request(5, grants=["save-state"], review_state=True)))
+        self.assertEqual(json.loads(exercise.build_request(5, state="", review_state=True))["storage"], {"text": ""})
+        self.assertEqual(json.loads(exercise.build_request(5, state="local", review_state=True))["storage"], {"text": "local"})
+        for version, kwargs in ((4, {"state":"old","review_state":True}),
+                                (5, {"state":"not reviewed"}), (5, {"grants":["save-state"]}),
+                                (5, {"state":"x"*4097,"review_state":True}),
+                                (5, {"state":"€"*2731,"review_state":True})):
+            with self.subTest(version=version,kwargs=kwargs), self.assertRaises(ValueError):
+                exercise.build_request(version, **kwargs)
+        action = {"id":"state","kind":"save-state","label":"Local state","value":"updated state"}
+        result = json.dumps({"version":5,"actions":[action]}).encode()
+        self.assertEqual(exercise.validate_result(result,5,[])["withheldActions"],["state"])
+        self.assertEqual(exercise.validate_result(result,5,["save-state"])["allowedActions"],["state"])
+        for actions in ([{**action,"value":"€"*2731}],[action,{**action,"id":"second"}]):
+            with self.assertRaises(ValueError):
+                exercise.validate_result(json.dumps({"version":5,"actions":actions},ensure_ascii=False).encode(),5)
+
     @unittest.skipUnless(shutil.which("wasmtime") and shutil.which("wat2wasm"), "Requires actual WASI runtime")
     def test_real_signed_module_and_limits(self):
         root = Path(__file__).resolve().parent
@@ -117,6 +144,11 @@ class ExerciseTest(unittest.TestCase):
             self.assertEqual(len(result["withheldActions"]),4)
             with self.assertRaises(ValueError):
                 exercise.exercise(path,"0"*64,"reviewed",["save-host"],pane=True,metadata=meta)
+            path,fingerprint=signed("actions-v5",package.STATE_CAPABILITY)
+            for state, message in ((None,"state withheld"),("","empty state included"),("updated state","state included")):
+                result=exercise.exercise(path,fingerprint,grants=["save-state"],state=state,review_state=True)
+                self.assertEqual(result["result"]["message"],message)
+                self.assertEqual(result["allowedActions"],["state"])
             for fixture in ("loop","oversized","memory-limit"):
                 path,fingerprint=signed(fixture,package.CAPABILITY)
                 with self.subTest(fixture=fixture),self.assertRaises(ValueError):

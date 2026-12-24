@@ -215,3 +215,29 @@ names, in package manifests, registry records, returned result objects and
 nested workflow values. This avoids differing interpretations between an
 author's tools and the actual installed extension. The native parser also
 bounds object nesting and key counts.
+
+### Protocol 5 — installed extension state
+
+Sign with `--capability explicit-context-actions-v5`. It inherits v4's
+request/target format, with an optional `"storage":{"text":"..."}` field.
+The field is absent (not an empty string) unless the user explicitly previews
+and includes local state. A guest can propose one `save-state` action with a
+nonempty text value (maximum 4096 UTF-16 code units and 8192 UTF-8 bytes).
+This independent grant is available only for the exact installed and
+publisher-verified revision. A proposal does not write anything until separately
+approved. Concurrent edits, authorization changes, or stale state reviews
+are refused instead of silently overwritten. State is non-secret, stays on
+the device in the owner-only installation record, survives same-publisher
+updates/rollback, and can be explicitly cleared by the user or removed with
+the extension. Guests have no filesystem, shell, vault, or synchronization
+capability. Keep credentials and tokens out of state.
+
+Offline exercise example (simulated input, never a real state write):
+
+```sh
+python3 exercise.py --package fixture.kwiext --fingerprint "$FINGERPRINT" \
+  --review-state --state-file reviewed-state.txt --grant save-state
+```
+
+Omit `--state-file` to simulate a write-only grant, or omit `--grant save-state`
+to simulate read-only state access. Neither mode dispatches or persists actions.

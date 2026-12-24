@@ -86,6 +86,7 @@ private Q_SLOTS:
     void keyboardTabsAndSearch();
     void keyboardPanes();
     void actionPicker();
+    void gettingStartedTour();
     void closePaneButton_data();
     void closePaneButton();
     void detachPreservesSession();
@@ -242,6 +243,34 @@ void ApplicationTest::actionPicker()
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     QCOMPARE(sessions->count(), 2);
+}
+
+void ApplicationTest::gettingStartedTour()
+{
+    ApplicationFixture fixture;
+    fixture.settings.setGettingStartedTourSeen(false);
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    auto *hint = window->findChild<QObject *>(QStringLiteral("gettingStartedHint"));
+    QVERIFY(hint);
+    QTRY_VERIFY(hint->property("visible").toBool());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
+    auto *action = window->findChild<QObject *>(QStringLiteral("gettingStartedAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action,"trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("gettingStartedDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(!window->property("terminalActionsEnabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QTRY_VERIFY(fixture.settings.gettingStartedTourSeen());
+    QTRY_VERIFY(!hint->property("visible").toBool());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
 }
 
 void ApplicationTest::keyboardTabsAndSearch()

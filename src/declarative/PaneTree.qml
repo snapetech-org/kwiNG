@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as Controls
+import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import io.github.snapetech_org.kwing
 

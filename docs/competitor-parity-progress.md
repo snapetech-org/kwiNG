@@ -1072,3 +1072,15 @@ exact stream positions, opt-in per pane, a bounded separate application
 queue, source labels, user promotion and private/alternate-screen
 exclusions. The renderer and session-model fixtures cover fragmented marks,
 cursor anchoring across scrollback, capacity and privacy.
+
+### Qualification corrections
+
+The earlier program-mark change needed to cross the exported Session API
+rather than directly linking a private renderer method; `56a7497d` corrected
+that linkage and the Linux build succeeded. The subsequent Linux run exposed
+two independent regressions: a modal first-run tour blocked standard actions,
+and the stream-isolation regression still expected a now-supported SetMark
+sequence to remain ordinary VT bytes. The first-run guide is now a nonblocking,
+dismissible hint and its explicit launch remains available from Help. The
+qualification fixture verifies both the hint and the original action availability.
+The stream fixture checks the new mark event separately from unchanged VT bytes.

@@ -65,8 +65,7 @@ Kirigami.ApplicationWindow {
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
-    property bool gettingStartedAutoOpenEligible: false
-    property bool gettingStartedAutoOpenQueued: false
+    property bool gettingStartedHintEligible: false
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
@@ -83,17 +82,6 @@ Kirigami.ApplicationWindow {
         if (!useLocalMenuBar && menuBarRevealed)
             dismissTraditionalMenu();
     }
-    onVisibleChanged: {
-        if (!visible || !gettingStartedAutoOpenEligible || gettingStartedAutoOpenQueued || appSettings.gettingStartedTourSeen)
-            return;
-
-        gettingStartedAutoOpenQueued = true;
-        Qt.callLater(() => {
-            if (root.visible && root.gettingStartedAutoOpenEligible && !root.quickTerminalWindow && !root.appSettings.gettingStartedTourSeen)
-                root.showGettingStarted();
-        });
-    }
-
     Connections {
         target: root.desktopIntegration
 
@@ -429,6 +417,13 @@ Kirigami.ApplicationWindow {
             reason: root.actionUnavailableReason(item[0]), documentationUrl: docsBase + item[2]
         }));
         helpDialog.open();
+    }
+
+    function dismissGettingStarted(): void {
+        if (!root.appSettings.gettingStartedTourSeen) {
+            root.appSettings.gettingStartedTourSeen = true;
+            root.appSettings.save();
+        }
     }
 
     function showGettingStarted(): void {
@@ -1766,10 +1761,7 @@ Kirigami.ApplicationWindow {
             ignoreUnknownSignals: true
 
             function onClosed(): void {
-                if (!root.appSettings.gettingStartedTourSeen) {
-                    root.appSettings.gettingStartedTourSeen = true;
-                    root.appSettings.save();
-                }
+                root.dismissGettingStarted();
             }
 
             function onOpenWorkspaceHelp(): void {
@@ -2646,6 +2638,28 @@ Kirigami.ApplicationWindow {
                 anchors.right: parent.right
                 anchors.top: root.appSettings.tabBarPosition !== AppSettings.Bottom ? terminalToolBar.bottom : parent.top
                 spacing: 0
+
+                // Do not seize terminal focus or block actions on first launch.
+                // The getting-started tour opens only by explicit user choice.
+                Kirigami.InlineMessage {
+                    objectName: "gettingStartedHint"
+                    Layout.fillWidth: true
+                    visible: root.gettingStartedHintEligible && !root.quickTerminalWindow
+                        && !root.appSettings.gettingStartedTourSeen && !!root.currentSession
+                        && !root.currentSession.alternateScreen
+                    type: Kirigami.MessageType.Information
+                    text: KI18n.i18nc("@info", "New to kwiNG? Discover tabs, panes, shortcuts and workspace tools.")
+                    actions: [
+                        Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Getting Started")
+                            onTriggered: root.showGettingStarted()
+                        },
+                        Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Dismiss")
+                            onTriggered: root.dismissGettingStarted()
+                        }
+                    ]
+                }
 
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true

@@ -22,9 +22,10 @@ KINDS = {
 KINDS[3] = KINDS[2] | {"save-snippet", "save-runbook", "save-watch"}
 KINDS[4] = KINDS[3] | {"save-host", "save-composed-watch", "save-serial-profile",
                       "open-local-shell", "connect-ssh"}
+KINDS[5] = KINDS[4] | {"save-state"}
 VERSIONS = {
     package.CAPABILITY: 1, package.ACTION_CAPABILITY: 2,
-    package.WORKFLOW_CAPABILITY: 3, package.PANE_CAPABILITY: 4,
+    package.WORKFLOW_CAPABILITY: 3, package.PANE_CAPABILITY: 4, package.STATE_CAPABILITY: 5,
 }
 ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
 SSH = re.compile(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}@)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*|[a-fA-F0-9:]+)")
@@ -55,20 +56,23 @@ def safe_text(value, limit, *, line=False, nonempty=False):
     return True
 
 
-def build_request(version, context="", grants=(), *, pane=False, metadata=None):
+def build_request(version, context="", grants=(), *, pane=False, metadata=None, state=None, review_state=False):
     check(type(version) is int and version in KINDS, "Unsupported protocol.")
     check(safe_text(context, 8192), "Invalid context.")
     grants = list(grants)
     check(all(isinstance(x, str) and x in KINDS[version] for x in grants)
           and len(set(grants)) == len(grants), "Invalid or repeated grant.")
-    check(version == 4 or (not pane and metadata is None), "Target metadata requires protocol 4.")
-    if version == 4:
+    check(version >= 4 or (not pane and metadata is None), "Target metadata requires protocol 4 or later.")
+    check(version >= 5 or (state is None and not review_state), "State requires protocol 5.")
+    check(not ("save-state" in grants or state is not None) or review_state, "State access requires simulated review.")
+    check(state is None or (safe_text(state, 4096) and len(state.encode("utf-8")) <= 8192), "Invalid state.")
+    if version >= 4:
         check(pane or (not set(grants) & PANE_KINDS and metadata is None),
               "Pane-targeted proposals require a simulated reviewed pane.")
     request = {"version": version, "context": context}
     if version >= 3:
         request["grants"] = sorted(grants)
-    if version == 4:
+    if version >= 4:
         target = {"scope": "reviewed-pane" if pane else "none"}
         if metadata is not None:
             check(type(metadata) is dict and set(metadata) == {"columns", "rows", "alternateScreen", "sshMetadataAvailable"}
@@ -77,6 +81,8 @@ def build_request(version, context="", grants=(), *, pane=False, metadata=None):
                   "Invalid simulated metadata.")
             target["metadata"] = metadata
         request["target"] = target
+    if state is not None:
+        request["storage"] = {"text": state}
     raw = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     check(len(raw) <= MAX_REQUEST, "Request exceeds transport limit.")
     return raw
@@ -110,6 +116,7 @@ def validate_result(raw, version, grants=()):
               and safe_text(fact["label"], 100, line=True, nonempty=True)
               and safe_text(fact["value"], 2048), "Invalid fact.")
     seen = set()
+    state_proposed = False
     for action in actions:
         check(type(action) is dict and set(action) == {"id", "kind", "label", "value"}
               and all(isinstance(v, str) for v in action.values()), "Invalid action shape.")
@@ -135,6 +142,10 @@ def validate_result(raw, version, grants=()):
         elif kind == "save-watch":
             check(safe_text(value, 256, line=True, nonempty=True) and len(value.encode("utf-8")) <= 256,
                   "Invalid watch phrase.")
+        elif kind == "save-state":
+            check(not state_proposed and safe_text(value, 4096, nonempty=True)
+                  and len(value.encode("utf-8")) <= 8192, "Invalid or repeated state proposal.")
+            state_proposed = True
         elif kind == "save-snippet":
             check(bool(value.strip()), "Empty snippet.")
         elif kind == "save-composed-watch":
@@ -218,13 +229,13 @@ def bounded_runtime(module, request, runtime):
             return bytes(output)
 
 
-def exercise(path, fingerprint, context="", grants=(), *, pane=False, metadata=None, runtime="wasmtime"):
+def exercise(path, fingerprint, context="", grants=(), *, pane=False, metadata=None, state=None, review_state=False, runtime="wasmtime"):
     grants = tuple(grants)
     record = package.load_manifest(path)
     package.verify(record, fingerprint)
     module, _, _ = package.validated_fields(record)
     version = VERSIONS[record["capability"]]
-    request = build_request(version, context, grants, pane=pane, metadata=metadata)
+    request = build_request(version, context, grants, pane=pane, metadata=metadata, state=state, review_state=review_state)
     result = validate_result(bounded_runtime(module, request, runtime), version, grants)
     return {"protocol": version, "simulationOnly": True,
             "publisherFingerprint": fingerprint, **result}
@@ -235,16 +246,19 @@ def main():
     parser.add_argument("--package", required=True)
     parser.add_argument("--fingerprint", required=True)
     parser.add_argument("--context-file", help="Optional reviewed UTF-8 context file (not uploaded)")
-    parser.add_argument("--grant", action="append", default=[], choices=sorted(KINDS[4]))
+    parser.add_argument("--grant", action="append", default=[], choices=sorted(KINDS[5]))
     parser.add_argument("--pane", action="store_true", help="Simulate a reviewed non-private pane; does not access the desktop")
     parser.add_argument("--metadata-file", help="Optional synthetic v4 metadata JSON; requires --pane")
+    parser.add_argument("--review-state", action="store_true", help="Simulate explicit review of installed state (required for state grants or input)")
+    parser.add_argument("--state-file", help="Optional synthetic v5 UTF-8 state to include; requires --review-state")
     parser.add_argument("--runtime", default="wasmtime", help="Trusted Wasmtime executable")
     args = parser.parse_args()
     try:
         context = package.read_bounded(args.context_file, MAX_REQUEST).decode("utf-8") if args.context_file else ""
         metadata = package.decode_manifest(package.read_bounded(args.metadata_file, 4096).decode("utf-8")) if args.metadata_file else None
+        state = package.read_bounded(args.state_file, 8192).decode("utf-8") if args.state_file else None
         result = exercise(args.package, args.fingerprint, context, args.grant,
-                          pane=args.pane, metadata=metadata, runtime=args.runtime)
+                          pane=args.pane, metadata=metadata, state=state, review_state=args.review_state, runtime=args.runtime)
     except (ValueError, OSError, RecursionError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Extension refused: {error}\n")
     print(json.dumps(result, ensure_ascii=True, indent=2))
