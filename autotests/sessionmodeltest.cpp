@@ -1570,6 +1570,19 @@ void TabModelTest::liveTmuxControl()
     QVERIFY(interactive.directKey(right,enter));
     QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_DIRECT_LIVE")),15000);
     QVERIFY(interactive.directInput());
+    const auto keyScript=qEnvironmentVariable("KWI_TMUX_KEY_SCRIPT");
+    if(!keyScript.isEmpty()){
+        QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+keyScript+QStringLiteral("'")));
+        QVERIFY(interactive.directKey(right,enter));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_KEYS_READY")),10000);
+        const QKeyEvent semicolon(QEvent::KeyPress,Qt::Key_Semicolon,Qt::AltModifier);
+        const QKeyEvent equal(QEvent::KeyPress,Qt::Key_Equal,Qt::AltModifier);
+        const QKeyEvent backslash(QEvent::KeyPress,Qt::Key_Backslash,Qt::ControlModifier);
+        QVERIFY(interactive.directKey(right,semicolon));
+        QVERIFY(interactive.directKey(right,equal));
+        QVERIFY(interactive.directKey(right,backslash));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_KEYS_HEX_1b3b1b3d1c")),15000);
+    }
     const auto mouseScript=qEnvironmentVariable("KWI_TMUX_MOUSE_SCRIPT");
     if(!mouseScript.isEmpty()){
         QVERIFY(interactive.directText(right,QStringLiteral("python3 '")+mouseScript+QStringLiteral("'")));

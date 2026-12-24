@@ -817,23 +817,25 @@ bool TmuxControl::directKey(const QString &id,const QKeyEvent &event)
                 key=QByteArray(1,char('a'+event.key()-Qt::Key_A));
             else if(event.key()>=Qt::Key_0&&event.key()<=Qt::Key_9)key=QByteArray(1,char(event.key()));
             else if(event.key()==Qt::Key_Space)key="Space";
-            else if(event.key()==Qt::Key_BracketLeft)key="[";
-            else if(event.key()==Qt::Key_BracketRight)key="]";
-            else if(event.key()==Qt::Key_Backslash)key="\\";
-            else if(event.key()==Qt::Key_Minus)key="-";
+            else if(event.key()>=Qt::Key_Exclam&&event.key()<=Qt::Key_AsciiTilde)
+                key=QByteArray(1,char(event.key()));
         }else return directText(id,event.text());
     }
     if(key.isEmpty() || modifiers.testFlag(Qt::MetaModifier))return false;
     // Names are generated solely from Qt's finite key enum, never typed
     // strings. Quote backslash specially as a tmux octal escape.
-    if(key=="\\") {
-        if(modifiers==Qt::ControlModifier)return queueInput(id,"send-keys -H -t "+id.toLatin1()+" 1c");
-        return false;
-    }
-    if(modifiers.testFlag(Qt::ShiftModifier)||event.key()==Qt::Key_Backtab)key="S-"+key;
+    if(key=="\\"&&modifiers==Qt::ControlModifier)
+        return queueInput(id,"send-keys -H -t "+id.toLatin1()+" 1c");
+    if((modifiers.testFlag(Qt::ShiftModifier)||event.key()==Qt::Key_Backtab)&&!key.startsWith("S-"))key="S-"+key;
     if(modifiers.testFlag(Qt::AltModifier))key="M-"+key;
     if(modifiers.testFlag(Qt::ControlModifier))key="C-"+key;
-    return queueInput(id,"send-keys -t "+id.toLatin1()+" -- "+key);
+    // Encode the complete generated key name as one octal-quoted
+    // argument. Punctuation such as ;, $, # and quotes must never become
+    // control-mode syntax, including inside the guarded command block.
+    QByteArray quoted="\"";
+    for(const auto byte:key)quoted+='\\'+QByteArray::number(static_cast<unsigned char>(byte),8).rightJustified(3,'0');
+    quoted+='\"';
+    return queueInput(id,"send-keys -t "+id.toLatin1()+" -- "+quoted);
 }
 bool TmuxControl::directMouse(const QString &id,QPointF position,Qt::MouseButton button,Qt::MouseButtons buttons,
     Qt::KeyboardModifiers modifiers,int action,int wheel,bool horizontal)

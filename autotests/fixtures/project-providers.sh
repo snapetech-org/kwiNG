@@ -76,7 +76,25 @@ try:
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, previous)
 PYFIXTURE
+cat > "$base/project/kwi-key-fixture.py" <<'PYFIXTURE'
+import os, select, termios, time, tty
+fd = 0
+previous = termios.tcgetattr(fd)
+data = b""
+try:
+    tty.setraw(fd)
+    os.write(1, b"\r\nKWI_KEYS_READY\r\n")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and len(data) < 5:
+        readable, _, _ = select.select([fd], [], [], 0.25)
+        if readable:
+            data += os.read(fd, 32)
+    os.write(1, b"\r\nKWI_KEYS_HEX_" + data.hex().encode() + b"\r\n")
+finally:
+    termios.tcsetattr(fd, termios.TCSANOW, previous)
+PYFIXTURE
 dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    KWI_TMUX_KEY_SCRIPT="$base/project/kwi-key-fixture.py" \
     KWI_TMUX_MOUSE_SCRIPT="$base/project/kwi-mouse-fixture.py" \
     KWI_TMUX_CONTROL_SESSION="$control_session" KWI_TMUX_CONTROL_LEFT="$control_left" \
     KWI_TMUX_CONTROL_RIGHT="$control_right" "$binary" liveTmuxControl
