@@ -444,6 +444,7 @@ public:
     [[nodiscard]] QString programStatusIcon() const;
     [[nodiscard]] QString programStatusDescription() const;
     [[nodiscard]] QSize gridSize() const;
+    void setOutputBatchingEnabled(bool enabled) { m_process.setOutputBatchingEnabled(enabled); }
 
     /*!
      * \qmlmethod bool Session::sendInput(string text)
