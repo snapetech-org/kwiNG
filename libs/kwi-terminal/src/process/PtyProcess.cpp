@@ -231,7 +231,17 @@ void PtyProcess::readOutput()
     }
 
     auto *ptyDevice = device();
-    const auto output = ptyDevice->isOpen() ? ptyDevice->read(readBudget) : QByteArray();
+    QByteArray output;
+    if (ptyDevice->isOpen()) {
+        output = ptyDevice->read(readBudget);
+        while (output.size() < readBudget && ptyDevice->bytesAvailable() > 0) {
+            const auto next = ptyDevice->read(readBudget - output.size());
+            if (next.isEmpty()) {
+                break;
+            }
+            output.append(next);
+        }
+    }
     const QPointer<PtyProcess> guard{this};
     const auto generation = m_runGeneration;
 
