@@ -46,6 +46,7 @@ struct LaunchOptions {
     bool hold{false};
     bool newTab{false};
     bool fullscreen{false};
+    bool quickTerminal{false};
 };
 
 class WindowManager final : public QObject
@@ -61,6 +62,8 @@ public:
     ~WindowManager() override;
 
     QQuickWindow *launch(const LaunchOptions &options);
+    Q_INVOKABLE bool summonQuickTerminal();
+    Q_INVOKABLE bool minimizeQuickTerminal();
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] bool focusSession(const QUuid &id);
     [[nodiscard]] int count() const;
@@ -88,6 +91,7 @@ private:
     void initializeWindow(WindowContext *context);
     [[nodiscard]] WindowContext *contextForSessions(const TabModel *sessionModel) const;
     void activate(WindowContext *context, bool fullscreen = false);
+    QQuickWindow *toggleQuickTerminal();
     void setActiveWindow(QQuickWindow *window);
     void detach(WindowContext *source, TerminalTab *tab);
     [[nodiscard]] QString beginDrag(TabModel *source, TerminalTab *tab, PaneNode *pane);
@@ -108,6 +112,7 @@ private:
     QHash<PaneNode *, QQuickItem *> m_paneContents{};
     QList<WindowContext *> m_windows{};
     QPointer<QQuickWindow> m_activeWindow{};
+    QPointer<QQuickWindow> m_quickWindow{};
     QVariantMap m_lastProgress{};
 
     QString m_dragToken{};

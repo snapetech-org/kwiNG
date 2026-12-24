@@ -11,7 +11,10 @@ import io.github.snapetech_org.kwing
 Controls.Dialog {
     id: dialog
     objectName: "commandTimelineDialog"
+    required property TabModel sessionModel
     property TerminalSession session: null
+    property bool showHook: false
+    readonly property string bashHook: "if [[ -z ${__KWI_TIMELINE_BASH-} ]]; then\n  __KWI_TIMELINE_BASH=1\n  __kwi_timeline_prompt() {\n    local code=$?\n    printf '\\033]133;D;%d\\007\\033]133;A\\007' \"$code\"\n    return \"$code\"\n  }\n  PROMPT_COMMAND=(__kwi_timeline_prompt \"${PROMPT_COMMAND[@]}\")\n  PS0=$'\\e]133;C\\a'\"${PS0-}\"\nfi"
     property var results: []
     property string selectedId: ""
     property var preview: null
@@ -40,11 +43,13 @@ Controls.Dialog {
         preview = null;
         message = "";
         capture.checked = false;
+        showHook = false;
         filter.currentIndex = 0;
         refresh();
     }
     onClosed: {
         session = null;
+        showHook = false;
         results = [];
         preview = null;
         selectedId = "";
@@ -69,6 +74,31 @@ Controls.Dialog {
             Layout.fillWidth: true
             text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133). Tracking begins at the next marked prompt; without shell marks, no command appears. Marks can be emitted by any terminal program; they are not verified process results. Nothing is saved to disk and keystrokes are not recorded.")
             wrapMode: Text.WordWrap
+        }
+        Controls.Button {
+            text: dialog.showHook ? KI18n.i18nc("@action:button", "Hide Bash setup") : KI18n.i18nc("@action:button", "Bash setup help…")
+            onClicked: dialog.showHook = !dialog.showHook
+        }
+        ColumnLayout {
+            visible: dialog.showHook
+            Layout.fillWidth: true
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "For interactive Bash 4.4+ without existing shell integration. Review and copy this temporary hook, then paste and execute it yourself in the chosen shell. It does not modify startup files; exiting that shell removes it. Existing prompt hooks are retained, but custom prompt setups may need their own integration.")
+                wrapMode: Text.WordWrap
+            }
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 7
+                Controls.TextArea {
+                    text: dialog.bashHook; readOnly: true; textFormat: TextEdit.PlainText; selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Copy reviewed Bash hook")
+                onClicked: dialog.sessionModel.copyDraft(dialog.bashHook)
+            }
         }
         Controls.Label {
             visible: !dialog.session || dialog.session.privatePane

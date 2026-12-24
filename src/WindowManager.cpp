@@ -804,8 +804,57 @@ bool WindowManager::focusSession(const QUuid &id)
     return false;
 }
 
+bool WindowManager::summonQuickTerminal()
+{
+    return toggleQuickTerminal() != nullptr;
+}
+bool WindowManager::minimizeQuickTerminal()
+{
+    if (!m_quickWindow) return false;
+    m_quickWindow->setWindowStates(m_quickWindow->windowStates() | Qt::WindowMinimized);
+    return true;
+}
+QQuickWindow *WindowManager::toggleQuickTerminal()
+{
+    if (m_quickWindow) {
+        for (auto *context : std::as_const(m_windows)) {
+            if (context->window != m_quickWindow || context->sessions->count() == 0) continue;
+            // A dedicated terminal is minimized rather than closed. The same
+            // PTYs continue to live; no command is replayed on repeated summon.
+            if (m_quickWindow->isActive() && !(m_quickWindow->windowStates() & Qt::WindowMinimized)) {
+                minimizeQuickTerminal();
+            } else {
+                activate(context);
+                QMetaObject::invokeMethod(context->window, "focusTerminal", Qt::QueuedConnection);
+            }
+            return m_quickWindow;
+        }
+        m_quickWindow.clear();
+    }
+    const auto *screen = m_activeWindow ? m_activeWindow->screen() : QGuiApplication::primaryScreen();
+    const auto area = screen ? screen->availableGeometry() : QRect{};
+    LaunchOptions options;
+    options.launch.command = QStringList{};
+    options.launch.directory = QDir::homePath();
+    options.launch.container = QString{};
+    options.presetName = TerminalPresets::builtinPresetName();
+    auto *window = launch(options);
+    if (!window) return nullptr;
+    m_quickWindow = window;
+    if (!area.isEmpty()) {
+        window->resize(qMax(window->minimumWidth(), qRound(area.width() * 0.8)),
+                       qMax(window->minimumHeight(), qRound(area.height() * 0.45)));
+        // Wayland compositors own placement; on X11 center at the screen top.
+        if (QGuiApplication::platformName() == QLatin1String("xcb"))
+            window->setPosition(area.center().x() - window->width() / 2, area.top());
+    }
+    window->setProperty("quickTerminalWindow", true);
+    return window;
+}
+
 QQuickWindow *WindowManager::launch(const LaunchOptions &options)
 {
+    if (options.quickTerminal) return toggleQuickTerminal();
     if (!options.presetName.isEmpty() && !m_presets->preset(options.presetName)) {
         qWarning().noquote() << i18n("The terminal preset %1 is not available.", options.presetName);
 
@@ -841,7 +890,8 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
         for (auto *candidate : std::as_const(m_windows)) {
             // Assign the context directly without find_if's end check and dereference.
             // cppcheck-suppress useStlAlgorithm
-            if (candidate->window == m_activeWindow && candidate->sessions->count() > 0) {
+            if (candidate->window == m_activeWindow && candidate->sessions->count() > 0
+                && candidate->window != m_quickWindow) {
                 context = candidate;
                 break;
             }
@@ -852,7 +902,7 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
             for (auto candidate = m_windows.crbegin(); candidate != m_windows.crend(); ++candidate) {
                 // Assign the context directly without find_if's end check and dereference.
                 // cppcheck-suppress useStlAlgorithm
-                if ((*candidate)->sessions->count() > 0) {
+                if ((*candidate)->sessions->count() > 0 && (*candidate)->window != m_quickWindow) {
                     context = *candidate;
                     break;
                 }

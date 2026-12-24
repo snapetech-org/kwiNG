@@ -65,6 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
+    property bool quickTerminalWindow: false
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !managedTunnelDialog.visible && !remoteFilesDialog.visible && !commandTimelineDialog.visible && !remoteSystemDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
@@ -273,6 +274,7 @@ Kirigami.ApplicationWindow {
         if (action === consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
         if (action === managedTunnelAction) return KI18n.i18nc("@info:keywords", "SSH forward reverse socks tunnel port lifecycle");
         if (action === sshAction) return KI18n.i18nc("@info:keywords", "ssh sftp hosts server mosh tunnel proxy");
+        if (action === quickTerminalAction) return KI18n.i18nc("@info:keywords", "summon dropdown quick terminal hotkey minimize quake");
         if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs");
         if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
@@ -333,6 +335,7 @@ Kirigami.ApplicationWindow {
 
     function showWorkflowHelp(): void {
         const topics = [
+            [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor.")],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells.")],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
             [draftAction, KI18n.i18nc("@info", "Review text before paste. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. Values are not saved; the shell may echo them or store them in history.")],
@@ -364,7 +367,7 @@ Kirigami.ApplicationWindow {
     function showActionPicker(): void {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
-            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, newTabAction, closeTabAction,
+            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction]],
@@ -516,6 +519,18 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 0 && !root.sessionModel.currentTab?.pinned
 
         onTriggered: root.sessionModel.closeTab(root.sessionModel.currentIndex)
+    }
+
+    Kirigami.Action {
+        id: quickTerminalAction
+        objectName: "quickTerminalAction"
+        text: root.quickTerminalWindow ? KI18n.i18nc("@action:inmenu", "Minimize Quick Terminal") : KI18n.i18nc("@action:inmenu", "Summon Quick Terminal")
+        icon.name: "utilities-terminal"
+        enabled: root.terminalActionsEnabled
+        onTriggered: {
+            if (root.quickTerminalWindow) root.windowManager.minimizeQuickTerminal();
+            else root.windowManager.summonQuickTerminal();
+        }
     }
 
     Kirigami.Action {
@@ -902,6 +917,7 @@ Kirigami.ApplicationWindow {
     }
     CommandTimelineDialog {
         id: commandTimelineDialog
+        sessionModel: root.sessionModel
         parent: Controls.Overlay.overlay
         onClosed: root.focusTerminal()
     }
@@ -1520,6 +1536,7 @@ Kirigami.ApplicationWindow {
             title: KI18n.i18nc("@title:menu", "&File")
 
             Controls.MenuItem { action: newWindowAction }
+            Controls.MenuItem { action: quickTerminalAction }
             Controls.MenuItem { action: newTabAction }
             Controls.MenuItem { action: sshAction }
             Controls.MenuItem { action: managedTunnelAction }
@@ -1642,6 +1659,7 @@ Kirigami.ApplicationWindow {
                 title: KI18n.i18nc("@title:menu", "File")
 
                 NativeMenuItem { action: newWindowAction }
+                NativeMenuItem { action: quickTerminalAction }
                 NativeMenuItem { action: newTabAction }
                 NativeMenuItem { action: sshAction }
                 NativeMenuItem { action: managedTunnelAction }

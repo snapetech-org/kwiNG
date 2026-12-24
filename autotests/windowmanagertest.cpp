@@ -242,6 +242,17 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
     }
+    // A dedicated quick terminal must reuse its session, even when minimized.
+    auto *quick = fixture.manager.launch({.quickTerminal = true});
+    QVERIFY(quick && quick != window);
+    QCOMPARE(fixture.manager.count(), 2);
+    auto *quickSession = fixture.manager.sessions(quick)->currentSession();
+    QVERIFY(quickSession);
+    QVERIFY(quick->property("quickTerminalWindow").toBool());
+    QVERIFY(fixture.manager.minimizeQuickTerminal());
+    QCOMPARE(fixture.manager.launch({.quickTerminal = true}), quick);
+    QCOMPARE(fixture.manager.sessions(quick)->currentSession(), quickSession);
+    QCOMPARE(fixture.manager.count(), 2);
 }
 
 void WindowManagerTest::privatePaneAutomation()

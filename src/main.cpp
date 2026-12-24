@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "DesktopIntegration.h"
-#include "TerminalAutomation.h"
 #include "WindowManager.h"
 #include "kwi-config.h"
 #include "kwi-version.h"
@@ -57,6 +56,12 @@ namespace
 {
     const auto command = parser.positionalArguments();
 
+    if (parser.isSet(QStringLiteral("summon")) && (!command.isEmpty() || parser.isSet(QStringLiteral("execute"))
+        || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset")) || parser.isSet(QStringLiteral("hold"))
+        || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
+        || parser.isSet(QStringLiteral("split")) || parser.isSet(QStringLiteral("target")) || parser.isSet(QStringLiteral("tab-title")))) {
+        return i18n("--summon is a standalone quick terminal action and cannot launch a command or be combined with other launch options.");
+    }
     if (parser.isSet(QStringLiteral("execute")) && (command.isEmpty() || command.constFirst().isEmpty())) {
         return i18n("-e requires a program.");
     }
@@ -115,6 +120,7 @@ namespace
     options.hold = parser.isSet(QStringLiteral("hold"));
     options.newTab = parser.isSet(QStringLiteral("new-tab"));
     options.fullscreen = parser.isSet(QStringLiteral("fullscreen"));
+    options.quickTerminal = parser.isSet(QStringLiteral("summon"));
     options.splitEdge = splitEdge(parser.value(QStringLiteral("split")));
     options.targetId = QUuid::fromString(parser.value(QStringLiteral("target")));
 
@@ -173,6 +179,7 @@ int main(int argc, char **argv)
     parser.addOption({QStringLiteral("preset"), i18n("Start with this terminal preset."), i18nc("@info:shell command-line argument", "name")});
     parser.addOption({{QStringLiteral("hold"), QStringLiteral("noclose")}, i18n("Keep the terminal open after its command exits.")});
     parser.addOption({QStringLiteral("new-tab"), i18n("Open a tab in the most recently active window.")});
+    parser.addOption({QStringLiteral("summon"), i18n("Show or minimize a dedicated quick terminal window without restarting its sessions.")});
     parser.addOption({QStringLiteral("fullscreen"), i18n("Open the window in full screen.")});
     parser.addOption({QStringLiteral("split"),
                       i18n("Split the target pane (%1).", QStringLiteral("right, below, left, above")),
@@ -228,11 +235,6 @@ int main(int argc, char **argv)
 
     if (!windows.launch(initialOptions)) {
         return 1;
-    }
-
-    Kwi::TerminalAutomation automation{windows};
-    if (service.isRegistered()) {
-        automation.exportOnSessionBus();
     }
 
     return app.exec();
