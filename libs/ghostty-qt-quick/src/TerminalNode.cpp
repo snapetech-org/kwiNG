@@ -1381,8 +1381,9 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         const quint64 version{y < frame.rowVersions.size() ? frame.rowVersions[y] : frame.generation};
         const int cursorColumn{d->cursorColumn(y)};
         const bool cursorRowChanged{row.cursorColumn != cursorColumn || (cursorChanged && cursorColumn >= 0)};
-        const QRegion matches{options.searchMatches.intersected(QRect(0, y, int(frame.rows[y].size()), 1)).translated(0, -y)};
-        const QRegion link{options.hoveredLink.intersected(QRect(0, y, int(frame.rows[y].size()), 1)).translated(0, -y)};
+        const QRect rowRect{0, y, int(frame.rows[y].size()), 1};
+        const QRegion matches{options.searchMatches.isEmpty() ? QRegion{} : options.searchMatches.intersected(rowRect).translated(0, -y)};
+        const QRegion link{options.hoveredLink.isEmpty() ? QRegion{} : options.hoveredLink.intersected(rowRect).translated(0, -y)};
 
         const QPointF position{options.contentRect.x(), options.contentRect.y() + y * d->metrics.cellSize.height()};
         const QRectF backgroundBounds = options.contentRect.intersected(options.rect)
