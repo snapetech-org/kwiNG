@@ -11,6 +11,7 @@
 #include "RemoteFiles.h"
 #include "CommandTimeline.h"
 #include "RemoteSystem.h"
+#include "SshAgent.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -22,6 +23,7 @@
 #include <QAbstractItemModelTester>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QLatin1String>
 #include <QObject>
@@ -33,6 +35,7 @@
 #include <QStringList>
 #include <QStringLiteral>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QTest>
 #include <memory>
 #include <algorithm>
@@ -58,6 +61,7 @@ private Q_SLOTS:
     void commandTimelineSemantics();
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
+    void sshAgentPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -546,6 +550,25 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
 }
 
+void TabModelTest::sshAgentPolicy()
+{
+    const QByteArray list("256 SHA256:abcdEFGHIJKLMNOP1234 example identity (ED25519)\ninvalid line\n");
+    const auto rows = SshAgent::parse(list);
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().toMap().value(QStringLiteral("comment")).toString(), QStringLiteral("example identity"));
+    QVERIFY(SshAgent::command(QStringLiteral("lock"), {}, 0, false, false).isEmpty());
+    QCOMPARE(SshAgent::command(QStringLiteral("lock"), {}, 0, false, true),
+        (QStringList{QStringLiteral("ssh-add"), QStringLiteral("-x")}));
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    const auto key = QUrl::fromLocalFile(file.fileName());
+    QVERIFY(SshAgent::command(QStringLiteral("add"), key, -1, false, true).isEmpty());
+    QVERIFY(SshAgent::command(QStringLiteral("add"), key, 3600, false, false).isEmpty());
+    const auto command = SshAgent::command(QStringLiteral("add"), key, 3600, true, true);
+    QCOMPARE(command.mid(0, 4), (QStringList{QStringLiteral("ssh-add"), QStringLiteral("-t"), QStringLiteral("3600"), QStringLiteral("-c")}));
+    QCOMPARE(command.last(), QFileInfo(file.fileName()).canonicalFilePath());
+}
+
 void TabModelTest::liveRemoteWorkflows()
 {
     const auto alias = qEnvironmentVariable("KWI_LIVE_ALIAS");
@@ -564,6 +587,10 @@ void TabModelTest::liveRemoteWorkflows()
         if (!process.waitForFinished(6000)) return false;
         return process.exitCode() == 0 && process.readAllStandardOutput().contains("kwiNG forwarding fixture");
     };
+    SshAgent agent;
+    agent.refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!agent.busy(), 5000);
+    QVERIFY2(!agent.identities().isEmpty(), qPrintable(agent.message()));
     ManagedTunnels manager;
     QVERIFY(manager.start(QStringLiteral("local"), alias, listenPort, QStringLiteral("127.0.0.1"), targetPort, false));
     QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 15000);

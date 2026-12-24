@@ -5,6 +5,7 @@
 #include "WorkflowStore.h"
 #include "LocalFiles.h"
 #include "LocalSystem.h"
+#include "SshAgent.h"
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
@@ -693,6 +694,21 @@ bool TabModel::launchProvider(QStringList command, const QString &title)
     // The installed provider owns transport and authentication. Commands and
     // arguments are separate, and no shell expands the user-supplied operand.
     return launchTab({.command = command, .directory = QDir::homePath(), .container = QString{}}, {}, true, title);
+}
+
+bool TabModel::openAgentAction(const QString &mode, const QUrl &file, int lifetime, bool confirmEach, bool confirmed)
+{
+    auto command = SshAgent::command(mode, file, lifetime, confirmEach, confirmed);
+    if (command.isEmpty()) return false;
+    const auto binary = QStandardPaths::findExecutable(command.first());
+    if (binary.isEmpty()) return false;
+    command[0] = binary;
+    // Use the app's own agent environment, not a preset that may point at a
+    // different agent. Mark private before the queued process can start.
+    if (!launchTab({.command = command, .directory = QDir::homePath(), .container = QString{}},
+                   TerminalPresets::builtinPresetName(), true, i18nc("@title", "SSH agent action"))) return false;
+    if (auto *session = currentSession()) session->setPrivatePane(true);
+    return true;
 }
 
 bool TabModel::connectSsh(const QString &destination)

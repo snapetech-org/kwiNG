@@ -22,7 +22,7 @@ foreach(test IN LISTS policy_tests)
 endforeach()
 target_link_libraries(sessionmodeltest PRIVATE KF6::CoreAddons)
 add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest>
-    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
+    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
     crossPaneSearchAndOneShotWatch groupInputPreflight recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview localSystemSnapshot)
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
