@@ -6,4 +6,7 @@ enum class CredentialAction { Store, Remove, Read };
 // Access the same per-user native vault as the desktop application.
 // On Read, secret is replaced with the credential only on success.
 bool nativeCredential(CredentialAction action, const std::string &name, std::string &secret);
+// A separate fixed service namespace keeps non-pasteable application secrets
+// (e.g. account sync) out of the user credential vault.
+bool nativeCredentialForService(CredentialAction action, const std::string &service, const std::string &name, std::string &secret);
 }

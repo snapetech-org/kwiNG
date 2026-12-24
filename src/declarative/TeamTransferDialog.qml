@@ -12,6 +12,7 @@ Controls.Dialog {
     id: dialog
     objectName: "teamTransferDialog"
     required property TabModel sessionModel
+    required property TabModel syncModel
     required property ProfileSync profileSync
     required property AccountProfileSync accountSync
     TeamTransfer { id: transfer }
@@ -32,12 +33,12 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { resetReview(); names.model = sessionModel.teamNames(itemKind); sourceFile = ""; }
     onClosed: { resetReview(); sourceFile = ""; }
-    ProfileSyncDialog { id: continuous; parent: Controls.Overlay.overlay; sessionModel: dialog.sessionModel; sync: dialog.profileSync; accountSyncActive: dialog.accountSync.active }
+    ProfileSyncDialog { id: continuous; parent: Controls.Overlay.overlay; sessionModel: dialog.syncModel; sync: dialog.profileSync; accountSyncActive: dialog.accountSync.active || dialog.accountSync.busy }
     Loader {
         id: accountLoader
         active:false
         sourceComponent: Component {
-            AccountProfileSyncDialog { parent: Controls.Overlay.overlay; sessionModel: dialog.sessionModel; sync: dialog.accountSync; folderSyncActive: dialog.profileSync.active }
+            AccountProfileSyncDialog { parent: Controls.Overlay.overlay; sessionModel: dialog.syncModel; sync: dialog.accountSync; folderSyncActive: dialog.profileSync.active || dialog.profileSync.busy }
         }
         onLoaded: item.open()
     }

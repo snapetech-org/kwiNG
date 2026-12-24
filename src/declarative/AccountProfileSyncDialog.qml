@@ -20,9 +20,20 @@ Controls.Dialog {
     height: Math.min(parent.height-24,Kirigami.Units.gridUnit*36)
     title: KI18n.i18nc("@title:window","Account Profile Sync & Device Recovery")
     standardButtons: Controls.Dialog.Close
-    onClosed: { token.clear(); passphrase.clear(); reveal.checked=false; allowed.checked=false; reviewed.checked=false; }
+    onClosed: { token.clear(); passphrase.clear(); reveal.checked=false; allowed.checked=false; reviewed.checked=false; remember.checked=false; }
     onSelectedNameChanged: { if(reviewed) reviewed.checked=false; }
     onSelectedChanged: { if(reviewed) reviewed.checked=false; }
+    Controls.Dialog {
+        id:forgetConfirmation
+        parent:Controls.Overlay.overlay; anchors.centerIn:parent; modal:true
+        title:KI18n.i18nc("@title:window","Forget saved account?")
+        standardButtons:Controls.Dialog.Cancel|Controls.Dialog.Ok
+        onAccepted:dialog.sync.forgetRemembered(true)
+        contentItem:Controls.Label {
+            text:KI18n.i18nc("@info","Stop syncing on this device and remove its saved token and recovery passphrase. The encrypted relay history and local profiles are not deleted. Keep your separate recovery backup.")
+            wrapMode:Text.WordWrap; width:Kirigami.Units.gridUnit*25
+        }
+    }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth:true; wrapMode:Text.WordWrap
@@ -35,7 +46,7 @@ Controls.Dialog {
             text: KI18n.i18nc("@info","Stop single-profile folder sync first to avoid competing channels.")
         }
         GridLayout {
-            Layout.fillWidth:true; columns:2; visible:!dialog.sync.active
+            Layout.fillWidth:true; columns:2; visible:!dialog.sync.active && !dialog.sync.remembered
             Controls.Label { text:KI18n.i18nc("@label","Relay origin") }
             Controls.TextField {
                 id:origin; Layout.fillWidth:true; placeholderText:"https://relay.example.org"
@@ -74,23 +85,46 @@ Controls.Dialog {
             }
             Controls.Label {
                 Layout.columnSpan:2; Layout.fillWidth:true; wrapMode:Text.WordWrap
-                text:KI18n.i18nc("@info","Keep the recovery passphrase in your private password manager. It is not stored by kwiNG; a lost passphrase cannot be recovered from the relay.")
+                text:KI18n.i18nc("@info","Keep a separate recovery passphrase backup. It cannot be recovered from the relay. By default kwiNG retains it only until disconnect; remembering the account below is optional.")
             }
         }
         Controls.CheckBox {
-            id:allowed; visible:!dialog.sync.active
+            id:allowed; visible:!dialog.sync.active&&!dialog.sync.remembered
             text:KI18n.i18nc("@option:check","Allow future launch settings of all editable profiles to sync automatically")
+        }
+        Controls.CheckBox {
+            id:remember; visible:!dialog.sync.active&&!dialog.sync.remembered
+            enabled:dialog.sync.keychainAvailable
+            text:KI18n.i18nc("@option:check","Remember this account in the system credential store and reconnect when kwiNG opens")
+            Accessible.description:KI18n.i18nc("@info","The account origin, token and recovery passphrase remain together in a separate non-pasteable system credential. Other users of this machine must not share your unlocked OS account.")
+        }
+        Controls.Label {
+            Layout.fillWidth:true; visible:dialog.sync.remembered
+            text:dialog.sync.autoReconnectEnabled?KI18n.i18nc("@info","Account saved in the system credential store. Sync continues across windows and reconnects at launch."):
+                KI18n.i18nc("@info","An account credential is saved, but automatic reconnection is disabled.")
+            wrapMode:Text.WordWrap
         }
         RowLayout {
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Connect account")
-                visible:!dialog.sync.active
+                visible:!dialog.sync.active&&!dialog.sync.remembered
                 enabled:dialog.sync.available&&!dialog.folderSyncActive&&!dialog.sync.busy&&allowed.checked&&origin.text.length>0&&account.text.length>0&&token.text.length===97&&passphrase.text.length>=12
                 onClicked:{
-                    if (dialog.sync.start(dialog.sessionModel,origin.text.trim(),account.text.trim(),token.text,passphrase.text,true)) {
-                        token.clear();passphrase.clear();reveal.checked=false;allowed.checked=false;
+                    if (dialog.sync.connectAccount(dialog.sessionModel,origin.text.trim(),account.text.trim(),token.text,passphrase.text,true,remember.checked)) {
+                        token.clear();passphrase.clear();reveal.checked=false;allowed.checked=false;remember.checked=false;
                     }
                 }
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Unlock & reconnect")
+                visible:!dialog.sync.active && dialog.sync.remembered
+                enabled:!dialog.folderSyncActive&&!dialog.sync.busy
+                onClicked:dialog.sync.resumeRemembered(dialog.sessionModel,true)
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Forget saved account")
+                visible:dialog.sync.remembered; enabled:!dialog.sync.keychainBusy
+                onClicked:forgetConfirmation.open()
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Sync now")
@@ -99,7 +133,12 @@ Controls.Dialog {
             }
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Stop & lock")
-                visible:dialog.sync.active; onClicked:dialog.sync.stop()
+                visible:dialog.sync.active&&!dialog.sync.remembered; enabled:!dialog.sync.keychainBusy; onClicked:dialog.sync.stop()
+            }
+            Controls.Button {
+                text:KI18n.i18nc("@action:button","Cancel unlocking")
+                visible:!dialog.sync.active&&dialog.sync.keychainBusy
+                onClicked:dialog.sync.stop()
             }
             Controls.BusyIndicator { running:dialog.sync.busy; visible:running }
             Controls.Label { Layout.fillWidth:true; text:dialog.sync.active?KI18n.i18nc("@info","%1 profiles",dialog.sync.profiles.length):"" }

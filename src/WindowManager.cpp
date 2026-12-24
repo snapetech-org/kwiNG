@@ -3,6 +3,8 @@
 
 #include "WindowManager.h"
 #include "DesktopIntegration.h"
+#include "ProfileSync.h"
+#include "AccountProfileSync.h"
 #include "PaneNode.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
@@ -118,6 +120,8 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_presets{presets}
     , m_palettes{palettes}
     , m_engine{std::make_unique<QQmlApplicationEngine>()}
+    , m_folderSync{new ProfileSync(this)}
+    , m_accountSync{new AccountProfileSync(this)}
 {
     KLocalization::setupLocalizedContext(m_engine.get());
     m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
@@ -128,6 +132,17 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
 
     connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
     updatePresetActions();
+    // Only an explicitly opted-in account may access the keychain at launch.
+    // Defer this work until the first shell window can become responsive.
+    QTimer::singleShot(1500,this,[this]{
+        if(m_accountSync->autoReconnectEnabled()&&!m_folderSync->active()&&!m_accountSync->busy()&&!m_accountSync->active())
+            m_accountSync->resumeRemembered(profileSyncModel(),true);
+    });
+}
+TabModel *WindowManager::profileSyncModel()
+{
+    if(!m_profileModel)m_profileModel=new TabModel(m_settings,m_presets,this);
+    return m_profileModel;
 }
 
 WindowManager::~WindowManager()
@@ -141,6 +156,11 @@ WindowManager::~WindowManager()
 
     qDeleteAll(m_paneContents);
     m_paneContents.clear();
+    // Sync objects can own worker tasks which reference the profile model.
+    // Destroy them in this order, after disposing all dialog bindings.
+    delete m_accountSync; m_accountSync=nullptr;
+    delete m_folderSync; m_folderSync=nullptr;
+    delete m_profileModel; m_profileModel=nullptr;
 }
 
 void WindowManager::updatePresetActions()
@@ -481,6 +501,8 @@ WindowManager::WindowContext *WindowManager::createWindow()
         {QStringLiteral("sessionModel"), QVariant::fromValue(context->sessions)},
         {QStringLiteral("desktopIntegration"), QVariant::fromValue(context->desktop)},
         {QStringLiteral("windowManager"), QVariant::fromValue(this)},
+        {QStringLiteral("continuousProfileSync"), QVariant::fromValue(m_folderSync)},
+        {QStringLiteral("accountProfileSync"), QVariant::fromValue(m_accountSync)},
     });
 
     context->window = qobject_cast<QQuickWindow *>(root);

@@ -24,7 +24,7 @@ Controls.Dialog {
     Dialogs.FolderDialog { id: shared; title: KI18n.i18nc("@title:window","Choose an existing synchronized folder"); onAccepted: {dialog.folder=selectedFolder;consent.checked=false;} }
     contentItem: ColumnLayout {
         Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info","Choose one user-owned launch profile and the same channel name, shared folder, profile name and passphrase on each device. Sync runs every 30 seconds while this window exists, even when the dialog closes. Independent edits merge automatically; competing edits require review. No profile executes automatically. Local environment variables and credentials are never synchronized.") }
+            text: KI18n.i18nc("@info","Choose one user-owned launch profile and the same channel name, shared folder, profile name and passphrase on each device. Sync runs every 30 seconds while kwiNG is running, even when the dialog closes. Independent edits merge automatically; competing edits require review. No profile executes automatically. Local environment variables and credentials are never synchronized.") }
         Kirigami.InlineMessage { Layout.fillWidth:true; visible:dialog.accountSyncActive&&!dialog.sync.active; type:Kirigami.MessageType.Warning; text:KI18n.i18nc("@info","Stop account-wide sync before starting a separate profile channel.") }
         GridLayout {
             Layout.fillWidth: true; columns: 2; visible: !dialog.sync.active

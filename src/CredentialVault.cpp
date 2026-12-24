@@ -110,12 +110,18 @@ bool CredentialVault::paste(const QString &name,TabModel *model,const QString &p
 void CredentialVault::discardPaste() {m_model.clear();m_pane.clear();}
 CredentialVault::Result CredentialVault::operate(Mode action,const QString &name,QByteArray secret)
 {
+    return operateScoped(action,Service,name,std::move(secret),MaxSecret);
+}
+CredentialVault::Result CredentialVault::operateScoped(Mode action,const QString &service,const QString &name,QByteArray secret,qsizetype maxBytes)
+{
     Result result;
+    if(secret.size()>maxBytes){wipe(secret);return result;}
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     auto bytes=secret.toStdString();
     const auto mode=action==Mode::Store?CredentialAction::Store:
         action==Mode::Read?CredentialAction::Read:CredentialAction::Remove;
-    result.ok=nativeCredential(mode,name.toUtf8().toStdString(),bytes);
+    result.ok=nativeCredentialForService(mode,service.toUtf8().toStdString(),name.toUtf8().toStdString(),bytes);
+    if(result.ok&&action==Mode::Read&&qsizetype(bytes.size())>maxBytes)result.ok=false;
     if(result.ok&&action==Mode::Read)result.secret=QByteArray(bytes.data(),qsizetype(bytes.size()));
     volatile char *clear=bytes.data();
     for(size_t i=0;i<bytes.size();++i)clear[i]=0;
@@ -127,7 +133,7 @@ CredentialVault::Result CredentialVault::operate(Mode action,const QString &name
         QStringList args;
         if(action==Mode::Store) args={QStringLiteral("store"),QStringLiteral("--label=kwiNG: ")+name};
         else args={action==Mode::Remove?QStringLiteral("clear"):QStringLiteral("lookup")};
-        args.append({QStringLiteral("application"),Service,QStringLiteral("label"),name});
+        args.append({QStringLiteral("application"),service,QStringLiteral("label"),name});
         process.start(binary,args);
         if(process.waitForStarted(3000)) {
             if(action==Mode::Store) process.write(secret);
@@ -137,7 +143,7 @@ CredentialVault::Result CredentialVault::operate(Mode action,const QString &name
                 if(action==Mode::Read) {
                     result.secret=process.readAllStandardOutput();
                     if(result.secret.endsWith('\n')) result.secret.chop(1);
-                    if(result.secret.isEmpty()||result.secret.size()>MaxSecret) {wipe(result.secret);result.ok=false;}
+                    if(result.secret.isEmpty()||result.secret.size()>maxBytes) {wipe(result.secret);result.ok=false;}
                 }
             } else if(process.state()!=QProcess::NotRunning) {process.kill();process.waitForFinished(1000);}
         }

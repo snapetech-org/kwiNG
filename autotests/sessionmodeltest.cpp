@@ -84,6 +84,7 @@ private Q_SLOTS:
     void continuousProfileSync();
     void liveTeamRelayClient();
     void liveAccountProfileSync();
+    void savedAccountPolicy();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
@@ -543,6 +544,26 @@ void TabModelTest::liveTeamRelayClient()
     reader.disconnectTeam();QVERIFY(!reader.connected());QVERIFY(reader.packages().isEmpty());
 }
 
+void TabModelTest::savedAccountPolicy()
+{
+    AccountProfileSync::SavedAccount account{QStringLiteral("https://relay.example.org"),QStringLiteral("my-devices"),
+        QByteArray(32,'a')+"."+QByteArray(64,'b'),QByteArray(1024,'p')};
+    const auto raw=AccountProfileSync::encodeSavedAccount(account);
+    QVERIFY(!raw.isEmpty());QVERIFY(raw.size()<=2400);
+    AccountProfileSync::SavedAccount decoded;
+    QVERIFY(AccountProfileSync::decodeSavedAccount(raw,decoded));
+    QCOMPARE(decoded.origin,account.origin);QCOMPARE(decoded.account,account.account);
+    QCOMPARE(decoded.token,account.token);QCOMPARE(decoded.pass,account.pass);
+    QVERIFY(!AccountProfileSync::decodeSavedAccount(raw+" ",decoded)); // refuse malformed/noncanonical records
+    auto bad=account;bad.origin=QStringLiteral("https://user:password@relay.example.org");
+    QVERIFY(AccountProfileSync::encodeSavedAccount(bad).isEmpty());
+    bad=account;bad.token=QByteArray("invalid");
+    QVERIFY(AccountProfileSync::encodeSavedAccount(bad).isEmpty());
+    bad=account;bad.pass=QByteArray(1025,'p');
+    QVERIFY(AccountProfileSync::encodeSavedAccount(bad).isEmpty());
+    QVERIFY(!AccountProfileSync::decodeSavedAccount(QByteArray(2401,'a'),decoded));
+}
+
 void TabModelTest::liveAccountProfileSync()
 {
     const auto stage=qEnvironmentVariable("KWI_ACCOUNT_STAGE");
@@ -931,6 +952,15 @@ void TabModelTest::liveCredentialVault()
     QCOMPARE(read.secret,QByteArray("replacement-only"));
     QVERIFY(CredentialVault::operate(Mode::Remove,label,{}).ok);
     QVERIFY(!CredentialVault::operate(Mode::Read,label,{}).ok);
+    const auto scope=QStringLiteral("io.github.snapetech_org.kwing.account-sync");
+    auto clearScope=qScopeGuard([&]{CredentialVault::operateScoped(Mode::Remove,scope,label,{},2400);});
+    const QByteArray synthetic(1800,'x');
+    QVERIFY(CredentialVault::operateScoped(Mode::Store,scope,label,synthetic,2400).ok);
+    QVERIFY(!CredentialVault::operate(Mode::Read,label,{}).ok); // cannot paste an account secret
+    auto account=CredentialVault::operateScoped(Mode::Read,scope,label,{},2400);
+    QVERIFY(account.ok);QCOMPARE(account.secret,synthetic);
+    QVERIFY(CredentialVault::operateScoped(Mode::Remove,scope,label,{},2400).ok);
+    QVERIFY(!CredentialVault::operateScoped(Mode::Read,scope,label,{},2400).ok);
 }
 
 void TabModelTest::sshAgentPolicy()

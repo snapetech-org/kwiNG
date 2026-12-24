@@ -33,6 +33,8 @@ class TerminalSettings;
 class TerminalPresets;
 class TerminalPaletteModel;
 class TabModel;
+class ProfileSync;
+class AccountProfileSync;
 class TerminalSession;
 class TerminalTab;
 class PaneNode;
@@ -62,6 +64,9 @@ public:
     ~WindowManager() override;
 
     QQuickWindow *launch(const LaunchOptions &options);
+    // A profile-only model persists across desktop windows; create it only
+    // when a sync workflow is used.
+    Q_INVOKABLE TabModel *profileSyncModel();
     Q_INVOKABLE bool summonQuickTerminal();
     Q_INVOKABLE bool minimizeQuickTerminal();
     [[nodiscard]] QVariantList describeSessions() const;
@@ -108,6 +113,9 @@ private:
     TerminalPresets *m_presets;
     TerminalPaletteModel *m_palettes;
     std::unique_ptr<QQmlApplicationEngine> m_engine;
+    ProfileSync *m_folderSync{};
+    AccountProfileSync *m_accountSync{};
+    TabModel *m_profileModel{};
     QHash<QString, QObject *> m_presetActions{};
     QHash<PaneNode *, QQuickItem *> m_paneContents{};
     QList<WindowContext *> m_windows{};

@@ -19,6 +19,8 @@
 #include <QSaveFile>
 #include <QSslError>
 #include <QStandardPaths>
+#include <QSettings>
+#include <QStringDecoder>
 #include <QTemporaryFile>
 #include <QtConcurrentRun>
 #ifdef KWI_HAVE_ENVELOPE
@@ -29,6 +31,11 @@
 #endif
 namespace Kwi {
 namespace {
+const QString SavedService=QStringLiteral("io.github.snapetech_org.kwing.account-sync");
+const QString SavedLabel=QStringLiteral("profile-sync-v1");
+const QString SavedSetting=QStringLiteral("accountSync/hasSaved");
+const QString AutoSetting=QStringLiteral("accountSync/autostart");
+constexpr qsizetype MaxSaved=2400;
 constexpr qsizetype MaxBox=128*1024+64,MaxIndex=512*1024,MaxRevisions=1024,MaxProfiles=64;
 const QRegularExpression NamePattern(QStringLiteral("^kwi-live-(a-[0-9a-f]{32})-([0-9a-f]{32})\\.kwisync$"));
 bool validDigest(const QString &s){return QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(s).hasMatch();}
@@ -52,9 +59,20 @@ AccountProfileSync::AccountProfileSync(QObject *parent):QObject(parent){
     m_timer.setInterval(30000);
     connect(&m_timer,&QTimer::timeout,this,&AccountProfileSync::poll);
     connect(&m_scan,&QFutureWatcher<Catalog>::finished,this,&AccountProfileSync::catalogReady);
+    connect(&m_credentialJob,&QFutureWatcher<CredentialVault::Result>::finished,this,&AccountProfileSync::credentialFinished);
 }
 AccountProfileSync::~AccountProfileSync(){
     stop();m_scan.waitForFinished();
+    m_credentialJob.waitForFinished();
+    if(m_credentialJob.future().isValid()&&m_credentialJob.future().resultCount()>0){
+        auto leftover=m_credentialJob.future().takeResult();
+        if(leftover.ok&&m_credentialMode==CredentialMode::Store){
+            QSettings settings;settings.setValue(SavedSetting,true);settings.setValue(AutoSetting,true);settings.sync();
+        }else if(leftover.ok&&m_credentialMode==CredentialMode::Remove){
+            QSettings settings;settings.remove(SavedSetting);settings.remove(AutoSetting);settings.sync();
+        }
+        wipe(leftover.secret);
+    }
     // Destruction of children joins their bounded local worker tasks before releasing the cache lock.
     for(auto *child:m_children)delete child;
     m_children.clear();
@@ -65,6 +83,109 @@ bool AccountProfileSync::available() const{
 #else
     return false;
 #endif
+}
+bool AccountProfileSync::keychainAvailable() const{
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    return true;
+#else
+    return !QStandardPaths::findExecutable(QStringLiteral("secret-tool")).isEmpty();
+#endif
+}
+bool AccountProfileSync::remembered() const{return QSettings().value(SavedSetting,false).toBool();}
+bool AccountProfileSync::autoReconnectEnabled() const{return remembered()&&QSettings().value(AutoSetting,false).toBool();}
+void AccountProfileSync::disableAutostart(){
+    QSettings settings;settings.setValue(AutoSetting,false);settings.sync();
+}
+QByteArray AccountProfileSync::encodeSavedAccount(const SavedAccount &record){
+    if(record.origin.size()>400||TeamSyncClient::teamUrl(record.origin,record.account).isEmpty()
+        ||!QRegularExpression(QStringLiteral("^[0-9a-f]{32}\\.[0-9a-f]{64}$")).match(QString::fromLatin1(record.token)).hasMatch()
+        ||record.pass.size()<12||record.pass.size()>1024)return {};
+    const auto data=QJsonDocument(QJsonObject{{QStringLiteral("version"),1},{QStringLiteral("origin"),record.origin},
+        {QStringLiteral("account"),record.account},{QStringLiteral("token"),QString::fromLatin1(record.token)},
+        {QStringLiteral("pass"),QString::fromLatin1(record.pass.toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals))}}).toJson(QJsonDocument::Compact);
+    return data.size()<=MaxSaved?data:QByteArray{};
+}
+bool AccountProfileSync::decodeSavedAccount(const QByteArray &bytes,SavedAccount &record){
+    if(bytes.isEmpty()||bytes.size()>MaxSaved)return false;
+    QJsonParseError err;const auto doc=QJsonDocument::fromJson(bytes,&err);
+    if(err.error!=QJsonParseError::NoError||!doc.isObject())return false;
+    const auto obj=doc.object();
+    if(obj.size()!=5||obj.value(QStringLiteral("version")).toInt()!=1)return false;
+    SavedAccount decoded;
+    decoded.origin=obj.value(QStringLiteral("origin")).toString();decoded.account=obj.value(QStringLiteral("account")).toString();
+    decoded.token=obj.value(QStringLiteral("token")).toString().toLatin1();
+    const auto encoded=obj.value(QStringLiteral("pass")).toString().toLatin1();
+    auto base64=QByteArray::fromBase64Encoding(encoded,QByteArray::Base64UrlEncoding|QByteArray::AbortOnBase64DecodingErrors);
+    if(!base64){wipe(decoded.token);return false;}
+    decoded.pass=std::move(base64.decoded);
+    QStringDecoder utf8(QStringDecoder::Utf8);QString pass=utf8(decoded.pass);const bool validUtf8=!utf8.hasError()&&pass.toUtf8()==decoded.pass;
+    pass.fill(QChar::Null);
+    auto canonical=encodeSavedAccount(decoded);
+    const bool valid=validUtf8&&!canonical.isEmpty()&&canonical==bytes;
+    wipe(canonical);
+    if(!valid){wipe(decoded.token);wipe(decoded.pass);return false;}
+    record=std::move(decoded);return true;
+}
+bool AccountProfileSync::connectAccount(TabModel *model,const QString &origin,const QString &account,const QString &token,const QString &passphrase,bool confirmed,bool remember){
+    if(remembered()||!confirmed||(remember&&!keychainAvailable()))return false;
+    if(remember){
+        auto raw=encodeSavedAccount({origin,account,token.toLatin1(),passphrase.toUtf8()});
+        if(raw.isEmpty()){m_message=i18n("The account address or secret exceeds the credential-store limit.");Q_EMIT changed();return false;}
+        wipe(raw);
+    }
+    if(!start(model,origin,account,token,passphrase,true))return false;
+    m_rememberAfterAuth=remember;return true;
+}
+bool AccountProfileSync::resumeRemembered(TabModel *model,bool confirmed){
+    if(!confirmed||busy()||active()||!available()||!keychainAvailable()||!remembered()||!model)return false;
+    m_resumeModel=model;credentialOperation(CredentialMode::Read);return true;
+}
+bool AccountProfileSync::forgetRemembered(bool confirmed){
+    if(!confirmed||m_credentialPending||!remembered())return false;
+    disableAutostart();if(active())stop();
+    if(!keychainAvailable()){m_message=i18n("Automatic reconnection disabled. Open the system credential store to remove the saved account.");Q_EMIT changed();return false;}
+    credentialOperation(CredentialMode::Remove);return true;
+}
+void AccountProfileSync::credentialOperation(CredentialMode mode,QByteArray secret){
+    m_credentialMode=mode;m_credentialPending=true;
+    m_message=i18n("Waiting for the system credential store…");
+    const auto operation=mode==CredentialMode::Store?CredentialVault::Mode::Store:
+        mode==CredentialMode::Read?CredentialVault::Mode::Read:CredentialVault::Mode::Remove;
+    m_credentialJob.setFuture(QtConcurrent::run([operation,secret=std::move(secret)]() mutable{
+        return CredentialVault::operateScoped(operation,SavedService,SavedLabel,std::move(secret),MaxSaved);
+    }));Q_EMIT changed();
+}
+void AccountProfileSync::credentialFinished(){
+    auto result=m_credentialJob.future().takeResult();m_credentialPending=false;
+    const auto mode=m_credentialMode;
+    if(mode==CredentialMode::Read){
+        SavedAccount record;
+        const auto model=m_resumeModel;m_resumeModel.clear();
+        if(result.ok&&model&&decodeSavedAccount(result.secret,record)){
+            auto pass=QString::fromUtf8(record.pass);auto token=QString::fromLatin1(record.token);
+            const bool started=start(model,record.origin,record.account,token,pass,true);
+            pass.fill(QChar::Null);token.fill(QChar::Null);wipe(record.pass);wipe(record.token);
+            if(started)m_resumeAfterAuth=true;
+            else if(m_message.isEmpty())m_message=i18n("Saved account could not be resumed. Review the account or forget it.");
+        }else m_message=i18n("Could not unlock the saved account. No connection was made. Retry or forget the account.");
+    }else if(mode==CredentialMode::Store){
+        if(result.ok){
+            QSettings settings;settings.setValue(SavedSetting,true);settings.setValue(AutoSetting,true);settings.sync();
+            m_message=settings.status()==QSettings::NoError?i18n("Account cycle completed. Saved only in the system credential store; reconnects at launch.")
+                :i18n("Account saved to the system credential store, but startup preference could not be saved.");
+        }else m_message=i18n("Account cycle completed. Credential store refused saving; reconnect manually next launch.");
+    }else{
+        QSettings settings;
+        if(result.ok){settings.remove(SavedSetting);settings.remove(AutoSetting);settings.sync();m_message=i18n("Saved account removed. Automatic reconnection is disabled.");}
+        else m_message=i18n("Automatic reconnection disabled; the credential store refused removal or the item was missing. Retry or remove it in the system credential store.");
+    }
+    wipe(result.secret);Q_EMIT changed();
+}
+void AccountProfileSync::saveRemembered(){
+    m_rememberAfterAuth=false;
+    auto raw=encodeSavedAccount({m_origin,m_account,m_token,m_pass});
+    if(raw.isEmpty()){m_message=i18n("Account cycle completed. The account could not be saved within credential-store limits.");Q_EMIT changed();return;}
+    credentialOperation(CredentialMode::Store,std::move(raw));
 }
 QString AccountProfileSync::newRecoveryPassphrase() const{
 #ifdef KWI_HAVE_ENVELOPE
@@ -113,6 +234,7 @@ bool AccountProfileSync::start(TabModel *model,const QString &origin,const QStri
     return false;
 #endif
     m_lock=std::move(lock);m_url=url;m_token=token.toLatin1();m_model=model;
+    auto endpoint=url;endpoint.setPath(QString{});m_origin=QString::fromLatin1(endpoint.toEncoded());m_account=account;
     m_active=true;m_timer.start();poll();return true;
 }
 void AccountProfileSync::poll(){
@@ -148,7 +270,7 @@ void AccountProfileSync::received(QNetworkReply *reply){
     reply->deleteLater();if(m_reply!=reply)return;m_reply.clear();
     m_body+=reply->readAll();
     const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if(status==401||status==403){stop();m_message=i18n("Account grant expired or was revoked. Reconnect with an approved device token.");Q_EMIT changed();return;}
+    if(status==401||status==403){if(remembered())disableAutostart();stop();m_message=i18n("Account grant expired or was revoked. Reconnect with an approved device token.");Q_EMIT changed();return;}
     if(m_oversized||m_body.size()>(m_phase==Phase::Download?MaxBox:MaxIndex)||reply->error()!=QNetworkReply::NoError
         ||(status!=200&&status!=201)||reply->attribute(QNetworkRequest::RedirectionTargetAttribute).isValid()){
         failed(i18n("Account relay request refused or interrupted. Check trusted HTTPS, writer membership and storage limits. Pending encrypted revisions remain local."));return;
@@ -325,7 +447,10 @@ void AccountProfileSync::childChanged(ProfileSync *child){
 }
 void AccountProfileSync::uploadNext(){
     if(m_pending.isEmpty()){
-        m_phase=Phase::Idle;m_message=i18n("Account cycle completed. Review profile-specific conflicts and recovery items. No session was launched.");Q_EMIT changed();return;
+        m_phase=Phase::Idle;m_message=i18n("Account cycle completed. Review profile-specific conflicts and recovery items. No session was launched.");
+        if(m_rememberAfterAuth){saveRemembered();return;}
+        if(m_resumeAfterAuth){m_resumeAfterAuth=false;QSettings settings;settings.setValue(AutoSetting,true);settings.sync();}
+        Q_EMIT changed();return;
     }
     const auto name=m_pending.takeFirst();const auto data=localBytes(name);
     if(data.size()<=52||!data.startsWith("KWISYNC1")){failed(i18n("Cannot publish invalid encrypted account revision."));return;}
@@ -395,7 +520,7 @@ bool AccountProfileSync::saveReceipts(){
         &&file.write(raw)==raw.size()&&file.commit();
 }
 void AccountProfileSync::stop(){
-    m_active=false;m_timer.stop();m_stopping=true;
+    m_active=false;m_timer.stop();m_stopping=true;m_rememberAfterAuth=false;m_resumeAfterAuth=false;m_resumeModel.clear();
     if(m_reply){auto *reply=m_reply.data();m_reply.clear();reply->disconnect(this);reply->abort();reply->deleteLater();}
     for(auto *child:m_children)child->stop();
     wipe(m_token);wipe(m_pass);wipe(m_routingKey);m_model.clear();m_pending.clear();m_current.clear();

@@ -14,6 +14,7 @@ class TabModelTest;
 namespace Kwi
 {
 class TabModel;
+class AccountProfileSync;
 // Credentials are stored only in the selected OS keychain. The local index
 // contains user-provided labels, never passwords or a duplicate secret store.
 class CredentialVault : public QObject {
@@ -42,9 +43,11 @@ Q_SIGNALS:
     void changed();
 private:
     friend class ::TabModelTest;
+    friend class AccountProfileSync;
     enum class Mode { Store, Remove, Read };
     struct Result { bool ok{}; QByteArray secret; };
     static Result operate(Mode action,const QString &name,QByteArray secret);
+    static Result operateScoped(Mode action,const QString &service,const QString &name,QByteArray secret,qsizetype maxBytes);
     bool begin(Mode action,const QString &name,QByteArray secret={});
     QFutureWatcher<Result> m_job;
     QString m_name,m_message,m_pane;

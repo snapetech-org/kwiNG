@@ -21,5 +21,15 @@ int main()
     if(!nativeCredential(CredentialAction::Remove,label,value)){std::cerr<<"Native deletion failed\n";return 5;}
     value.clear();
     if(nativeCredential(CredentialAction::Read,label,value)){std::cerr<<"Deleted credential still accessible\n";return 6;}
-    std::cout<<"Native keychain create, read, replace, delete and absent lookup passed.\n";
+    const std::string scope="io.github.snapetech_org.kwing.account-sync";
+    struct ScopedCleanup {std::string service,label;~ScopedCleanup(){std::string ignored;Kwi::nativeCredentialForService(CredentialAction::Remove,service,label,ignored);}} scoped{scope,label};
+    value=std::string(1800,'a');
+    if(!Kwi::nativeCredentialForService(CredentialAction::Store,scope,label,value))return 7;
+    value.clear();
+    if(nativeCredential(CredentialAction::Read,label,value))return 8;
+    if(!Kwi::nativeCredentialForService(CredentialAction::Read,scope,label,value)||value!=std::string(1800,'a'))return 9;
+    if(!Kwi::nativeCredentialForService(CredentialAction::Remove,scope,label,value))return 10;
+    value.clear();
+    if(Kwi::nativeCredentialForService(CredentialAction::Read,scope,label,value))return 11;
+    std::cout<<"Native keychain lifecycle and separate non-pasteable account namespace passed.\n";
 }
