@@ -19,6 +19,7 @@ Controls.Dialog {
     property bool downloadTree: false
     property bool confirmDisconnect: false
     property string checkpointId: ""
+
     readonly property bool connected: browser.endpoint.length > 0
     modal: true
     anchors.centerIn: parent
@@ -33,7 +34,7 @@ Controls.Dialog {
         connection.model = sessionModel.sshHosts();
         confirmDisconnect = false;
         remotePath.text = connected ? browser.path : "/";
-        pages.currentIndex = browser.transferring ? 1 : 0;
+        pages.currentIndex = browser.queue.length > 0 ? 1 : 0;
     }
     onClosed: {
         filter.clear();
@@ -238,7 +239,7 @@ Controls.Dialog {
             Controls.Button {
                 visible: dialog.connected
                 enabled: !dialog.browser.editing
-                text: dialog.confirmDisconnect ? KI18n.i18nc("@action:button", "Disconnect & clear") : KI18n.i18nc("@action:button", "Disconnect")
+                text: dialog.confirmDisconnect ? KI18n.i18nc("@action:button", "Pause & disconnect") : KI18n.i18nc("@action:button", "Disconnect")
                 onClicked: {
                     if (dialog.browser.queue.length > 0 && !dialog.confirmDisconnect) { dialog.confirmDisconnect = true; return; }
                     dialog.browser.disconnectRemote();
@@ -247,6 +248,30 @@ Controls.Dialog {
                     remotePath.text = "/";
                 }
             }
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: dialog.connected && dialog.browser.recoveryStatus.length > 0
+            type: dialog.browser.queueAvailable ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
+            text: dialog.browser.recoveryStatus
+            actions: [
+                Kirigami.Action {
+                    text: KI18n.i18nc("@action:button", "Discard damaged queue…")
+                    visible: dialog.browser.recoveryDamaged && dialog.browser.queue.length === 0
+                    onTriggered: discardQueue.open()
+                }
+            ]
+        }
+        Controls.Dialog {
+            id: discardQueue
+            modal: true; anchors.centerIn: parent
+            title: KI18n.i18nc("@title:window", "Discard saved queue?")
+            standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Discard
+            Controls.Label {
+                width: Math.min(dialog.width - 48, 420); wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "This removes the damaged local queue record, not existing partial files. Recreate the transfer plan manually.")
+            }
+            onDiscarded: { dialog.browser.discardSavedQueue(true); close(); }
         }
         Controls.TabBar {
             id: pages
@@ -367,17 +392,17 @@ Controls.Dialog {
                     }
                     Controls.Button {
                         text: dialog.selected?.directory ? KI18n.i18nc("@action:button", "Plan folder download…") : KI18n.i18nc("@action:button", "Queue download…")
-                        enabled: !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && !!dialog.selected && !dialog.selected.link && (dialog.selected.file || dialog.selected.directory)
+                        enabled: dialog.browser.queueAvailable && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && !!dialog.selected && !dialog.selected.link && (dialog.selected.file || dialog.selected.directory)
                         onClicked: { dialog.downloadName = dialog.selected.name; dialog.downloadTree = dialog.selected.directory; downloadFolder.open(); }
                     }
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Queue upload…")
-                        enabled: dialog.connected && !dialog.browser.listing && !dialog.browser.transferring
+                        enabled: dialog.browser.queueAvailable && !dialog.browser.listing && !dialog.browser.transferring
                         onClicked: uploadFile.open()
                     }
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Plan folder upload…")
-                        enabled: dialog.connected && !dialog.browser.listing && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing
+                        enabled: dialog.browser.queueAvailable && !dialog.browser.listing && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing
                         onClicked: uploadTree.open()
                     }
                     Controls.Button {
@@ -391,7 +416,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Review source and destination before starting. Transfers use private staging files and never overwrite the final destination. Pause or retry an interrupted file: existing staged bytes are compared to the source before continuing; all bytes are verified before publishing. Save a private checkpoint if you need to resume after restarting; it contains source and destination paths, but no passwords.")
+                    text: KI18n.i18nc("@info", "Review source and destination before starting. Transfers use private staging files and never overwrite the final destination. Pause or retry an interrupted file: existing staged bytes are compared to the source before continuing; all bytes are verified before publishing. Unfinished work is saved automatically on this device and restored when you reconnect to the same SSH endpoint. Recovered items never start automatically. Private queue files contain source and destination paths, not passwords. Export a checkpoint only for manual recovery.")
                 }
                 Controls.ScrollView {
                     id: queueScroll
@@ -415,6 +440,7 @@ Controls.Dialog {
                                     }
                                     Controls.Button {
                                         visible: !dialog.browser.transferring && transfer.modelData.retryable
+                                        enabled: dialog.browser.queueAvailable
                                         text: KI18n.i18nc("@action:button", "Retry / resume")
                                         onClicked: dialog.browser.retryTransfer(transfer.modelData.id)
                                     }
@@ -444,12 +470,12 @@ Controls.Dialog {
                 RowLayout {
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Restore checkpoint…")
-                        enabled: dialog.connected && !dialog.browser.listing && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing
+                        enabled: dialog.browser.queueAvailable && !dialog.browser.listing && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing
                         onClicked: restoreCheckpoint.open()
                     }
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Start reviewed queue")
-                        enabled: !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && dialog.browser.queue.some(row => row.state === "queued")
+                        enabled: dialog.browser.queueAvailable && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && dialog.browser.queue.some(row => row.state === "queued")
                         onClicked: dialog.browser.startQueue()
                     }
                     Controls.Button {

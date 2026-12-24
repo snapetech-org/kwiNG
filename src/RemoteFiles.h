@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
 #include <QObject>
+#include <memory>
+#include <QJsonObject>
 #include <QPointer>
 #include <QTimer>
 #include <QUrl>
@@ -9,6 +11,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class KJob;
+class QLockFile;
 namespace Kwi
 {
 class ResumableSftp;
@@ -24,6 +27,9 @@ class RemoteFiles : public QObject
     Q_PROPERTY(bool editable READ editable NOTIFY changed)
     Q_PROPERTY(bool autoReconnect READ autoReconnect WRITE setAutoReconnect NOTIFY changed)
     Q_PROPERTY(bool transferring READ transferring NOTIFY changed)
+    Q_PROPERTY(bool queueAvailable READ queueAvailable NOTIFY changed)
+    Q_PROPERTY(QString recoveryStatus READ recoveryStatus NOTIFY changed)
+    Q_PROPERTY(bool recoveryDamaged READ recoveryDamaged NOTIFY changed)
     Q_PROPERTY(QString path READ path NOTIFY changed)
     Q_PROPERTY(QString endpoint READ endpoint NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
@@ -45,6 +51,10 @@ public:
     bool autoReconnect() const { return m_retryEnabled; }
     void setAutoReconnect(bool enabled);
     [[nodiscard]] bool transferring() const { return m_running; }
+    bool queueAvailable() const { return m_journalLock && m_journalHealthy && m_listReady; }
+    QString recoveryStatus() const { return m_recoveryStatus; }
+    bool recoveryDamaged() const { return m_journalLock && !m_journalHealthy && !m_running; }
+    Q_INVOKABLE bool discardSavedQueue(bool confirmed);
     [[nodiscard]] QString path() const { return m_directory.path(); }
     [[nodiscard]] QString endpoint() const;
     [[nodiscard]] QVariantList entries() const { return m_entries; }
@@ -87,6 +97,12 @@ private:
         QUrl stage;
     };
     bool browse(const QUrl &url, bool retry = false);
+    void openJournal();
+    bool saveJournal();
+    bool readJournal();
+    bool decodeTransfer(const QJsonObject &value, Transfer &item, bool manual) const;
+    static QJsonObject encodeTransfer(const Transfer &item);
+    static QUrl stageUrl(const Transfer &item);
     bool enqueueTree(QList<Transfer> plan);
     void putText(const QUrl &target, QByteArray bytes, bool replace, int permissions);
     void renameStage(const QUrl &stage,const QUrl &target,bool replace);
@@ -111,5 +127,8 @@ private:
     bool m_editReady{}, m_retryEnabled{};
     QString m_active;
     bool m_running{}, m_listReady{};
+    std::unique_ptr<QLockFile> m_journalLock;
+    QString m_journalPath, m_recoveryStatus;
+    bool m_journalHealthy{};
 };
 }

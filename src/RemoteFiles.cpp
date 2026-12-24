@@ -21,6 +21,11 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QLockFile>
+#include <QCryptographicHash>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QJsonObject>
 #include <QTemporaryFile>
 #include <QStringDecoder>
@@ -37,6 +42,7 @@ namespace
 constexpr qsizetype MaxEntries = 2000;
 constexpr qsizetype MaxQueue = 128;
 constexpr qsizetype MaxPreview = 128 * 1024;
+constexpr qsizetype MaxJournal = 4 * 1024 * 1024;
 bool safeName(const QString &name)
 {
     return !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..") && name.size() <= 255
@@ -151,6 +157,7 @@ bool RemoteFiles::connectDirectory(const QString &destination, int port, const Q
     if (!available()) return reject(i18n("The KDE SFTP worker is unavailable. Install the SFTP provider or use the interactive SFTP console."));
     const auto url = directoryUrl(destination, port, directory);
     if (url.isEmpty()) return reject(i18n("Enter an explicit user@host, valid port and absolute remote directory."));
+    if (!m_directory.isEmpty() && m_directory.toString(QUrl::RemovePath) != url.toString(QUrl::RemovePath)) disconnectRemote();
     return browse(url);
 }
 bool RemoteFiles::navigate(const QString &directory)
@@ -230,6 +237,7 @@ bool RemoteFiles::browse(const QUrl &url, bool retry)
         } else {
             m_attempts = 0;
             m_listReady = true;
+            if (!m_journalLock) openJournal();
             std::stable_sort(m_entries.begin(), m_entries.end(), [](const auto &a, const auto &b) {
                 const auto x = a.toMap(), y = b.toMap();
                 const bool xd = x.value(QStringLiteral("directory")).toBool(), yd = y.value(QStringLiteral("directory")).toBool();
@@ -412,6 +420,7 @@ void RemoteFiles::renameStage(const QUrl &stage,const QUrl &target,bool replace)
 }
 bool RemoteFiles::enqueueTree(QList<Transfer> plan)
 {
+    if (!queueAvailable()) return reject(i18n("Saved transfer queue unavailable; see recovery status."));
     if (plan.isEmpty() || m_queue.size() + plan.size() > MaxQueue || m_running || editing()) return reject(i18n("Folder exceeds the 128-item queue limit."));
     QSet<QUrl> destinations;
     for (const auto &item : plan) {
@@ -424,10 +433,12 @@ bool RemoteFiles::enqueueTree(QList<Transfer> plan)
         const auto depthA = a.destination.path().count(QLatin1Char('/')), depthB = b.destination.path().count(QLatin1Char('/'));
         return depthA != depthB ? depthA < depthB : a.directory && !b.directory;
     });
+    const auto previous=m_queue;
     for (auto &item : plan) {
         item.id = QUuid::createUuid().toString(QUuid::WithoutBraces); item.state = QStringLiteral("queued");
         m_queue.append(std::move(item));
     }
+    if(!saveJournal()){m_queue=previous;return reject(i18n("Could not save folder plan; nothing queued."));}
     m_message = i18n("Folder plan added. Review every new directory and file before starting."); Q_EMIT changed(); return true;
 }
 bool RemoteFiles::queueUploadTree(const QUrl &folder)
@@ -493,12 +504,14 @@ bool RemoteFiles::queueDownloadTree(const QString &name, const QUrl &folder)
 }
 bool RemoteFiles::enqueue(Transfer item)
 {
+    if (!queueAvailable()) return reject(i18n("Saved transfer queue unavailable; see recovery status."));
     if (m_running || editing() || planning() || m_queue.size() >= MaxQueue) return reject(i18n("Stop an active queue or remove completed transfers."));
-    if (std::ranges::any_of(m_queue, [&](const auto &existing) { return existing.state == QLatin1String("queued") && existing.destination == item.destination; }))
+    if (std::ranges::any_of(m_queue, [&](const auto &existing) { return existing.state != QLatin1String("complete") && existing.destination == item.destination; }))
         return reject(i18n("That destination is already queued."));
     item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     item.state = QStringLiteral("queued");
     m_queue.append(std::move(item));
+    if(!saveJournal()){m_queue.removeLast();return reject(i18n("Could not save transfer; nothing queued."));}
     m_message = i18n("Transfer queued. Review both paths, then start the queue.");
     Q_EMIT changed();
     return true;
@@ -533,14 +546,14 @@ QVariantList RemoteFiles::queue() const
             {QStringLiteral("source"), display(item.source)}, {QStringLiteral("destination"), display(item.destination)},
             {QStringLiteral("size"), item.size}, {QStringLiteral("progress"), item.progress}, {QStringLiteral("upload"), item.upload}, {QStringLiteral("directory"), item.directory},
             {QStringLiteral("stage"), item.stage.isEmpty()?QString{}:display(item.stage)}, {QStringLiteral("resumed"),item.resumed},
-            {QStringLiteral("retryable"),!item.directory&&(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))},
+            {QStringLiteral("retryable"),(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))},
             {QStringLiteral("checkpointable"),!item.directory&&item.stageOwned&&!item.stage.isEmpty()&&(item.state==QLatin1String("failed")||item.state==QLatin1String("cancelled"))}});
     }
     return out;
 }
 bool RemoteFiles::startQueue()
 {
-    if (m_running || editing() || planning() || !std::ranges::any_of(m_queue, [](const auto &item) { return item.state == QLatin1String("queued"); })) return false;
+    if (!queueAvailable() || m_running || editing() || planning() || !std::ranges::any_of(m_queue, [](const auto &item) { return item.state == QLatin1String("queued"); })) return false;
     m_running = true;
     next();
     return true;
@@ -548,21 +561,15 @@ bool RemoteFiles::startQueue()
 void RemoteFiles::next()
 {
     if (!m_running) return;
+    if(!m_journalHealthy){cancelQueue();return;}
     const auto it = std::ranges::find_if(m_queue, [](const auto &item) { return item.state == QLatin1String("queued"); });
     if (it == m_queue.end()) {
         m_running = false; m_active.clear(); m_message = i18n("Transfer queue finished."); Q_EMIT changed(); return;
     }
     it->state = QStringLiteral("checking");
-    if(!it->directory&&it->stage.isEmpty()){
-        const auto filename=QStringLiteral(".kwing-transfer-")+it->id;
-        if(it->destination.isLocalFile())it->stage=QUrl::fromLocalFile(QFileInfo(it->destination.toLocalFile()).absolutePath()+QLatin1Char('/')+filename);
-        else {
-            auto parent=it->destination;
-            parent.setPath(QFileInfo(parent.path()).path(),QUrl::DecodedMode);
-            it->stage=childUrl(parent,filename);
-        }
-    }
+    if(!it->directory&&it->stage.isEmpty())it->stage=stageUrl(*it);
     m_active = it->id;
+    if(!saveJournal()){finishTransfer(false,i18n("Private queue journal is not writable; no transfer started."));return;}
     const auto item = *it;
     const auto beginCopy = [this, item] {
         auto current = std::ranges::find_if(m_queue, [&](const auto &row) { return row.id == item.id; });
@@ -589,6 +596,8 @@ void RemoteFiles::next()
         m_stream=stream;
         connect(stream,&ResumableSftp::stageOwned,this,[this,id=item.id]{
             for(auto &row:m_queue)if(row.id==id)row.stageOwned=true;
+            // Persist ownership before allowing the streamer to write any bytes.
+            if(!saveJournal()){cancelQueue();return;}
             Q_EMIT changed();
         });
         connect(stream,&ResumableSftp::progress,this,[this,id=item.id](qint64 bytes,qint64 resumed){
@@ -651,9 +660,11 @@ void RemoteFiles::finishTransfer(bool success, const QString &message)
         if (success) {row.progress = 100;row.stage.clear();row.stageOwned=false;}
     }
     m_active.clear();
-    if (!success) {
+    const bool persisted=saveJournal();
+    if (!success || !persisted) {
         m_running = false;
-        m_message = i18n("Queue paused. Retry the same file to verify and resume its private staging bytes; no final file was overwritten.");
+        m_message = persisted ? i18n("Queue paused. Retry the same file to verify and resume its private staging bytes; no final file was overwritten.")
+                              : i18n("Queue paused: recovery journal could not be updated. Inspect completed destinations before retrying.");
     }
     Q_EMIT changed();
     if (success && m_running) QMetaObject::invokeMethod(this, [this] { if (m_running && m_active.isEmpty()) next(); }, Qt::QueuedConnection);
@@ -666,6 +677,7 @@ void RemoteFiles::cancelQueue()
     kill(m_transfer);
     for (auto &row : m_queue) if (row.id == m_active) row.state = QStringLiteral("cancelled");
     m_active.clear();
+    saveJournal();
     m_message = i18n("Queue paused. Retry the interrupted file to verify and resume its staging bytes.");
     Q_EMIT changed();
 }
@@ -678,11 +690,11 @@ bool RemoteFiles::saveResumeCheckpoint(const QString &id,const QUrl &url)
     for(const auto &item:m_queue){
         if(item.id!=id||item.directory||!item.stageOwned||item.stage.isEmpty()
             ||(item.state!=QLatin1String("cancelled")&&item.state!=QLatin1String("failed")))continue;
-        const auto data=QJsonDocument(QJsonObject{{QStringLiteral("format"),QStringLiteral("kwing-sftp-resume")},
-            {QStringLiteral("version"),1},{QStringLiteral("id"),id},{QStringLiteral("upload"),item.upload},
-            {QStringLiteral("source"),item.source.toString(QUrl::FullyEncoded|QUrl::RemovePassword)},
-            {QStringLiteral("destination"),item.destination.toString(QUrl::FullyEncoded|QUrl::RemovePassword)},
-            {QStringLiteral("size"),QString::number(item.size)},{QStringLiteral("modified"),QString::number(item.modified)}}).toJson();
+        auto value=encodeTransfer(item);
+        value.remove(QStringLiteral("directory"));value.remove(QStringLiteral("owned"));value.remove(QStringLiteral("state"));
+        value.insert(QStringLiteral("format"),QStringLiteral("kwing-sftp-resume"));
+        value.insert(QStringLiteral("version"),1);
+        const auto data=QJsonDocument(value).toJson();
         QTemporaryFile file(QDir(target.absolutePath()).filePath(QStringLiteral(".kwing-checkpoint-XXXXXX")));
         if(!file.open()||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)
             ||file.write(data)!=data.size()||!file.flush())return reject(i18n("Cannot save a private checkpoint."));
@@ -701,20 +713,48 @@ bool RemoteFiles::restoreResumeCheckpoint(const QUrl &url)
     QFile file(info.absoluteFilePath());
     if(!info.isFile()||info.isSymLink()||info.size()>32768||!file.open(QIODevice::ReadOnly))return reject(i18n("Choose a regular checkpoint file."));
     const auto data=file.read(32769);
-    const auto doc=QJsonDocument::fromJson(data);
-    const auto value=doc.object();
+    const auto value=QJsonDocument::fromJson(data).object();
     const auto fail=[this]{return reject(i18n("Invalid checkpoint, changed endpoint or conflicting transfer. No source or destination was opened."));};
-    if(data.size()>32768||value.size()!=8||value.value(QStringLiteral("format")).toString()!=QLatin1String("kwing-sftp-resume")
-       ||value.value(QStringLiteral("version")).toInt()!=1||!value.value(QStringLiteral("upload")).isBool())return fail();
+    if(!queueAvailable()||data.size()>32768||value.size()!=8||value.value(QStringLiteral("format")).toString()!=QLatin1String("kwing-sftp-resume")
+       ||value.value(QStringLiteral("version")).toInt()!=1)return fail();
     Transfer item;
+    if(!decodeTransfer(value,item,true)||std::ranges::any_of(m_queue,[&](const auto &row){return row.id==item.id||row.destination==item.destination;}))return fail();
+    m_queue.append(std::move(item));
+    if(!saveJournal()){m_queue.removeLast();return fail();}
+    m_message=i18n("Checkpoint restored into the queue. Review both paths before starting. All partial bytes must match the source; no destination will be overwritten.");
+    Q_EMIT changed();return true;
+}
+QJsonObject RemoteFiles::encodeTransfer(const Transfer &item)
+{
+    return {{QStringLiteral("id"),item.id},{QStringLiteral("upload"),item.upload},
+        {QStringLiteral("source"),item.source.toString(QUrl::FullyEncoded|QUrl::RemovePassword)},
+        {QStringLiteral("destination"),item.destination.toString(QUrl::FullyEncoded|QUrl::RemovePassword)},
+        {QStringLiteral("size"),QString::number(item.size)},{QStringLiteral("modified"),QString::number(item.modified)},
+        {QStringLiteral("directory"),item.directory},{QStringLiteral("owned"),item.stageOwned},{QStringLiteral("state"),item.state}};
+}
+QUrl RemoteFiles::stageUrl(const Transfer &item)
+{
+    const auto filename=QStringLiteral(".kwing-transfer-")+item.id;
+    if(!item.upload)return QUrl::fromLocalFile(QDir(QFileInfo(item.destination.toLocalFile()).absolutePath()).filePath(filename));
+    auto parent=item.destination;parent.setPath(QFileInfo(parent.path()).path(),QUrl::DecodedMode);
+    return childUrl(parent,filename);
+}
+bool RemoteFiles::decodeTransfer(const QJsonObject &value,Transfer &item,bool manual) const
+{
+    if(!value.value(QStringLiteral("upload")).isBool()||(!manual&&(value.size()!=9||!value.value(QStringLiteral("directory")).isBool()||!value.value(QStringLiteral("owned")).isBool())))return false;
     item.id=value.value(QStringLiteral("id")).toString();item.upload=value.value(QStringLiteral("upload")).toBool();
+    item.directory=!manual&&value.value(QStringLiteral("directory")).toBool();
+    item.stageOwned=manual||value.value(QStringLiteral("owned")).toBool();
+    if(item.directory&&item.stageOwned)return false;
+    const auto state=value.value(QStringLiteral("state")).toString();
+    if(!manual&&state!=QLatin1String("queued")&&state!=QLatin1String("checking")&&state!=QLatin1String("transferring")&&state!=QLatin1String("failed")&&state!=QLatin1String("cancelled"))return false;
     item.source=QUrl(value.value(QStringLiteral("source")).toString(),QUrl::StrictMode);
     item.destination=QUrl(value.value(QStringLiteral("destination")).toString(),QUrl::StrictMode);
     bool sizeOk=false,timeOk=false;
     item.size=value.value(QStringLiteral("size")).toString().toLongLong(&sizeOk);
     item.modified=value.value(QStringLiteral("modified")).toString().toLongLong(&timeOk);
-    if(!sizeOk||!timeOk||item.size<0||item.modified<0||
-       !QRegularExpression(QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")).match(item.id).hasMatch())return fail();
+    if(!sizeOk||!timeOk||(!item.directory&&(item.size<0||item.modified<0))||
+       !QRegularExpression(QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")).match(item.id).hasMatch())return false;
     const auto remote=item.upload?item.destination:item.source;
     const auto local=item.upload?item.source:item.destination;
     if(!remote.isValid()||remote.scheme()!=QLatin1String("sftp")||remote.host()!=m_directory.host()
@@ -722,42 +762,107 @@ bool RemoteFiles::restoreResumeCheckpoint(const QUrl &url)
         ||remote.hasQuery()||remote.hasFragment()||!safePath(remote.path())||QDir::cleanPath(remote.path())!=remote.path()
         ||!safeName(QFileInfo(remote.path()).fileName())
         ||!local.isValid()||!local.isLocalFile()||!local.host().isEmpty()||!local.userInfo().isEmpty()
-        ||local.hasQuery()||local.hasFragment()||!WorkflowStore::validText(local.toLocalFile()))return fail();
+        ||local.hasQuery()||local.hasFragment()||!WorkflowStore::validText(local.toLocalFile()))return false;
     const QFileInfo localInfo(local.toLocalFile());
-    if(!localInfo.isAbsolute()||localInfo.isSymLink()||!safeLocalName(localInfo.fileName())
-        ||QFileInfo(localInfo.absolutePath()).canonicalFilePath()!=localInfo.absolutePath()
-        ||(item.upload?(!localInfo.isFile()||localInfo.size()!=item.size||localInfo.lastModified().toMSecsSinceEpoch()!=item.modified):localInfo.exists()))return fail();
-    if(std::ranges::any_of(m_queue,[&](const auto &row){return row.id==item.id||row.destination==item.destination;}))return fail();
-    // Derive the stage from the reviewed destination and UUID. A manifest
-    // cannot name an arbitrary staging file or grant access to another host.
-    const auto filename=QStringLiteral(".kwing-transfer-")+item.id;
-    if(item.upload){
-        auto parent=item.destination;parent.setPath(QFileInfo(parent.path()).path(),QUrl::DecodedMode);
-        item.stage=childUrl(parent,filename);
-    }else item.stage=QUrl::fromLocalFile(QDir(localInfo.absolutePath()).filePath(filename));
-    if(item.stage.isEmpty())return fail();
-    item.stageOwned=true;item.state=QStringLiteral("queued");
-    m_queue.append(std::move(item));
-    m_message=i18n("Checkpoint restored into the queue. Review both paths before starting. All partial bytes must match the source; no destination will be overwritten.");
-    Q_EMIT changed();return true;
+    if(!localInfo.isAbsolute()||QDir::cleanPath(local.toLocalFile())!=local.toLocalFile()||!safeLocalName(localInfo.fileName()))return false;
+    // Journal recovery is strictly offline; paths are checked by startQueue
+    // (including missing parents of reviewed recursive destinations).
+    if(manual&&(localInfo.isSymLink()||QFileInfo(localInfo.absolutePath()).canonicalFilePath()!=localInfo.absolutePath()
+        ||(item.upload?(!localInfo.isFile()||localInfo.size()!=item.size||localInfo.lastModified().toMSecsSinceEpoch()!=item.modified):localInfo.exists())))return false;
+    if(!item.directory&&(item.stageOwned||(!manual&&state!=QLatin1String("queued"))))item.stage=stageUrl(item);
+    if(item.stageOwned&&item.stage.isEmpty())return false;
+    item.state=QStringLiteral("queued");
+    if(!manual&&state!=QLatin1String("queued")){
+        item.state=QStringLiteral("cancelled");
+        item.error=i18n("Recovered an unfinished transfer. Review paths, then retry and start. Existing final files are never replaced.");
+    }
+    return true;
+}
+void RemoteFiles::openJournal()
+{
+    if(!m_queue.isEmpty()||m_directory.isEmpty())return;
+    m_journalHealthy=false;
+    const auto root=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto folder=QDir(root).filePath(QStringLiteral("sftp-queues-v1"));
+    if(root.isEmpty()||!QDir().mkpath(folder)||QFileInfo(folder).isSymLink()
+       ||!QFile::setPermissions(folder,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner)){
+        m_recoveryStatus=i18n("Private queue storage unavailable. Browsing is available, but transfers are disabled.");return;
+    }
+    const auto key=QCryptographicHash::hash(m_directory.toEncoded(QUrl::RemovePath|QUrl::RemovePassword),QCryptographicHash::Sha256).toHex();
+    m_journalPath=QDir(folder).filePath(QString::fromLatin1(key)+QStringLiteral(".json"));
+    auto lock=std::make_unique<QLockFile>(m_journalPath+QStringLiteral(".lock"));
+    // Do not time-expire a live queue belonging to another local window.
+    lock->setStaleLockTime(0);
+    if(!lock->tryLock(0)){m_recoveryStatus=i18n("Another window owns this endpoint's saved queue. Close or disconnect that window, then refresh.");return;}
+    m_journalLock=std::move(lock);
+    m_journalHealthy=readJournal();
+    if(!m_journalHealthy){m_recoveryStatus=i18n("Saved queue is damaged or unreadable. No transfers will start. Discard it explicitly to begin a new queue.");return;}
+    m_recoveryStatus=m_queue.isEmpty()?i18n("Unfinished transfers are saved locally and restored on reconnect. Paths are included; passwords are not.")
+        :i18n("%1 unfinished transfers restored. No transfer has started. Review the queue.",m_queue.size());
+}
+bool RemoteFiles::readJournal()
+{
+    const QFileInfo info(m_journalPath);
+    if(info.isSymLink())return false;
+    if(!info.exists())return true;
+    QFile file(m_journalPath);
+    if(!info.isFile()||info.size()>MaxJournal||!file.open(QIODevice::ReadOnly))return false;
+#ifndef Q_OS_WIN
+    if(info.permissions()&(QFileDevice::ReadGroup|QFileDevice::WriteGroup|QFileDevice::ExeGroup|QFileDevice::ReadOther|QFileDevice::WriteOther|QFileDevice::ExeOther))return false;
+#endif
+    const auto raw=file.read(MaxJournal+1);
+    const auto obj=QJsonDocument::fromJson(raw).object();
+    if(raw.size()>MaxJournal||obj.size()!=2||obj.value(QStringLiteral("version")).toInt()!=1||!obj.value(QStringLiteral("queue")).isArray())return false;
+    const auto records=obj.value(QStringLiteral("queue")).toArray();
+    if(records.size()>MaxQueue)return false;
+    QList<Transfer> recovered;QSet<QString> ids;QSet<QUrl> destinations;
+    for(const auto &record:records){
+        Transfer item;
+        if(!decodeTransfer(record.toObject(),item,false)||ids.contains(item.id)||destinations.contains(item.destination))return false;
+        ids.insert(item.id);destinations.insert(item.destination);recovered.append(std::move(item));
+    }
+    m_queue=std::move(recovered);return true;
+}
+bool RemoteFiles::saveJournal()
+{
+    if(!m_journalLock||!m_journalHealthy)return false;
+    QJsonArray records;
+    for(const auto &item:m_queue)if(item.state!=QLatin1String("complete"))records.append(encodeTransfer(item));
+    const auto raw=QJsonDocument(QJsonObject{{QStringLiteral("version"),1},{QStringLiteral("queue"),records}}).toJson(QJsonDocument::Compact);
+    QSaveFile file(m_journalPath);file.setDirectWriteFallback(false);
+    if(raw.size()>MaxJournal||QFileInfo(m_journalPath).isSymLink()||!file.open(QIODevice::WriteOnly)
+        ||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)||file.write(raw)!=raw.size()||!file.commit()){
+        m_journalHealthy=false;m_recoveryStatus=i18n("Could not update the private queue journal. Transfers have been paused; reconnect before trying again.");return false;
+    }
+    return true;
+}
+bool RemoteFiles::discardSavedQueue(bool confirmed)
+{
+    if(!confirmed||!recoveryDamaged()||editing()||planning()||!m_queue.isEmpty()||QFileInfo(m_journalPath).isSymLink())return false;
+    if(QFileInfo::exists(m_journalPath)&&!QFile::remove(m_journalPath))return false;
+    m_journalHealthy=true;m_recoveryStatus=i18n("Old queue discarded. Partial files, if any, were not removed.");Q_EMIT changed();return true;
 }
 bool RemoteFiles::retryTransfer(const QString &id)
 {
-    if(m_running||editing()||planning())return false;
+    if(!queueAvailable()||m_running||editing()||planning())return false;
     for(auto &row:m_queue){
-        if(row.id!=id||row.directory||(row.state!=QLatin1String("failed")&&row.state!=QLatin1String("cancelled")))continue;
+        if(row.id!=id||(row.state!=QLatin1String("failed")&&row.state!=QLatin1String("cancelled")))continue;
+        const auto previous=row;
         row.state=QStringLiteral("queued");row.error.clear();row.progress=0;row.resumed=0;
+        if(!saveJournal()){row=previous;return reject(i18n("Could not save retry; transfer remains paused."));}
         m_message=i18n("Transfer queued for verified resume. Start the queue to continue.");Q_EMIT changed();return true;
     }
     return false;
 }
 bool RemoteFiles::remove(const QString &id)
 {
-    if (m_running) return false;
+    if (m_running||!m_journalLock||!m_journalHealthy) return false;
+    const auto previous=m_queue;
     QString abandoned;
     for(const auto &item:m_queue)if(item.id==id&&item.stageOwned&&!item.stage.isEmpty())abandoned=display(item.stage);
     const bool removed = m_queue.removeIf([&](const auto &item) { return item.id == id; }) > 0;
     if (removed) {
+        if(!saveJournal()){m_queue=previous;return reject(i18n("Could not update queue; item not removed."));}
         if(!abandoned.isEmpty())m_message=i18n("Queue item removed. Its private partial file remains at %1 for explicit cleanup.",abandoned);
         Q_EMIT changed();
     }
@@ -775,6 +880,7 @@ void RemoteFiles::disconnectRemote()
     m_listReady = false;
     m_entries.clear();
     m_queue.clear();
+    m_journalLock.reset();m_journalHealthy=false;m_journalPath.clear();m_recoveryStatus.clear();
     m_message.clear();
     Q_EMIT changed();
 }

@@ -933,6 +933,7 @@ void TabModelTest::liveRemoteWorkflows()
     RemoteFiles stale;
     QVERIFY(stale.connectDirectory(qEnvironmentVariable("KWI_LIVE_SFTP"),sshPort,remotePath));
     QTRY_VERIFY_WITH_TIMEOUT(!stale.listing(),15000);
+    QVERIFY(!stale.queueAvailable()); // Active first window owns the endpoint journal.
     QVERIFY(stale.preview(QStringLiteral("edited.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!stale.previewing(),15000);
     QVERIFY(files.saveText(QStringLiteral("edited.txt"),QStringLiteral("replacement\n"),true,true));
@@ -1013,14 +1014,34 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(!restored.restoreResumeCheckpoint(checkpoint));
     QVERIFY(restored.connectDirectory(qEnvironmentVariable("KWI_LIVE_SFTP"),sshPort,remotePath));
     QTRY_VERIFY_WITH_TIMEOUT(!restored.listing(),15000);
-    QVERIFY2(restored.restoreResumeCheckpoint(checkpoint),qPrintable(restored.message()));
-    QVERIFY(!restored.restoreResumeCheckpoint(checkpoint));
+    QVERIFY(restored.queueAvailable());
+    QCOMPARE(restored.queue().size(),1);
+    QCOMPARE(restored.queue().first().toMap().value(QStringLiteral("id")).toString(),downloadId);
+    QCOMPARE(restored.queue().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("cancelled"));
+    QVERIFY(!restored.transferring());
+    QVERIFY(!restored.restoreResumeCheckpoint(checkpoint)); // Duplicate automatic recovery is refused.
+    QVERIFY(restored.retryTransfer(downloadId));
+
     QVERIFY(restored.startQueue());
     QTRY_VERIFY_WITH_TIMEOUT(!restored.transferring(),30000);
     QCOMPARE(restored.queue().last().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("complete"));
     QVERIFY(restored.queue().last().toMap().value(QStringLiteral("resumed")).toLongLong()>0);
     QFile roundtrip(resumed.filePath(QStringLiteral("resume.bin")));QVERIFY(roundtrip.open(QIODevice::ReadOnly));QCOMPARE(roundtrip.readAll(),large);
+    QTemporaryDir staged;QVERIFY(staged.isValid());
+    QVERIFY(restored.queueDownload(QStringLiteral("sample.txt"),QUrl::fromLocalFile(staged.path())));
+    const auto queuedId=restored.queue().last().toMap().value(QStringLiteral("id")).toString();
     restored.disconnectRemote();
+    RemoteFiles reopened;
+    QVERIFY(reopened.connectDirectory(qEnvironmentVariable("KWI_LIVE_SFTP"),sshPort,remotePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!reopened.listing(),15000);
+    QCOMPARE(reopened.queue().size(),1);
+    QCOMPARE(reopened.queue().first().toMap().value(QStringLiteral("id")).toString(),queuedId);
+    QVERIFY(!reopened.transferring());
+    QVERIFY(!QFileInfo::exists(staged.filePath(QStringLiteral("sample.txt"))));
+    QVERIFY(reopened.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!reopened.transferring(),15000);
+    QCOMPARE(reopened.queue().first().toMap().value(QStringLiteral("state")).toString(),QStringLiteral("complete"));
+    reopened.disconnectRemote();
 }
 
 void TabModelTest::remoteSystemSnapshotPolicy()
