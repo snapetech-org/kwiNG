@@ -319,3 +319,17 @@ relay host remain release-lab/operator work. The original 49-area ledger also
 contains further product enhancements, such as exact whole-history multi-window
 search and tmux control-mode rendering; the shipped bounded search and
 interactive provider attachment are not described as those features.
+
+### Native full-history multi-window search
+
+Find Across Panes now defaults to complete retained history across all open
+windows, using the native incremental Ghostty search and tracked match
+selections. This window is an alternative scope; filtered recent snapshots
+retain case and whole-word controls. Full-history literal matching has the
+same case semantics as the terminal Find bar (ASCII-folded, other characters
+exact). Counts refresh on output, cancellation destroys all search handles,
+privacy/alternate-screen changes remove hits immediately, and the newest or
+oldest native match scrolls/selects its exact cell range. No scrollback is
+copied into a persistent index. New windows/panes enter on the next Search.
+The native window-manager fixture exercises history beyond 800 rows, multiple
+windows, exact selection, scope, privacy, live updates and cancellation.

@@ -8,40 +8,65 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
-import org.kde.kirigami.delegates as KirigamiDelegates
 import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
-
     required property TabModel sessionModel
+    required property WindowManager windowManager
     property var results: ({})
     property string initialQuery: ""
-    signal paneChosen(string paneId, string query)
+    property string status: ""
+    readonly property bool recent: scope.currentIndex === 2
+    readonly property var matches: recent ? (results.hits ?? []) : fullSearch.hits
+    signal paneChosen(string paneId, string query, bool nativeMatch)
 
     objectName: "paneHistorySearch"
     modal: true
     anchors.centerIn: parent
-    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 40)
-    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 27)
+    width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
+    height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 29)
     title: KI18n.i18nc("@title:window", "Find Across Panes")
 
+    WorkspaceHistorySearch { id: fullSearch; objectName: "workspaceHistorySearch" }
+
+    function clearResults(): void {
+        fullSearch.cancel();
+        results = ({});
+        status = "";
+    }
     function refresh(): void {
-        results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
+        clearResults();
+        if (queryField.text.length === 0) return;
+        if (recent) {
+            results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
+        } else if (!fullSearch.start(windowManager, sessionModel, scope.currentIndex === 0, queryField.text)) {
+            status = KI18n.i18nc("@info", "Enter a nonempty literal search without control characters.");
+        }
+    }
+    function choose(entry: var, newest: bool): void {
+        if (!recent && !fullSearch.selectMatch(entry.id, newest)) {
+            status = KI18n.i18nc("@info", "The match changed or is no longer available. Search again to refresh the results.");
+            return;
+        }
+        const id = entry.id;
+        const query = queryField.text;
+        const nativeMatch = !recent;
+        close();
+        paneChosen(id, query, nativeMatch);
     }
 
     onAboutToShow: {
         queryField.text = initialQuery;
-        results = ({});
+        clearResults();
     }
     onOpened: {
         queryField.forceActiveFocus();
         queryField.selectAll();
-        if (queryField.text.length > 0)
-            refresh();
+        if (queryField.text.length > 0) refresh();
     }
     onClosed: {
-        results = ({});
+        clearResults();
         queryField.clear();
         initialQuery = "";
     }
@@ -49,9 +74,26 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
+        Controls.ComboBox {
+            id: scope
+            objectName: "historySearchScope"
+            Layout.fillWidth: true
+            model: [KI18n.i18nc("@item", "All windows · full retained history"),
+                KI18n.i18nc("@item", "This window · full retained history"),
+                KI18n.i18nc("@item", "This window · filtered recent output")]
+            Accessible.name: KI18n.i18nc("@label", "Search scope")
+            onActivated: dialog.clearResults()
+        }
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Search a recent snapshot (up to 256 rows and 128 KiB per pane, at most 16 panes in this window). Private and full-screen panes are excluded. Use the normal Find bar for deeper history.")
+            text: dialog.recent
+                ? KI18n.i18nc("@info", "Case and whole-word filters use a recent snapshot (256 rows and 128 KiB per pane, up to 16 panes).")
+                : KI18n.i18nc("@info", "Search the complete retained scrollback and screen, using the native terminal's literal matching (ASCII case-folded; other characters exact). Open the exact newest or oldest match. Counts update as output changes.")
+            wrapMode: Text.WordWrap
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Private and alternate-screen panes are excluded. Results and query stay in memory only while this dialog is open.")
             wrapMode: Text.WordWrap
         }
 
@@ -61,10 +103,10 @@ Controls.Dialog {
                 id: queryField
                 objectName: "paneHistoryQuery"
                 Layout.fillWidth: true
-                placeholderText: KI18n.i18nc("@info:placeholder", "Search recent output…")
+                placeholderText: KI18n.i18nc("@info:placeholder", "Search terminal history…")
                 maximumLength: 256
                 Accessible.name: KI18n.i18nc("@label:textbox", "Find across panes")
-                onTextEdited: dialog.results = ({})
+                onTextEdited: dialog.clearResults()
                 onAccepted: dialog.refresh()
             }
             Controls.Button {
@@ -73,78 +115,102 @@ Controls.Dialog {
                 enabled: queryField.text.length > 0
                 onClicked: dialog.refresh()
             }
+            Controls.Button {
+                visible: !dialog.recent && fullSearch.busy
+                text: KI18n.i18nc("@action:button", "Cancel search")
+                icon.name: "process-stop"
+                onClicked: dialog.clearResults()
+            }
         }
 
         RowLayout {
+            visible: dialog.recent
             Controls.CheckBox {
                 id: caseSensitive
                 text: KI18n.i18nc("@option:check", "Match case")
-                onToggled: dialog.results = ({})
+                onToggled: dialog.clearResults()
             }
             Controls.CheckBox {
                 id: wholeWord
                 text: KI18n.i18nc("@option:check", "Whole word")
-                onToggled: dialog.results = ({})
+                onToggled: dialog.clearResults()
             }
         }
 
-        Controls.Label {
+        RowLayout {
             Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: dialog.results.valid
-                ? KI18n.i18nc("@info", "%1 matching panes · %2 searched · %3 excluded", dialog.results.hits.length,
-                    dialog.results.searched, dialog.results.excluded) + (dialog.results.limited ? KI18n.i18nc("@info", " · Some output was not sampled") : "")
-                : KI18n.i18nc("@info", "Enter literal text and choose Search. Results remain here only until you close this dialog.")
+            Controls.BusyIndicator { running: !dialog.recent && fullSearch.busy; visible: running; Layout.preferredWidth: Kirigami.Units.gridUnit * 1.5; Layout.preferredHeight: Layout.preferredWidth }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: dialog.recent
+                    ? (dialog.results.valid
+                        ? KI18n.i18nc("@info", "%1 matching panes · %2 searched · %3 excluded", dialog.matches.length, dialog.results.searched, dialog.results.excluded) + (dialog.results.limited ? KI18n.i18nc("@info", " · Some output was not sampled") : "")
+                        : KI18n.i18nc("@info", "Enter literal text and choose Search."))
+                    : (fullSearch.started
+                        ? KI18n.i18nc("@info", "%1 matching panes · %2 searched of %3 · %4 excluded · %5 unavailable", dialog.matches.length, fullSearch.completed, fullSearch.total, fullSearch.excluded, fullSearch.failed) + (fullSearch.busy ? KI18n.i18nc("@info", " · Searching…") : "")
+                        : KI18n.i18nc("@info", "Enter literal text and choose Search."))
+            }
         }
-
+        Controls.Label {
+            visible: dialog.status.length > 0
+            Layout.fillWidth: true
+            text: dialog.status
+            color: Kirigami.Theme.negativeTextColor
+            wrapMode: Text.WordWrap
+        }
         Controls.ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
             ListView {
                 clip: true
-                model: dialog.results.hits ?? []
-                delegate: Controls.ItemDelegate {
+                model: dialog.matches
+                spacing: Kirigami.Units.smallSpacing
+                delegate: Controls.Frame {
                     id: hit
                     required property var modelData
                     width: ListView.view.width
-                    text: TextFormatting.escapeBidiControls(modelData.label)
-                    Accessible.description: TextFormatting.escapeBidiControls(modelData.preview)
                     contentItem: ColumnLayout {
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: hit.text
+                            text: (dialog.recent ? "" : TextFormatting.escapeBidiControls(hit.modelData.window) + " · ") + TextFormatting.escapeBidiControls(hit.modelData.label)
                             font.bold: true
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: hit.modelData.count >= 500 ? KI18n.i18nc("@info", "500 or more matches in sampled output") : KI18n.i18ncp("@info", "%1 match in sampled output", "%1 matches in sampled output", hit.modelData.count)
+                            text: dialog.recent
+                                ? (hit.modelData.count >= 500 ? KI18n.i18nc("@info", "500 or more matches in sampled output") : KI18n.i18ncp("@info", "%1 match in sampled output", "%1 matches in sampled output", hit.modelData.count))
+                                : KI18n.i18ncp("@info", "%1 exact literal match", "%1 exact literal matches", hit.modelData.count)
                             textFormat: Text.PlainText
                         }
                         Controls.Label {
+                            visible: dialog.recent
                             Layout.fillWidth: true
                             wrapMode: Text.WrapAnywhere
                             textFormat: Text.PlainText
-                            text: TextFormatting.escapeBidiControls(hit.modelData.preview)
+                            text: dialog.recent ? TextFormatting.escapeBidiControls(hit.modelData.preview ?? "") : ""
                         }
-                    }
-                    onClicked: {
-                        const id = modelData.id;
-                        const query = queryField.text;
-                        dialog.close();
-                        dialog.paneChosen(id, query);
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Controls.Button {
+                                text: dialog.recent ? KI18n.i18nc("@action:button", "Open Find") : KI18n.i18nc("@action:button", "Newest match")
+                                Accessible.description: TextFormatting.escapeBidiControls(hit.modelData.label)
+                                onClicked: dialog.choose(hit.modelData, true)
+                            }
+                            Controls.Button {
+                                visible: !dialog.recent && hit.modelData.count > 1
+                                text: KI18n.i18nc("@action:button", "Oldest match")
+                                Accessible.description: TextFormatting.escapeBidiControls(hit.modelData.label)
+                                onClicked: dialog.choose(hit.modelData, false)
+                            }
+                        }
                     }
                 }
             }
         }
-        Controls.Label {
-            Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Choose a matching pane to open its normal Find bar. Snapshots may change as new output arrives.")
-            wrapMode: Text.WordWrap
-        }
     }
-
     standardButtons: Controls.Dialog.Close
 }

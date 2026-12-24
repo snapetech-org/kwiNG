@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "WindowManager.h"
+#include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
 #include "PaneNode.h"
 #include "SettingsTestSupport.h"
@@ -134,6 +135,7 @@ private Q_SLOTS:
     void compactTabGeometry();
     void workflowDialogs();
     void privatePaneAutomation();
+    void fullWorkspaceHistorySearch();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
     void movesPaneToTabBar_data();
@@ -302,6 +304,63 @@ void WindowManagerTest::privatePaneAutomation()
     privateSession->setPrivatePane(false);
     QCOMPARE(fixture.manager.describeSessions().size(), 2);
     QVERIFY(fixture.manager.focusSession(privateSession->id()));
+}
+
+void WindowManagerTest::fullWorkspaceHistorySearch()
+{
+    Windows fixture;
+    fixture.settings.setScrollbackLines(-1);
+    auto *firstWindow = fixture.open();
+    QVERIFY(firstWindow);
+    auto *first = fixture.manager.sessions(firstWindow);
+    auto *a = first->currentSession();
+    auto *secondWindow = fixture.open();
+    QVERIFY(secondWindow && secondWindow != firstWindow);
+    auto *second = fixture.manager.sessions(secondWindow);
+    auto *b = second->currentSession();
+    a->feed("old workspace-needle row\r\n" + QByteArray("unrelated line\r\n").repeated(800));
+    b->feed("new WORKSPACE-NEEDLE row\r\n");
+    WorkspaceHistorySearch search;
+    QVERIFY(search.start(&fixture.manager, first, true, QStringLiteral("workspace-needle")));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 15000);
+    QCOMPARE(search.total(), 2);
+    QCOMPARE(search.completed(), 2);
+    QCOMPARE(search.excluded(), 0);
+    QCOMPARE(search.failed(), 0);
+    QCOMPARE(search.hits().size(), 2);
+    const auto aId = a->id().toString(QUuid::WithoutBraces);
+    const auto bId = b->id().toString(QUuid::WithoutBraces);
+    QVERIFY(search.selectMatch(aId, false));
+    QCOMPARE(a->selectionText(), QStringLiteral("workspace-needle"));
+    QVERIFY(fixture.manager.focusHistorySession(aId));
+    QVERIFY(search.selectMatch(bId, true));
+    QCOMPARE(b->selectionText(), QStringLiteral("WORKSPACE-NEEDLE"));
+    QVERIFY(fixture.manager.focusHistorySession(bId));
+    // Results disappear immediately on privacy/screen changes, including in
+    // another window, and may not be revived by the next native scan tick.
+    a->setPrivatePane(true);
+    QCOMPARE(search.hits().size(), 1);
+    QVERIFY(!search.selectMatch(aId, true));
+    QVERIFY(!fixture.manager.focusHistorySession(aId));
+    b->feed("\x1b[?1049h");
+    QCOMPARE(search.hits().size(), 0);
+    QCOMPARE(search.excluded(), 2);
+    QVERIFY(!search.selectMatch(bId, true));
+    b->feed("\x1b[?1049l");
+    a->setPrivatePane(false);
+
+    QVERIFY(search.start(&fixture.manager, first, false, QStringLiteral("workspace-needle")));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 15000);
+    QCOMPARE(search.total(), 1);
+    QCOMPARE(search.hits().size(), 1);
+    a->feed("another workspace-needle\r\n");
+    QVERIFY(!search.selectMatch(aId, true)); // dirty count is not an anchor
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 15000);
+    QCOMPARE(search.hits().constFirst().toMap().value(QStringLiteral("count")).toInt(), 2);
+    search.cancel();
+    QVERIFY(!search.started());
+    QVERIFY(search.hits().isEmpty());
+    QVERIFY(!search.selectMatch(aId, true));
 }
 
 // Moving a pane within its tab retains the terminal and its model identity.

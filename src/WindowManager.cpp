@@ -817,6 +817,39 @@ QVariantList WindowManager::describeSessions() const
     return entries;
 }
 
+QList<QPair<QPointer<TerminalSession>, QString>> WindowManager::historySearchTargets(const TabModel *scope) const
+{
+    QList<QPair<QPointer<TerminalSession>, QString>> result;
+    int index = 0;
+    for (const auto *context : m_windows) {
+        if (!context->window || context->disposeAfterDrag) continue;
+        ++index;
+        if (scope && context->sessions != scope) continue;
+        const auto label = i18nc("@item", "Window %1", index);
+        for (const auto &session : context->sessions->sessionSnapshot()) result.append(qMakePair(session, label));
+    }
+    return result;
+}
+
+bool WindowManager::historySearchContains(const TerminalSession *session) const
+{
+    if (!session || session->privatePane() || session->alternateScreen()) return false;
+    for (const auto *context : m_windows)
+        if (context->findSession(session->id()) == session) return true;
+    return false;
+}
+
+bool WindowManager::focusHistorySession(const QString &id)
+{
+    const QUuid uuid(id);
+    for (auto *context : m_windows) {
+        if (auto *session = context->findSession(uuid); session && !session->privatePane() && !session->alternateScreen()) {
+            return focusSession(uuid);
+        }
+    }
+    return false;
+}
+
 bool WindowManager::focusSession(const QUuid &id)
 {
     for (auto *context : std::as_const(m_windows)) {

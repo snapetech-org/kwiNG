@@ -361,7 +361,7 @@ Kirigami.ApplicationWindow {
             [remoteSystemAction, KI18n.i18nc("@info", "Request fixed read-only Linux memory, filesystem, load and uptime metrics via trusted noninteractive SSH. Optional remote-user process listing and 15-second refresh stop when closed.")],
             [localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics.")],
             [workflowTransferAction, KI18n.i18nc("@info", "Export snippets or SSH bookmarks as local JSON. Review imported values and select exactly what should be added or replaced. Import does not run commands.")],
-            [paneHistoryAction, KI18n.i18nc("@info", "Search a bounded recent-history snapshot across panes in this window. Open a result in that pane's Find bar. Private panes and alternate screens are excluded.")],
+            [paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window, or choose one window. Open the exact newest or oldest native match. Recent-output mode retains case and whole-word filters. Private panes and alternate screens are excluded.")],
             [groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded.")],
             [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. The marker does not clear shell history, clipboard or already-saved recordings.")],
             [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P.")]
@@ -879,8 +879,13 @@ Kirigami.ApplicationWindow {
         sourceComponent: PaneHistorySearch {
             parent: Controls.Overlay.overlay
             sessionModel: root.sessionModel
+            windowManager: root.windowManager
             onClosed: root.focusTerminal()
-            onPaneChosen: (paneId, query) => {
+            onPaneChosen: (paneId, query, nativeMatch) => {
+                if (nativeMatch) {
+                    Qt.callLater(() => root.windowManager.focusHistorySession(paneId));
+                    return;
+                }
                 if (root.sessionModel.activatePaneId(paneId)) {
                     Qt.callLater(() => {
                         if (workspace.activeContent && root.sessionModel.currentPaneId() === paneId) {

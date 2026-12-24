@@ -9,6 +9,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QPair>
 #include <QString>
 #include <QUuid>
 #include <QVariantList>
@@ -71,6 +72,10 @@ public:
     Q_INVOKABLE bool minimizeQuickTerminal();
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] bool focusSession(const QUuid &id);
+    [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
+    [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;
+    Q_INVOKABLE bool focusHistorySession(const QString &id);
+
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
     [[nodiscard]] Q_INVOKABLE QQuickItem *paneContent(Kwi::PaneNode *pane);

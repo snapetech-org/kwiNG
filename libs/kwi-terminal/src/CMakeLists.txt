@@ -51,7 +51,7 @@ ecm_add_qml_module(kwi-terminal
         ${kwi_process_sources}
         TerminalView.h TerminalView.cpp
         TerminalAccessible.cpp
-        TerminalSearch.h TerminalSearch.cpp
+        TerminalSearch.h TerminalSearch.cpp HistorySearchHandle.cpp HistorySearchHandle.h
 )
 target_include_directories(kwi-terminal PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")

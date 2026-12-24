@@ -138,7 +138,7 @@ if(BUILD_APP)
         declarative/components/LinkMenuItems.qml
         declarative/settings/KeyboardSettings.qml)
     list(APPEND kwi_ui_sources
-        WindowManager.h WindowManager.cpp
+        WindowManager.h WindowManager.cpp WorkspaceHistorySearch.h WorkspaceHistorySearch.cpp
         ui/DesktopWallpaper.h ui/DesktopWallpaper.cpp
         ui/NativeTabClose.cpp ui/NativeTabClose.h ui/SharedScreenView.cpp ui/SharedScreenView.h)
     set_source_files_properties(
