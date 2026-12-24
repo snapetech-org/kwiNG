@@ -80,7 +80,7 @@ Controls.Dialog {
             valueRole: "value"
             model: [
                 {label: KI18n.i18nc("@item", "Persistent local tmux session"), value: "tmux"},
-                {label: KI18n.i18nc("@item", "Linux serial console (picocom)"), value: "serial"},
+                {label: KI18n.i18nc("@item", "Serial console (%1)",dialog.sessionModel.serialProvider()||KI18n.i18nc("@item","unavailable")), value: "serial"},
                 {label: KI18n.i18nc("@item", "Legacy Telnet (unencrypted)"), value: "telnet"}
             ]
             Accessible.name: KI18n.i18nc("@info:accessibility", "Console tool")
@@ -99,7 +99,7 @@ Controls.Dialog {
                 : dialog.mux
                     ? KI18n.i18nc("@info", "Attach a tmux session by its exact name. You can detach with tmux's prefix, then d. Closing a client tab does not kill a detached tmux server.")
                     : dialog.serial
-                        ? KI18n.i18nc("@info", "Open a recognized Linux serial device using picocom with the selected framing. kwiNG uses existing permissions. Ctrl+A then Ctrl+H shows picocom commands.")
+                        ? (dialog.sessionModel.serialProvider()==="plink"?KI18n.i18nc("@info","Open a detected Windows COM port using installed Plink with the selected framing. Close other applications using the port first."):KI18n.i18nc("@info", "Open a recognized serial device using picocom with the selected framing. kwiNG uses existing permissions. Ctrl+A then Ctrl+H shows picocom commands."))
                         : KI18n.i18nc("@info", "Telnet sends data without encryption. Use SSH whenever possible; do not send passwords or sensitive data over an untrusted network.")
         }
 
@@ -171,7 +171,7 @@ Controls.Dialog {
             id: deviceField
             visible: dialog.serial
             Layout.fillWidth: true
-            placeholderText: KI18n.i18nc("@info:placeholder", "/dev/ttyUSB0 or /dev/serial/by-id/…")
+            placeholderText: dialog.sessionModel.serialProvider()==="plink"?"COM3":Qt.platform.os==="osx"?"/dev/cu.usbserial-…":KI18n.i18nc("@info:placeholder", "/dev/ttyUSB0 or /dev/serial/by-id/…")
             Accessible.name: KI18n.i18nc("@info:accessibility", "Serial device path")
         }
         RowLayout {

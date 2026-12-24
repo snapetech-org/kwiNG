@@ -21,8 +21,11 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <optional>
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #include <sys/stat.h>
+#endif
+#ifdef Q_OS_WIN
+#include <QSettings>
 #endif
 
 namespace Kwi::WorkflowStore
@@ -450,13 +453,22 @@ QStringList reconnectingSshCommand(const QString &destination)
         QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15"),
         destination};
 }
+namespace {
+bool remoteDirectory(const QString &directory){
+    return directory.size()<=4096&&directory.startsWith(QLatin1Char('/'))&&validText(directory)
+        &&!directory.contains(QLatin1Char('\n'))&&!directory.contains(QLatin1Char('\t'))
+        &&!QRegularExpression(QStringLiteral("^/[A-Za-z]:")).match(directory).hasMatch()
+        &&!directory.split(QLatin1Char('/')).contains(QStringLiteral(".."));
+}
+bool exactToken(const QString &text,const QString &pattern){
+    const auto match=QRegularExpression(pattern).match(text);return match.hasMatch()&&match.capturedLength()==text.size();
+}
+}
 QStringList remoteProjectCommand(const QString &destination,const QString &directory)
 {
     // Accept only a reviewed absolute remote POSIX directory. A failed cd
     // must never silently open a shell in another project.
-    if(!validDestination(destination)||directory.size()>4096||!directory.startsWith(QLatin1Char('/'))
-        ||!validText(directory)||directory.contains(QLatin1Char('\n'))||directory.contains(QLatin1Char('\t'))
-        ||directory.split(QLatin1Char('/')).contains(QStringLiteral("..")))return {};
+    if(!validDestination(destination)||!remoteDirectory(directory))return {};
     auto quoted=directory;
     quoted.replace(QLatin1Char('\''),QStringLiteral("'\\''"));
     const QString command=QStringLiteral("cd -- '")+quoted+QStringLiteral("' && exec \"${SHELL:-/bin/sh}\" -i");
@@ -465,6 +477,29 @@ QStringList remoteProjectCommand(const QString &destination,const QString &direc
         QStringLiteral("-o"),QStringLiteral("ClearAllForwardings=yes"),QStringLiteral("-o"),QStringLiteral("ForwardAgent=no"),
         QStringLiteral("-o"),QStringLiteral("ForwardX11=no"),QStringLiteral("-o"),QStringLiteral("ControlMaster=no"),
         QStringLiteral("-o"),QStringLiteral("ControlPath=none"),QStringLiteral("--"),destination,command};
+}
+QStringList wslProjectCommand(const QString &distro,const QString &directory){
+    // Validation is platform independent for policy tests; the CLI rejects the
+    // WSL transport on non-Windows hosts.
+    if(!exactToken(distro,QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"))||!remoteDirectory(directory))return {};
+    return {QStringLiteral("wsl.exe"),QStringLiteral("--distribution"),distro,QStringLiteral("--cd"),directory,
+        QStringLiteral("--exec"),QStringLiteral("/bin/sh"),QStringLiteral("-l")};
+}
+QStringList containerProjectCommand(const QString &runtime,const QString &context,const QString &container,const QString &directory){
+    if(!remoteDirectory(directory)||!exactToken(container,QStringLiteral("^[a-f0-9]{12,64}$"))
+        ||!exactToken(context,QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")))return {};
+    QStringList args;
+    if(runtime==QLatin1String("docker"))args={QStringLiteral("docker"),QStringLiteral("--context"),context};
+    else if(runtime==QLatin1String("podman")){
+        if(context==QLatin1String("local")){
+#ifdef Q_OS_LINUX
+            args={QStringLiteral("podman"),QStringLiteral("--remote=false")};
+#else
+            return {};
+#endif
+        }else args={QStringLiteral("podman"),QStringLiteral("--connection"),context};
+    }else return {};
+    return args+QStringList{QStringLiteral("exec"),QStringLiteral("-it"),QStringLiteral("--workdir"),directory,QStringLiteral("--"),container,QStringLiteral("/bin/sh"),QStringLiteral("-l")};
 }
 QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort)
 {
@@ -515,38 +550,64 @@ namespace
 {
 QString serialTarget(const QString &device)
 {
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
     const QString path = QFileInfo(device).canonicalFilePath();
+#ifdef Q_OS_MACOS
+    // cu.* is the preferred call-out endpoint. Only real serial character
+    // devices beneath /dev may be selected; never arbitrary paths or PTYs.
+    static const QRegularExpression pattern(QStringLiteral("\\A/dev/(?:cu|tty)\\.[A-Za-z0-9_.-]{1,120}\\z"));
+#else
     static const QRegularExpression pattern(QStringLiteral("\\A/dev/(?:ttyUSB|ttyACM|ttyS|ttyAMA|ttyXRUSB|rfcomm)[0-9]+\\z"));
-    if (!device.startsWith(QStringLiteral("/dev/")) || !pattern.match(path).hasMatch()) {
-        return {};
-    }
+#endif
+    if (!device.startsWith(QStringLiteral("/dev/")) || !pattern.match(path).hasMatch()) return {};
     struct stat info{};
-    if (::stat(QFile::encodeName(path).constData(), &info) == 0 && S_ISCHR(info.st_mode)) {
-        return path;
-    }
+    if (::stat(QFile::encodeName(path).constData(), &info) == 0 && S_ISCHR(info.st_mode)) return path;
+#elif defined(Q_OS_WIN)
+    const QString port=device.toUpper();
+    if(!exactToken(port,QStringLiteral("^COM[1-9][0-9]{0,3}$")))return {};
+    // Enumerate the operating system's serial-device map without opening any
+    // device or using administrator privileges. Never accept a device path.
+    QSettings ports(QStringLiteral("HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM"),QSettings::NativeFormat);
+    for(const auto &key:ports.allKeys())if(ports.value(key).toString().compare(port,Qt::CaseInsensitive)==0)return port;
 #else
     Q_UNUSED(device);
 #endif
     return {};
 }
 }
-
+QString serialProvider()
+{
+#ifdef Q_OS_WIN
+    return QStringLiteral("plink");
+#elif defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+    return QStringLiteral("picocom");
+#else
+    return {};
+#endif
+}
 QStringList serialDevices()
 {
     QStringList result;
+#ifdef Q_OS_WIN
+    QSettings ports(QStringLiteral("HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM"),QSettings::NativeFormat);
+    for(const auto &key:ports.allKeys()){
+        const auto port=ports.value(key).toString().toUpper();
+        if(exactToken(port,QStringLiteral("^COM[1-9][0-9]{0,3}$"))&&!result.contains(port))result.append(port);
+    }
+    result.sort();
+#elif defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+#ifdef Q_OS_LINUX
     for (const auto &entry : QDir(QStringLiteral("/dev/serial/by-id")).entryInfoList(QDir::Files | QDir::System | QDir::NoDotAndDotDot)) {
-        if (!serialTarget(entry.absoluteFilePath()).isEmpty()) {
-            result.append(entry.absoluteFilePath());
-        }
+        if (!serialTarget(entry.absoluteFilePath()).isEmpty()) result.append(entry.absoluteFilePath());
     }
-    for (const auto &entry : QDir(QStringLiteral("/dev")).entryInfoList({QStringLiteral("ttyUSB*"), QStringLiteral("ttyACM*"),
-                                                                        QStringLiteral("ttyS*"), QStringLiteral("ttyAMA*"), QStringLiteral("ttyXRUSB*"), QStringLiteral("rfcomm*")},
-                                                                       QDir::System | QDir::Files)) {
-        if (!serialTarget(entry.absoluteFilePath()).isEmpty() && !result.contains(entry.absoluteFilePath())) {
-            result.append(entry.absoluteFilePath());
-        }
+    const QStringList filters{QStringLiteral("ttyUSB*"),QStringLiteral("ttyACM*"),QStringLiteral("ttyS*"),QStringLiteral("ttyAMA*"),QStringLiteral("ttyXRUSB*"),QStringLiteral("rfcomm*")};
+#else
+    const QStringList filters{QStringLiteral("cu.*"),QStringLiteral("tty.*")};
+#endif
+    for (const auto &entry : QDir(QStringLiteral("/dev")).entryInfoList(filters,QDir::System | QDir::Files)) {
+        if (!serialTarget(entry.absoluteFilePath()).isEmpty() && !result.contains(entry.absoluteFilePath())) result.append(entry.absoluteFilePath());
     }
+#endif
     return result;
 }
 
@@ -560,12 +621,17 @@ bool serialFramingValid(int baud, int dataBits, int stopBits, const QString &par
 QStringList serialCommand(const QString &device, int baud, int dataBits, int stopBits, const QString &parity, const QString &flow)
 {
     const auto path = serialTarget(device);
-    if (path.isEmpty() || !serialFramingValid(baud, dataBits, stopBits, parity, flow) || !QFileInfo(path).isReadable() || !QFileInfo(path).isWritable()) {
-        return {};
-    }
+    if (path.isEmpty() || !serialFramingValid(baud, dataBits, stopBits, parity, flow)) return {};
+#ifdef Q_OS_WIN
+    const auto flowControl=flow==QLatin1String("h")?QStringLiteral("R"):flow.toUpper();
+    const auto config=QStringList{QString::number(baud),QString::number(dataBits),parity,QString::number(stopBits),flowControl}.join(QLatin1Char(','));
+    return {QStringLiteral("plink"),QStringLiteral("-serial"),path,QStringLiteral("-sercfg"),config};
+#else
+    if(!QFileInfo(path).isReadable()||!QFileInfo(path).isWritable())return {};
     return {QStringLiteral("picocom"), QStringLiteral("--baud"), QString::number(baud),
         QStringLiteral("--databits"), QString::number(dataBits), QStringLiteral("--stopbits"), QString::number(stopBits),
         QStringLiteral("--parity"), parity, QStringLiteral("--flow"), flow, path};
+#endif
 }
 
 QStringList telnetCommand(const QString &host, int port, bool confirmed)

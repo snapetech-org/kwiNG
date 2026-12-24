@@ -227,3 +227,13 @@ fixtures exercise query argv, scope and target validation, malformed data
 and log sanitization. These are native CLI-backed tools rather than an
 embedded vendor authentication webview; authenticated live accounts remain
 a provider qualification requirement.
+
+### Cross-platform console and IDE transports
+
+Windows COM discovery and reviewed Plink serial launch, macOS character-device
+discovery and reviewed picocom serial launch, explicit WSL project launch on
+native Windows, and reviewed Docker/Podman Dev Container project launch are
+implemented. Native and JS validation reject option injection, unknown runtime
+types and remote path traversal; the extension requires exact runtime scope and
+container identity instead of inferring them from opaque remote authorities.
+Actual hardware/provider qualification remains independent.

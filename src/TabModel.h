@@ -96,6 +96,7 @@ public:
     Q_INVOKABLE bool connectRemote(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort);
     [[nodiscard]] Q_INVOKABLE bool consoleProviderAvailable(const QString &mode) const;
     [[nodiscard]] Q_INVOKABLE QStringList serialDevices() const;
+    [[nodiscard]] Q_INVOKABLE QString serialProvider() const;
     Q_INVOKABLE bool openMux(const QString &name, bool create);
     Q_INVOKABLE bool openSerial(const QString &device, int baud, int dataBits = 8, int stopBits = 1, const QString &parity = QStringLiteral("n"), const QString &flow = QStringLiteral("n"));
     Q_INVOKABLE bool openTelnet(const QString &host, int port, bool confirmed);

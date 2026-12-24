@@ -36,6 +36,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QString remoteProgram(const QString &mode);
 [[nodiscard]] QStringList reconnectingSshCommand(const QString &destination);
 [[nodiscard]] QStringList remoteProjectCommand(const QString &destination,const QString &directory);
+[[nodiscard]] QStringList wslProjectCommand(const QString &distro,const QString &directory);
+[[nodiscard]] QStringList containerProjectCommand(const QString &runtime,const QString &context,const QString &container,const QString &directory);
+[[nodiscard]] QString serialProvider();
 [[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);

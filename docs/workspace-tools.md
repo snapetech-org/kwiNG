@@ -187,3 +187,19 @@ are pinned in the modal review; no automatic remote request follows selection.
 Official provider browser consoles continue to use the system browser for
 authentication; the embedded native inspector and PTY are distinct from a
 vendor web-console clone.
+
+### Native serial providers and additional remote editor transports
+
+Console Tools detects serial character devices on Linux and macOS (including
+macOS call-out devices), or existing COM ports from the native Windows serial
+device map. Linux/macOS use the installed picocom; Windows uses installed Plink
+in serial mode. The chosen baud, data bits, parity, stop bits and flow control
+are passed as fixed arguments; no arbitrary device path is interpreted as a
+command. Actual access depends on OS permissions, adapter driver and whether
+another application holds the device.
+
+The VS Code/VSCodium desktop extension supports reviewed WSL project sessions
+on Windows and Dev Container workspaces using an explicit Docker context or
+Podman connection and exact running container ID. All remote directory fields
+are literal validated POSIX paths. See the extension README for provider
+requirements and commands.

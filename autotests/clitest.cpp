@@ -228,7 +228,12 @@ void CliTest::invalidRemoteProjectOptions()
         {QStringLiteral("--ssh-project=-oBad"),QStringLiteral("--remote-workdir"),QStringLiteral("/project")},
         {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("relative")},
         {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("--preset"),QStringLiteral("Test shell")},
-        {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("-e"),QStringLiteral("/bin/true")}
+        {QStringLiteral("--ssh-project"),QStringLiteral("alias"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("-e"),QStringLiteral("/bin/true")},
+        {QStringLiteral("--wsl-project"),QStringLiteral("Ubuntu")},
+        {QStringLiteral("--wsl-project"),QStringLiteral("Ubuntu"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("--ssh-project"),QStringLiteral("alias")},
+        {QStringLiteral("--container-project"),QStringLiteral("0123456789ab"),QStringLiteral("--remote-workdir"),QStringLiteral("/project")},
+        {QStringLiteral("--container-project"),QStringLiteral("--help"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("--container-runtime"),QStringLiteral("docker"),QStringLiteral("--container-context"),QStringLiteral("default")},
+        {QStringLiteral("--container-project"),QStringLiteral("0123456789ab"),QStringLiteral("--remote-workdir"),QStringLiteral("/project"),QStringLiteral("--container-runtime"),QStringLiteral("docker"),QStringLiteral("--container-context=--host")}
     }){
         QProcess process;prepare(process);process.setArguments(arguments);process.start();
         QVERIFY(process.waitForFinished(10000));QCOMPARE(process.exitCode(),2);

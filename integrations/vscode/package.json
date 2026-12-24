@@ -1,8 +1,8 @@
 {
   "name": "kwing-terminal",
   "displayName": "kwiNG Terminal",
-  "description": "Open local workspace and reviewed Remote SSH project terminals in kwiNG.",
-  "version": "0.2.0",
+  "description": "Open reviewed local, Remote SSH, WSL and Dev Container project terminals in kwiNG.",
+  "version": "0.3.0",
   "publisher": "snapetech",
   "license": "MIT",
   "repository": {
@@ -23,7 +23,9 @@
     "onCommand:kwing.openTab",
     "onCommand:kwing.openWindow",
     "onCommand:kwing.openWorkspace",
-    "onCommand:kwing.openRemoteSsh"
+    "onCommand:kwing.openRemoteSsh",
+    "onCommand:kwing.openWsl",
+    "onCommand:kwing.openContainer"
   ],
   "contributes": {
     "commands": [
@@ -42,6 +44,14 @@
       {
         "command": "kwing.openRemoteSsh",
         "title": "kwiNG: Open Reviewed Remote SSH Workspace"
+      },
+      {
+        "command": "kwing.openWsl",
+        "title": "kwiNG: Open Reviewed WSL Workspace"
+      },
+      {
+        "command": "kwing.openContainer",
+        "title": "kwiNG: Open Reviewed Dev Container Workspace"
       }
     ],
     "menus": {
@@ -55,6 +65,16 @@
           "command": "kwing.openRemoteSsh",
           "when": "resourceScheme == vscode-remote && remoteName == ssh-remote",
           "group": "navigation@20"
+        },
+        {
+          "command": "kwing.openWsl",
+          "when": "resourceScheme == vscode-remote && remoteName == wsl",
+          "group": "navigation@20"
+        },
+        {
+          "command": "kwing.openContainer",
+          "when": "resourceScheme == vscode-remote && (remoteName == dev-container || remoteName == attached-container)",
+          "group": "navigation@20"
         }
       ],
       "editor/context": [
@@ -66,6 +86,16 @@
         {
           "command": "kwing.openRemoteSsh",
           "when": "resourceScheme == vscode-remote && remoteName == ssh-remote",
+          "group": "navigation@20"
+        },
+        {
+          "command": "kwing.openWsl",
+          "when": "resourceScheme == vscode-remote && remoteName == wsl",
+          "group": "navigation@20"
+        },
+        {
+          "command": "kwing.openContainer",
+          "when": "resourceScheme == vscode-remote && (remoteName == dev-container || remoteName == attached-container)",
           "group": "navigation@20"
         }
       ]

@@ -755,6 +755,8 @@ QStringList TabModel::serialDevices() const
     return WorkflowStore::serialDevices();
 }
 
+QString TabModel::serialProvider() const { return WorkflowStore::serialProvider(); }
+
 bool TabModel::openMux(const QString &name, bool create)
 {
     return launchProvider(WorkflowStore::muxCommand(name, create), i18nc("@title", "tmux: %1", name));

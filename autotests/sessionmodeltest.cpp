@@ -1020,6 +1020,22 @@ void TabModelTest::projectIntegrationPolicy()
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("relative")).isEmpty());
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a/../b")).isEmpty());
     QVERIFY(WorkflowStore::remoteProjectCommand(QStringLiteral("test-host"),QStringLiteral("/a\ncommand")).isEmpty());
+    const auto remoteDir=QStringLiteral("/srv/project & 'quoted'");
+    const auto distro=WorkflowStore::wslProjectCommand(QStringLiteral("Ubuntu-24.04"),remoteDir);
+    QCOMPARE(distro,QStringList({QStringLiteral("wsl.exe"),QStringLiteral("--distribution"),QStringLiteral("Ubuntu-24.04"),
+        QStringLiteral("--cd"),remoteDir,QStringLiteral("--exec"),QStringLiteral("/bin/sh"),QStringLiteral("-l")}));
+    QVERIFY(WorkflowStore::wslProjectCommand(QStringLiteral("--help"),remoteDir).isEmpty());
+    QVERIFY(WorkflowStore::wslProjectCommand(QStringLiteral("Ubuntu"),QStringLiteral("/C:/path")).isEmpty());
+    const auto container=QStringLiteral("0123456789ab");
+    const auto docker=WorkflowStore::containerProjectCommand(QStringLiteral("docker"),QStringLiteral("desktop-linux"),container,remoteDir);
+    QCOMPARE(docker,QStringList({QStringLiteral("docker"),QStringLiteral("--context"),QStringLiteral("desktop-linux"),
+        QStringLiteral("exec"),QStringLiteral("-it"),QStringLiteral("--workdir"),remoteDir,QStringLiteral("--"),container,QStringLiteral("/bin/sh"),QStringLiteral("-l")}));
+    QVERIFY(WorkflowStore::containerProjectCommand(QStringLiteral("docker"),QStringLiteral("--host"),container,remoteDir).isEmpty());
+    QVERIFY(WorkflowStore::containerProjectCommand(QStringLiteral("docker"),QStringLiteral("default"),QStringLiteral("arbitrary-name"),remoteDir).isEmpty());
+    QVERIFY(WorkflowStore::containerProjectCommand(QStringLiteral("podman"),QStringLiteral("machine"),container,QStringLiteral("/a/../secret")).isEmpty());
+    const auto podman=WorkflowStore::containerProjectCommand(QStringLiteral("podman"),QStringLiteral("machine"),container,remoteDir);
+    QVERIFY(podman.contains(QStringLiteral("--connection"))&&podman.contains(QStringLiteral("machine")));
+
     QCOMPARE(WorkflowStore::parseMuxSessions(QByteArray("work|2|1\n")).size(),1);
 
     const QByteArray good(R"({"version":1,"id":"test","name":"Test","actions":[{"id":"one","label":"Draft","type":"draft","value":"printf test"}]})");

@@ -63,13 +63,32 @@ namespace
     const auto command = parser.positionalArguments();
 
     const bool sshProject=parser.isSet(QStringLiteral("ssh-project"));
+    const bool wslProject=parser.isSet(QStringLiteral("wsl-project"));
+    const bool containerProject=parser.isSet(QStringLiteral("container-project"));
     const bool remoteDir=parser.isSet(QStringLiteral("remote-workdir"));
-    if(sshProject||remoteDir){
-        if(!sshProject||!remoteDir||!command.isEmpty()||parser.isSet(QStringLiteral("execute"))
-            ||parser.isSet(QStringLiteral("workdir"))||parser.isSet(QStringLiteral("preset"))
-            ||parser.isSet(QStringLiteral("summon"))||parser.isSet(QStringLiteral("split"))||parser.isSet(QStringLiteral("target"))
-            ||Kwi::WorkflowStore::remoteProjectCommand(parser.value(QStringLiteral("ssh-project")),parser.value(QStringLiteral("remote-workdir"))).isEmpty())
-            return i18n("--ssh-project requires a valid SSH destination and --remote-workdir absolute POSIX path, without other command, preset, local path or split options.");
+    const bool containerContext=parser.isSet(QStringLiteral("container-context"));
+    const bool containerRuntime=parser.isSet(QStringLiteral("container-runtime"));
+    if(sshProject||wslProject||containerProject||remoteDir||containerContext||containerRuntime){
+        const int transports=int(sshProject)+int(wslProject)+int(containerProject);
+        if(transports!=1||!remoteDir||containerContext!=containerProject||containerRuntime!=containerProject
+            ||!command.isEmpty()||parser.isSet(QStringLiteral("execute"))||parser.isSet(QStringLiteral("workdir"))
+            ||parser.isSet(QStringLiteral("preset"))||parser.isSet(QStringLiteral("summon"))
+            ||parser.isSet(QStringLiteral("split"))||parser.isSet(QStringLiteral("target")))
+            return i18n("Specify one reviewed remote project transport with --remote-workdir; containers need an explicit runtime and context. Other command, preset, local directory and split options cannot be combined.");
+        const auto directory=parser.value(QStringLiteral("remote-workdir"));
+        if(sshProject&&Kwi::WorkflowStore::remoteProjectCommand(parser.value(QStringLiteral("ssh-project")),directory).isEmpty())
+            return i18n("Invalid SSH project destination or POSIX directory.");
+        if(wslProject){
+#ifndef Q_OS_WIN
+            return i18n("WSL project terminals require the native Windows application.");
+#else
+            if(Kwi::WorkflowStore::wslProjectCommand(parser.value(QStringLiteral("wsl-project")),directory).isEmpty())
+                return i18n("Invalid WSL distribution or POSIX directory.");
+#endif
+        }
+        if(containerProject&&Kwi::WorkflowStore::containerProjectCommand(parser.value(QStringLiteral("container-runtime")),
+            parser.value(QStringLiteral("container-context")),parser.value(QStringLiteral("container-project")),directory).isEmpty())
+            return i18n("Invalid container runtime, connection, container ID or POSIX directory.");
     }
     if (parser.isSet(QStringLiteral("summon")) && (!command.isEmpty() || parser.isSet(QStringLiteral("execute"))
         || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset")) || parser.isSet(QStringLiteral("hold"))
@@ -131,8 +150,15 @@ namespace
 
     options.launch.contextDirectory = callerDirectory;
     options.presetName = parser.value(QStringLiteral("preset"));
-    if(parser.isSet(QStringLiteral("ssh-project"))){
-        options.launch.command=Kwi::WorkflowStore::remoteProjectCommand(parser.value(QStringLiteral("ssh-project")),parser.value(QStringLiteral("remote-workdir")));
+    if(parser.isSet(QStringLiteral("remote-workdir"))){
+        const auto directory=parser.value(QStringLiteral("remote-workdir"));
+        if(parser.isSet(QStringLiteral("ssh-project")))
+            options.launch.command=Kwi::WorkflowStore::remoteProjectCommand(parser.value(QStringLiteral("ssh-project")),directory);
+        else if(parser.isSet(QStringLiteral("wsl-project")))
+            options.launch.command=Kwi::WorkflowStore::wslProjectCommand(parser.value(QStringLiteral("wsl-project")),directory);
+        else
+            options.launch.command=Kwi::WorkflowStore::containerProjectCommand(parser.value(QStringLiteral("container-runtime")),
+                parser.value(QStringLiteral("container-context")),parser.value(QStringLiteral("container-project")),directory);
         options.launch.container=QString{};
         options.presetName=Kwi::TerminalPresets::builtinPresetName();
         options.hold=true;
@@ -198,7 +224,11 @@ int main(int argc, char **argv)
     parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
     parser.addOption({QStringLiteral("workdir"), i18n("Start in this directory."), i18nc("@info:shell command-line argument", "directory")});
     parser.addOption({QStringLiteral("ssh-project"),i18n("Open an explicitly selected SSH project using the installed OpenSSH client."),QStringLiteral("destination")});
-    parser.addOption({QStringLiteral("remote-workdir"),i18n("Absolute POSIX directory for --ssh-project."),QStringLiteral("directory")});
+    parser.addOption({QStringLiteral("wsl-project"),i18n("Open a reviewed WSL distribution project (Windows only)."),QStringLiteral("distribution")});
+    parser.addOption({QStringLiteral("container-project"),i18n("Open a reviewed running container by exact hexadecimal ID."),QStringLiteral("id")});
+    parser.addOption({QStringLiteral("container-runtime"),i18n("Explicit container runtime: docker or podman."),QStringLiteral("runtime")});
+    parser.addOption({QStringLiteral("container-context"),i18n("Explicit Docker context or Podman connection (local on Linux for local Podman)."),QStringLiteral("context")});
+    parser.addOption({QStringLiteral("remote-workdir"),i18n("Absolute POSIX directory for a reviewed SSH, WSL or container project."),QStringLiteral("directory")});
     parser.addOption({QStringLiteral("preset"), i18n("Start with this terminal preset."), i18nc("@info:shell command-line argument", "name")});
     parser.addOption({{QStringLiteral("hold"), QStringLiteral("noclose")}, i18n("Keep the terminal open after its command exits.")});
     parser.addOption({QStringLiteral("new-tab"), i18n("Open a tab in the most recently active window.")});
