@@ -62,6 +62,7 @@ public:
     [[nodiscard]] QByteArray portablePreset(const QString &name,bool command,bool directory,bool container) const;
     [[nodiscard]] QVariantMap reviewPortablePreset(const QByteArray &bytes) const;
     bool importPortablePreset(const QByteArray &bytes,const QString &revision,const QString &name,bool command,bool directory,bool container);
+    bool applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming);
     void refresh();
 
 Q_SIGNALS:

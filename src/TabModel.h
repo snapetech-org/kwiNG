@@ -82,7 +82,9 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList sshHosts() const;
     [[nodiscard]] QByteArray teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container) const;
     [[nodiscard]] QVariantMap teamReview(const QString &kind,const QString &name,const QByteArray &bytes) const;
+    bool applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming);
     bool teamImport(const QString &kind,const QString &name,const QByteArray &bytes,const QString &revision,bool replace,bool command,bool directory,bool container);
+    [[nodiscard]] Q_INVOKABLE QStringList syncableProfiles() const;
     [[nodiscard]] Q_INVOKABLE QStringList teamNames(const QString &kind) const;
     [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;
     Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);

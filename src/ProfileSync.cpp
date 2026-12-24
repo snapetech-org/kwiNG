@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "ProfileSync.h"
+#include "TabModel.h"
+#include "WorkflowStore.h"
+#include <KLocalizedString>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSet>
+#include <QSettings>
+#include <QTemporaryFile>
+#include <QUuid>
+#include <QtConcurrentRun>
+#ifdef KWI_HAVE_ENVELOPE
+#include "SecureEnvelope.h"
+#include <openssl/crypto.h>
+#endif
+namespace Kwi {
+namespace {
+constexpr qsizetype MaxNodes=128,MaxPlain=128*1024,MaxBox=MaxPlain+64;
+bool validChannel(const QString &s){return QRegularExpression(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$")).match(s).hasMatch();}
+bool validId(const QString &s){return QRegularExpression(QStringLiteral("^[0-9a-f]{32}$")).match(s).hasMatch();}
+QByteArray bytes(const QJsonObject &obj){return QJsonDocument(obj).toJson(QJsonDocument::Indented);}
+QString prefix(const QString &channel){return QStringLiteral("kwi-live-")+channel+QLatin1Char('-');}
+bool canonicalDirectory(const QString &directory){const QFileInfo i(directory);return i.isDir()&&!i.isSymLink()&&i.canonicalFilePath()==directory;}
+void wipe(QByteArray &b){b.fill('\0');b.clear();}
+QSet<QString> ancestors(const QMap<QString,ProfileSync::Node> &graph,const QString &id){
+    QSet<QString> seen;QStringList todo{id};
+    while(!todo.isEmpty()){const auto one=todo.takeLast();if(seen.contains(one)||!graph.contains(one))continue;seen.insert(one);todo.append(graph.value(one).parents);}
+    return seen;
+}
+bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
+    // A topological elimination also rejects missing parents and cycles.
+    QSet<QString> placed;
+    for(qsizetype i=0;i<graph.size();++i){
+        bool progressed=false;
+        for(const auto &node:graph)if(!placed.contains(node.id)){
+            bool ready=true;for(const auto &p:node.parents)if(!placed.contains(p)){ready=false;break;}
+            if(ready){placed.insert(node.id);progressed=true;}
+        }
+        if(!progressed)break;
+    }
+    return placed.size()==graph.size();
+}
+bool documentShape(const QJsonObject &obj,const QString &name){
+    if(obj.size()!=4||obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
+        ||obj.value(QStringLiteral("version")).toInt()!=1||obj.value(QStringLiteral("name")).toString()!=name
+        ||!obj.value(QStringLiteral("launch")).isObject())return false;
+    const auto launch=obj.value(QStringLiteral("launch")).toObject();
+    return launch.size()==5&&launch.value(QStringLiteral("command")).isArray()&&launch.value(QStringLiteral("directoryMode")).isDouble()
+        &&launch.value(QStringLiteral("directory")).isString()&&launch.value(QStringLiteral("container")).isString()
+        &&launch.value(QStringLiteral("inheritContainerContext")).isBool()&&bytes(obj).size()<=MaxPlain;
+}
+QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
+}
+ProfileSync::ProfileSync(QObject *parent):QObject(parent){
+    m_timer.setInterval(30000);connect(&m_timer,&QTimer::timeout,this,&ProfileSync::poll);
+    connect(&m_scan,&QFutureWatcher<Scan>::finished,this,[this]{auto result=m_scan.future().takeResult();if(m_active)reviewGraph(std::move(result));Q_EMIT changed();});
+    connect(&m_write,&QFutureWatcher<bool>::finished,this,[this]{
+        const bool ok=m_write.result();
+        if(m_active){
+            if(ok)commitLocal(m_publishing,m_expected,m_publishId);
+            else m_message=i18n("Encrypted revision could not be written. The local profile was not changed.");
+        }
+        m_publishing={};m_expected.clear();m_publishId.clear();Q_EMIT changed();
+    });
+}
+ProfileSync::~ProfileSync(){stop();}
+bool ProfileSync::available() const {
+#ifdef KWI_HAVE_ENVELOPE
+    return true;
+#else
+    return false;
+#endif
+}
+ProfileSync::Merge ProfileSync::merge(const QJsonObject &base,const QList<QJsonObject> &versions){
+    Merge result;const auto name=base.value(QStringLiteral("name")).toString();
+    if(name.isEmpty()||!documentShape(base,name)||versions.isEmpty())return result;
+    const QList<QStringList> groups{{QStringLiteral("command")},{QStringLiteral("directoryMode"),QStringLiteral("directory")},
+        {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
+    const auto original=base.value(QStringLiteral("launch")).toObject();auto merged=original;
+    for(const auto &version:versions)if(!documentShape(version,name))return result;
+    for(const auto &keys:groups){
+        const auto start=subset(original,keys);QJsonObject chosen=start;bool changed=false,conflict=false;
+        for(const auto &version:versions){
+            const auto candidate=subset(version.value(QStringLiteral("launch")).toObject(),keys);
+            if(candidate==start)continue;
+            if(changed&&candidate!=chosen){conflict=true;break;}
+            chosen=candidate;changed=true;
+        }
+        if(conflict)result.conflicts.append(keys.join(QLatin1Char('/')));
+        else for(auto it=chosen.begin();it!=chosen.end();++it)merged.insert(it.key(),it.value());
+    }
+    result.document=base;result.document.insert(QStringLiteral("launch"),merged);result.ok=result.conflicts.isEmpty();return result;
+}
+QStringList ProfileSync::heads(const QMap<QString,Node> &graph){
+    QSet<QString> parents;for(const auto &node:graph)for(const auto &p:node.parents)parents.insert(p);
+    QStringList out;for(auto it=graph.cbegin();it!=graph.cend();++it)if(!parents.contains(it.key()))out.append(it.key());return out;
+}
+QString ProfileSync::commonAncestor(const QMap<QString,Node> &graph,const QStringList &ids){
+    if(ids.isEmpty())return {};
+    auto common=ancestors(graph,ids.first());for(const auto &id:ids)common.intersect(ancestors(graph,id));
+    // Multiple incomparable merge bases are ambiguous; never choose one by clock or device ID.
+    auto maximal=common;
+    for(const auto &id:common){auto older=ancestors(graph,id);older.remove(id);for(const auto &one:older)maximal.remove(one);}
+    return maximal.size()==1?*maximal.begin():QString{};
+}
+ProfileSync::Scan ProfileSync::readGraph(const QString &directory,const QString &channel,const QString &name,QByteArray pass,QMap<QString,Node> cache){
+    Scan result;
+#ifdef KWI_HAVE_ENVELOPE
+    if(!canonicalDirectory(directory)||!validChannel(channel)||!WorkflowStore::validName(name)){wipe(pass);result.error=QStringLiteral("Invalid sync directory or channel");return result;}
+    const auto files=QDir(directory).entryInfoList({prefix(channel)+QStringLiteral("*.kwisync")},QDir::Files|QDir::Hidden|QDir::System,QDir::Name);
+    if(files.size()>MaxNodes){wipe(pass);result.error=QStringLiteral("Revision history limit reached; archive to a new channel");return result;}
+    for(const auto &file:files){
+        const auto id=file.fileName().mid(prefix(channel).size()).chopped(8); // .kwisync
+        if(!validId(id)||file.isSymLink()||!file.isFile()||file.size()<=0||file.size()>MaxBox){result.error=QStringLiteral("Invalid revision filename or size");break;}
+        QFile source(file.absoluteFilePath());
+        if(!source.open(QIODevice::ReadOnly)){result.error=QStringLiteral("Cannot read a revision");break;}
+        const auto box=source.read(MaxBox+1);const auto digest=QCryptographicHash::hash(box,QCryptographicHash::Sha256);
+        if(box.size()>MaxBox||source.error()!=QFileDevice::NoError){result.error=QStringLiteral("Unreadable revision");break;}
+        if(cache.contains(id)&&cache.value(id).digest==digest){result.nodes.insert(id,cache.value(id));continue;}
+        std::string plain;
+        if(!Platform::unseal({box.constData(),static_cast<std::size_t>(box.size())},{pass.constData(),static_cast<std::size_t>(pass.size())},plain)){
+            result.error=QStringLiteral("Revision authentication failed; wrong key or damaged revision");break;
+        }
+        const auto obj=QJsonDocument::fromJson(QByteArray(plain.data(),plain.size())).object();
+        OPENSSL_cleanse(plain.data(),plain.size());
+        Node node;node.id=id;node.digest=digest;node.document=obj.value(QStringLiteral("document")).toObject();
+        const auto parents=obj.value(QStringLiteral("parents")).toArray();
+        if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwing-live-profile")||obj.value(QStringLiteral("version")).toInt()!=1
+            ||obj.value(QStringLiteral("channel")).toString()!=channel||obj.value(QStringLiteral("id")).toString()!=id
+            ||!obj.value(QStringLiteral("parents")).isArray()||parents.size()>MaxNodes||!documentShape(node.document,name)){
+            result.error=QStringLiteral("Revision metadata or profile is invalid");break;
+        }
+        for(const auto &p:parents){
+            const auto parent=p.toString();
+            if(!validId(parent)||parent==id||node.parents.contains(parent)){result.error=QStringLiteral("Invalid revision ancestry");break;}
+            node.parents.append(parent);
+        }
+        if(!result.error.isEmpty())break;
+        result.nodes.insert(id,node);
+    }
+    if(result.error.isEmpty()&&!validGraph(result.nodes))result.error=QStringLiteral("Revision ancestry is incomplete or cyclic; wait for folder synchronization");
+    // A previously observed immutable node disappearing or being replaced is a
+    // rollback/conflict, not an instruction to overwrite the local profile.
+    if(result.error.isEmpty())for(auto it=cache.cbegin();it!=cache.cend();++it){
+        if(!result.nodes.contains(it.key())||result.nodes.value(it.key()).digest!=it->digest){result.error=QStringLiteral("Previously authenticated revision was removed or changed");break;}
+    }
+    result.ok=result.error.isEmpty();
+#endif
+    wipe(pass);return result;
+}
+bool ProfileSync::writeNode(const QString &directory,const QString &channel,const QString &name,const Node &node,QByteArray pass){
+    bool ok=false;
+#ifdef KWI_HAVE_ENVELOPE
+    if(canonicalDirectory(directory)&&validChannel(channel)&&validId(node.id)&&documentShape(node.document,name)&&node.parents.size()<=MaxNodes){
+        const auto target=QDir(directory).filePath(prefix(channel)+node.id+QStringLiteral(".kwisync"));
+        const auto doc=QJsonDocument(QJsonObject{{QStringLiteral("format"),QStringLiteral("kwing-live-profile")},{QStringLiteral("version"),1},
+            {QStringLiteral("channel"),channel},{QStringLiteral("id"),node.id},{QStringLiteral("parents"),QJsonArray::fromStringList(node.parents)},
+            {QStringLiteral("document"),node.document}}).toJson(QJsonDocument::Compact);
+        std::string box;
+        if(doc.size()<=MaxPlain&&Platform::seal({doc.constData(),static_cast<std::size_t>(doc.size())},{pass.constData(),static_cast<std::size_t>(pass.size())},box)){
+            QTemporaryFile file(QDir(directory).filePath(QStringLiteral(".kwi-live-XXXXXX")));
+            if(file.open()&&file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)&&file.write(box.data(),box.size())==static_cast<qint64>(box.size())&&file.flush()){
+                file.close();if(!QFileInfo::exists(target)&&!QFileInfo(target).isSymLink()&&file.rename(target)){file.setAutoRemove(false);ok=true;}
+            }
+        }
+    }
+#endif
+    wipe(pass);return ok;
+}
+QString ProfileSync::markerKey() const{
+    const QString key=m_directory+QLatin1Char('\n')+m_channel+QLatin1Char('\n')+m_name;
+    return QStringLiteral("profileSync/")+QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(),QCryptographicHash::Sha256).toHex());
+}
+bool ProfileSync::start(TabModel *model,const QUrl &folder,const QString &channel,const QString &name,const QString &passphrase,bool confirmed){
+    const auto pass=passphrase.toUtf8();
+    if(!confirmed||m_active||busy()||!available()||!model||!folder.isLocalFile()||!folder.host().isEmpty()
+        ||!validChannel(channel)||!model->syncableProfiles().contains(name)||!WorkflowStore::validName(name)||pass.size()<12||pass.size()>1024)return false;
+    const QFileInfo info(folder.toLocalFile());
+    if(!info.isDir()||info.isSymLink()||info.canonicalFilePath().isEmpty()||model->teamDocument(QStringLiteral("preset"),name,true,true,true).isEmpty())return false;
+    m_directory=info.canonicalFilePath();m_channel=channel;m_name=name;m_model=model;m_pass=pass;m_graph.clear();
+    m_base=QSettings().value(markerKey()).toString();m_active=true;m_conflict.clear();m_timer.start();poll();return true;
+}
+void ProfileSync::poll(){
+    if(!m_active||busy()||!m_model)return;
+    m_message=i18n("Authenticating encrypted revision history…");Q_EMIT changed();
+    const auto directory=m_directory,channel=m_channel,name=m_name;const auto pass=m_pass;const auto cache=m_graph;
+    m_scan.setFuture(QtConcurrent::run([directory,channel,name,pass,cache]{return readGraph(directory,channel,name,pass,cache);}));
+}
+void ProfileSync::markConflict(const QByteArray &local,const QString &reason,const QStringList &heads){
+    m_conflictLocal=local;m_heads=heads;
+    QJsonArray branches;for(const auto &id:heads)branches.append(QJsonObject{{QStringLiteral("id"),id},{QStringLiteral("preset"),m_graph.value(id).document}});
+    m_conflict=QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("reason"),reason},{QStringLiteral("local"),QJsonDocument::fromJson(local).object()},
+        {QStringLiteral("branches"),branches}}).toJson(QJsonDocument::Indented));
+    m_message=i18n("Profile conflict. Choose a reviewed branch or keep the local version; no changes have been discarded.");
+}
+void ProfileSync::reviewGraph(Scan scan){
+    if(!scan.ok){m_message=scan.error;return;}
+    // Validate every authenticated document using the existing preset parser.
+    if(!m_model)return;
+    for(const auto &node:scan.nodes)if(!m_model->teamReview(QStringLiteral("preset"),m_name,bytes(node.document)).value(QStringLiteral("valid")).toBool()){
+        m_message=i18n("An authenticated revision contains an invalid launch profile.");return;
+    }
+    m_graph=std::move(scan.nodes);
+    const auto current=m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true);
+    const auto local=QJsonDocument::fromJson(current).object();
+    if(!documentShape(local,m_name)){m_message=i18n("The local profile is missing or invalid; synchronization paused.");return;}
+    const auto branches=heads(m_graph);
+    m_conflict.clear();m_heads.clear();m_conflictLocal.clear();
+    if(branches.isEmpty()){
+        if(!m_base.isEmpty()){m_message=i18n("Previously synchronized history is missing; refusing to initialize a replacement.");return;}
+        publish(local,{},current);return;
+    }
+    if(!m_base.isEmpty()&&!m_graph.contains(m_base)){m_message=i18n("The saved base revision is missing; wait for synchronization or use a new channel.");return;}
+    if(m_base.isEmpty()){
+        // Joining a channel requires a known common state, or explicit resolution.
+        for(const auto &id:branches)if(m_graph.value(id).document==local){m_base=id;break;}
+        if(m_base.isEmpty()){markConflict(current,i18n("No known common local revision."),branches);return;}
+    }
+    QList<QJsonObject> versions;for(const auto &id:branches)versions.append(m_graph.value(id).document);
+    QStringList candidates=branches;
+    if(local!=m_graph.value(m_base).document){versions.append(local);candidates.append(m_base);}
+    const auto base=commonAncestor(m_graph,candidates);
+    if(base.isEmpty()){markConflict(current,i18n("No unique common ancestor."),branches);return;}
+    const auto merged=merge(m_graph.value(base).document,versions);
+    if(!merged.ok){markConflict(current,i18n("Conflicting field groups: %1",merged.conflicts.join(QStringLiteral(", "))),branches);return;}
+    if(branches.size()==1&&m_graph.value(branches.first()).document==merged.document){
+        commitLocal(merged.document,current,branches.first());return;
+    }
+    publish(merged.document,branches,current);
+}
+void ProfileSync::publish(const QJsonObject &document,const QStringList &parents,const QByteArray &expected){
+    if(m_graph.size()>=MaxNodes){m_message=i18n("Revision limit reached. Start a new reviewed channel to archive old history.");return;}
+    m_publishId=QUuid::createUuid().toString(QUuid::Id128);m_publishing=document;m_expected=expected;
+    const Node node{m_publishId,parents,document,{}};
+    const auto directory=m_directory,channel=m_channel,name=m_name;const auto pass=m_pass;
+    m_message=i18n("Publishing authenticated merged revision…");
+    m_write.setFuture(QtConcurrent::run([directory,channel,name,node,pass]{return writeNode(directory,channel,name,node,pass);}));
+}
+void ProfileSync::commitLocal(const QJsonObject &document,const QByteArray &expected,const QString &id){
+    if(!m_model||m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true)!=expected){
+        m_message=i18n("Local profile changed during synchronization. The immutable revision remains available; retrying next cycle.");return;
+    }
+    if(QJsonDocument::fromJson(expected).object()!=document&&!m_model->applySyncedPreset(m_name,expected,bytes(document))){
+        m_message=i18n("Profile could not be applied without replacing a changed or non-editable preset.");return;
+    }
+    m_base=id;QSettings settings;settings.setValue(markerKey(),m_base);settings.sync();
+    m_message=i18n("Profile synchronized. Environment variables remain local. No command was launched.");m_conflict.clear();m_heads.clear();m_conflictLocal.clear();
+}
+QVariantList ProfileSync::choices() const{
+    QVariantList out;if(m_conflict.isEmpty())return out;
+    out.append(QVariantMap{{QStringLiteral("id"),QStringLiteral("local")},{QStringLiteral("label"),i18n("Keep this device's current version")}});
+    for(const auto &id:m_heads)out.append(QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("label"),i18n("Use reviewed revision %1",id.left(10))}});
+    return out;
+}
+bool ProfileSync::resolve(const QString &choice,bool confirmed){
+    if(!confirmed||!m_active||busy()||!m_model||m_conflict.isEmpty()||
+        m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true)!=m_conflictLocal)return false;
+    QJsonObject doc;
+    if(choice==QLatin1String("local"))doc=QJsonDocument::fromJson(m_conflictLocal).object();
+    else if(m_heads.contains(choice))doc=m_graph.value(choice).document;
+    else return false;
+    publish(doc,m_heads,m_conflictLocal);Q_EMIT changed();return true;
+}
+void ProfileSync::stop(){
+    m_active=false;m_timer.stop();wipe(m_pass);m_graph.clear();m_heads.clear();m_conflict.clear();m_conflictLocal.clear();m_model.clear();
+    m_message=i18n("Continuous synchronization stopped. In-flight immutable writes may finish; nothing further will be applied.");Q_EMIT changed();
+}
+}

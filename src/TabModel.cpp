@@ -1043,6 +1043,15 @@ QVariantMap TabModel::reviewWorkspace(const QString &name) const
     return reviewLayout(readLayout(name), name, m_presets);
 }
 
+QStringList TabModel::syncableProfiles() const
+{
+    QStringList names;
+    for(const auto &entry:m_presets->entries()){
+        const auto row=entry.toMap();
+        if(row.value(QStringLiteral("editable")).toBool())names.append(row.value(QStringLiteral("name")).toString());
+    }
+    return names;
+}
 QStringList TabModel::teamNames(const QString &kind) const
 {
     QStringList names;
@@ -1093,6 +1102,10 @@ QVariantMap TabModel::teamReview(const QString &kind,const QString &name,const Q
         return review;
     }
     return {{QStringLiteral("valid"),false}};
+}
+bool TabModel::applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming)
+{
+    return m_presets->applySyncedPreset(name,expected,incoming);
 }
 bool TabModel::teamImport(const QString &kind,const QString &name,const QByteArray &bytes,const QString &revision,bool replace,bool command,bool directory,bool container)
 {

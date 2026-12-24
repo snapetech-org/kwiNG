@@ -30,7 +30,8 @@ QByteArray nonce(){
     auto out=r.toHex();r.fill('\0');return out;
 }
 QByteArray proof(const QByteArray &key,const QByteArray &label,const QByteArray &host,const QByteArray &guest){
-    return QMessageAuthenticationCode::hash(label+':'+host+':'+guest,key,QCryptographicHash::Sha256).toHex();
+    const QByteArray data=label+':'+host+':'+guest;
+    return QMessageAuthenticationCode::hash(data,key,QCryptographicHash::Sha256).toHex();
 }
 QString sanitized(QString text){
     for(qsizetype i=0;i<text.size();++i){

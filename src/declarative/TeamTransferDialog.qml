@@ -12,6 +12,7 @@ Controls.Dialog {
     id: dialog
     objectName: "teamTransferDialog"
     required property TabModel sessionModel
+    required property ProfileSync profileSync
     TeamTransfer { id: transfer }
     property url sourceFile
     property string message: ""
@@ -30,6 +31,7 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { resetReview(); names.model = sessionModel.teamNames(itemKind); sourceFile = ""; }
     onClosed: { resetReview(); sourceFile = ""; }
+    ProfileSyncDialog { id: continuous; parent: Controls.Overlay.overlay; sessionModel: dialog.sessionModel; sync: dialog.profileSync }
     TeamSyncDialog {
         id: relayDialog
         parent: Controls.Overlay.overlay
@@ -68,6 +70,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             Controls.Button { text: KI18n.i18nc("@action:button", "Shared folder…"); enabled: !transfer.busy; onClicked: folderPicker.open() }
             Controls.Button { text: KI18n.i18nc("@action:button", "Team relay…"); enabled: transfer.available && !transfer.busy; onClicked: relayDialog.open() }
+            Controls.Button { text: dialog.profileSync.active ? KI18n.i18nc("@action:button","Active profile sync…") : KI18n.i18nc("@action:button","Continuous sync…"); onClicked: continuous.open() }
             Controls.Label { Layout.fillWidth: true; text: transfer.folder || KI18n.i18nc("@info", "No folder selected"); textFormat: Text.PlainText; elide: Text.ElideMiddle }
         }
         RowLayout {

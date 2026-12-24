@@ -513,6 +513,24 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,const QString
     return imported&&!preset(name)&&savePreset(name,selectedLaunch(imported->launch,command,directory,container),false);
 }
 
+bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming)
+{
+    if(name==builtinPresetName()||!validName(name)||expected.isEmpty()||incoming.isEmpty())return false;
+    const auto decoded=decodeImport(incoming);
+    if(!decoded||decoded->name!=name||decoded->environmentCount!=0)return false;
+    QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
+    if(!lock.tryLock(0))return false;
+    refresh();
+    const auto current=preset(name);
+    if(!current||!current->editable||portablePreset(name,true,true,true)!=expected)return false;
+    auto launch=decoded->launch;
+    // The existing local environment is intentionally never transferred or erased.
+    launch.environment=current->launch.environment;
+    if(!validateLaunchSettings(launch)||!writePreset(current->path,name,launch))return false;
+    refresh();
+    return true;
+}
+
 bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container)
 {
     refresh();

@@ -16,7 +16,7 @@ add_library(kwi-core STATIC
     SshAgent.cpp SshAgent.h
     CredentialVault.cpp CredentialVault.h
     TeamTransfer.cpp TeamTransfer.h
-    TeamSyncClient.cpp TeamSyncClient.h
+    TeamSyncClient.cpp TeamSyncClient.h ProfileSync.cpp ProfileSync.h
     ProjectTools.cpp ProjectTools.h
     SessionShare.cpp SessionShare.h ShareFrame.cpp ShareFrame.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
@@ -108,6 +108,7 @@ if(BUILD_APP)
         declarative/CredentialVaultDialog.qml
         declarative/TeamTransferDialog.qml
         declarative/TeamSyncDialog.qml
+        declarative/ProfileSyncDialog.qml
         declarative/ProjectToolsDialog.qml
         declarative/SessionShareDialog.qml
         declarative/TerminalWorkspace.qml

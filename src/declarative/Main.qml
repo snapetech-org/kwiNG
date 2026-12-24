@@ -998,13 +998,15 @@ Kirigami.ApplicationWindow {
     Kirigami.Action {
         id: teamTransferAction
         objectName: "teamTransferAction"
-        text: KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows…")
+        text: continuousProfileSync.active ? KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows (sync active)…") : KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows…")
         icon.name: "document-encrypt"
         enabled: root.terminalActionsEnabled
         onTriggered: teamTransferDialog.open()
     }
+    ProfileSync { id: continuousProfileSync }
     TeamTransferDialog {
         id: teamTransferDialog
+        profileSync: continuousProfileSync
         parent: Controls.Overlay.overlay
         sessionModel: root.sessionModel
         onClosed: root.focusTerminal()
