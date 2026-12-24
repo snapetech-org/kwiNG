@@ -32,7 +32,7 @@ Controls.Dialog {
     onClosed: { resetReview(); sourceFile = ""; }
     TeamSyncDialog {
         id: relayDialog
-        parent: dialog
+        parent: Controls.Overlay.overlay
         onPackageDownloaded: file => {
             dialog.resetReview();
             dialog.sourceFile = file;

@@ -26,10 +26,14 @@ public:
     QString mode() const { return m_mode; }
     QVariantList extensions() const;
     static QVariantList parseWorktrees(const QByteArray &data);
+    static QVariantList parseWorkItems(const QByteArray &data,const QString &provider);
     static QVariantList parsePanes(const QByteArray &data);
     static QVariantList parseExtension(const QByteArray &data);
     static QStringList cloudCommand(const QString &provider,const QString &target,const QString &group);
     Q_INVOKABLE bool inspect(const QUrl &folder);
+    Q_INVOKABLE bool listWorkItems(const QString &path,const QString &provider,bool confirmed);
+    Q_INVOKABLE bool returnToProject();
+    Q_INVOKABLE bool openWorkItem(const QString &url,bool confirmed);
     Q_INVOKABLE bool mux();
     Q_INVOKABLE bool focusMux(const QString &pane,bool confirmed);
     Q_INVOKABLE bool attachMux(TabModel *model,const QString &session,bool confirmed);
@@ -43,13 +47,13 @@ public:
     Q_INVOKABLE void cancel();
 Q_SIGNALS: void changed();
 private:
-    bool start(const QString &binary,const QStringList &args,const QString &mode);
+    bool start(const QString &binary,const QStringList &args,const QString &mode,const QString &cwd = {});
     bool reject(const QString &message);
     QProcess m_process;
     QTimer m_timeout;
     QByteArray m_bytes,m_review;
     QVariantList m_rows;
-    QString m_message,m_mode;
+    QString m_message,m_mode,m_project;
     bool m_aborted{};
 };
 }

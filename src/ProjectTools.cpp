@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSet>
 #include <QStandardPaths>
 namespace Kwi {
 namespace {
@@ -42,13 +43,14 @@ ProjectTools::ProjectTools(QObject *parent):QObject(parent)
         if(!m_aborted&&code==0&&status==QProcess::NormalExit&&m_bytes.size()<=Limit){
             if(m_mode==QLatin1String("git"))m_rows=parseWorktrees(m_bytes);
             else if(m_mode==QLatin1String("tmux"))m_rows=parsePanes(m_bytes);
+            else if(m_mode.startsWith(QLatin1String("work/")))m_rows=parseWorkItems(m_bytes,m_mode.mid(5));
             m_message=m_mode==QLatin1String("focus")?i18n("Pane focus requested. Existing clients may see the change."):i18n("%1 reviewed entries.",m_rows.size());
         } else if(!m_aborted)m_message=i18n("Provider returned no usable result. Check installation, repository or server.");
         m_bytes.clear();Q_EMIT changed();
     });
 }
 bool ProjectTools::reject(const QString &message){m_message=message;Q_EMIT changed();return false;}
-bool ProjectTools::start(const QString &binary,const QStringList &args,const QString &mode){
+bool ProjectTools::start(const QString &binary,const QStringList &args,const QString &mode,const QString &cwd){
     if(busy())return false;
     const auto path=QStandardPaths::findExecutable(binary);
     if(path.isEmpty())return reject(i18n("Install %1 to use this integration.",binary));
@@ -56,8 +58,12 @@ bool ProjectTools::start(const QString &binary,const QStringList &args,const QSt
     auto env=QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"),QStringLiteral("0"));
     env.remove(QStringLiteral("GIT_DIR"));env.remove(QStringLiteral("GIT_WORK_TREE"));env.remove(QStringLiteral("GIT_CONFIG_COUNT"));
+    env.insert(QStringLiteral("GH_PROMPT_DISABLED"),QStringLiteral("1"));
+    env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"),QStringLiteral("0"));
+    env.insert(QStringLiteral("GLAB_NO_PROMPT"),QStringLiteral("1"));
     m_process.setProcessEnvironment(env);
-    m_process.start(path,args,QIODevice::ReadOnly);m_timeout.start(5000);Q_EMIT changed();return true;
+    m_process.setWorkingDirectory(cwd);
+    m_process.start(path,args,QIODevice::ReadOnly);m_timeout.start(mode.startsWith(QLatin1String("work/"))?15000:5000);Q_EMIT changed();return true;
 }
 QVariantList ProjectTools::parseWorktrees(const QByteArray &data){
     QVariantList rows;QVariantMap row;
@@ -79,6 +85,26 @@ QVariantList ProjectTools::parseWorktrees(const QByteArray &data){
     }
     return rows;
 }
+QVariantList ProjectTools::parseWorkItems(const QByteArray &data,const QString &provider){
+    if(data.size()>Limit)return {};
+    const bool gitlab=provider==QLatin1String("gitlab-issues");
+    if(!gitlab&&provider!=QLatin1String("github-issues")&&provider!=QLatin1String("github-pulls"))return {};
+    QJsonParseError error;
+    const auto doc=QJsonDocument::fromJson(data,&error);
+    if(error.error!=QJsonParseError::NoError||!doc.isArray()||doc.array().size()>50)return {};
+    QVariantList rows;QSet<int> seen;
+    for(const auto &entry:doc.array()){
+        const auto obj=entry.toObject();
+        const int number=obj.value(gitlab?QStringLiteral("iid"):QStringLiteral("number")).toInt(-1);
+        const auto title=obj.value(QStringLiteral("title")).toString();
+        const auto url=obj.value(gitlab?QStringLiteral("web_url"):QStringLiteral("url")).toString();
+        const auto state=obj.value(QStringLiteral("state")).toString();
+        if(number<1||seen.contains(number)||!safe(title,1024)||!https(url)||!safe(state,48))continue;
+        seen.insert(number);rows.append(QVariantMap{{QStringLiteral("number"),number},{QStringLiteral("title"),title},
+            {QStringLiteral("url"),url},{QStringLiteral("state"),state}});
+    }
+    return rows;
+}
 QVariantList ProjectTools::parsePanes(const QByteArray &data){
     QVariantList rows;
     if(data.size()>Limit)return rows;
@@ -96,6 +122,30 @@ QVariantList ProjectTools::parsePanes(const QByteArray &data){
 bool ProjectTools::inspect(const QUrl &folder){
     const auto path=folder.isLocalFile()&&folder.host().isEmpty()?canonical(folder.toLocalFile()):QString{};
     return !path.isEmpty()&&start(QStringLiteral("git"),{QStringLiteral("-C"),path,QStringLiteral("worktree"),QStringLiteral("list"),QStringLiteral("--porcelain"),QStringLiteral("-z")},QStringLiteral("git"));
+}
+bool ProjectTools::listWorkItems(const QString &path,const QString &provider,bool confirmed){
+    if(!confirmed||busy()||m_mode!=QLatin1String("git"))return false;
+    bool found=false;
+    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("path")).toString()==path)found=true;
+    const auto dir=canonical(path);
+    if(!found||dir.isEmpty()||dir!=QDir::cleanPath(path))return reject(i18n("The reviewed worktree path changed."));
+    QString binary;QStringList args;
+    if(provider==QLatin1String("github-issues")||provider==QLatin1String("github-pulls")){
+        binary=QStringLiteral("gh");args={provider==QLatin1String("github-issues")?QStringLiteral("issue"):QStringLiteral("pr"),
+          QStringLiteral("list"),QStringLiteral("--state"),QStringLiteral("open"),QStringLiteral("--limit"),QStringLiteral("50"),
+          QStringLiteral("--json"),QStringLiteral("number,title,url,state")};
+    }else if(provider==QLatin1String("gitlab-issues")){
+        binary=QStringLiteral("glab");args={QStringLiteral("issue"),QStringLiteral("list"),QStringLiteral("--output"),
+          QStringLiteral("json"),QStringLiteral("--per-page"),QStringLiteral("50")};
+    }else return false;
+    m_project=dir;
+    return start(binary,args,QStringLiteral("work/")+provider,dir);
+}
+bool ProjectTools::returnToProject(){return !busy()&&m_mode.startsWith(QLatin1String("work/"))&&inspect(QUrl::fromLocalFile(m_project));}
+bool ProjectTools::openWorkItem(const QString &url,bool confirmed){
+    if(!confirmed||busy()||!m_mode.startsWith(QLatin1String("work/"))||!https(url))return false;
+    for(const auto &row:m_rows)if(row.toMap().value(QStringLiteral("url")).toString()==url)return QDesktopServices::openUrl(QUrl(url));
+    return false;
 }
 bool ProjectTools::mux(){return start(QStringLiteral("tmux"),{QStringLiteral("list-panes"),QStringLiteral("-a"),QStringLiteral("-F"),
     QStringLiteral("#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_active}\t#{pane_current_command}")},QStringLiteral("tmux"));}

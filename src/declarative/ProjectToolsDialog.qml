@@ -48,26 +48,53 @@ Controls.Dialog {
         StackLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; currentIndex: tabs.currentIndex
             ColumnLayout {
-                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Discover Git worktrees without changing the repository. Open a fresh shell, local file browser or installed IDE at the exact reviewed path.") }
-                Controls.Button { text: KI18n.i18nc("@action:button","Choose Git repository…"); enabled: !tools.busy; onClicked: projectPicker.open() }
+                id: projectPanel
+                property bool workItems: tools.mode.startsWith("work/")
+                Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: projectPanel.workItems
+                    ? KI18n.i18nc("@info","Open issues and pull requests from the selected repository, using the installed provider CLI and its existing authentication. No repository changes.")
+                    : KI18n.i18nc("@info","Discover Git worktrees, open shells or installed IDEs, and review open project work using your authenticated GitHub or GitLab CLI.") }
+                RowLayout {
+                    Controls.Button { text: KI18n.i18nc("@action:button","Choose Git repository…"); enabled: !tools.busy; onClicked: projectPicker.open() }
+                    Controls.Button { text: KI18n.i18nc("@action:button","Back to worktrees"); visible: tools.mode.startsWith("work/"); enabled: !tools.busy
+                        onClicked: { dialog.selection = null; consent.checked = false; tools.returnToProject(); } }
+                }
                 Controls.ScrollView {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     ListView {
-                        clip: true; model: tools.mode === "git" ? tools.rows : []
+                        clip: true; model: tools.mode === "git" || tools.mode.startsWith("work/") ? tools.rows : []
                         delegate: Controls.ItemDelegate {
+                            id: projectRow
                             required property var modelData
-                            width: ListView.view.width; highlighted: dialog.selection?.path === modelData.path
-                            text: (modelData.branch ?? "") + "\n" + modelData.path
+                            width: ListView.view.width
+                            highlighted: modelData.path ? dialog.selection?.path === modelData.path : dialog.selection?.url === modelData.url
+                            contentItem: Controls.Label {
+                                text: projectRow.modelData.path ? (projectRow.modelData.branch ?? "") + "\n" + projectRow.modelData.path
+                                    : "#" + projectRow.modelData.number + " · " + projectRow.modelData.title + "\n" + projectRow.modelData.url
+                                textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
+                            }
                             onClicked: { dialog.selection = modelData; consent.checked = false; }
                         }
                     }
                 }
                 RowLayout {
+                    visible: tools.mode === "git"
                     Controls.ComboBox { id: editor; Layout.fillWidth: true; model: ["shell","files","code","codium","kate","idea"]; Accessible.name: KI18n.i18nc("@info:accessibility","Open with"); onActivated: consent.checked = false }
-                    Controls.Button { text: KI18n.i18nc("@action:button","Open reviewed worktree"); enabled: !!dialog.selection?.path && consent.checked
+                    Controls.Button { text: KI18n.i18nc("@action:button","Open reviewed worktree"); enabled: !!dialog.selection?.path && consent.checked && !tools.busy
                         onClicked: { if (tools.openProject(dialog.sessionModel,dialog.selection.path,editor.currentText,true)) { consent.checked = false; dialog.close(); }
                             else dialog.status = KI18n.i18nc("@info","Could not open the selected project."); } }
                 }
+                RowLayout {
+                    visible: tools.mode === "git"
+                    Controls.ComboBox { id: tracker; Layout.fillWidth: true; textRole: "label"; valueRole: "value"
+                        model: [{label:"GitHub issues",value:"github-issues"},{label:"GitHub pull requests",value:"github-pulls"},{label:"GitLab issues",value:"gitlab-issues"}]
+                        Accessible.name: KI18n.i18nc("@info:accessibility","Project tracker")
+                        onActivated: consent.checked = false }
+                    Controls.Button { text: KI18n.i18nc("@action:button","List open work"); enabled: !!dialog.selection?.path && consent.checked && !tools.busy
+                        onClicked: { if (tools.listWorkItems(dialog.selection.path,tracker.currentValue,true)) dialog.selection = null; consent.checked = false; } }
+                }
+                Controls.Button { text: KI18n.i18nc("@action:button","Open reviewed issue or pull request"); visible: tools.mode.startsWith("work/")
+                    enabled: !!dialog.selection?.url && consent.checked && !tools.busy
+                    onClicked: { tools.openWorkItem(dialog.selection.url,true); consent.checked = false; } }
             }
             ColumnLayout {
                 Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","Inspect the local tmux server by stable session/window/pane IDs. Attaching opens another client; focusing a pane can change the view in existing clients.") }

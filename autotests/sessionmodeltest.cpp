@@ -487,6 +487,14 @@ void TabModelTest::projectIntegrationPolicy()
         worktrees += field; worktrees += '\0';
     }
     QCOMPARE(ProjectTools::parseWorktrees(worktrees).size(),1);
+    const QByteArray tracker(R"([{"number":7,"title":"Review changes","url":"https://github.com/example/repo/issues/7","state":"OPEN"},{"number":9,"title":"Unsafe","url":"https://user:pw@example.org/9","state":"OPEN"}])");
+    const auto tasks=ProjectTools::parseWorkItems(tracker,QStringLiteral("github-issues"));
+    QCOMPARE(tasks.size(),1);
+    QCOMPARE(tasks.first().toMap().value(QStringLiteral("number")).toInt(),7);
+    const QByteArray gitlab(R"([{"iid":3,"title":"Local tracker","web_url":"https://gitlab.example.org/g/repo/-/issues/3","state":"opened"}])");
+    QCOMPARE(ProjectTools::parseWorkItems(gitlab,QStringLiteral("gitlab-issues")).size(),1);
+    QVERIFY(ProjectTools::parseWorkItems(QByteArray("not json"),QStringLiteral("github-pulls")).isEmpty());
+    QVERIFY(ProjectTools::parseWorkItems(tracker,QStringLiteral("arbitrary")).isEmpty());
     QCOMPARE(ProjectTools::parsePanes(QByteArray("$1\t@2\t%3\t1\tsh\n")).size(),1);
     QVERIFY(ProjectTools::parsePanes(QByteArray("-bad\t@2\t%3\t1\tsh\n")).isEmpty());
     QCOMPARE(ProjectTools::cloudCommand(QStringLiteral("aws"),QStringLiteral("i-12345678"),{}),
