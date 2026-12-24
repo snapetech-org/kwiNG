@@ -432,3 +432,5 @@ These are software/headless measurements including toolkit/launcher costs,
 not native GPU frame metrics. Continued startup, memory and rendering-cost
 optimization, native physical accessibility, trusted installers and deployment
 qualification remain open; the ledger does not assert 100% competitor parity.
+
+- [Linux `85460621`](https://github.com/snapetech-org/kwiNG/actions/runs/51635502563) passed the structured Unicode output-save test, full-history/selected-export regression, workflow dialogs and live tmux control test. Independent qualification continued despite the grouped-menu transition exposing an obsolete flat-menu size assertion. The test now constrains the grouped menu according to its actual content while retaining the screen, scrolling, nested-action and keyboard requirements.

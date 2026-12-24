@@ -1019,7 +1019,10 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(popupWindow);
     QVERIFY(popupWindow != window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
-    QTRY_VERIFY(popupWindow->height() > window->height());
+    // The grouped application menu is intentionally shorter than the old
+    // flat list. A natural-size popup may now fit the terminal; test the
+    // independent popup and screen bounds, not an obsolete minimum height.
+    QTRY_VERIFY(popupWindow->height() > 0 && items->height() > 0);
     QVERIFY(popupWindow->screen());
     QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
 
@@ -1110,8 +1113,12 @@ void WindowManagerTest::applicationMenuStaysVisible()
     // Exercise the actual screen-limited viewport. Only constrain menus that
     // would otherwise fit in full on this display.
     if (items->property("contentHeight").toReal() <= items->height()) {
-        QVERIFY(menu->setProperty("height", window->height()));
-        QTRY_VERIFY(items->height() <= window->height());
+        // Constrain by actual content, not terminal height: the hierarchical
+        // menu can naturally fit even a minimum-height terminal window.
+        const auto constrainedHeight = qMin(qreal(window->height()), items->property("contentHeight").toReal() / 2);
+        QVERIFY(constrainedHeight > 0);
+        QVERIFY(menu->setProperty("height", constrainedHeight));
+        QTRY_VERIFY(items->height() <= constrainedHeight);
     }
     QSignalSpy frames(popupWindow, &QQuickWindow::frameSwapped);
     popupWindow->update();
