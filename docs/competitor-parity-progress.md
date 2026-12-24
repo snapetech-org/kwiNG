@@ -146,3 +146,12 @@ health endpoint for the user's existing local host, not a new paid service.
   an administrator-reviewed migration to a new account when exhausted.
 - Windows/macOS native credential lifecycle and actual Linux Secret Service
   qualification passed. See native-qualification.md for exact evidence.
+- Real Git worktree and multiplexer discovery/attachment passed on Linux
+  with tmux 3.8a, GNU Screen 5.0.3 and Zellij 0.46.2; actual VS Code command
+  host and VSIX packaging passed against an isolated argv recorder. Remaining
+  provider qualification includes installed native desktop launches,
+  authenticated remote workspaces and actual cloud/project-service accounts.
+- Organization-managed signing enrollment, physical screen-reader lab and
+  hardware telemetry, and existing-host relay installation remain explicit
+  external gates. No release trust or physical observations are fabricated;
+  see the native packaging, qualification and relay deployment guides.

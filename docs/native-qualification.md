@@ -185,5 +185,42 @@ processes/data directories: seed multiple profiles, restore both on a
 second device and edit one, recover the updated profile on a third device.
 The relay TLS/authorization tests and live Wasmtime environment/preopen,
 fuel, memory and output bound tests passed. The actual SFTP fixture and 16
-terminal tests passed. The overall run failed on real tmux discovery;
-the printable-delimiter parser correction is under follow-up qualification.
+terminal tests passed. The overall run failed on real tmux discovery. The printable-delimiter
+correction passed the complete [Linux run 51596944798](https://github.com/snapetech-org/kwiNG/actions/runs/51596944798),
+including real tmux 3.8a, GNU Screen 5.0.3 and Zellij 0.46.2 discovery and
+attachment, Git worktrees, actual Linux Secret Service, account relay,
+Wasmtime, 14 integrated tests and 16 terminal tests, and interrupted SFTP.
+The fixture deliberately uses isolated synthetic sessions. No real provider
+accounts or private files are accessed.
+
+## Repeat Linux comparison (December 24, 2026)
+
+[Run 51596944978](https://github.com/snapetech-org/kwiNG/actions/runs/51596944978)
+at revision `252835728c3b42420219977d5fab268aff9fd3d0` completed all 100
+measured trials successfully. [Raw evidence](https://github.com/snapetech-org/kwiNG/actions/runs/51596944978/artifacts/17773940019).
+
+| Application | Startup to child (ms) | Plain (MiB/s) | Unicode (MiB/s) | Styled (MiB/s) | Rewrite (MiB/s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alacritty | 134.8 | 30.4 | 35.9 | 37.7 | 59.1 |
+| Kitty | 285.2 | 37.1 | 47.7 | 42.9 | 63.6 |
+| Konsole | 173.8 | 12.1 | 12.6 | 12.6 | 32.1 |
+| kwiNG | 1096.8 | 17.4 | 15.6 | 14.2 | 38.5 |
+| xterm | 73.4 | 22.8 | 20.6 | 21.0 | 14.4 |
+
+Different hosted runners and changing system load prevent attributing the
+absolute shift from the earlier run to code changes. Within this run, kwiNG
+had the slowest startup to child, lower sustained writer throughput than
+Kitty, Alacritty or xterm, and faster rewrite throughput than xterm and Konsole.
+This is software-display writer evidence, not physical GPU/GUI qualification.
+
+## Independent-device editing and security fixtures
+
+[Linux run 51597756638](https://github.com/snapetech-org/kwiNG/actions/runs/51597756638)
+at `ddfddc047fc20fa7155d690d82d92d83e1058119` passed the live relay and
+sandbox/provider steps. Four isolated device processes exercise seeding,
+independent recovery of an identical common base, edits of different
+field groups on different devices, automatic merge, local-only environment
+preservation and fresh-device recovery of both edits. Revision upload is
+parent-before-descendant even when recovering from pending local writes.
+The adversarial WASI limit modules now emit valid drafts if the limit were
+bypassed, so passing the fixture is not explained by invalid JSON alone.
