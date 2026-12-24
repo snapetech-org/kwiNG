@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TabModel.h"
+#include "CommandTimeline.h"
 #include "WorkflowStore.h"
 #include "LocalFiles.h"
 #include "LocalSystem.h"
@@ -829,6 +830,8 @@ QVariantMap TabModel::expandTemplate(const QString &text, const QStringList &val
 {
     return WorkflowStore::expandTemplate(text, values, rawAccepted);
 }
+
+QString TabModel::commandTimelineHook(const QString &shell) const { return CommandTimeline::setupHook(shell); }
 
 bool TabModel::copyDraft(const QString &text) const
 {

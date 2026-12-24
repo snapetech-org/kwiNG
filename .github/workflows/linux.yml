@@ -32,12 +32,14 @@ jobs:
             qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
-            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt tmux screen zellij
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl gnome-keyring libsecret wasmtime wabt tmux screen zellij zsh fish
       - uses: actions/checkout@v4
       - name: Verify encrypted-team relay TLS and ACL
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
       - name: Verify signed WASI package SDK
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s integrations/extension-sdk -p test_package.py -v
+      - name: Qualify actual interactive shell hooks
+        run: PYTHONDONTWRITEBYTECODE=1 python integrations/shell/test_hooks.py
       - name: Reject incomplete native signing inputs before build
         run: bash packaging/native/test-signing-preflight.sh
       - name: Build and test

@@ -259,3 +259,11 @@ The default desktop package avoids adding Chromium to the terminal's startup
 and distribution requirements. An optional WebEngine build and origin-policy
 CI job and an offline graphical test are included; actual provider account
 acceptance and non-root graphical sandbox qualification remain required.
+
+### Shell command timeline integration
+
+Bash, Zsh and Fish now have separate, reviewed session-local hooks, embedded
+from the exact source files tested through real interactive PTYs. The picker
+does not modify shell startup configuration or send command text. Bash and
+Zsh PTY qualification was run locally; the Linux gate includes Fish and
+verifies all three plus the exact embedded hook bytes and parser tests.

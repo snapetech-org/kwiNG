@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+// Generated from the independently tested, reviewable shell integration files.
+#pragma once
+#include <QString>
+namespace Kwi::ShellHooks {
+inline QString bash(){return QStringLiteral(R"KWIHOOK(@KWI_BASH_HOOK@)KWIHOOK");}
+inline QString zsh(){return QStringLiteral(R"KWIHOOK(@KWI_ZSH_HOOK@)KWIHOOK");}
+inline QString fish(){return QStringLiteral(R"KWIHOOK(@KWI_FISH_HOOK@)KWIHOOK");}
+}

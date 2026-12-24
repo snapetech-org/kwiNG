@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "CommandTimeline.h"
+#include "ShellHooks.generated.h"
 #include "WorkflowStore.h"
 #include "ReplayBuffer.h"
 #include <QDateTime>
@@ -10,6 +11,13 @@
 
 namespace Kwi
 {
+QString CommandTimeline::setupHook(const QString &shell)
+{
+    if(shell==QLatin1String("bash"))return ShellHooks::bash();
+    if(shell==QLatin1String("zsh"))return ShellHooks::zsh();
+    if(shell==QLatin1String("fish"))return ShellHooks::fish();
+    return {};
+}
 void CommandTimeline::resetParser()
 {
     m_parse = Parse::Ground;

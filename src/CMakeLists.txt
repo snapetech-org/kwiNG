@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
 # SPDX-License-Identifier: BSD-2-Clause
 
+set(_kwi_shell_dir "${PROJECT_SOURCE_DIR}/integrations/shell")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${_kwi_shell_dir}/bash.sh" "${_kwi_shell_dir}/zsh.zsh" "${_kwi_shell_dir}/fish.fish")
+file(READ "${_kwi_shell_dir}/bash.sh" KWI_BASH_HOOK)
+file(READ "${_kwi_shell_dir}/zsh.zsh" KWI_ZSH_HOOK)
+file(READ "${_kwi_shell_dir}/fish.fish" KWI_FISH_HOOK)
+configure_file("${_kwi_shell_dir}/hooks.h.in" "${CMAKE_CURRENT_BINARY_DIR}/ShellHooks.generated.h" @ONLY)
+
 add_library(kwi-core STATIC
     TerminalSession.cpp
     TabModel.cpp

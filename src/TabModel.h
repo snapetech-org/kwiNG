@@ -110,6 +110,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap templateInfo(const QString &text) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap expandTemplate(const QString &text, const QStringList &values, bool rawAccepted) const;
     Q_INVOKABLE bool copyDraft(const QString &text) const;
+    Q_INVOKABLE QString commandTimelineHook(const QString &shell) const;
     Q_INVOKABLE bool pasteDraft(const QString &paneId, const QString &text);
     [[nodiscard]] Q_INVOKABLE QString currentPaneId() const;
     [[nodiscard]] Q_INVOKABLE bool hasPrivatePanes() const;

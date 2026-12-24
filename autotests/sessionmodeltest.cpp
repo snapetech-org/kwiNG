@@ -1582,6 +1582,15 @@ void TabModelTest::remoteSystemSnapshotPolicy()
 
 void TabModelTest::commandTimelineSemantics()
 {
+    QVERIFY(CommandTimeline::setupHook(QStringLiteral("unknown")).isEmpty());
+    for(const auto &hook : {QStringLiteral("bash.sh"),QStringLiteral("zsh.zsh"),QStringLiteral("fish.fish")}){
+        const auto root=QFINDTESTDATA("../integrations/shell/bash.sh");
+        QVERIFY(!root.isEmpty());QFile source(QFileInfo(root).dir().filePath(hook));
+        QVERIFY2(source.open(QIODevice::ReadOnly),qPrintable(source.fileName()));
+        const QString script=QString::fromUtf8(source.readAll());
+        QCOMPARE(CommandTimeline::setupHook(hook.section(QLatin1Char('.'),0,0)),script);
+        QVERIFY(WorkflowStore::validText(script));
+    }
     CommandTimeline timeline;
     bool failed = false;
     QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed));

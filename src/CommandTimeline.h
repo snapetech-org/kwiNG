@@ -15,6 +15,7 @@ class CommandTimeline
 public:
     static constexpr qsizetype MaxOutputBytes = 32768;
     static constexpr int MaxResults = 32;
+    [[nodiscard]] static QString setupHook(const QString &shell);
     void start(bool captureOutput);
     void stop();
     void clear();

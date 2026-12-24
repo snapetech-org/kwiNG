@@ -14,7 +14,7 @@ Controls.Dialog {
     required property TabModel sessionModel
     property TerminalSession session: null
     property bool showHook: false
-    readonly property string bashHook: "if [[ -z ${__KWI_TIMELINE_BASH-} ]]; then\n  __KWI_TIMELINE_BASH=1\n  __kwi_timeline_prompt() {\n    local code=$?\n    printf '\\033]133;D;%d\\007\\033]133;A\\007' \"$code\"\n    return \"$code\"\n  }\n  PROMPT_COMMAND=(__kwi_timeline_prompt \"${PROMPT_COMMAND[@]}\")\n  PS0=$'\\e]133;C\\a'\"${PS0-}\"\nfi"
+    readonly property string shellHook: dialog.sessionModel.commandTimelineHook(hookShell.currentValue ?? "bash")
     property var results: []
     property string selectedId: ""
     property var preview: null
@@ -76,28 +76,35 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
         }
         Controls.Button {
-            text: dialog.showHook ? KI18n.i18nc("@action:button", "Hide Bash setup") : KI18n.i18nc("@action:button", "Bash setup help…")
+            text: dialog.showHook ? KI18n.i18nc("@action:button", "Hide shell setup") : KI18n.i18nc("@action:button", "Shell setup help…")
             onClicked: dialog.showHook = !dialog.showHook
         }
         ColumnLayout {
             visible: dialog.showHook
             Layout.fillWidth: true
+            Controls.ComboBox {
+                id:hookShell; Layout.fillWidth:true
+                textRole:"label"; valueRole:"value"
+                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"}]
+                Accessible.name:KI18n.i18nc("@info:accessibility","Shell integration type")
+            }
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "For interactive Bash 4.4+ without existing shell integration. Review and copy this temporary hook, then paste and execute it yourself in the chosen shell. It does not modify startup files; exiting that shell removes it. Existing prompt hooks are retained, but custom prompt setups may need their own integration.")
+                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 integration. Review and copy this temporary hook, then paste and execute it yourself. It does not change startup files or store commands. Existing prompt hooks are retained; custom prompt setups may require separate configuration.")
                 wrapMode: Text.WordWrap
             }
             Controls.ScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 7
                 Controls.TextArea {
-                    text: dialog.bashHook; readOnly: true; textFormat: TextEdit.PlainText; selectByMouse: true
+                    text: dialog.shellHook; readOnly: true; textFormat: TextEdit.PlainText; selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
                 }
             }
             Controls.Button {
-                text: KI18n.i18nc("@action:button", "Copy reviewed Bash hook")
-                onClicked: dialog.sessionModel.copyDraft(dialog.bashHook)
+                text: KI18n.i18nc("@action:button", "Copy reviewed shell hook")
+                enabled:dialog.shellHook.length>0
+                onClicked: dialog.sessionModel.copyDraft(dialog.shellHook)
             }
         }
         Controls.Label {
