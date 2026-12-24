@@ -178,12 +178,12 @@ private:
         QString name;
         QList<QByteArray> terms;
         QString mode;
-        QList<qint64> starts, ends;
+        QList<qint64> starts{}, ends{};
         bool repeat{};
         bool armed{true};
         quint64 alerts{};
         qint64 lastAlert{-1};
-        QString lastMatched;
+        QString lastMatched{};
     };
     QList<OutputRule> m_outputRules;
     QByteArray m_ruleTail;

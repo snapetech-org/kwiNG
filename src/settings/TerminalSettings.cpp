@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalSettings.h"
+#include "ConfigSync_p.h"
 #include "SettingsConstraints_p.h"
 #include "TerminalColors.h"
 #include "TitleFormat_p.h"
@@ -149,7 +150,7 @@ bool TerminalSettings::writePalettePins(const QStringList &pins)
     KConfigGroup group(sharedConfig(), QStringLiteral("ActionPalette"));
     if (group.isEntryImmutable("PinnedActions")) return false;
     group.writeEntry("PinnedActions", pins, KConfig::Persistent | KConfig::Notify);
-    if (!sharedConfig()->sync()) {
+    if (!syncConfig(*sharedConfig())) {
         group.writeEntry("PinnedActions", m_palettePins, KConfig::Persistent);
         return false;
     }

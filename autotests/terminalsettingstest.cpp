@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "settings/TerminalSettings.h"
+#include "settings/ConfigSync_p.h"
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -41,7 +42,7 @@ void TerminalSettingsTest::init()
         config->deleteGroup(group);
     }
 
-    QVERIFY(config->sync());
+    QVERIFY(Kwi::syncConfig(*config));
 }
 
 // The visual bell is on until the user turns it off, matching the behavior before the setting existed.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalPresets.h"
+#include "ConfigSync_p.h"
 #include "TerminalSettings.h"
 #include "WorkflowStore.h"
 
@@ -115,7 +116,7 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     values.writeEntry("Container", launch.container);
     values.writeEntry("InheritContainerContext", launch.inheritContainerContext);
 
-    if (!config.sync()) return false;
+    if (!syncConfig(config)) return false;
     QFile source(scratchPath);
     if (!source.open(QIODevice::ReadOnly)) return false;
     const auto bytes = source.read(1024 * 1024 + 1);

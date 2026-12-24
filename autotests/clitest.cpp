@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
+#include "settings/ConfigSync_p.h"
+
 #include <KConfig>
 #include <KConfigGroup>
 #include <QByteArray>
@@ -106,10 +108,10 @@ void CliTest::init()
     KConfigGroup launch{&preset, QStringLiteral("Launch")};
     launch.writeEntry("Command", QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-i")});
     launch.writeEntry("Environment", QStringList{QStringLiteral("ENV="), QStringLiteral("BASH_ENV=")});
-    QVERIFY(preset.sync());
+    QVERIFY(Kwi::syncConfig(preset));
     KConfig settings{m_directory->filePath(QStringLiteral("CONFIG/kwingterminalrc")), KConfig::SimpleConfig};
     KConfigGroup{&settings, QStringLiteral("Presets")}.writeEntry("DefaultPreset", QUrl::fromLocalFile(presetFile).toString());
-    QVERIFY(settings.sync());
+    QVERIFY(Kwi::syncConfig(settings));
 
     m_environment.insert(QStringLiteral("SHELL"), QStringLiteral("/bin/sh"));
     m_environment.insert(QStringLiteral("ENV"), QString{});
@@ -297,7 +299,7 @@ void CliTest::forwardsSplitRequests()
 {
     KConfig settings{m_directory->filePath(QStringLiteral("CONFIG/kwingterminalrc")), KConfig::SimpleConfig};
     KConfigGroup{&settings, QStringLiteral("Behavior")}.writeEntry("OpenNewInstancesInTabs", true);
-    QVERIFY(settings.sync());
+    QVERIFY(Kwi::syncConfig(settings));
     const QString targetOutput{m_directory->filePath(QStringLiteral("target-id"))};
     m_primary.setArguments({QStringLiteral("--hold"),
                             QStringLiteral("-e"),

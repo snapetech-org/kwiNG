@@ -1848,7 +1848,10 @@ void TabModelTest::tmuxControlPolicy()
     ReplayBuffer replay(20,4,4*1024*1024);
     const auto wrap=[](QByteArray payload) -> QByteArray {
         payload.replace("\x1b","\x1b\x1b");
-        return QByteArray("\x1bPtmux;")+payload+"\x1b\\";
+        QByteArray result{"\x1bPtmux;"};
+        result += payload;
+        result += "\x1b\\";
+        return result;
     };
     QVERIFY(replay.feedTmux(QByteArray("before\r\n")));
     const QByteArray wrapped=wrap(QByteArray("\x1b_Ga=T,i=1,s=1,v=1,f=32,c=2,r=1;/wAA/w==\x1b\\"));

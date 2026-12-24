@@ -325,7 +325,10 @@ QVariantList ProjectTools::parseCloudInventory(const QByteArray &data,const QStr
             append(obj.value(key).toString(),obj.value(QStringLiteral("status")).toString());
         }
     }
-    if(valid)*valid=true;return rows;
+    if (valid) {
+        *valid = true;
+    }
+    return rows;
 }
 QStringList ProjectTools::cloudAccountsCommand(const QString &provider){
     if(provider==QLatin1String("aws"))return {QStringLiteral("aws"),QStringLiteral("configure"),QStringLiteral("list-profiles")};
@@ -357,7 +360,10 @@ QVariantList ProjectTools::parseCloudAccounts(const QByteArray &data,const QStri
             append(obj.value(key).toString(),obj.value(QStringLiteral("name")).toString());
         }
     }
-    if(valid)*valid=true;return results;
+    if (valid) {
+        *valid = true;
+    }
+    return results;
 }
 QStringList ProjectTools::cloudDetailCommand(const QString &provider,const QString &scope,const QString &target,const QString &group){
     if(scopedCloudCommand(provider,scope,target,group).isEmpty())return {};
@@ -412,7 +418,10 @@ QVariantList ProjectTools::parseCloudDetail(const QByteArray &data,const QString
             if(!value.isString()||!append(field.second,value.toString()))return {};
         }
     }
-    if(valid)*valid=true;return rows;
+    if (valid) {
+        *valid = true;
+    }
+    return rows;
 }
 QStringList ProjectTools::kubeContainerCommand(const QString &scope,const QString &target,const QString &group,const QString &container,bool logs){
     if(scopedCloudCommand(QStringLiteral("kube"),scope,target,group).isEmpty()||!token(container,QStringLiteral("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")))return {};
@@ -520,7 +529,10 @@ QVariantList ProjectTools::reviewExtension(const QUrl &url){
     if(!url.isLocalFile()||!url.host().isEmpty()||!info.isFile()||info.isSymLink()||info.size()>Limit)return {};
     QFile file(info.absoluteFilePath());if(!file.open(QIODevice::ReadOnly))return {};
     const auto data=file.read(Limit+1);const auto rows=parseExtension(data);
-    if(!rows.isEmpty())m_review=data;return rows;
+    if (!rows.isEmpty()) {
+        m_review = data;
+    }
+    return rows;
 }
 bool ProjectTools::installExtension(const QString &rev,bool confirmed){
     const auto rows=parseExtension(m_review);
