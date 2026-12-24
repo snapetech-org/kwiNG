@@ -18,6 +18,7 @@ class ProjectTools : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString mode READ mode NOTIFY changed)
     Q_PROPERTY(QVariantList extensions READ extensions NOTIFY changed)
+    Q_PROPERTY(bool embeddedWebAvailable READ embeddedWebAvailable CONSTANT)
 public:
     explicit ProjectTools(QObject *parent=nullptr);
     bool busy() const { return m_process.state()!=QProcess::NotRunning; }
@@ -61,6 +62,10 @@ public:
     Q_INVOKABLE bool attachMux(TabModel *model,const QString &session,bool confirmed);
     Q_INVOKABLE bool openProject(TabModel *model,const QString &path,const QString &editor,bool confirmed);
     Q_INVOKABLE bool openCloud(TabModel *model,const QString &provider,const QString &target,const QString &group,bool confirmed);
+    bool embeddedWebAvailable() const;
+    Q_INVOKABLE QUrl cloudWebUrl(const QString &provider) const;
+    Q_INVOKABLE QString cloudWebOrigin(const QString &provider,const QUrl &url) const;
+    Q_INVOKABLE bool cloudWebNavigationAllowed(const QString &provider,const QUrl &url,bool mainFrame) const;
     Q_INVOKABLE bool openCloudWeb(const QString &provider,bool confirmed);
     Q_INVOKABLE QVariantList reviewExtension(const QUrl &file);
     Q_INVOKABLE bool installExtension(const QString &revision,bool confirmed);

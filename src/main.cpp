@@ -25,6 +25,9 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#ifdef KWI_EMBEDDED_CLOUD_WEB
+#include <QtWebEngineQuick>
+#endif
 #include <QDir>
 #include <QLatin1Char>
 #include <QLatin1String>
@@ -184,6 +187,9 @@ int main(int argc, char **argv)
     qputenv("QSG_ATLAS_HEIGHT", "512");
 
     QQuickWindow::setDefaultAlphaBuffer(true);
+#ifdef KWI_EMBEDDED_CLOUD_WEB
+    QtWebEngineQuick::initialize();
+#endif
     QApplication app{argc, argv};
     KirigamiAppDefaults::apply(&app);
     QCoreApplication::setApplicationName(QStringLiteral(KWI_EXECUTABLE));

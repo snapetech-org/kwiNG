@@ -28,7 +28,7 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window","Projects, Consoles & Extensions")
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { selection = null; manifest = []; status = ""; consent.checked = false; }
-    onClosed: { accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
+    onClosed: { webReview.close(); accountReview.close(); resourceReview.close(); proposalReview.close(); tools.cancel(); cloudTools.cancel(); cloudPanel.queryKey = ""; cloudScope.clear(); target.clear(); group.clear(); wasm.clear(); wasmContext.clear(); publisherFingerprint.clear(); manifest = []; selection = null; }
     Dialogs.FolderDialog {
         id: projectPicker
         title: KI18n.i18nc("@title:window","Choose a local Git working directory")
@@ -46,6 +46,23 @@ Controls.Dialog {
         title: KI18n.i18nc("@title:window","Review sandboxed WebAssembly extension")
         nameFilters: ["Extension packages (*.kwiext *.wasm)", "Signed packages (*.kwiext)", "Raw WebAssembly (*.wasm)"]
         onAccepted: { publisherFingerprint.clear(); wasmContext.clear(); wasm.review(selectedFile); consent.checked = false; }
+    }
+    Controls.Dialog {
+        id:webReview
+        parent:Controls.Overlay.overlay; anchors.centerIn:parent; modal:true
+        width:Math.min(parent.width-24,Kirigami.Units.gridUnit*65)
+        height:Math.min(parent.height-24,Kirigami.Units.gridUnit*48)
+        title:KI18n.i18nc("@title:window","Official cloud console")
+        standardButtons:Controls.Dialog.Close
+        property string providerId:""
+        onAboutToShow:webLoader.setSource(Qt.resolvedUrl("CloudWebConsole.qml"),{providerTools:cloudTools,providerId:providerId})
+        onClosed:{webLoader.source="";providerId=""}
+        contentItem:ColumnLayout {
+            Loader { id:webLoader; Layout.fillWidth:true; Layout.fillHeight:true }
+            Controls.Label { Layout.fillWidth:true; visible:webLoader.status===Loader.Error; wrapMode:Text.WordWrap
+                text:KI18n.i18nc("@info","Embedded console could not load. Open the official provider website instead.") }
+            Controls.Button { visible:webLoader.status===Loader.Error; text:KI18n.i18nc("@action:button","Open in system browser"); onClicked:cloudTools.openCloudWeb(webReview.providerId,true) }
+        }
     }
     Controls.Dialog {
         id:accountReview
@@ -365,9 +382,18 @@ Controls.Dialog {
                             consent.checked=false
                         }
                     }
+                }
+                RowLayout {
+                    visible:provider.currentValue!=="kube"
                     Controls.Button {
-                        text:KI18n.i18nc("@action:button","Open official web console")
-                        visible:provider.currentValue!=="kube"; enabled:consent.checked&&!cloudTools.busy
+                        text:KI18n.i18nc("@action:button","Embedded web console…")
+                        visible:cloudTools.embeddedWebAvailable
+                        enabled:consent.checked&&!cloudTools.busy
+                        onClicked:{webReview.providerId=provider.currentValue;webReview.open();consent.checked=false;}
+                    }
+                    Controls.Button {
+                        text:KI18n.i18nc("@action:button","Open in system browser")
+                        enabled:consent.checked&&!cloudTools.busy
                         onClicked:{cloudTools.openCloudWeb(provider.currentValue,true);consent.checked=false;}
                     }
                 }

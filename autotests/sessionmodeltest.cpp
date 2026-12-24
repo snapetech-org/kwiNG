@@ -890,6 +890,19 @@ void TabModelTest::liveSandboxExtension()
 }
 void TabModelTest::projectIntegrationPolicy()
 {
+    ProjectTools browserPolicy;
+    QVERIFY(!browserPolicy.cloudWebUrl(QStringLiteral("kube")).isValid()||browserPolicy.cloudWebUrl(QStringLiteral("kube")).isEmpty());
+    QVERIFY(browserPolicy.cloudWebNavigationAllowed(QStringLiteral("aws"),QUrl(QStringLiteral("https://us-east-1.console.aws.amazon.com/cloudshell/home")),true));
+    QVERIFY(browserPolicy.cloudWebNavigationAllowed(QStringLiteral("azure"),QUrl(QStringLiteral("https://login.microsoftonline.com/")),true));
+    QVERIFY(browserPolicy.cloudWebNavigationAllowed(QStringLiteral("gcp"),QUrl(QStringLiteral("https://accounts.google.com/")),true));
+    QVERIFY(browserPolicy.cloudWebNavigationAllowed(QStringLiteral("aws"),QUrl(QStringLiteral("about:blank")),false));
+    for(const auto &url:{QStringLiteral("https://console.aws.amazon.com.evil.example/"),QStringLiteral("https://fakeconsole.aws.amazon.com/"),
+        QStringLiteral("https://user:password@console.aws.amazon.com/"),QStringLiteral("https://console.aws.amazon.com:444/"),
+        QStringLiteral("http://console.aws.amazon.com/"),QStringLiteral("file:///etc/passwd"),QStringLiteral("about:blank"),
+        QStringLiteral("https://accounts.google.com/")})
+        QVERIFY(!browserPolicy.cloudWebNavigationAllowed(QStringLiteral("aws"),QUrl(url),true));
+    QCOMPARE(browserPolicy.cloudWebOrigin(QStringLiteral("aws"),QUrl(QStringLiteral("https://console.aws.amazon.com/path?secret=value"))),
+        QStringLiteral("https://console.aws.amazon.com"));
     QCOMPARE(ProjectTools::parseMuxSessions(QByteArray("123.test (Detached)\n789.live (Attached)\n"),QStringLiteral("screen")).size(),1);
     QCOMPARE(ProjectTools::parseMuxSessions(QByteArray("test\n--danger\nother\n"),QStringLiteral("zellij")).size(),2);
     QByteArray worktrees;

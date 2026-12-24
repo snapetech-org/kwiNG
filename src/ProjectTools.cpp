@@ -456,11 +456,37 @@ bool ProjectTools::openCloud(TabModel *model,const QString &provider,const QStri
     const auto args=cloudCommand(provider,target,group);
     return !args.isEmpty()&&model->launchReviewedProvider(args,i18n("Cloud console: %1",target));
 }
-bool ProjectTools::openCloudWeb(const QString &provider,bool confirmed){
-    if(!confirmed)return false;
+bool ProjectTools::embeddedWebAvailable() const{
+#ifdef KWI_EMBEDDED_CLOUD_WEB
+    return true;
+#else
+    return false;
+#endif
+}
+QUrl ProjectTools::cloudWebUrl(const QString &provider) const{
     const QHash<QString,QUrl> urls{{QStringLiteral("aws"),QUrl(QStringLiteral("https://console.aws.amazon.com/cloudshell/home"))},
         {QStringLiteral("azure"),QUrl(QStringLiteral("https://shell.azure.com/"))},{QStringLiteral("gcp"),QUrl(QStringLiteral("https://shell.cloud.google.com/"))}};
-    return urls.contains(provider)&&QDesktopServices::openUrl(urls.value(provider));
+    return urls.value(provider);
+}
+bool ProjectTools::cloudWebNavigationAllowed(const QString &provider,const QUrl &url,bool mainFrame) const{
+    if(cloudWebUrl(provider).isEmpty()||!url.isValid())return false;
+    if(!mainFrame&&url==QUrl(QStringLiteral("about:blank")))return true;
+    if(url.scheme()!=QLatin1String("https")||!url.userInfo().isEmpty()||url.port(443)!=443||url.host().isEmpty())return false;
+    const auto host=url.host().toLower();
+    auto suffix=[&](const QString &domain){const QString nested=QStringLiteral(".")+domain;return host==domain||host.endsWith(nested);};
+    if(provider==QLatin1String("aws"))return suffix(QStringLiteral("console.aws.amazon.com"))||suffix(QStringLiteral("signin.aws.amazon.com"));
+    if(provider==QLatin1String("azure"))return suffix(QStringLiteral("shell.azure.com"))||host==QLatin1String("portal.azure.com")
+        ||host==QLatin1String("login.microsoftonline.com")||host==QLatin1String("login.live.com");
+    if(provider==QLatin1String("gcp"))return host==QLatin1String("shell.cloud.google.com")||host==QLatin1String("console.cloud.google.com")||host==QLatin1String("accounts.google.com");
+    return false;
+}
+QString ProjectTools::cloudWebOrigin(const QString &provider,const QUrl &url) const{
+    if(!cloudWebNavigationAllowed(provider,url,true))return {};
+    return QStringLiteral("https://")+url.host();
+}
+bool ProjectTools::openCloudWeb(const QString &provider,bool confirmed){
+    const auto url=cloudWebUrl(provider);
+    return confirmed&&!url.isEmpty()&&QDesktopServices::openUrl(url);
 }
 QVariantList ProjectTools::parseExtension(const QByteArray &data){
     if(data.isEmpty()||data.size()>Limit)return {};

@@ -248,3 +248,14 @@ cancels outstanding invitations/drafts and stops transmission. Resume explicitly
 reviews the current viewport and never resumes retained-history transmission.
 Automated policy tests cover pause, revocation, independent grants, viewport-only
 resume, graphical playback and rate validation.
+
+### Optional embedded vendor web console
+
+An explicitly enabled Qt WebEngine build adds the official AWS, Azure and
+Google web-console viewer with isolated per-opening profiles, HTTPS origin
+allowlists, restricted browser permissions, and a system-browser fallback.
+No provider site is cloned and no authentication restrictions are bypassed.
+The default desktop package avoids adding Chromium to the terminal's startup
+and distribution requirements. An optional WebEngine build and origin-policy
+CI job and an offline graphical test are included; actual provider account
+acceptance and non-root graphical sandbox qualification remain required.

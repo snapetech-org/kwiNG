@@ -222,3 +222,22 @@ received content cannot be recalled; if the current viewport contains paused
 output, review/clear it before resuming. Private panes still revoke the session.
 New pause and permission messages require updated desktop guests; old clients
 that cannot interpret new messages disconnect rather than receiving further data.
+
+### Optional embedded official web consoles
+
+Build with `-DKWI_EMBEDDED_CLOUD_WEB=ON` and a security-supported matching Qt
+WebEngine Quick SDK to enable the **Embedded web console…** button. This is a
+separate opt-in build capability; regular packages retain the lighter native
+CLI resource explorer and system-browser console. The viewer loads official
+AWS/Azure/Google provider websites in a per-opening off-the-record profile
+and displays the validated HTTPS origin. It has no application bridge, injected
+script, keychain or editor credential access, local file transfer, unmanaged
+popup, certificate bypass or persistent browser profile. Top-level and frame
+navigation outside the known provider origins is blocked. Provider-specific or
+federated sign-in, WebAuthn and other unsupported operations use the ordinary
+system browser, not a workaround for provider authentication policies.
+
+The WebEngine build workflow compiles the real viewer and tests the origin
+policy without authenticating to accounts; run `ctest -R '^cloudwebtest$'` on
+a non-root graphical machine with the optional SDK to qualify the blank viewer.
+Actual console login and terminal workflows require authorized provider accounts.
