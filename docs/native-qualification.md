@@ -85,3 +85,42 @@ Capture logs from GPUView/PresentMon (Windows), Instruments (macOS), and
 compositor/perf tools (Linux) using comparable measurement definitions.
 Record missing instrumentation as not measured. The headless Linux workflow
 is reproducible software-rendered evidence, not a cross-platform GPU ranking.
+
+
+## Initial measured Linux comparison (December 23, 2026)
+
+Run [51511124005](https://github.com/snapetech-org/kwiNG/actions/runs/51511124005)
+at revision `d3c4f86b3921361aaa0e11097cdbfe9e3115ab52`.
+All 100 randomized measured trials succeeded (5 applications × 4 workloads
+× 5 repetitions). Raw JSON and configuration:
+[linux-headless-comparative-evidence](https://github.com/snapetech-org/kwiNG/actions/runs/51511124005/artifacts/17737532315).
+
+| Application | Startup to child (ms; median of 20) | Plain (MiB/s) | Unicode (MiB/s) | Styled (MiB/s) | Rewrite (MiB/s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| alacritty | 97.8 | 45.9 | 54.6 | 57.9 | 94.8 |
+| kitty | 204.5 | 69.7 | 63.2 | 61.5 | 94.7 |
+| konsole | 126.4 | 1.8 | 1.9 | 1.7 | 48.8 |
+| kwiNG | 749.3 | 34.9 | 32.8 | 31.0 | 78.6 |
+| xterm | 53.9 | 34.9 | 32.1 | 32.2 | 20.6 |
+
+Median PTY writer throughput for each workload (five trials). The Xvfb
+environment does not measure compositor presentation, GPU rendering,
+input-to-photon latency, CPU efficiency, or whole-application memory.
+These figures are not a ranking of real desktop performance. They do expose
+kwiNG's startup-to-child deficit, roughly comparable sustained writer
+throughput to xterm, and faster rewrite workload than xterm and Konsole.
+Prioritize profiling startup and renderer/QML initialization; retain the
+same harness/workload as a regression test. Native hardware measurements
+and manual screen-reader acceptance remain outstanding.
+
+## Native/runtime evidence
+- Native transport, encrypted envelope, native credential-store lifecycle:
+  [Windows/macOS native run](https://github.com/snapetech-org/kwiNG/actions/runs/51509233957),
+  three tests passed on each operating system; two passed on Linux (native
+  platform project, not the full application).
+- [Linux integrated qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51511268927):
+  focused build/UI tests, terminal checks, actual SFTP interruption and
+  checkpoint restoration, real Wasmtime sandbox fixture, and HTTPS relay
+  integration passed. The Linux Secret Service fixture failed because its
+  file-capability launch prevented the daemon from connecting to D-Bus;
+  the replacement ambient-capability launch still requires a passing run.

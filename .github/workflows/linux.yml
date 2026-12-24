@@ -57,10 +57,23 @@ jobs:
           mkdir -m 700 "$vault/run" "$vault/data" "$vault/config"
           useradd --user-group --no-create-home --home-dir "$vault" --shell /bin/bash kwing-vault-test
           chown -R kwing-vault-test:kwing-vault-test "$vault"
-          setcap cap_ipc_lock=ep /usr/bin/gnome-keyring-daemon
-          runuser -u kwing-vault-test -- env HOME="$vault" XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
+          # Ambient IPC_LOCK permits locking memory without triggering AT_SECURE,
+          # which would strip the isolated daemon's D-Bus session address.
+          if test -n "$(getcap /usr/bin/gnome-keyring-daemon)"; then
+            setcap -r /usr/bin/gnome-keyring-daemon
+          fi
+          setpriv --reuid=kwing-vault-test --regid=kwing-vault-test --init-groups \
+            --inh-caps=+ipc_lock --ambient-caps=+ipc_lock \
+            env HOME="$vault" XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
             KWI_QUALIFY_KEYCHAIN=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-            dbus-run-session -- bash -ec 'printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null; "$1" liveCredentialVault' bash "$PWD/build/bin/sessionmodeltest"
+            dbus-run-session -- bash -ec '
+              printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+              default=$(gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.ReadAlias default)
+              if [[ "$default" != *"/org/freedesktop/secrets/collection/"* ]]; then
+                gdbus call --session --timeout 10 --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets --method org.freedesktop.Secret.Service.SetAlias default /org/freedesktop/secrets/collection/login >/dev/null
+              fi
+              setpriv --ambient-caps=-all --inh-caps=-all "$1" liveCredentialVault
+            ' bash "$PWD/build/bin/sessionmodeltest"
       - name: Exercise sandboxed WASI extension runtime
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
