@@ -1292,6 +1292,16 @@ void TabModelTest::sandboxExtensionPolicy()
         QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-snippet","label":" Name ","value":"hello"}]})"),
         QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-runbook","label":"Recipe","value":"{\"steps\":[{\"label\":\"X\",\"kind\":\"wait\",\"text\":\"7200\"}]}"}]})")})
         QVERIFY(SandboxExtension::parseVersionedResult(invalid,3).isEmpty());
+    const QByteArray paneAction(R"({"version":4,"actions":[{"id":"x","kind":"connect-ssh","label":"New connection","value":"user@example.invalid"}]})");
+    QVERIFY(!SandboxExtension::parseVersionedResult(paneAction,4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(paneAction,3).isEmpty());
+    for(const QByteArray &invalid:{
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"connect-ssh","label":"SSH","value":"-oProxyCommand=bad"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-host","label":"Host","value":"ssh://u:p@host"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"open-local-shell","label":"Local","value":"relative"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-composed-watch","label":"Watch","value":"{}"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-serial-profile","label":"Serial","value":"{}"}]})")})
+        QVERIFY(SandboxExtension::parseVersionedResult(invalid,4).isEmpty());
     const auto result=SandboxExtension::parseResult(valid,true);
     QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
     QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
@@ -1547,6 +1557,70 @@ void TabModelTest::liveSandboxExtension()
     QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::MacroRecipes,runbookName));
     QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::OutputWatchRecipes,watchName));
     QVERIFY(extension.removeInstalled(extension.revision(),true));
+    // V4 proposals are bound to the invocation pane, rather than whichever
+    // pane happens to be selected when the result is reviewed.
+    const auto v4Wat=QFINDTESTDATA("../integrations/extension-sdk/actions-v4.wat");
+    QVERIFY(!v4Wat.isEmpty());
+    const auto v4Wasm=signedFixture.filePath(QStringLiteral("v4.wasm"));
+    QCOMPARE(QProcess::execute(QStringLiteral("wat2wasm"),{v4Wat,QStringLiteral("-o"),v4Wasm}),0);
+    const auto v4Path=signedFixture.filePath(QStringLiteral("v4.kwiext"));
+    QProcess v4Maker;
+    v4Maker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),v4Wasm,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.pane"),
+        QStringLiteral("--name"),QStringLiteral("Pane actions"),QStringLiteral("--release"),QStringLiteral("4"),
+        QStringLiteral("--capability"),QStringLiteral("explicit-context-actions-v4"),QStringLiteral("--output"),v4Path});
+    QVERIFY(v4Maker.waitForFinished(30000));QCOMPARE(v4Maker.exitCode(),0);
+    QVERIFY(extension.review(QUrl::fromLocalFile(v4Path)));QCOMPARE(extension.protocolVersion(),4);
+    QVERIFY(extension.verifyPublisher(fingerprint,true));
+    const QStringList paneGrants{QStringLiteral("save-host"),QStringLiteral("save-composed-watch"),
+        QStringLiteral("save-serial-profile"),QStringLiteral("open-local-shell"),QStringLiteral("connect-ssh")};
+    QVERIFY(!extension.runWithGrants(extension.revision(),QStringLiteral("reviewed"),paneGrants,true));
+    session->setPrivatePane(true);
+    QVERIFY(extension.previewPaneMetadata(&model,pane,true).isEmpty());
+    QVERIFY(!extension.runForPane(&model,extension.revision(),{},paneGrants,pane,{},true));
+    session->setPrivatePane(false);
+    const auto metadata=extension.previewPaneMetadata(&model,pane,true);
+    QCOMPARE(metadata.size(),4);
+    QVERIFY(!metadata.contains(QStringLiteral("host")));
+    auto staleMetadata=metadata;staleMetadata.insert(QStringLiteral("columns"),-1);
+    QVERIFY(!extension.runForPane(&model,extension.revision(),{},paneGrants,pane,staleMetadata,true));
+    QVERIFY(extension.runForPane(&model,extension.revision(),QStringLiteral("reviewed"),paneGrants,pane,metadata,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QCOMPARE(extension.boundPane(),pane);QCOMPARE(extension.proposals().size(),5);
+    const auto paneResult=extension.resultRevision();
+    session->setPrivatePane(true);
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("ssh"),paneResult,pane,true));
+    session->setPrivatePane(false);
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("host"),paneResult,QStringLiteral("wrong"),true));
+    const auto hostName=QStringLiteral("SDK v4 host fixture");
+    QVERIFY(WorkflowStore::saveNew(WorkflowStore::Kind::Hosts,hostName,QStringLiteral("existing.invalid")));
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("host"),paneResult,pane,true));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::Hosts,hostName));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("host"),paneResult,pane,true));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("watch"),paneResult,pane,true));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("serial"),paneResult,pane,true));
+    bool composedSaved=false,serialSaved=false;
+    const auto composedName=QStringLiteral("SDK v4 watch fixture"),serialName=QStringLiteral("SDK v4 serial fixture");
+    for(const auto &row:WorkflowStore::outputWatchRecipes())if(row.toMap().value(QStringLiteral("name")).toString()==composedName){
+        QCOMPARE(row.toMap().value(QStringLiteral("mode")).toString(),QStringLiteral("ordered"));composedSaved=true;
+    }
+    for(const auto &row:WorkflowStore::serialProfiles())if(row.toMap().value(QStringLiteral("name")).toString()==serialName){
+        QCOMPARE(row.toMap().value(QStringLiteral("baud")).toInt(),115200);serialSaved=true;
+    }
+    QVERIFY(composedSaved);QVERIFY(serialSaved);
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::Hosts,hostName));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::OutputWatchRecipes,composedName));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::SerialProfiles,serialName));
+    const auto oldCount=model.count();
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("shell"),paneResult,pane,false));
+    QCOMPARE(model.count(),oldCount);
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("shell"),paneResult,pane,true));
+    QCOMPARE(model.count(),oldCount+1);
+    QVERIFY(model.currentPaneId()!=pane);
+    // A second proposal must not silently follow the newly opened tab.
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("ssh"),paneResult,model.currentPaneId(),true));
+    // Never contact the fixture SSH destination; test target and grant refusal.
+    model.closeTab(model.currentIndex());
     const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
     QVERIFY(!loop.isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(loop)));

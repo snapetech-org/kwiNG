@@ -151,3 +151,38 @@ python3 package.py inspect --package example.kwiext --fingerprint APPROVED_FINGE
 ```
 The output distinguishes an unverified publisher from a supplied matching
 fingerprint, and includes the exact package and module SHA-256 digests.
+
+## Pane-scoped actions and reviewed metadata (protocol v4)
+
+Sign with `--capability explicit-context-actions-v4`. All v1–v3 packages
+continue to use their respective protocols. V4 uses the v3 result shape
+with version 4 and adds a request target:
+
+```json
+{"version":4,"context":"reviewed text","grants":["save-host"],"target":{"scope":"reviewed-pane","metadata":{"columns":80,"rows":24,"alternateScreen":false,"sshMetadataAvailable":false}}}
+```
+
+Metadata is optional, explicitly previewed, and checked again at invocation.
+It contains only grid dimensions and two booleans, never output, identifiers,
+addresses, paths, passwords or credentials. Choose information-only grants
+without a pane to receive `"target":{"scope":"none"}`. Pane-targeted grants
+require a current non-private pane; their results are tied to that exact
+in-app model and pane even when the user changes tabs. A closed or private
+target, stale result, revoked package or missing grant causes refusal.
+
+Additional proposal kinds:
+
+| Kind | Exact value | Host action after separate approval |
+| --- | --- | --- |
+| `save-host` | One literal SSH destination, e.g. `user@example.invalid` | Save a new connection bookmark without connecting |
+| `save-composed-watch` | JSON string containing `{"terms":["READY","DONE"],"mode":"ordered","repeat":false}` | Create an unarmed watch; 2–4 distinct phrases, any/all/ordered |
+| `save-serial-profile` | JSON string containing `{"baud":115200,"dataBits":8,"stopBits":1,"parity":"n","flow":"n"}` | Create framing profile; no device access |
+| `open-local-shell` | Existing absolute canonical local directory | Open a terminal with the configured profile, no extension-supplied command |
+| `connect-ssh` | One literal SSH destination | Open a new ordinary SSH session with local configuration and normal host-key verification |
+
+Saved names use the proposal label and are create-only. No arbitrary shell
+arguments or host commands, raw device access, credentials, network sockets,
+filesystem preopens, or persistent grants are available to the guest.
+The new session actions are deliberately not an execute-command API.
+`actions-v4.wat` is a signed live fixture that checks the actual v4 request
+metadata and emits all five new proposal types.

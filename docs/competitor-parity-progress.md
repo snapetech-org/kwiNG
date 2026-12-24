@@ -1027,3 +1027,20 @@ screen-reader qualification.
 - `kspls0` could not be reached over SSH (`No route to host`), so the user-local
   install was completed only on `kspld0`. Recheck the secondary host when its
   network route is available.
+
+### Terminal graphics and signed pane-scoped extension expansion
+
+- DPI-aware iTerm cell-size reporting and ordered native/adapter replies;
+  shared/private Sixel color registers, legacy raster aspect and blank
+  raster extent handling. Decoder regressions cover fragmented queries,
+  palette state and malformed input.
+- Reviewed tmux passthrough recognizes static iTerm and Sixel graphics in
+  addition to Kitty, does not forward unrelated control strings, and obeys
+  cursor preservation. Live tmux fixtures verify image pixels and clearing.
+- Signed SDK v4 adds invocation-pane binding, explicitly reviewed minimal
+  metadata, create-only host/compound-watch/serial recipes and independently
+  approved local-shell/SSH proposals. Package-signing compatibility and
+  live runtime tests cover stale/private targets and grant restrictions.
+- These are code-level improvements, not evidence of full graphics protocol
+  coverage, graphical competitor parity, unrestricted extension support,
+  or native Windows/macOS qualification.

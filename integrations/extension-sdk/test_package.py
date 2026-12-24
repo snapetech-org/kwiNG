@@ -52,6 +52,14 @@ class SignedPackageTest(unittest.TestCase):
 
             with self.assertRaises(subprocess.SubprocessError):
                 package.verify({**workflow, "capability": package.ACTION_CAPABILITY}, expected)
+            pane_file = root / "pane.kwiext"
+            self.assertEqual(package.pack(wasm, key, "example.pane", "Pane", "4", pane_file,
+                                          package.PANE_CAPABILITY), expected)
+            pane = package.load_manifest(pane_file)
+            self.assertEqual(package.verify(pane, expected), expected)
+            self.assertEqual(package.inspect_package(pane_file)["capability"], package.PANE_CAPABILITY)
+            with self.assertRaises(subprocess.SubprocessError):
+                package.verify({**pane, "capability": package.WORKFLOW_CAPABILITY}, expected)
             with self.assertRaises(FileExistsError):
                 package.pack(wasm, key, "example.fixture", "Fixture", "1.0.0", output)
             output.write_text('{"version":1,"version":1}')

@@ -2,6 +2,7 @@
 #pragma once
 #include <QObject>
 #include <QProcess>
+#include <QPointer>
 #include <QFutureWatcher>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -30,6 +31,7 @@ class SandboxExtension : public QObject {
     Q_PROPERTY(QString packageId READ packageId NOTIFY changed)
     Q_PROPERTY(bool actionProtocol READ actionProtocol NOTIFY changed)
     Q_PROPERTY(int protocolVersion READ protocolVersion NOTIFY changed)
+    Q_PROPERTY(QString boundPane READ boundPane NOTIFY changed)
     Q_PROPERTY(QString resultRevision READ resultRevision NOTIFY changed)
     Q_PROPERTY(QVariantList proposals READ proposals NOTIFY changed)
     Q_PROPERTY(QVariantList facts READ facts NOTIFY changed)
@@ -55,6 +57,7 @@ public:
     QString packageId() const{return m_packageId;}
     bool actionProtocol() const{return m_protocolVersion>=2;}
     int protocolVersion() const{return m_protocolVersion;}
+    QString boundPane() const{return m_boundPane;}
     QString resultRevision() const{return m_resultRevision;}
     QVariantList proposals() const{return m_proposals;}
     QVariantList facts() const{return m_facts;}
@@ -82,6 +85,9 @@ public:
     Q_INVOKABLE bool verifyPublisher(const QString &fingerprint,bool confirmed);
     Q_INVOKABLE bool run(const QString &revision,const QString &context,bool confirmed);
     Q_INVOKABLE bool runWithGrants(const QString &revision,const QString &context,const QStringList &grants,bool confirmed);
+    Q_INVOKABLE QVariantMap previewPaneMetadata(TabModel *model,const QString &pane,bool confirmed) const;
+    Q_INVOKABLE bool runForPane(TabModel *model,const QString &revision,const QString &context,const QStringList &grants,
+                               const QString &pane,const QVariantMap &reviewedMetadata,bool confirmed);
     Q_INVOKABLE void clear();
     static QVariantMap parseResult(const QByteArray &bytes,bool actionProtocol=false);
     static QVariantMap parseVersionedResult(const QByteArray &bytes,int protocol);
@@ -90,6 +96,8 @@ Q_SIGNALS:
     void catalogChanged();
 private:
     void finish(bool success);
+    bool runInternal(const QString &revision,const QString &context,const QStringList &grants,
+                     TabModel *model,const QString &pane,const QVariantMap &metadata,bool confirmed);
     bool reviewPackage(const QByteArray &bytes);
     void resetResult();
     void rememberRegistry(bool bound);
@@ -105,6 +113,8 @@ private:
     QString m_revision,m_message,m_draft,m_fingerprint,m_packageTitle,m_packageId,m_resultRevision;
     QVariantList m_proposals,m_facts;
     QSet<QString> m_grants;
+    QPointer<TabModel> m_boundModel;
+    QString m_boundPane;
     QVariantMap m_registryInfo;
     QString m_registryGeneration;
     bool m_registryBound{};
