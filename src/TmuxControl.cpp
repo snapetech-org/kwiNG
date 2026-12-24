@@ -496,7 +496,9 @@ bool TmuxControl::applyCapture(const QByteArray &data)
         it->replay=std::move(terminal);
     it->capture=signature;
     it->streamSinceCapture=false;
-    return renderPane(*it);
+    const bool rendered=renderPane(*it);
+    if(rendered)Q_EMIT changed();
+    return rendered;
 }
 bool TmuxControl::renderPane(Pane &pane)
 {
@@ -508,7 +510,6 @@ bool TmuxControl::renderPane(Pane &pane)
     pane.text=pane.replay->historyText().right(65536);
     pane.valid=true;
     pane.streamDirty=false;
-    Q_EMIT changed();
     return true;
 }
 QByteArray TmuxControl::decodeOutput(const QByteArray &escaped,bool *ok)
@@ -587,8 +588,15 @@ void TmuxControl::streamOutput(const QByteArray &data)
 }
 void TmuxControl::repaintStreams()
 {
-    for(auto &pane:m_panes)
-        if(pane.streamDirty && !renderPane(pane)){pane.valid=false;pane.replay.reset();pane.capture.clear();pane.image={};pane.text.clear();Q_EMIT changed();}
+    bool repainted=false;
+    for(auto &pane:m_panes){
+        if(!pane.streamDirty)continue;
+        repainted=true;
+        if(!renderPane(pane)){pane.valid=false;pane.replay.reset();pane.capture.clear();pane.image={};pane.text.clear();pane.streamDirty=false;}
+    }
+    // Each view reads the pane image on changed(); coalesce notifications
+    // across the selected window rather than re-running every binding per pane.
+    if(repainted)Q_EMIT changed();
 }
 
 void TmuxControl::nextCapture()

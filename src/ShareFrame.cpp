@@ -8,6 +8,8 @@
 #include <QImageReader>
 #include <QPainter>
 #include <algorithm>
+#include <array>
+#include <optional>
 namespace Kwi {
 namespace {
 constexpr int MaxWidth=1536,MaxHeight=1024,MaxPng=768*1024;
@@ -52,15 +54,31 @@ QImage renderSharedFrame(const GhosttyQt::Frame &frame){
         }
     }
     paintImages(ImageLayer::BelowText);
+    // Many thousands of cells share one of 32 font combinations and a
+    // foreground color. Preserve the per-glyph clip while avoiding redundant
+    // QFont construction, font-engine switches and pen changes.
+    std::array<std::optional<QFont>,32> styles;
+    int currentStyle=-1;
+    QRgb currentColor{};
+    bool hasColor=false;
     for(int y=0;y<rows;++y){
         const auto &row=frame.rows[y];
         for(int x=0;x<qMin<qsizetype>(cols,row.size());++x){
             const auto &cell=row[x];
             if(cell.width==0||(cell.flags&Invisible)||cell.text.isEmpty())continue;
-            const auto fg=QColor::fromRgb(cell.flags&Inverse?cell.background:cell.foreground);
-            QFont style(font);style.setBold(cell.flags&BoldFont);style.setItalic(cell.flags&Italic);style.setUnderline(cell.flags&Underline);
-            style.setStrikeOut(cell.flags&Strike);style.setOverline(cell.flags&Overline);
-            p.setFont(style);p.setPen(fg);
+            if(cell.text==QLatin1String(" ")&&!(cell.flags&(Underline|Strike|Overline)))continue;
+            const int styleIndex=(cell.flags&(BoldFont|Italic|Underline|Strike))|((cell.flags&Overline)?16:0);
+            if(currentStyle!=styleIndex){
+                auto &style=styles[styleIndex];
+                if(!style){
+                    style=font;
+                    style->setBold(cell.flags&BoldFont);style->setItalic(cell.flags&Italic);style->setUnderline(cell.flags&Underline);
+                    style->setStrikeOut(cell.flags&Strike);style->setOverline(cell.flags&Overline);
+                }
+                p.setFont(*style);currentStyle=styleIndex;
+            }
+            const auto fg=cell.flags&Inverse?cell.background:cell.foreground;
+            if(!hasColor||currentColor!=fg){p.setPen(QColor::fromRgb(fg));currentColor=fg;hasColor=true;}
             const QRectF rect(x*width,y*height,width*qBound(1,int(cell.width),2),height);
             p.save();p.setClipRect(rect);if(cell.flags&Faint)p.setOpacity(.6);
             p.drawText(rect,Qt::AlignLeft|Qt::AlignVCenter,cell.text.left(64));p.restore();

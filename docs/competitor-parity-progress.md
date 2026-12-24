@@ -703,10 +703,14 @@ a physical NVDA, VoiceOver or Orca qualification.
   mode change clears unsent input. Both axes of terminal mouse wheel input
   are forwarded with bounded high-resolution accumulation. The provider
   fixture exercises actual SGR horizontal wheel bytes and mode-change refusal.
-  Full enhanced keyboard release protocols and graphics remain open.
+  Generated modified punctuation is octal-quoted and covered by a real raw-input
+  fixture. Full enhanced keyboard release protocols and graphics remain open.
 - **K01:** account-profile and team relay HTTP managers are allocated on first
   request, not when their objects are constructed. This is a demand-driven
-  initialization change; no measured memory/startup gain is asserted without
+  initialization change. The isolated tmux/share/replay renderer caches its
+  32 font combinations, skips undecorated blanks, avoids redundant painter
+  state changes, and coalesces live pane-change signals per repaint. This is
+  not the native PTY renderer. No measured memory/startup gain is asserted without
   a comparable run.
 
 The Linux [44bb9027 run](https://github.com/snapetech-org/kwiNG/actions/runs/51650602330)

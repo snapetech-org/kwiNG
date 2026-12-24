@@ -20,6 +20,8 @@
 #include <QDateTime>
 #include "SandboxExtension.h"
 #include "SessionShare.h"
+#include "ShareFrame.h"
+#include <Frame.h>
 #include "TeamSyncClient.h"
 #include "ProfileSync.h"
 #include "AccountProfileSync.h"
@@ -1716,6 +1718,27 @@ void TabModelTest::liveTmuxControl()
 
 void TabModelTest::sessionSharingPolicy()
 {
+    // Verify changing style/foreground runs, decorated glyphs and true
+    // blank cells after batching the isolated renderer's painter state.
+    GhosttyQt::Frame frame;
+    frame.columns=4;frame.cellPixels=QSize(10,20);frame.background=Qt::black;
+    QVector<GhosttyQt::Cell> row(4);
+    row[0].text=QStringLiteral("M");row[0].foreground=qRgb(255,0,0);
+    row[1].text=QStringLiteral("M");row[1].foreground=qRgb(0,255,0);row[1].flags=GhosttyQt::BoldFont;
+    row[2].text=QStringLiteral("M");row[2].foreground=qRgb(255,0,0);row[2].flags=GhosttyQt::Underline;
+    row[3].text=QStringLiteral(" ");row[3].foreground=qRgb(0,255,0);row[3].flags=GhosttyQt::BoldFont;
+    frame.rows.append(row);
+    const auto preview=renderSharedFrame(frame);
+    QCOMPARE(preview.size(),QSize(40,20));
+    bool red=false,green=false,decorated=false;
+    for(int y=0;y<preview.height();++y)for(int x=0;x<preview.width();++x){
+        const auto pixel=preview.pixelColor(x,y);
+        if(x<10)red|=pixel.red()>pixel.green()+32;
+        else if(x<20)green|=pixel.green()>pixel.red()+32;
+        else if(x<30)decorated|=pixel.red()>pixel.green()+32;
+        else QCOMPARE(pixel,QColor(Qt::black));
+    }
+    QVERIFY(red&&green&&decorated);
     TerminalSettings settings;
     settings.setDefaultPreset(m_shellPreset);
     TerminalPresets presets{&settings};
