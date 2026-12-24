@@ -40,9 +40,17 @@ void reportGrid() {
 }
 int child(int argc,char **argv) {
     if (argc != 5 || std::string(argv[2]) != "literal with spaces" || std::string(argv[3]) != "quote\"and\\"
-        || std::string(argv[4]) != "" || !std::getenv("KWI_PTY_FIXTURE")) return 20;
+        || std::string(argv[4]) != "" || !std::getenv("KWI_PTY_FIXTURE")) {
+        std::cerr << "Invalid fixture arguments or environment; argc=" << argc << std::endl;
+        return 20;
+    }
 #ifdef _WIN32
-    if (!_isatty(0) || !_isatty(1)) return 22;
+    DWORD inMode{}, outMode{};
+    if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &inMode)
+        || !GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &outMode)) {
+        std::cerr << "Console mode unavailable: " << GetLastError() << std::endl;
+        return 22;
+    }
 #else
     if (!isatty(0) || !isatty(1)) return 22;
 #endif
@@ -60,6 +68,7 @@ bool waitFor(NativePty &pty,std::string &output,const std::string &marker,bool e
         output += pty.read(256*1024);
         const auto state=pty.status();
         if (exited ? state.exited : output.find(marker)!=std::string::npos) return true;
+        if (!exited && state.exited) return false;
         if (output.size()>4*1024*1024) return false;
         std::this_thread::sleep_for(10ms);
     } while (std::chrono::steady_clock::now()<deadline);
@@ -94,7 +103,7 @@ int main(int argc,char **argv) {
         const bool started=pty.start(launch,100,30,error);
         check(started,"Launch failed: "+error);
         const bool ready=waitFor(pty,output,"GRID:100x30");
-        check(ready && output.find("READY:environment works")!=output.npos,"Initial grid, argument or environment error: "+output);
+        check(ready && output.find("READY:environment works")!=output.npos,"Initial grid, argument or environment error (child status "+std::to_string(pty.status().code)+"): "+output);
         check(pty.resize(81,23,error),"Resize failed: "+error);
         const std::string input="pty round trip\n";
 #ifdef _WIN32

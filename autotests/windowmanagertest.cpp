@@ -213,6 +213,7 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("commandTimelineAction"), QStringLiteral("commandTimelineDialog")},
         {QStringLiteral("sshAgentAction"), QStringLiteral("sshAgentDialog")},
         {QStringLiteral("credentialVaultAction"), QStringLiteral("credentialVaultDialog")},
+        {QStringLiteral("teamTransferAction"), QStringLiteral("teamTransferDialog")},
         {QStringLiteral("remoteSystemAction"), QStringLiteral("remoteSystemDialog")},
         {QStringLiteral("remoteFilesAction"), QStringLiteral("remoteFilesDialog")},
         {QStringLiteral("managedTunnelAction"), QStringLiteral("managedTunnelDialog")},

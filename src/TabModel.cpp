@@ -1030,6 +1030,76 @@ QVariantMap TabModel::reviewWorkspace(const QString &name) const
     return reviewLayout(readLayout(name), name, m_presets);
 }
 
+QStringList TabModel::teamNames(const QString &kind) const
+{
+    QStringList names;
+    if(kind==QLatin1String("preset")) {
+        names=m_presets->names();names.removeAll(TerminalPresets::builtinPresetName());return names;
+    }
+    QVariantList entries;
+    if(kind==QLatin1String("workspace"))entries=workspaceEntries();
+    else if(kind==QLatin1String("host"))entries=sshHosts();
+    else if(kind==QLatin1String("snippet"))entries=snippets();
+    else return {};
+    for(const auto &row:entries)names.append(row.toMap().value(QStringLiteral("name")).toString());
+    return names;
+}
+QByteArray TabModel::teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container) const
+{
+    if(kind==QLatin1String("host")||kind==QLatin1String("snippet"))
+        return WorkflowStore::portableEntry(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,name);
+    if(kind==QLatin1String("preset"))return m_presets->portablePreset(name,command,directory,container);
+    if(kind==QLatin1String("workspace")) {
+        const auto doc=portableLayout(readLayout(name),name);
+        return doc?QJsonDocument(*doc).toJson(QJsonDocument::Compact):QByteArray{};
+    }
+    return {};
+}
+QVariantMap TabModel::teamReview(const QString &kind,const QString &name,const QByteArray &bytes) const
+{
+    if(!WorkflowStore::validName(name))return {{QStringLiteral("valid"),false}};
+    if(kind==QLatin1String("host")||kind==QLatin1String("snippet")) {
+        auto review=WorkflowStore::reviewImportBytes(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,bytes);
+        const auto entries=review.value(QStringLiteral("entries")).toList();
+        if(entries.size()!=1||entries.first().toMap().value(QStringLiteral("name")).toString()!=name)return {{QStringLiteral("valid"),false}};
+        review.insert(QStringLiteral("conflict"),entries.first().toMap().value(QStringLiteral("status")).toString()==QLatin1String("conflict"));
+        return review;
+    }
+    if(kind==QLatin1String("preset")) {
+        auto review=m_presets->reviewPortablePreset(bytes);
+        if(review.value(QStringLiteral("name")).toString()!=name)return {{QStringLiteral("valid"),false}};
+        return review;
+    }
+    if(kind==QLatin1String("workspace")) {
+        const auto path=layoutPath(name);
+        const auto layout=portableLayout(bytes,name);
+        if(path.isEmpty()||!layout||QFileInfo(path).isSymLink()||(QFileInfo::exists(path)&&readLayout(name).isEmpty()))return {{QStringLiteral("valid"),false}};
+        auto review=reviewLayout(QJsonDocument(*layout).toJson(QJsonDocument::Compact),name,m_presets);
+        review.insert(QStringLiteral("revision"),workspaceImportRevision(bytes,name));
+        review.insert(QStringLiteral("conflict"),QFileInfo::exists(path));
+        return review;
+    }
+    return {{QStringLiteral("valid"),false}};
+}
+bool TabModel::teamImport(const QString &kind,const QString &name,const QByteArray &bytes,const QString &revision,bool replace,bool command,bool directory,bool container)
+{
+    const auto review=teamReview(kind,name,bytes);
+    if(!review.value(QStringLiteral("valid")).toBool()||revision.isEmpty()||review.value(QStringLiteral("revision")).toString()!=revision)return false;
+    if(kind==QLatin1String("host")||kind==QLatin1String("snippet"))
+        return WorkflowStore::importBytes(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,bytes,revision,{name},replace);
+    if(kind==QLatin1String("preset"))return m_presets->importPortablePreset(bytes,revision,name,command,directory,container);
+    if(kind==QLatin1String("workspace")) {
+        const auto path=layoutPath(name);
+        if(!QDir().mkpath(QFileInfo(path).absolutePath()))return false;
+        QLockFile lock(path+QStringLiteral(".lock"));
+        if(!lock.tryLock(0)||(QFileInfo::exists(path)&&(!replace||readLayout(name).isEmpty()))
+            ||(!QFileInfo::exists(path)&&workspaceEntries().size()>=MaxLayoutTabs)||workspaceImportRevision(bytes,name)!=revision)return false;
+        const auto layout=portableLayout(bytes,name);
+        return layout&&writeLayoutFile(path,QJsonDocument(*layout).toJson(QJsonDocument::Compact));
+    }
+    return false;
+}
+
 bool TabModel::exportWorkspace(const QString &name, const QString &revision, const QUrl &file) const
 {
     const auto bytes = readLayout(name);

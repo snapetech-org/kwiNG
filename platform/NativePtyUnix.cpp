@@ -91,7 +91,7 @@ bool NativePty::start(const Launch &launch, int columns, int rows, std::string &
     if (fcntl(execError[0], F_SETFD, FD_CLOEXEC) < 0 || fcntl(execError[1], F_SETFD, FD_CLOEXEC) < 0) {
         error = detail("fcntl"); closeFd(execError[0]); closeFd(execError[1]); return false;
     }
-    const auto size = sizeFor(columns, rows);
+    auto size = sizeFor(columns, rows);
     const int maxFd = static_cast<int>(std::clamp<long>(sysconf(_SC_OPEN_MAX), 256, 1048576));
     d->child = forkpty(&d->master, nullptr, nullptr, &size);
     if (d->child == 0) {
@@ -137,7 +137,7 @@ bool NativePty::start(const Launch &launch, int columns, int rows, std::string &
 }
 bool NativePty::resize(int columns, int rows, std::string &error)
 {
-    const auto size = sizeFor(columns, rows);
+    auto size = sizeFor(columns, rows);
     if (d->master < 0 || ioctl(d->master, TIOCSWINSZ, &size) < 0) { error = detail("resize PTY"); return false; }
     return true;
 }

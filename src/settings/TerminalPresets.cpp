@@ -485,6 +485,34 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
     review.insert(QStringLiteral("revision"), hash(portable(name, launch)));
     return review;
 }
+QByteArray TerminalPresets::portablePreset(const QString &name,bool command,bool directory,bool container) const
+{
+    const auto entry=preset(name);
+    return entry&&name!=builtinPresetName()?portable(name,selectedLaunch(entry->launch,command,directory,container)):QByteArray{};
+}
+QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
+{
+    // Team imports are JSON only. Never invoke the legacy on-disk snapshot parser.
+    if(bytes.isEmpty()||bytes.size()>MaxImportBytes
+        ||QJsonDocument::fromJson(bytes).object().value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset"))
+        return {{QStringLiteral("valid"),false}};
+    const auto incoming=decodeImport(bytes);
+    if(!incoming)return {{QStringLiteral("valid"),false}};
+    auto review=summary(incoming->name,incoming->launch,incoming->environmentCount);
+    review.insert(QStringLiteral("revision"),hash(bytes));
+    review.insert(QStringLiteral("conflict"),preset(incoming->name).has_value());
+    return review;
+}
+bool TerminalPresets::importPortablePreset(const QByteArray &bytes,const QString &revision,const QString &name,bool command,bool directory,bool container)
+{
+    const auto review=reviewPortablePreset(bytes);
+    if(!review.value(QStringLiteral("valid")).toBool()||revision.isEmpty()||hash(bytes)!=revision
+        ||!validName(name)||!WorkflowStore::validName(name)||name==builtinPresetName()) return false;
+    const auto imported=decodeImport(bytes);
+    refresh();
+    return imported&&!preset(name)&&savePreset(name,selectedLaunch(imported->launch,command,directory,container),false);
+}
+
 bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container)
 {
     refresh();

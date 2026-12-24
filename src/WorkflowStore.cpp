@@ -113,15 +113,9 @@ struct ImportDocument {
     QByteArray bytes;
 };
 
-std::optional<ImportDocument> portableDocument(Kind kind, const QUrl &url)
+std::optional<ImportDocument> decodePortable(Kind kind,const QByteArray &bytes)
 {
-    const QString name = portablePath(url);
-    const QFileInfo info(name);
-    if (name.isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxBytes) return std::nullopt;
-    QFile file(name);
-    if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
-    const auto bytes = file.read(MaxBytes + 1);
-    if (bytes.size() > MaxBytes || file.error() != QFileDevice::NoError) return std::nullopt;
+    if(bytes.isEmpty()||bytes.size()>MaxBytes)return std::nullopt;
     const auto doc = QJsonDocument::fromJson(bytes);
     if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
         || doc.object().value(QStringLiteral("format")).toString() != QLatin1String("kwing-workflow")
@@ -133,6 +127,18 @@ std::optional<ImportDocument> portableDocument(Kind kind, const QUrl &url)
         if (!validName(it.key()) || !it.value().isString() || !validValue(kind, it.value().toString())) return std::nullopt;
     }
     return ImportDocument{records, bytes};
+}
+
+std::optional<ImportDocument> portableDocument(Kind kind, const QUrl &url)
+{
+    const QString name = portablePath(url);
+    const QFileInfo info(name);
+    if (name.isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxBytes) return std::nullopt;
+    QFile file(name);
+    if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
+    const auto bytes = file.read(MaxBytes + 1);
+    if (bytes.size() > MaxBytes || file.error() != QFileDevice::NoError) return std::nullopt;
+    return decodePortable(kind,bytes);
 }
 
 QString importRevision(const ImportDocument &document, const QJsonObject &local)
@@ -353,9 +359,29 @@ bool exportFile(Kind kind, const QUrl &url)
         && file.write(bytes) == bytes.size() && file.commit();
 }
 
-QVariantMap reviewImport(Kind kind, const QUrl &url)
+QByteArray portableEntry(Kind kind,const QString &name)
 {
-    const auto document = portableDocument(kind, url);
+    const auto entries=load(kind);
+    if(!entries||!entries->contains(name))return {};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"),QStringLiteral("kwing-workflow")},
+        {QStringLiteral("version"),1},{QStringLiteral("kind"),kindName(kind)},
+        {QStringLiteral("entries"),QJsonObject{{name,entries->value(name)}}}}).toJson(QJsonDocument::Compact);
+}
+
+QVariantMap reviewImport(Kind kind,const QUrl &url)
+{
+    const auto document=portableDocument(kind,url);
+    return reviewImportBytes(kind,document?document->bytes:QByteArray{});
+}
+bool importFile(Kind kind,const QUrl &url,const QString &revision,const QStringList &selected,bool replace)
+{
+    const auto document=portableDocument(kind,url);
+    return document && importBytes(kind,document->bytes,revision,selected,replace);
+}
+
+QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
+{
+    const auto document = decodePortable(kind, bytes);
     const auto local = load(kind);
     if (!document || !local) {
         return {{QStringLiteral("valid"), false}, {QStringLiteral("error"), i18n("The file is invalid, the wrong workflow type, or the local store is unreadable.")}};
@@ -371,12 +397,12 @@ QVariantMap reviewImport(Kind kind, const QUrl &url)
     return {{QStringLiteral("valid"), true}, {QStringLiteral("entries"), review}, {QStringLiteral("revision"), importRevision(*document, *local)}};
 }
 
-bool importFile(Kind kind, const QUrl &url, const QString &revision, const QStringList &selected, bool replace)
+bool importBytes(Kind kind,const QByteArray &bytes,const QString &revision,const QStringList &selected,bool replace)
 {
     if (selected.isEmpty() || selected.size() > MaxEntries) return false;
     const auto lock = lockStore(kind);
     if (!lock) return false;
-    const auto document = portableDocument(kind, url);
+    const auto document = decodePortable(kind, bytes);
     auto local = load(kind);
     if (!document || !local || importRevision(*document, *local) != revision) return false;
     QSet<QString> seen;

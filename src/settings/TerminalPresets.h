@@ -59,6 +59,9 @@ public:
                                          bool command, bool directory, bool container);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container) const;
     Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container);
+    [[nodiscard]] QByteArray portablePreset(const QString &name,bool command,bool directory,bool container) const;
+    [[nodiscard]] QVariantMap reviewPortablePreset(const QByteArray &bytes) const;
+    bool importPortablePreset(const QByteArray &bytes,const QString &revision,const QString &name,bool command,bool directory,bool container);
     void refresh();
 
 Q_SIGNALS:
