@@ -35,6 +35,7 @@ class TabModel final : public QAbstractListModel
     QML_ELEMENT
     QML_UNCREATABLE("Tab models are provided by the application.")
     Q_PROPERTY(QVariantList availableContainers READ availableContainers NOTIFY availableContainersChanged)
+    Q_PROPERTY(QVariantList closedTabs READ closedTabs NOTIFY closedTabsChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
@@ -142,6 +143,12 @@ public:
     Q_INVOKABLE void closeApplication(bool force = false);
     Q_INVOKABLE void detachTab(int index);
     Q_INVOKABLE void moveTab(int from, int to);
+    Q_INVOKABLE bool setTabPinned(Kwi::TerminalTab *tab, bool pinned);
+    Q_INVOKABLE bool setTabGroup(Kwi::TerminalTab *tab, const QString &group);
+    Q_INVOKABLE bool sortTabs(const QString &mode);
+    [[nodiscard]] QVariantList closedTabs() const;
+    Q_INVOKABLE bool reopenClosedTab(const QString &id);
+    Q_INVOKABLE void clearClosedTabs();
     Q_INVOKABLE void activateLastUsed(bool reverse = false);
     void finishHistoryTraversal();
 
@@ -153,6 +160,7 @@ public:
 
 Q_SIGNALS:
     void countChanged();
+    void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();
     void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title);
@@ -177,8 +185,11 @@ private:
 
     bool launchProvider(QStringList command, const QString &title);
     void eraseTab(TerminalTab *tab);
-    void removeTab(TerminalTab *tab);
-    void removeSession(TerminalSession *session);
+    void removeTab(TerminalTab *tab, bool remember = false);
+    void removeSession(TerminalSession *session, bool remember = false);
+    void rememberClosedTab(TerminalTab *tab);
+    void moveTabUnchecked(int from, int to);
+    [[nodiscard]] int pinnedCount() const;
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
     void clearVisibleUnreadOutput();
@@ -189,6 +200,13 @@ private:
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
     ContainerRegistry *m_containers;
+    struct ClosedTab {
+        QString id;
+        QString label;
+        QStringList directories;
+        QByteArray layout;
+    };
+    QList<ClosedTab> m_closedTabs;
     QList<TerminalTab *> m_tabs{};
     QList<TerminalTab *> m_activationHistory{};
     QList<QPointer<TerminalSession>> m_closing{};

@@ -31,6 +31,8 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(bool maximized READ maximized WRITE setMaximized NOTIFY maximizedChanged)
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
+    Q_PROPERTY(bool pinned READ pinned NOTIFY organizationChanged)
+    Q_PROPERTY(QString group READ group NOTIFY organizationChanged)
     Q_PROPERTY(bool attention READ attention NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
 
@@ -55,6 +57,10 @@ public:
     [[nodiscard]] QString title() const;
     [[nodiscard]] QString customTitle() const;
     void setCustomTitle(const QString &newTitle);
+    [[nodiscard]] bool pinned() const { return m_pinned; }
+    [[nodiscard]] QString group() const { return m_group; }
+    void setPinned(bool pinned) { if (m_pinned != pinned) { m_pinned = pinned; Q_EMIT organizationChanged(); } }
+    void setGroup(const QString &group) { if (m_group != group) { m_group = group; Q_EMIT organizationChanged(); } }
     [[nodiscard]] bool attention() const;
     [[nodiscard]] bool hasUnreadOutput() const;
 
@@ -81,6 +87,7 @@ Q_SIGNALS:
     void paneCountChanged();
     void maximizedChanged();
     void titleChanged();
+    void organizationChanged();
     void attentionChanged();
     void unreadOutputChanged();
 
@@ -96,5 +103,7 @@ private:
     TerminalSession *m_currentSession{nullptr};
     QString m_customTitle;
     bool m_maximized{false};
+    bool m_pinned{false};
+    QString m_group;
 };
 }

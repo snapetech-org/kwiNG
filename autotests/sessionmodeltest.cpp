@@ -44,6 +44,7 @@ private Q_SLOTS:
     void closesAsynchronously();
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
+    void tabOrganizationAndSafeReopen();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -530,6 +531,60 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.pasteDraft(paneId, draft));
     // The explicit paste must not append Enter and execute the command.
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
+void TabModelTest::tabOrganizationAndSafeReopen()
+{
+    TerminalSettings settings;
+    settings.setConfirmCloseRunning(false);
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *first = model.currentTab();
+    first->setCustomTitle(QStringLiteral("Alpha"));
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *second = model.currentTab();
+    second->setCustomTitle(QStringLiteral("Beta"));
+    QVERIFY(model.setTabGroup(first, QStringLiteral("Build")));
+    QVERIFY(!model.setTabGroup(first, QString(49, QLatin1Char('x'))));
+    QVERIFY(model.setTabPinned(second, true));
+    QCOMPARE(model.tabAt(0), second);
+    QCOMPARE(model.currentTab(), second);
+    model.moveTab(0, 1);
+    QCOMPARE(model.tabAt(0), second);
+    model.closeTab(0);
+    model.closePane(second->currentSession());
+    QCOMPARE(model.count(), 2);
+    QVERIFY(model.setTabPinned(second, false));
+    QVERIFY(model.sortTabs(QStringLiteral("title")));
+    QCOMPARE(model.tabAt(0), first);
+    QCOMPARE(model.currentTab(), second);
+    QTRY_COMPARE(first->currentSession()->state(), Session::State::Running);
+    QTRY_COMPARE(second->currentSession()->state(), Session::State::Running);
+    first->currentSession()->setPrivatePane(true);
+    model.closeTab(0);
+    QCOMPARE(model.count(), 1);
+    QVERIFY(model.closedTabs().isEmpty());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *third = model.currentTab();
+    third->setCustomTitle(QStringLiteral("Reopen me"));
+    QVERIFY(model.setTabGroup(third, QStringLiteral("Ops")));
+    QTRY_COMPARE(third->currentSession()->state(), Session::State::Running);
+    model.closeTab(model.indexOfTab(third));
+    QCOMPARE(model.count(), 1);
+    QCOMPARE(model.closedTabs().size(), 1);
+    const auto id = model.closedTabs().first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!model.reopenClosedTab(QStringLiteral("invalid")));
+    QVERIFY(model.reopenClosedTab(id));
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.currentTab()->customTitle(), QStringLiteral("Reopen me"));
+    QCOMPARE(model.currentTab()->group(), QStringLiteral("Ops"));
+    QVERIFY(model.closedTabs().isEmpty());
+    QCOMPARE(model.currentSession()->currentPresetName(), TerminalPresets::builtinPresetName());
+    model.closeAll(true);
 }
 
 void TabModelTest::paneLookupUsesStableIdentity()

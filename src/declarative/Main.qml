@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
 
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.visible && !draftDialog.visible && !sshDialog.visible && !workspacesDialog.visible && !paneHistoryDialog.visible && !groupInputDialog.visible && !consoleToolsDialog.visible && !recordingDialog.visible && !marksDialog.visible && !localFilesDialog.visible && !outputWatchesDialog.visible && !workflowTransferDialog.visible && !localSystemDialog.visible && !workflowHelpDialog.visible && !tabOrganizer.visible && !saveDialog.visible && !layoutError.visible && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -269,6 +269,7 @@ Kirigami.ApplicationWindow {
         if (action === localSystemAction) return KI18n.i18nc("@info:keywords", "diagnostics resources memory disk process cpu");
         if (action === consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
         if (action === sshAction) return KI18n.i18nc("@info:keywords", "ssh sftp hosts server mosh tunnel proxy");
+        if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs");
         if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
         if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
@@ -328,6 +329,7 @@ Kirigami.ApplicationWindow {
 
     function showWorkflowHelp(): void {
         const topics = [
+            [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells.")],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout.")],
             [draftAction, KI18n.i18nc("@info", "Review text before paste. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. Values are not saved; the shell may echo them or store them in history.")],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review a recording on an isolated renderer; no PTY is attached during playback. Output may contain secrets, so recordings stay local.")],
@@ -355,7 +357,7 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, newTabAction, closeTabAction,
-                renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
+                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
@@ -503,9 +505,28 @@ Kirigami.ApplicationWindow {
         objectName: "closeTabAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "close_tab"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 0
+        enabled: root.terminalActionsEnabled && root.sessionModel.count > 0 && !root.sessionModel.currentTab?.pinned
 
         onTriggered: root.sessionModel.closeTab(root.sessionModel.currentIndex)
+    }
+
+    Kirigami.Action {
+        id: organizeTabsAction
+        objectName: "organizeTabsAction"
+        text: KI18n.i18nc("@action:inmenu", "Organize Tabs…")
+        icon.name: "view-list-details"
+        enabled: root.terminalActionsEnabled
+        onTriggered: {
+            tabOrganizer.targetTab = root.sessionModel.currentTab;
+            tabOrganizer.open();
+        }
+    }
+
+    TabOrganizer {
+        id: tabOrganizer
+        sessionModel: root.sessionModel
+        parent: Controls.Overlay.overlay
+        onClosed: root.focusTerminal()
     }
 
     PaneActions {
@@ -1485,6 +1506,7 @@ Kirigami.ApplicationWindow {
             title: KI18n.i18nc("@title:menu", "&Tabs")
 
             Controls.MenuItem { action: renameTabAction }
+            Controls.MenuItem { action: organizeTabsAction }
             Controls.MenuItem { action: nextTabAction }
             Controls.MenuItem { action: previousTabAction }
             Controls.MenuItem { action: lastUsedTabAction }
@@ -1590,7 +1612,7 @@ Kirigami.ApplicationWindow {
 
                 NativeMenu {
                     title: KI18n.i18nc("@title:menu", "Tabs")
-                    actions: [renameTabAction, nextTabAction, previousTabAction, lastUsedTabAction, searchTabsAction, searchPanesAction, menuSeparator, moveTabLeftAction, moveTabRightAction, detachTabAction, closeTabAction]
+                    actions: [renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, searchTabsAction, searchPanesAction, menuSeparator, moveTabLeftAction, moveTabRightAction, detachTabAction, closeTabAction]
                 }
 
                 NativeMenu {
@@ -2644,6 +2666,21 @@ Kirigami.ApplicationWindow {
         }
 
         Controls.MenuItem {
+            text: tabMenu.targetTab?.pinned ? KI18n.i18nc("@action:inmenu", "Unpin Tab") : KI18n.i18nc("@action:inmenu", "Pin Tab")
+            icon.name: "pin"
+            enabled: tabMenu.targetTab !== null
+            onTriggered: root.sessionModel.setTabPinned(tabMenu.targetTab, !tabMenu.targetTab.pinned)
+        }
+        Controls.MenuItem {
+            text: organizeTabsAction.text
+            icon.name: organizeTabsAction.icon.name
+            onTriggered: {
+                tabOrganizer.targetTab = tabMenu.targetTab;
+                tabOrganizer.open();
+            }
+        }
+
+        Controls.MenuItem {
             id: contextMoveLeft
 
             objectName: "tabContextMoveLeft"
@@ -2678,7 +2715,7 @@ Kirigami.ApplicationWindow {
             objectName: "tabContextClose"
             text: closeTabAction.text
             icon.name: closeTabAction.icon.name
-            enabled: tabMenu.targetTab !== null
+            enabled: tabMenu.targetTab !== null && !tabMenu.targetTab.pinned
 
             onTriggered: root.sessionModel.closeTab(tabMenu.targetIndex())
         }
