@@ -1,0 +1,41 @@
+;; SPDX-License-Identifier: MIT
+(module
+  (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_read" (func $read (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 32) "{\22version\22:5,\22message\22:\22state withheld\22,\22actions\22:[{\22id\22:\22state\22,\22kind\22:\22save-state\22,\22label\22:\22Local fixture state\22,\22value\22:\22updated state\22}]}")
+  (data (i32.const 512) "{\22version\22:5,\22message\22:\22state included\22,\22actions\22:[{\22id\22:\22state\22,\22kind\22:\22save-state\22,\22label\22:\22Local fixture state\22,\22value\22:\22updated state\22}]}")
+  (data (i32.const 1024) "{\22version\22:5,\22message\22:\22empty state included\22,\22actions\22:[{\22id\22:\22state\22,\22kind\22:\22save-state\22,\22label\22:\22Local fixture state\22,\22value\22:\22updated state\22}]}")
+  (data (i32.const 2048) "\22storage\22:{\22text\22:\22updated state\22}")
+  (data (i32.const 2100) "\22storage\22:{\22text\22:\22\22}")
+  (func $contains (param $len i32) (param $needle i32) (param $n i32) (result i32)
+    (local $i i32) (local $j i32)
+    (block $missing
+      (loop $scan
+        (br_if $missing (i32.gt_u (i32.add (local.get $i) (local.get $n)) (local.get $len)))
+        (local.set $j (i32.const 0))
+        (block $next
+          (loop $check
+            (if (i32.eq (local.get $j) (local.get $n)) (then (return (i32.const 1))))
+            (br_if $next (i32.ne
+                (i32.load8_u (i32.add (i32.const 8192) (i32.add (local.get $i) (local.get $j))))
+                (i32.load8_u (i32.add (local.get $needle) (local.get $j)))))
+            (local.set $j (i32.add (local.get $j) (i32.const 1)))
+            (br $check)))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $scan)))
+    (i32.const 0))
+  (func (export "_start")
+    (local $addr i32) (local $size i32)
+    (i32.store (i32.const 0) (i32.const 8192))
+    (i32.store (i32.const 4) (i32.const 4096))
+    (if (call $read (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 8)) (then unreachable))
+    (local.set $addr (i32.const 32))
+    (local.set $size (i32.const 141))
+    (if (call $contains (i32.load (i32.const 8)) (i32.const 2048) (i32.const 34))
+      (then (local.set $addr (i32.const 512)) (local.set $size (i32.const 141))))
+    (if (call $contains (i32.load (i32.const 8)) (i32.const 2100) (i32.const 21))
+      (then (local.set $addr (i32.const 1024)) (local.set $size (i32.const 147))))
+    (i32.store (i32.const 0) (local.get $addr))
+    (i32.store (i32.const 4) (local.get $size))
+    (if (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8)) (then unreachable))))

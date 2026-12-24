@@ -23,8 +23,14 @@ Controls.Dialog {
     property string status: ""
     property var extensionMetadata: ({})
     property string extensionMetadataPane: ""
+    property var extensionState: ({})
+    function resetStateReview(): void {
+        includeState.checked = false
+        grantState.checked = false
+        extensionState = ({})
+    }
     function paneAction(kind): bool {
-        return kind === "paste-draft" || kind.startsWith("save-") || kind === "open-local-shell" || kind === "connect-ssh"
+        return kind === "paste-draft" || (kind.startsWith("save-") && kind !== "save-state") || kind === "open-local-shell" || kind === "connect-ssh"
     }
     function resetExtensionGrants(): void {
         grantCopy.checked = false
@@ -41,6 +47,7 @@ Controls.Dialog {
         grantSsh.checked = false
         extensionMetadata = ({})
         extensionMetadataPane = ""
+        resetStateReview()
     }
     function extensionGrants(): var {
         const result = []
@@ -60,6 +67,7 @@ Controls.Dialog {
             if (grantShell.checked) result.push("open-local-shell")
             if (grantSsh.checked) result.push("connect-ssh")
         }
+        if (wasm.protocolVersion >= 5 && grantState.checked) result.push("save-state")
         return result
     }
     modal: true
@@ -225,6 +233,7 @@ Controls.Dialog {
             case "paste-draft": return KI18n.i18nc("@info","Paste a single-line draft without Enter into the selected non-private pane")
             case "open-https": return KI18n.i18nc("@info","Open an HTTPS address in your browser")
             case "open-folder": return KI18n.i18nc("@info","Open an existing local directory in your file manager")
+            case "save-state": return KI18n.i18nc("@info","Replace only this installed extension’s local non-secret state with the exact value below. If it changed since your review, the write will be refused.")
             case "save-snippet": return KI18n.i18nc("@info","Create a new reusable snippet; never paste or replace an existing snippet")
             case "save-runbook": return KI18n.i18nc("@info","Create a new runbook recipe; no steps are executed")
             case "save-watch": return KI18n.i18nc("@info","Create a new output watch recipe; the watch is not armed")
@@ -630,7 +639,9 @@ Controls.Dialog {
                         enabled:consent.checked&&!wasm.busy
                         onClicked:{wasm.rollbackInstalled(wasm.revision,wasm.registryInfo.previousRevision,true);wasmContext.clear();dialog.resetExtensionGrants();consent.checked=false;}
                     }
-                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=4
+                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=5
+                        ? KI18n.i18nc("@info","All earlier actions plus separately reviewed, local non-secret state for this installed extension. No guest filesystem access.")
+                        : wasm.protocolVersion>=4
                         ? KI18n.i18nc("@info","Pane-bound actions, optionally reviewed grid metadata, compound watches, serial profiles, saved hosts, and separately approved local or SSH sessions, in addition to earlier capabilities.")
                         : wasm.protocolVersion>=3
                         ? KI18n.i18nc("@info","Capabilities: facts, copy, paste draft, HTTPS and folder proposals, plus create-only snippets, runbooks and output watch recipes.")
@@ -682,6 +693,66 @@ Controls.Dialog {
                         text:KI18n.i18nc("@info","Allow proposal types for this run only. Leave all unchecked for information only. Every returned action still needs separate approval.")
                     }
                     ColumnLayout {
+                        Layout.fillWidth:true; visible:wasm.installed&&(wasm.protocolVersion>=5||wasm.registryInfo.hasSavedState===true)
+                        Controls.Label {
+                            Layout.fillWidth:true; wrapMode:Text.WordWrap
+                            text:KI18n.i18nc("@info","Extension state stays on this device, isolated by installed package and publisher. Do not store passwords or tokens. Preview it before authorizing a read or replacement; uninstalling removes it.")
+                        }
+                        RowLayout {
+                            Layout.fillWidth:true
+                            Controls.Button {
+                                text:KI18n.i18nc("@action:button","Review saved state")
+                                enabled:!wasm.busy&&wasm.publisherVerified
+                                onClicked:{
+                                    dialog.resetStateReview()
+                                    dialog.extensionState=wasm.previewSavedState(wasm.revision,true)
+                                    if (!dialog.extensionState.revision) dialog.status=KI18n.i18nc("@info","Load the current installed extension to review its local state.")
+                                    consent.checked=false
+                                }
+                            }
+                            Controls.Button {
+                                text:KI18n.i18nc("@action:button","Hide state")
+                                visible:!!dialog.extensionState.revision
+                                onClicked:{dialog.resetStateReview();consent.checked=false}
+                            }
+                        }
+                        Controls.Label {
+                            Layout.fillWidth:true; visible:!!dialog.extensionState.revision
+                            text:KI18n.i18nc("@info","Exact current local state (not sent unless included below):")
+                        }
+                        Controls.ScrollView {
+                            Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*5
+                            visible:!!dialog.extensionState.revision
+                            Controls.TextArea {
+                                readOnly:true; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
+                                text:dialog.extensionState.text ?? ""
+                                placeholderText:KI18n.i18nc("@info","No saved state")
+                                Accessible.name:KI18n.i18nc("@info:accessibility","Reviewed current extension state")
+                            }
+                        }
+                        Controls.CheckBox {
+                            id:includeState; visible:wasm.protocolVersion>=5&&!!dialog.extensionState.revision
+                            enabled:!wasm.busy&&wasm.reviewedEnabled
+                            text:KI18n.i18nc("@option:check","Include this state in the next run")
+                            onToggled:consent.checked=false
+                        }
+                        Controls.CheckBox {
+                            id:grantState; visible:wasm.protocolVersion>=5&&!!dialog.extensionState.revision
+                            enabled:!wasm.busy&&wasm.reviewedEnabled
+                            text:KI18n.i18nc("@option:check","Allow a proposal to replace this state")
+                            onToggled:consent.checked=false
+                        }
+                        Controls.Button {
+                            text:KI18n.i18nc("@action:button","Clear reviewed state")
+                            visible:!!dialog.extensionState.revision
+                            enabled:!wasm.busy&&consent.checked
+                            onClicked:{
+                                if (wasm.clearSavedState(wasm.revision,dialog.extensionState.revision,true)) dialog.resetStateReview()
+                                consent.checked=false
+                            }
+                        }
+                    }
+                    ColumnLayout {
                         Layout.fillWidth:true; visible:wasm.actionProtocol && !!wasm.revision
                         Controls.CheckBox { id:grantCopy; text:KI18n.i18nc("@option:check","Copy text proposals"); enabled:!wasm.busy; onToggled:consent.checked=false }
                         Controls.CheckBox { id:grantPaste; text:KI18n.i18nc("@option:check","Paste a single-line draft to a reviewed pane"); enabled:!wasm.busy; onToggled:consent.checked=false }
@@ -708,8 +779,10 @@ Controls.Dialog {
                             const grants=dialog.extensionGrants()
                             const hasMetadata=Object.keys(dialog.extensionMetadata).length>0
                             const needsPane=wasm.protocolVersion>=4&&(hasMetadata||grants.some(kind => dialog.paneAction(kind)))
-                            if (needsPane) {
-                                const pane=hasMetadata?dialog.extensionMetadataPane:dialog.sessionModel.currentPaneId()
+                            const pane=needsPane?(hasMetadata?dialog.extensionMetadataPane:dialog.sessionModel.currentPaneId()):""
+                            if (wasm.protocolVersion>=5&&(includeState.checked||grantState.checked)) {
+                                wasm.runWithState(dialog.sessionModel,wasm.revision,wasmContext.text,grants,pane,dialog.extensionMetadata,dialog.extensionState.revision ?? "",includeState.checked,true)
+                            } else if (needsPane) {
                                 wasm.runForPane(dialog.sessionModel,wasm.revision,wasmContext.text,grants,pane,dialog.extensionMetadata,true)
                             } else wasm.runWithGrants(wasm.revision,wasmContext.text,grants,true)
                             dialog.resetExtensionGrants();consent.checked=false

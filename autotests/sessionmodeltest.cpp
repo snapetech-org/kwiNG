@@ -1322,6 +1322,10 @@ void TabModelTest::sandboxExtensionPolicy()
     QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"version":4,"message":"ambiguous"})"),4).isEmpty());
     QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"facts":[{"label":"One","l\u0061bel":"Two","value":"a"}]})"),4).isEmpty());
     QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-serial-profile","label":"Serial","value":"{\"baud\":9600,\"baud\":115200,\"dataBits\":8,\"stopBits\":1,\"parity\":\"n\",\"flow\":\"n\"}"}]})"),4).isEmpty());
+    const auto stateAction=QByteArray(R"({"version":5,"actions":[{"id":"state","kind":"save-state","label":"State","value":"hello"}]})");
+    QVERIFY(!SandboxExtension::parseVersionedResult(stateAction,5).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(stateAction,4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":5,"actions":[{"id":"a","kind":"save-state","label":"State","value":"one"},{"id":"b","kind":"save-state","label":"State","value":"two"}]})"),5).isEmpty());
     const auto result=SandboxExtension::parseResult(valid,true);
     QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
     QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
@@ -1647,6 +1651,62 @@ void TabModelTest::liveSandboxExtension()
     QVERIFY(!extension.applyProposal(&model,QStringLiteral("ssh"),paneResult,model.currentPaneId(),true));
     // Never contact the fixture SSH destination; test target and grant refusal.
     model.closeTab(model.currentIndex());
+    // V5 stores only explicitly approved non-secret state in the exact
+    // installed package's registry record; it never implicitly shares it.
+    const auto v5Wat=QFINDTESTDATA("../integrations/extension-sdk/actions-v5.wat");
+    QVERIFY(!v5Wat.isEmpty());
+    const auto v5Wasm=signedFixture.filePath(QStringLiteral("v5.wasm"));
+    QCOMPARE(QProcess::execute(QStringLiteral("wat2wasm"),{v5Wat,QStringLiteral("-o"),v5Wasm}),0);
+    const auto v5Path=signedFixture.filePath(QStringLiteral("v5.kwiext"));
+    QProcess v5Maker;
+    v5Maker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),v5Wasm,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.state"),
+        QStringLiteral("--name"),QStringLiteral("Local state"),QStringLiteral("--release"),QStringLiteral("5"),
+        QStringLiteral("--capability"),QStringLiteral("explicit-context-actions-v5"),QStringLiteral("--output"),v5Path});
+    QVERIFY(v5Maker.waitForFinished(30000));QCOMPARE(v5Maker.exitCode(),0);
+    QVERIFY(extension.review(QUrl::fromLocalFile(v5Path)));QCOMPARE(extension.protocolVersion(),5);
+    QVERIFY(extension.verifyPublisher(fingerprint,true));
+    const QStringList stateGrants{QStringLiteral("save-state")};
+    QVERIFY(extension.previewSavedState(extension.revision(),true).isEmpty());
+    QVERIFY(!extension.runWithGrants(extension.revision(),{},stateGrants,true));
+    QVERIFY(extension.installReviewed(extension.revision(),true));
+    QVERIFY(extension.previewSavedState(extension.revision(),false).isEmpty());
+    const auto initial=extension.previewSavedState(extension.revision(),true);
+    const auto initialRevision=initial.value(QStringLiteral("revision")).toString();
+    QVERIFY(!initialRevision.isEmpty());QCOMPARE(initial.value(QStringLiteral("text")).toString(),QString());
+    SandboxExtension secondWindow;
+    QVERIFY(secondWindow.loadInstalled(QStringLiteral("test.state")));
+    QVERIFY(!extension.runWithGrants(extension.revision(),{},stateGrants,true));
+    QVERIFY(extension.runWithState(nullptr,extension.revision(),{},stateGrants,{},{},initialRevision,false,true));
+    QVERIFY(secondWindow.runWithState(nullptr,secondWindow.revision(),{},stateGrants,{},{},initialRevision,true,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy()&&!secondWindow.busy(),7000);
+    QCOMPARE(extension.message(),QStringLiteral("state withheld"));
+    QCOMPARE(secondWindow.message(),QStringLiteral("empty state included"));
+    QCOMPARE(extension.proposals().size(),1);QCOMPARE(secondWindow.proposals().size(),1);
+    const auto stateResult=extension.resultRevision();
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("state"),stateResult,{},false));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("state"),stateResult,{},true));
+    QVERIFY(!secondWindow.applyProposal(&model,QStringLiteral("state"),secondWindow.resultRevision(),{},true));
+    QVERIFY(!secondWindow.clearSavedState(secondWindow.revision(),initialRevision,true));
+    const auto saved=secondWindow.previewSavedState(secondWindow.revision(),true);
+    QCOMPARE(saved.value(QStringLiteral("text")).toString(),QStringLiteral("updated state"));
+    const auto savedRevision=saved.value(QStringLiteral("revision")).toString();
+    QVERIFY(savedRevision!=initialRevision);
+    QVERIFY(!extension.runWithState(nullptr,extension.revision(),{},stateGrants,{},{},initialRevision,true,true));
+    // Read-only review does not grant write proposals.
+    QVERIFY(extension.runWithState(nullptr,extension.revision(),{},{},{},{},savedRevision,true,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QVERIFY(extension.message().startsWith(QStringLiteral("state included")));
+    QVERIFY(extension.proposals().isEmpty());
+    QVERIFY(!extension.clearSavedState(extension.revision(),savedRevision,false));
+    QVERIFY(extension.clearSavedState(extension.revision(),savedRevision,true));
+    const auto cleared=secondWindow.previewSavedState(secondWindow.revision(),true);
+    QCOMPARE(cleared.value(QStringLiteral("text")).toString(),QString());
+    QVERIFY(cleared.value(QStringLiteral("revision")).toString()!=initialRevision);
+    QVERIFY(cleared.value(QStringLiteral("revision")).toString()!=savedRevision);
+    QVERIFY(extension.removeInstalled(extension.revision(),true));
+    QVERIFY(secondWindow.previewSavedState(secondWindow.revision(),true).isEmpty());
+
     const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
     QVERIFY(!loop.isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(loop)));
