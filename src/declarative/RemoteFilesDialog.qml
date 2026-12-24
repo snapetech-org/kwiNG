@@ -16,6 +16,7 @@ Controls.Dialog {
     required property TabModel sessionModel
     property var selected: null
     property string downloadName: ""
+    property bool downloadTree: false
     property bool confirmDisconnect: false
     readonly property bool connected: browser.endpoint.length > 0
     modal: true
@@ -74,10 +75,81 @@ Controls.Dialog {
         id: downloadFolder
         title: KI18n.i18nc("@title:window", "Choose Local Download Directory")
         onAccepted: {
-            if (dialog.browser.queueDownload(dialog.downloadName, selectedFolder)) pages.currentIndex = 1;
+            if (dialog.downloadTree ? dialog.browser.queueDownloadTree(dialog.downloadName, selectedFolder)
+                                    : dialog.browser.queueDownload(dialog.downloadName, selectedFolder)) pages.currentIndex = 1;
             dialog.downloadName = "";
         }
         onRejected: dialog.downloadName = ""
+    }
+    Dialogs.FolderDialog {
+        id: uploadTree
+        title: KI18n.i18nc("@title:window", "Choose a new folder tree to upload")
+        onAccepted: { if (dialog.browser.queueUploadTree(selectedFolder)) pages.currentIndex = 1; }
+    }
+    Controls.Dialog {
+        id: editDialog
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(dialog.width - 32, 680)
+        height: Math.min(dialog.height - 32, 620)
+        title: KI18n.i18nc("@title:window", "Review remote text edit")
+        closePolicy: Controls.Popup.NoAutoClose
+        onAboutToShow: {
+            draft.text = dialog.browser.previewText;
+            newName.text = dialog.browser.previewName + ".edited";
+            replace.checked = false;
+            saveApproved.checked = false;
+        }
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: dialog.browser.endpoint + dialog.browser.path + "/" + dialog.browser.previewName
+                textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
+            }
+            Controls.ScrollView {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Controls.TextArea {
+                    id: draft
+                    textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                    selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file draft")
+                    onTextChanged: saveApproved.checked = false
+                }
+            }
+            Controls.CheckBox {
+                id: replace
+                text: KI18n.i18nc("@option:check", "Replace the original instead of saving a new copy")
+                onToggled: saveApproved.checked = false
+            }
+            Controls.TextField {
+                id: newName
+                visible: !replace.checked; Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "New sibling filename")
+                Accessible.name: placeholderText; maximumLength: 255
+                onTextChanged: saveApproved.checked = false
+            }
+            Controls.Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: replace.checked
+                    ? KI18n.i18nc("@info", "The source is compared byte-for-byte before staging and server rename. Remote changes during the final rename cannot be locked; ownership and special metadata may differ. Use a new copy for shared or sensitive files.")
+                    : KI18n.i18nc("@info", "A new sibling is staged and renamed without overwrite. The original stays untouched.")
+            }
+            Controls.CheckBox { id: saveApproved; text: KI18n.i18nc("@option:check", "I reviewed the draft and destination") }
+            RowLayout {
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Discard draft")
+                    onClicked: editDialog.close()
+                }
+                Item { Layout.fillWidth: true }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Save reviewed text")
+                    enabled: saveApproved.checked && !dialog.browser.editing && (replace.checked || newName.text.length > 0)
+                    onClicked: {
+                        if (dialog.browser.saveText(replace.checked ? dialog.browser.previewName : newName.text,
+                                                    draft.text, replace.checked, true)) editDialog.close();
+                    }
+                }
+            }
+        }
     }
     contentItem: ColumnLayout {
         Controls.Label {
@@ -140,7 +212,7 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: dialog.connected ? KI18n.i18nc("@action:button", "Go / Refresh") : KI18n.i18nc("@action:button", "Connect")
-                enabled: dialog.browser.available && !dialog.browser.listing && remotePath.text.startsWith("/") && (dialog.connected || destination.text.includes("@"))
+                enabled: dialog.browser.available && !dialog.browser.listing && !dialog.browser.editing && !dialog.browser.planning && remotePath.text.startsWith("/") && (dialog.connected || destination.text.includes("@"))
                 onClicked: {
                     if (dialog.connected) dialog.navigate(remotePath.text);
                     else dialog.browser.connectDirectory(destination.text.trim(), port.value, remotePath.text);
@@ -148,6 +220,7 @@ Controls.Dialog {
             }
             Controls.Button {
                 visible: dialog.connected
+                enabled: !dialog.browser.editing
                 text: dialog.confirmDisconnect ? KI18n.i18nc("@action:button", "Disconnect & clear") : KI18n.i18nc("@action:button", "Disconnect")
                 onClicked: {
                     if (dialog.browser.queue.length > 0 && !dialog.confirmDisconnect) { dialog.confirmDisconnect = true; return; }
@@ -186,6 +259,12 @@ Controls.Dialog {
                         Layout.fillWidth: true
                         placeholderText: KI18n.i18nc("@info:placeholder", "Filter names")
                         Accessible.name: placeholderText
+                    }
+                    Controls.CheckBox {
+                        text: KI18n.i18nc("@option:check", "Retry reads")
+                        checked: dialog.browser.autoReconnect
+                        onToggled: dialog.browser.autoReconnect = checked
+                        Accessible.description: KI18n.i18nc("@info", "Retry only interrupted directory listings, at most three times. Writes are never replayed.")
                     }
                     Controls.CheckBox { id: hidden; text: KI18n.i18nc("@option:check", "Hidden"); checked: false }
                     Controls.Button {
@@ -242,7 +321,13 @@ Controls.Dialog {
                             text: dialog.browser.previewName
                         }
                         Controls.Button {
+                            text: KI18n.i18nc("@action:button", "Edit text…")
+                            enabled: dialog.browser.editable && !dialog.browser.transferring
+                            onClicked: editDialog.open()
+                        }
+                        Controls.Button {
                             text: KI18n.i18nc("@action:button", "Close preview")
+                            enabled: !dialog.browser.editing
                             onClicked: dialog.browser.cancelPreview()
                         }
                         Controls.BusyIndicator { running: dialog.browser.previewing; visible: running }
@@ -264,14 +349,24 @@ Controls.Dialog {
                         onClicked: dialog.openSelected()
                     }
                     Controls.Button {
-                        text: KI18n.i18nc("@action:button", "Queue download…")
-                        enabled: !dialog.browser.transferring && !!dialog.selected?.file
-                        onClicked: { dialog.downloadName = dialog.selected.name; downloadFolder.open(); }
+                        text: dialog.selected?.directory ? KI18n.i18nc("@action:button", "Plan folder download…") : KI18n.i18nc("@action:button", "Queue download…")
+                        enabled: !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && !!dialog.selected && !dialog.selected.link && (dialog.selected.file || dialog.selected.directory)
+                        onClicked: { dialog.downloadName = dialog.selected.name; dialog.downloadTree = dialog.selected.directory; downloadFolder.open(); }
                     }
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Queue upload…")
                         enabled: dialog.connected && !dialog.browser.listing && !dialog.browser.transferring
                         onClicked: uploadFile.open()
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Plan folder upload…")
+                        enabled: dialog.connected && !dialog.browser.listing && !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing
+                        onClicked: uploadTree.open()
+                    }
+                    Controls.Button {
+                        visible: dialog.browser.planning
+                        text: KI18n.i18nc("@action:button", "Cancel folder review")
+                        onClicked: dialog.browser.cancelPlan()
                     }
                 }
             }
@@ -298,7 +393,7 @@ Controls.Dialog {
                                     Layout.fillWidth: true
                                     Controls.Label {
                                         Layout.fillWidth: true
-                                        text: (transfer.modelData.upload ? KI18n.i18nc("@info:status", "Upload") : KI18n.i18nc("@info:status", "Download")) + " · " + dialog.transferState(transfer.modelData.state)
+                                        text: (transfer.modelData.directory ? KI18n.i18nc("@info", "New directory") : transfer.modelData.upload ? KI18n.i18nc("@info:status", "Upload") : KI18n.i18nc("@info:status", "Download")) + " · " + dialog.transferState(transfer.modelData.state)
                                         font.bold: true
                                     }
                                     Controls.Button {
@@ -320,7 +415,7 @@ Controls.Dialog {
                 RowLayout {
                     Controls.Button {
                         text: KI18n.i18nc("@action:button", "Start reviewed queue")
-                        enabled: !dialog.browser.transferring && dialog.browser.queue.some(row => row.state === "queued")
+                        enabled: !dialog.browser.transferring && !dialog.browser.planning && !dialog.browser.editing && dialog.browser.queue.some(row => row.state === "queued")
                         onClicked: dialog.browser.startQueue()
                     }
                     Controls.Button {

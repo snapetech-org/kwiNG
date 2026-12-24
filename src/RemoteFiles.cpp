@@ -7,6 +7,10 @@
 #include <KIO/ListJob>
 #include <KIO/StatJob>
 #include <KIO/TransferJob>
+#include <KIO/StoredTransferJob>
+#include <KIO/MkdirJob>
+#include <KIO/SimpleJob>
+#include <QDirIterator>
 #include <KIO/UDSEntry>
 #include <KJob>
 #include <KLocalizedString>
@@ -24,12 +28,12 @@ namespace Kwi
 namespace
 {
 constexpr qsizetype MaxEntries = 2000;
-constexpr qsizetype MaxQueue = 32;
+constexpr qsizetype MaxQueue = 128;
 constexpr qsizetype MaxPreview = 128 * 1024;
 bool safeName(const QString &name)
 {
     return !name.isEmpty() && name != QLatin1String(".") && name != QLatin1String("..") && name.size() <= 255
-        && !name.contains(QLatin1Char('/')) && WorkflowStore::validText(name) && !name.contains(QLatin1Char('\n')) && !name.contains(QLatin1Char('\t'));
+        && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\')) && !name.contains(QLatin1Char(':')) && WorkflowStore::validText(name) && !name.contains(QLatin1Char('\n')) && !name.contains(QLatin1Char('\t'));
 }
 bool safePath(const QString &path)
 {
@@ -50,12 +54,26 @@ QString display(const QUrl &url)
     return url.isLocalFile() ? url.toLocalFile() : url.toDisplayString(QUrl::RemovePassword);
 }
 }
-RemoteFiles::RemoteFiles(QObject *parent) : QObject(parent) {}
+RemoteFiles::RemoteFiles(QObject *parent) : QObject(parent)
+{
+    m_retryTimer.setSingleShot(true);
+    connect(&m_retryTimer, &QTimer::timeout, this, [this] {
+        if (m_retryEnabled && !m_directory.isEmpty() && !editing() && !planning() && !m_running) browse(m_directory, true);
+    });
+}
+void RemoteFiles::setAutoReconnect(bool enabled)
+{
+    m_retryEnabled = enabled;
+    if (!enabled) m_retryTimer.stop();
+    Q_EMIT changed();
+}
 RemoteFiles::~RemoteFiles()
 {
     kill(m_listing);
     kill(m_preview);
     kill(m_transfer);
+    kill(m_edit);
+    kill(m_plan);
 }
 bool RemoteFiles::available() const { return KProtocolInfo::isKnownProtocol(QStringLiteral("sftp")); }
 bool RemoteFiles::listing() const { return !m_listing.isNull(); }
@@ -129,14 +147,18 @@ bool RemoteFiles::goParent()
 }
 void RemoteFiles::cancelListing()
 {
+    m_retryTimer.stop();
     kill(m_listing);
     m_entries.clear();
     m_listReady = false;
     m_message = i18n("Directory request cancelled.");
     Q_EMIT changed();
 }
-bool RemoteFiles::browse(const QUrl &url)
+bool RemoteFiles::browse(const QUrl &url, bool retry)
 {
+    if (editing() || planning()) return reject(i18n("Wait for the remote save or folder review to finish."));
+    m_retryTimer.stop();
+    if (!retry) m_attempts = 0;
     kill(m_listing);
     cancelPreview();
     m_directory = url;
@@ -170,7 +192,16 @@ bool RemoteFiles::browse(const QUrl &url)
         if (completed->error()) {
             m_entries.clear();
             m_message = completed->errorString();
+            // Only retry read-only directory requests after transport failures.
+            if (m_retryEnabled && !m_running && m_attempts < 3
+                && (completed->error() == KIO::ERR_CONNECTION_BROKEN || completed->error() == KIO::ERR_COULD_NOT_CONNECT
+                    || completed->error() == KIO::ERR_SERVER_TIMEOUT)) {
+                const int seconds = 1 << m_attempts++;
+                m_message = i18n("Connection lost. Retrying the directory in %1 seconds (attempt %2 of 3).", seconds, m_attempts);
+                m_retryTimer.start(seconds * 1000);
+            }
         } else {
+            m_attempts = 0;
             m_listReady = true;
             std::stable_sort(m_entries.begin(), m_entries.end(), [](const auto &a, const auto &b) {
                 const auto x = a.toMap(), y = b.toMap();
@@ -195,12 +226,15 @@ const QVariantMap RemoteFiles::findEntry(const QString &name) const
 }
 void RemoteFiles::cancelPreview()
 {
+    if (editing()) return;
     kill(m_preview);
+    m_originalBytes.clear(); m_editReady = false; m_editUrl.clear();
     m_previewBytes.clear(); m_previewText.clear(); m_previewName.clear();
     Q_EMIT changed();
 }
 bool RemoteFiles::preview(const QString &name)
 {
+    if (editing() || planning()) return false;
     const auto entry = findEntry(name);
     if (!entry.value(QStringLiteral("file")).toBool() || entry.value(QStringLiteral("size")).toLongLong() < 0
         || entry.value(QStringLiteral("size")).toLongLong() > MaxPreview) return reject(i18n("Only regular files up to 128 KiB can be previewed."));
@@ -232,7 +266,12 @@ bool RemoteFiles::preview(const QString &name)
             if (decode.hasError() || m_previewBytes.contains('\0')) {
                 m_previewName.clear();
                 m_message = i18n("This file is not supported UTF-8 text.");
-            } else m_previewText = text;
+            } else {
+                m_previewText = text;
+                m_originalBytes = m_previewBytes;
+                m_editUrl = childUrl(m_directory, m_previewName);
+                m_editReady = true;
+            }
         }
         m_previewBytes.clear();
         Q_EMIT changed();
@@ -240,9 +279,162 @@ bool RemoteFiles::preview(const QString &name)
     Q_EMIT changed();
     return true;
 }
+void RemoteFiles::editFailed(const QString &message)
+{
+    m_edit.clear(); m_compareBytes.clear();
+    reject(message);
+}
+bool RemoteFiles::saveText(const QString &name, const QString &text, bool replace, bool confirmed)
+{
+    if (!confirmed || !editable() || m_running || listing() || planning()) return false;
+    const auto target = childUrl(m_directory, name);
+    QByteArray bytes = text.toUtf8();
+    if (target.isEmpty() || bytes.size() > MaxPreview || bytes.contains('\0')
+        || (replace ? target != m_editUrl : !findEntry(name).isEmpty() || target == m_editUrl))
+        return reject(i18n("Choose a new sibling name or explicitly review replacement of the opened file (128 KiB maximum)."));
+    // Preserve a UTF-8 BOM and consistent CRLF line endings from the reviewed file.
+    if (m_originalBytes.startsWith("\xef\xbb\xbf") && !bytes.startsWith("\xef\xbb\xbf")) bytes.prepend("\xef\xbb\xbf");
+    if (m_originalBytes.contains("\r\n") && !QByteArray(m_originalBytes).replace("\r\n", "").contains('\n'))
+        bytes.replace("\r\n", "\n").replace("\n", "\r\n");
+    if (bytes.size() > MaxPreview) return false;
+    auto *stat = KIO::stat(target, KIO::StatJob::DestinationSide, KIO::StatDefaultDetails, KIO::HideProgressInfo);
+    stat->setRedirectionHandlingEnabled(false); m_edit = stat;
+    connect(stat, &KIO::StatJob::redirection, this, [this](KIO::Job *, const QUrl &) {
+        kill(m_edit); editFailed(i18n("Unexpected remote save redirection."));
+    });
+    connect(stat, &KJob::result, this, [this, stat, target, bytes, replace](KJob *done) {
+        if (!replace) {
+            if (done->error() == KIO::ERR_DOES_NOT_EXIST) putText(target, bytes, false, 0600);
+            else editFailed(i18n("New destination already exists or cannot be verified."));
+            return;
+        }
+        const auto entry = stat->statResult();
+        if (done->error() || !regular(entry) || entry.numberValue(KIO::UDSEntry::UDS_SIZE, -1) != m_originalBytes.size()) {
+            editFailed(i18n("The remote file changed or is not a regular file. Reopen it before editing.")); return;
+        }
+        const auto mode = static_cast<int>(entry.numberValue(KIO::UDSEntry::UDS_ACCESS, 0600)) & 0777;
+        auto *get = KIO::get(target, KIO::Reload, KIO::HideProgressInfo);
+        get->setRedirectionHandlingEnabled(false); m_edit = get; m_compareBytes.clear();
+        connect(get, &KIO::TransferJob::redirection, this, [this](KIO::Job *, const QUrl &) {
+            kill(m_edit); editFailed(i18n("Unexpected comparison redirection."));
+        });
+        connect(get, &KIO::TransferJob::data, this, [this](KIO::Job *, const QByteArray &data) {
+            if (data.size() > MaxPreview - m_compareBytes.size()) {
+                kill(m_edit); editFailed(i18n("The opened file changed or exceeds the edit limit."));
+            } else m_compareBytes += data;
+        });
+        connect(get, &KJob::result, this, [this, target, bytes, mode](KJob *result) {
+            if (result->error() || m_compareBytes != m_originalBytes) {
+                editFailed(i18n("Remote contents changed since opening. Save under a new name or reopen and review.")); return;
+            }
+            m_compareBytes.clear();
+            putText(target, bytes, true, mode);
+        });
+    });
+    m_message = i18n("Checking the reviewed remote destination…"); Q_EMIT changed(); return true;
+}
+void RemoteFiles::putText(const QUrl &target, QByteArray bytes, bool replace, int permissions)
+{
+    // Stage next to the destination and use only a server rename. Never delete the original or fall back to direct overwrite.
+    const auto stage = childUrl(m_directory, QStringLiteral(".kwing-edit-") + QUuid::createUuid().toString(QUuid::WithoutBraces));
+    auto *put = KIO::storedPut(bytes, stage, permissions, KIO::HideProgressInfo);
+    put->setRedirectionHandlingEnabled(false); m_edit = put;
+    connect(put, &KIO::TransferJob::redirection, this, [this](KIO::Job *, const QUrl &) {
+        kill(m_edit); editFailed(i18n("Unexpected edit upload redirection."));
+    });
+    connect(put, &KJob::result, this, [this, target, stage, replace](KJob *done) {
+        if (done->error()) { editFailed(i18n("Staging failed. Check for a partial file at %1.", display(stage))); return; }
+        auto *rename = KIO::rename(stage, target, KIO::JobFlags(KIO::HideProgressInfo) | (replace ? KIO::JobFlags(KIO::Overwrite) : KIO::JobFlags{}));
+        rename->setRedirectionHandlingEnabled(false); m_edit = rename;
+        connect(rename, &KJob::result, this, [this, stage](KJob *completed) {
+            if (completed->error()) { editFailed(i18n("Server rename failed. The reviewed edit is staged at %1; inspect it before retrying.", display(stage))); return; }
+            m_edit.clear(); m_editReady = false; m_originalBytes.clear(); m_previewText.clear(); m_previewName.clear();
+            const auto directory = m_directory; browse(directory);
+            m_message = i18n("Remote edit saved; refreshing the directory."); Q_EMIT changed();
+        });
+    });
+    m_message = i18n("Uploading the reviewed edit to a new sibling, then requesting server rename."); Q_EMIT changed();
+}
+bool RemoteFiles::enqueueTree(QList<Transfer> plan)
+{
+    if (plan.isEmpty() || m_queue.size() + plan.size() > MaxQueue || m_running || editing()) return reject(i18n("Folder exceeds the 128-item queue limit."));
+    for (const auto &item : plan)
+        if (std::ranges::any_of(m_queue, [&](const auto &existing) { return existing.destination == item.destination; }))
+            return reject(i18n("A folder destination is already in the queue."));
+    std::stable_sort(plan.begin(), plan.end(), [](const auto &a, const auto &b) {
+        const auto depthA = a.destination.path().count(QLatin1Char('/')), depthB = b.destination.path().count(QLatin1Char('/'));
+        return depthA != depthB ? depthA < depthB : a.directory && !b.directory;
+    });
+    for (auto &item : plan) {
+        item.id = QUuid::createUuid().toString(QUuid::WithoutBraces); item.state = QStringLiteral("queued");
+        m_queue.append(std::move(item));
+    }
+    m_message = i18n("Folder plan added. Review every new directory and file before starting."); Q_EMIT changed(); return true;
+}
+bool RemoteFiles::queueUploadTree(const QUrl &folder)
+{
+    const QFileInfo root(folder.toLocalFile());
+    if (!m_listReady || m_running || editing() || planning() || !folder.isLocalFile() || !folder.host().isEmpty()
+        || !root.isDir() || root.isSymLink() || root.canonicalFilePath().isEmpty() || !findEntry(root.fileName()).isEmpty()) return false;
+    const auto remote = childUrl(m_directory, root.fileName());
+    if (remote.isEmpty()) return false;
+    const QDir base(root.canonicalFilePath());
+    QList<Transfer> plan{{{}, {}, {}, QUrl::fromLocalFile(base.absolutePath()), remote, true, 0, -1, 0, true}};
+    QDirIterator it(base.absolutePath(), QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next(); const auto info = it.fileInfo(); auto destination = remote;
+        if (info.isSymLink() || (!info.isDir() && !info.isFile()) || !info.isReadable())
+            return reject(i18n("Folder contains a link, special file or unreadable item. No items queued."));
+        for (const auto &part : base.relativeFilePath(info.absoluteFilePath()).split(QLatin1Char('/'))) {
+            destination = childUrl(destination, part); if (destination.isEmpty()) return false;
+        }
+        plan.append({{}, {}, {}, QUrl::fromLocalFile(info.canonicalFilePath()), destination, true, info.size(), info.lastModified().toMSecsSinceEpoch(), 0, info.isDir()});
+        if (m_queue.size() + plan.size() > MaxQueue) return reject(i18n("Folder exceeds the 128-item queue limit."));
+    }
+    return enqueueTree(std::move(plan));
+}
+void RemoteFiles::cancelPlan()
+{
+    kill(m_plan); m_treePlan.clear(); Q_EMIT changed();
+}
+bool RemoteFiles::queueDownloadTree(const QString &name, const QUrl &folder)
+{
+    const auto entry = findEntry(name); const auto remote = childUrl(m_directory, name);
+    const QFileInfo parent(folder.toLocalFile());
+    if (m_running || editing() || planning() || !entry.value(QStringLiteral("directory")).toBool() || entry.value(QStringLiteral("link")).toBool()
+        || remote.isEmpty() || !folder.isLocalFile() || !folder.host().isEmpty() || !parent.isDir() || !parent.isWritable()) return false;
+    const auto local = QDir(parent.canonicalFilePath()).filePath(name);
+    if (parent.canonicalFilePath().isEmpty() || QFileInfo::exists(local) || QFileInfo(local).isSymLink()) return false;
+    m_treePlan = {{{}, {}, {}, remote, QUrl::fromLocalFile(local), false, 0, -1, 0, true}};
+    auto *job = KIO::listRecursive(remote, KIO::HideProgressInfo);
+    job->setRedirectionHandlingEnabled(false); m_plan = job;
+    connect(job, &KIO::ListJob::redirection, this, [this](KIO::Job *, const QUrl &) {
+        cancelPlan(); reject(i18n("Unexpected folder planning redirection."));
+    });
+    connect(job, &KIO::ListJob::entries, this, [this, remote, local](KIO::Job *, const KIO::UDSEntryList &entries) {
+        for (const auto &entry : entries) {
+            const auto relative = entry.stringValue(KIO::UDSEntry::UDS_NAME);
+            if (relative == QLatin1String(".") || relative == QLatin1String("..")) continue;
+            auto source = remote;
+            for (const auto &part : relative.split(QLatin1Char('/'))) source = childUrl(source, part);
+            const auto size = entry.numberValue(KIO::UDSEntry::UDS_SIZE, -1), modified = entry.numberValue(KIO::UDSEntry::UDS_MODIFICATION_TIME, -1);
+            if (source.isEmpty() || entry.isLink() || (!entry.isDir() && (!regular(entry) || size < 0 || modified < 0))
+                || m_queue.size() + m_treePlan.size() >= MaxQueue) {
+                cancelPlan(); reject(i18n("Folder contains unsafe entries, incomplete metadata or exceeds the queue limit. No items queued.")); return;
+            }
+            m_treePlan.append({{}, {}, {}, source, QUrl::fromLocalFile(QDir(local).filePath(relative)), false, size, modified, 0, entry.isDir()});
+        }
+    });
+    connect(job, &KJob::result, this, [this](KJob *done) {
+        m_plan.clear(); auto plan = std::move(m_treePlan); m_treePlan.clear();
+        if (done->error()) reject(done->errorString());
+        else enqueueTree(std::move(plan));
+    });
+    m_message = i18n("Reading the remote folder manifest without downloading files…"); Q_EMIT changed(); return true;
+}
 bool RemoteFiles::enqueue(Transfer item)
 {
-    if (m_running || m_queue.size() >= MaxQueue) return reject(i18n("Stop an active queue or remove completed transfers."));
+    if (m_running || editing() || planning() || m_queue.size() >= MaxQueue) return reject(i18n("Stop an active queue or remove completed transfers."));
     if (std::ranges::any_of(m_queue, [&](const auto &existing) { return existing.state == QLatin1String("queued") && existing.destination == item.destination; }))
         return reject(i18n("That destination is already queued."));
     item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -280,13 +472,13 @@ QVariantList RemoteFiles::queue() const
     for (const auto &item : m_queue) {
         out.append(QVariantMap{{QStringLiteral("id"), item.id}, {QStringLiteral("state"), item.state}, {QStringLiteral("error"), item.error},
             {QStringLiteral("source"), display(item.source)}, {QStringLiteral("destination"), display(item.destination)},
-            {QStringLiteral("size"), item.size}, {QStringLiteral("progress"), item.progress}, {QStringLiteral("upload"), item.upload}});
+            {QStringLiteral("size"), item.size}, {QStringLiteral("progress"), item.progress}, {QStringLiteral("upload"), item.upload}, {QStringLiteral("directory"), item.directory}});
     }
     return out;
 }
 bool RemoteFiles::startQueue()
 {
-    if (m_running || !std::ranges::any_of(m_queue, [](const auto &item) { return item.state == QLatin1String("queued"); })) return false;
+    if (m_running || editing() || planning() || !std::ranges::any_of(m_queue, [](const auto &item) { return item.state == QLatin1String("queued"); })) return false;
     m_running = true;
     next();
     return true;
@@ -305,6 +497,23 @@ void RemoteFiles::next()
         auto current = std::ranges::find_if(m_queue, [&](const auto &row) { return row.id == item.id; });
         if (!m_running || current == m_queue.end() || m_active != item.id) return;
         current->state = QStringLiteral("transferring");
+        if (item.directory) {
+            if (item.upload) {
+                auto *job = KIO::mkdir(item.destination, 0700);
+                job->setRedirectionHandlingEnabled(false);
+                m_transfer = job;
+                connect(job, &KJob::result, this, [this](KJob *completed) {
+                    m_transfer.clear(); finishTransfer(!completed->error(), completed->error() ? completed->errorString() : QString{});
+                });
+            } else {
+                const QFileInfo destination(item.destination.toLocalFile());
+                const bool created = !destination.exists() && !destination.isSymLink()
+                    && QFileInfo(destination.absolutePath()).canonicalFilePath() == destination.absolutePath()
+                    && QDir(destination.absolutePath()).mkdir(destination.fileName());
+                finishTransfer(created, created ? QString{} : i18n("Cannot create a new local directory."));
+            }
+            return;
+        }
         // No overwrite or resume flags. Existing destinations must fail; no automatic replacement.
         auto *job = KIO::file_copy(item.source, item.destination, 0600, KIO::HideProgressInfo);
         if (item.size >= 0) job->setSourceSize(item.size);
@@ -321,7 +530,9 @@ void RemoteFiles::next()
     };
     if (item.upload) {
         const QFileInfo source(item.source.toLocalFile());
-        if (!source.isFile() || source.isSymLink() || source.canonicalFilePath() != source.absoluteFilePath() || source.size() != item.size || source.lastModified().toMSecsSinceEpoch() != item.modified) {
+        if ((item.directory ? !source.isDir() : !source.isFile()) || source.isSymLink()
+            || source.canonicalFilePath() != source.absoluteFilePath()
+            || (!item.directory && (source.size() != item.size || source.lastModified().toMSecsSinceEpoch() != item.modified))) {
             finishTransfer(false, i18n("The local source changed. Remove this item and review it again."));
             return;
         }
@@ -351,7 +562,8 @@ void RemoteFiles::next()
         });
         connect(job, &KJob::result, this, [this, job, item, beginCopy](KJob *completed) {
             m_transfer.clear();
-            if (!completed->error() && sameVersion(job->statResult(), item.size, item.modified)) beginCopy();
+            if (!completed->error() && (item.directory ? job->statResult().isDir() && !job->statResult().isLink()
+                : sameVersion(job->statResult(), item.size, item.modified))) beginCopy();
             else finishTransfer(false, completed->error() ? completed->errorString() : i18n("The remote source changed. Refresh and review it again."));
         });
     }
@@ -391,6 +603,9 @@ bool RemoteFiles::remove(const QString &id)
 }
 void RemoteFiles::disconnectRemote()
 {
+    if (editing()) { reject(i18n("Wait for the remote save to finish before disconnecting.")); return; }
+    m_retryTimer.stop();
+    cancelPlan();
     cancelQueue();
     kill(m_listing);
     cancelPreview();

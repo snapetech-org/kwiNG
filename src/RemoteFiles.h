@@ -3,6 +3,7 @@
 #pragma once
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -17,6 +18,10 @@ class RemoteFiles : public QObject
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool listing READ listing NOTIFY changed)
     Q_PROPERTY(bool previewing READ previewing NOTIFY changed)
+    Q_PROPERTY(bool editing READ editing NOTIFY changed)
+    Q_PROPERTY(bool planning READ planning NOTIFY changed)
+    Q_PROPERTY(bool editable READ editable NOTIFY changed)
+    Q_PROPERTY(bool autoReconnect READ autoReconnect WRITE setAutoReconnect NOTIFY changed)
     Q_PROPERTY(bool transferring READ transferring NOTIFY changed)
     Q_PROPERTY(QString path READ path NOTIFY changed)
     Q_PROPERTY(QString endpoint READ endpoint NOTIFY changed)
@@ -33,6 +38,11 @@ public:
     [[nodiscard]] bool available() const;
     [[nodiscard]] bool listing() const;
     [[nodiscard]] bool previewing() const;
+    bool editing() const { return !m_edit.isNull(); }
+    bool planning() const { return !m_plan.isNull(); }
+    bool editable() const { return m_editReady && !editing() && !previewing(); }
+    bool autoReconnect() const { return m_retryEnabled; }
+    void setAutoReconnect(bool enabled);
     [[nodiscard]] bool transferring() const { return m_running; }
     [[nodiscard]] QString path() const { return m_directory.path(); }
     [[nodiscard]] QString endpoint() const;
@@ -48,6 +58,10 @@ public:
     Q_INVOKABLE void cancelListing();
     Q_INVOKABLE bool preview(const QString &name);
     Q_INVOKABLE void cancelPreview();
+    Q_INVOKABLE bool saveText(const QString &name, const QString &text, bool replace, bool confirmed);
+    Q_INVOKABLE bool queueUploadTree(const QUrl &folder);
+    Q_INVOKABLE bool queueDownloadTree(const QString &name, const QUrl &folder);
+    Q_INVOKABLE void cancelPlan();
     Q_INVOKABLE bool queueDownload(const QString &name, const QUrl &folder);
     Q_INVOKABLE bool queueUpload(const QUrl &file);
     Q_INVOKABLE bool startQueue();
@@ -63,8 +77,12 @@ private:
         bool upload{};
         qint64 size{-1}, modified{-1};
         int progress{};
+        bool directory{};
     };
-    bool browse(const QUrl &url);
+    bool browse(const QUrl &url, bool retry = false);
+    bool enqueueTree(QList<Transfer> plan);
+    void putText(const QUrl &target, QByteArray bytes, bool replace, int permissions);
+    void editFailed(const QString &message);
     const QVariantMap findEntry(const QString &name) const;
     bool reject(const QString &message);
     bool enqueue(Transfer item);
@@ -72,11 +90,16 @@ private:
     void finishTransfer(bool success, const QString &message);
     void kill(QPointer<KJob> &job);
     QUrl m_directory;
-    QPointer<KJob> m_listing, m_preview, m_transfer;
+    QPointer<KJob> m_listing, m_preview, m_transfer, m_edit, m_plan;
     QVariantList m_entries;
     QList<Transfer> m_queue;
     QString m_message, m_previewText, m_previewName;
-    QByteArray m_previewBytes;
+    QByteArray m_previewBytes, m_originalBytes, m_compareBytes;
+    QUrl m_editUrl;
+    QList<Transfer> m_treePlan;
+    QTimer m_retryTimer;
+    int m_attempts{};
+    bool m_editReady{}, m_retryEnabled{};
     QString m_active;
     bool m_running{}, m_listReady{};
 };

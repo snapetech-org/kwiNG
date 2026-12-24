@@ -474,6 +474,20 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.saveSnippet(QStringLiteral("Display text"), draft));
     QCOMPARE(model.snippets().size(), 1);
     QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
+    const auto team = model.teamDocument(QStringLiteral("snippet"), QStringLiteral("Display text"), false, false, false);
+    QVERIFY(!team.isEmpty());
+    auto review = model.teamReview(QStringLiteral("snippet"), QStringLiteral("Display text"), team);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.saveSnippet(QStringLiteral("Display text"), QStringLiteral("echo changed")));
+    QVERIFY(!model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
+        review.value(QStringLiteral("revision")).toString(), true, false, false, false));
+    review = model.teamReview(QStringLiteral("snippet"), QStringLiteral("Display text"), team);
+    QVERIFY(review.value(QStringLiteral("conflict")).toBool());
+    QVERIFY(!model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
+        review.value(QStringLiteral("revision")).toString(), false, false, false, false));
+    QVERIFY(model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
+        review.value(QStringLiteral("revision")).toString(), true, false, false, false));
+    QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
     QVERIFY(!model.saveSnippet(QStringLiteral("Hidden"), QString(QChar(0x202e)) + draft));
     QVERIFY(!model.validDraft(QString(QChar(0x1b)) + draft));
     QVERIFY(model.validDraft(QStringLiteral("line one\nline two")));
@@ -669,6 +683,34 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(files.preview(QStringLiteral("upload.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(), 15000);
     QCOMPARE(files.previewText(), QStringLiteral("reviewed upload\n"));
+    QVERIFY(files.editable());
+    QVERIFY(!files.saveText(QStringLiteral("edited.txt"), QStringLiteral("changed\n"), false, false));
+    QVERIFY(files.saveText(QStringLiteral("edited.txt"), QStringLiteral("changed\n"), false, true));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.editing() && !files.listing(), 15000);
+    QVERIFY2(has(QStringLiteral("edited.txt")), qPrintable(files.message()));
+    QVERIFY(files.preview(QStringLiteral("edited.txt")));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(), 15000);
+    QCOMPARE(files.previewText(), QStringLiteral("changed\n"));
+    QVERIFY(QDir(download.path()).mkpath(QStringLiteral("tree/nested")));
+    QFile nested(download.filePath(QStringLiteral("tree/nested/child.txt")));
+    QVERIFY(nested.open(QIODevice::WriteOnly));
+    QCOMPARE(nested.write("nested\n"), 7);
+    nested.close();
+    QVERIFY(files.queueUploadTree(QUrl::fromLocalFile(download.filePath(QStringLiteral("tree")))));
+    QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(), 20000);
+    QCOMPARE(files.queue().last().toMap().value(QStringLiteral("state")).toString(), QStringLiteral("complete"));
+    QVERIFY(files.navigate(remotePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QTemporaryDir treeDownload;
+    QVERIFY(treeDownload.isValid());
+    QVERIFY(files.queueDownloadTree(QStringLiteral("tree"), QUrl::fromLocalFile(treeDownload.path())));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.planning(), 15000);
+    QVERIFY2(files.startQueue(), qPrintable(files.message()));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(), 20000);
+    QFile treeFile(treeDownload.filePath(QStringLiteral("tree/nested/child.txt")));
+    QVERIFY2(treeFile.open(QIODevice::ReadOnly), qPrintable(files.message()));
+    QCOMPARE(treeFile.readAll(), QByteArray("nested\n"));
     files.disconnectRemote();
 }
 

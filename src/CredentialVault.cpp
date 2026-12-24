@@ -44,7 +44,7 @@ CredentialVault::CredentialVault(QObject *parent):QObject(parent)
         m_pending=false;
         if (result.ok && m_mode==Mode::Read) {
             QStringDecoder decoder(QStringDecoder::Utf8);
-            auto text=decoder(result.secret);
+            QString text=decoder(result.secret);
             if (!decoder.hasError() && validSecret(text) && eligible(m_model,m_pane)
                 && m_model->pasteDraft(m_pane,text)) {
                 m_message=i18n("Credential sent to the reviewed private pane. No Enter was sent.");
