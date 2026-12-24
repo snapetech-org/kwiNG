@@ -836,7 +836,7 @@ void TerminalInputTest::dropsQuotedPathsAndTextWithoutExecuting()
         QVERIFY(!files.hasText());
     }
 
-    QDragEnterEvent enter{fixture.position().toPoint(), Qt::CopyAction | Qt::MoveAction, &files, Qt::LeftButton, Qt::NoModifier};
+    QDragEnterEvent enter{fixture.position(), Qt::CopyAction | Qt::MoveAction, &files, Qt::LeftButton, Qt::NoModifier};
     QCoreApplication::sendEvent(&fixture.view, &enter);
     QVERIFY(enter.isAccepted());
     QCOMPARE(enter.dropAction(), Qt::CopyAction);

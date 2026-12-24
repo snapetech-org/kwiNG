@@ -117,6 +117,7 @@ add_subdirectory(libs/ghostty-qt-quick)
 add_subdirectory(libs/kwi-terminal)
 
 if(BUILD_APP OR BUILD_KPART)
+    file(TO_CMAKE_PATH "${KDE_INSTALL_FULL_QMLDIR}" KWI_QML_IMPORT_DIR)
     configure_file(src/kwi-config.h.in kwi-config.h @ONLY)
     add_subdirectory(src)
     add_subdirectory(data)

@@ -11,6 +11,28 @@ namespace {
 constexpr qsizetype MaxTmuxGraphicPacket=1024*1024;
 const QByteArray TmuxPrefix("\x1bPtmux;");
 
+// Accept only one standalone legacy media control. No nested escapes,
+// clipboard operations, queries, downloads, or arbitrary host interaction.
+// The decoder performs the separate image/raster and inline=1 validation.
+bool directLegacyGraphic(const QByteArray &packet)
+{
+    if(packet.size()<5)return false;
+    const bool osc=packet.startsWith("\x1b]1337;");
+    const bool sixel=packet.startsWith("\x1bP");
+    if(!osc&&!sixel)return false;
+    const qsizetype terminator=packet.endsWith("\x1b\\")?2:osc&&packet.endsWith('\x07')?1:0;
+    if(!terminator)return false;
+    const auto body=QByteArrayView(packet).sliced(osc?7:2,packet.size()-(osc?7:2)-terminator);
+    if(osc){
+        if(!(body.startsWith("File=")||body.startsWith("MultipartFile=")||body.startsWith("FilePart=")||body=="FileEnd"))return false;
+    }else{
+        const auto q=body.indexOf('q');
+        if(q<0||q>32)return false;
+        for(const auto c:body.first(q))if((c<'0'||c>'9')&&c!=';')return false;
+    }
+    for(const auto c:body)if((c<' '||c>'~')&&!(sixel&&(c=='\r'||c=='\n')))return false;
+    return true;
+}
 // The control workspace cannot authorize clipboard, file, or arbitrary
 // passthrough escapes. Accept exactly one inline Kitty APC packet, never
 // a wrapped chain of controls, and keep tmux's authoritative cursor intact.
@@ -75,6 +97,10 @@ bool ReplayBuffer::feedTmux(QByteArrayView bytes,bool allowGraphics)
     }
     if(m_tmuxWrapped&&!allowGraphics){m_tmuxInvalid=true;m_tmuxPayload.clear();}
     QByteArray output;output.reserve(bytes.size());
+    const auto flush=[&]{
+        if(output.isEmpty())return true;
+        const bool ok=m_terminal->feed(output);output.clear();return ok;
+    };
     const auto appendPayload=[this](char byte){
         if(m_tmuxInvalid)return;
         if(m_tmuxPayload.size()>=MaxTmuxGraphicPacket){m_tmuxInvalid=true;m_tmuxPayload.clear();return;}
@@ -86,7 +112,11 @@ bool ReplayBuffer::feedTmux(QByteArrayView bytes,bool allowGraphics)
                 m_tmuxEscaped=false;
                 if(byte=='\x1b')appendPayload(byte);
                 else if(byte=='\\'){
-                    if(!m_tmuxInvalid)output+=directGraphic(m_tmuxPayload);
+                    if(!m_tmuxInvalid){
+                        if(directLegacyGraphic(m_tmuxPayload)){
+                            if(!flush()||!m_terminal->feedGraphicsPreservingCursor(m_tmuxPayload))return false;
+                        }else output+=directGraphic(m_tmuxPayload);
+                    }
                     m_tmuxPayload.clear();m_tmuxWrapped=false;m_tmuxInvalid=false;
                 }else {m_tmuxInvalid=true;m_tmuxPayload.clear();}
             }else if(byte=='\x1b')m_tmuxEscaped=true;

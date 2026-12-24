@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalPaletteModel.h"
+#include "ConfigSync_p.h"
 #include "TerminalColors.h"
 #include "TerminalSettings.h"
 
@@ -214,7 +215,7 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
     const std::unique_ptr<KConfig> target{sourceConfig.copyTo(userDirectory() + QLatin1Char('/') + filename)};
     KConfigGroup(target.get(), QStringLiteral("General")).writeEntry("Description", palette->description.trimmed());
 
-    if (!target->sync()) {
+    if (!syncConfig(*target)) {
         setError(i18nc("@info", "The imported color scheme could not be saved."));
 
         return false;
@@ -436,7 +437,7 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
             .writeEntry("Color", colors[index + 4]);
     }
 
-    if (!config.sync()) {
+    if (!syncConfig(config)) {
         setError(i18nc("@info", "The color scheme could not be saved."));
 
         return false;

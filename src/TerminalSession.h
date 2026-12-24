@@ -45,6 +45,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool commandOutputCapture READ commandOutputCapture NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool reconnectPending READ reconnectPending NOTIFY reconnectChanged)
     Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectChanged)
+    Q_PROPERTY(bool programMarksEnabled READ programMarksEnabled WRITE setProgramMarksEnabled NOTIFY marksChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(bool recordingPaused READ recordingPaused NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
@@ -89,6 +90,8 @@ public:
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
     Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
+    bool programMarksEnabled() const {return m_programMarksEnabled;}
+    void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
     Q_INVOKABLE bool addMark(const QString &name, const QString &note);
     Q_INVOKABLE bool editMark(const QString &id, const QString &name, const QString &note);
@@ -130,6 +133,7 @@ Q_SIGNALS:
     void privatePaneChanged();
     void onceChanged();
     void recordingChanged();
+    void marksChanged();
     void reconnectChanged();
     void commandTimelineChanged();
     void exitWatchChanged();
@@ -170,6 +174,8 @@ private:
     bool m_recordingPaused{false};
     QString m_recordingStatus;
     QVariantList m_marks;
+    bool m_programMarksEnabled{};
+    quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
     bool m_commandFailureWatch{};
     int m_exitWatch{};
@@ -178,12 +184,12 @@ private:
         QString name;
         QList<QByteArray> terms;
         QString mode;
-        QList<qint64> starts, ends;
+        QList<qint64> starts{}, ends{};
         bool repeat{};
         bool armed{true};
         quint64 alerts{};
         qint64 lastAlert{-1};
-        QString lastMatched;
+        QString lastMatched{};
     };
     QList<OutputRule> m_outputRules;
     QByteArray m_ruleTail;

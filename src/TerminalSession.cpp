@@ -78,6 +78,27 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
     });
     connect(this, &Session::outputReceived, this, &TerminalSession::finishPendingTitle);
+    connect(this,&Session::programMarkRequested,this,[this]{
+        if(!m_programMarksEnabled||privatePane()||alternateScreen()||!terminal())return;
+        int programMarks=0;QString oldest;
+        for(const auto &entry:std::as_const(m_marks)){
+            const auto mark=entry.toMap();
+            if(!mark.value(QStringLiteral("program")).toBool())continue;
+            if(oldest.isEmpty())oldest=mark.value(QStringLiteral("id")).toString();
+            ++programMarks;
+        }
+        if(programMarks>=16||m_marks.size()>=64){
+            if(oldest.isEmpty())return; // no application mark may displace a user mark
+            removeMark(oldest);
+        }
+        const auto id=terminal()->markActiveCursor();
+        if(!id)return;
+        m_marks.append(QVariantMap{{QStringLiteral("id"),QString::number(id)},
+            {QStringLiteral("name"),i18n("Application bookmark %1",++m_programMarkSequence)},
+            {QStringLiteral("note"),QString{}},{QStringLiteral("program"),true},
+            {QStringLiteral("created"),QDateTime::currentDateTime().toString(Qt::ISODate)}});
+        Q_EMIT marksChanged();
+    });
     connect(this, &Session::stateChanged, this, [this] {
         if (isFinished()) {
             finishPendingTitle();
@@ -502,6 +523,13 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     }
 }
 
+void TerminalSession::setProgramMarksEnabled(bool enabled)
+{
+    enabled=enabled&&!privatePane();
+    if(m_programMarksEnabled==enabled)return;
+    m_programMarksEnabled=enabled;Q_EMIT marksChanged();
+}
+
 QVariantList TerminalSession::marks() const
 {
     if (privatePane()) {
@@ -518,9 +546,17 @@ QVariantList TerminalSession::marks() const
 
 bool TerminalSession::addMark(const QString &name, const QString &note)
 {
-    if (privatePane() || alternateScreen() || !terminal() || m_marks.size() >= 64 || !WorkflowStore::validName(name)
+    if (privatePane() || alternateScreen() || !terminal() || !WorkflowStore::validName(name)
         || note.size() > 1024 || !WorkflowStore::validText(note)) {
         return false;
+    }
+    if(m_marks.size()>=64){
+        QString oldest;
+        for(const auto &entry:std::as_const(m_marks))if(entry.toMap().value(QStringLiteral("program")).toBool()){
+            oldest=entry.toMap().value(QStringLiteral("id")).toString();break;
+        }
+        if(oldest.isEmpty())return false;
+        removeMark(oldest);
     }
     const auto id = createScrollbackMark();
     if (!id) {
@@ -528,6 +564,7 @@ bool TerminalSession::addMark(const QString &name, const QString &note)
     }
     m_marks.append(QVariantMap{{QStringLiteral("id"), QString::number(id)}, {QStringLiteral("name"), name},
                                {QStringLiteral("note"), note}, {QStringLiteral("created"), QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    Q_EMIT marksChanged();
     return true;
 }
 
@@ -541,7 +578,10 @@ bool TerminalSession::editMark(const QString &id, const QString &name, const QSt
         if (mark.value(QStringLiteral("id")).toString() == id) {
             mark.insert(QStringLiteral("name"), name);
             mark.insert(QStringLiteral("note"), note);
+            // An explicitly edited program bookmark becomes user-owned.
+            mark.remove(QStringLiteral("program"));
             entry = mark;
+            Q_EMIT marksChanged();
             return true;
         }
     }
@@ -572,6 +612,7 @@ bool TerminalSession::removeMark(const QString &id)
                 removeScrollbackMark(id.toULongLong());
             }
             m_marks.removeAt(i);
+            Q_EMIT marksChanged();
             return true;
         }
     }
@@ -791,8 +832,10 @@ void TerminalSession::setPrivatePane(bool enabled)
                 }
             }
             m_marks.clear();
+            m_programMarksEnabled=false;
         }
         m_privatePane = enabled;
+        Q_EMIT marksChanged();
         Q_EMIT privatePaneChanged();
         Q_EMIT iconNameChanged();
     }

@@ -17,6 +17,7 @@ ABI = "wasi-preview1"
 CAPABILITY = "explicit-context-draft"
 ACTION_CAPABILITY = "explicit-context-actions-v2"
 WORKFLOW_CAPABILITY = "explicit-context-actions-v3"
+PANE_CAPABILITY = "explicit-context-actions-v4"
 FIELDS = {"version", "id", "name", "release", "abi", "capability",
           "publisherKey", "module", "signature"}
 MAGIC = b"\x00asm\x01\x00\x00\x00"
@@ -46,7 +47,7 @@ def validated_fields(record):
     check(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", record["id"]), "Invalid extension ID.")
     check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,79}", record["name"]), "Invalid display name.")
     check(re.fullmatch(r"[0-9][A-Za-z0-9.+-]{0,47}", record["release"]), "Invalid release.")
-    check(record["abi"] == ABI and record["capability"] in (CAPABILITY, ACTION_CAPABILITY, WORKFLOW_CAPABILITY), "Unsupported capability or ABI.")
+    check(record["abi"] == ABI and record["capability"] in (CAPABILITY, ACTION_CAPABILITY, WORKFLOW_CAPABILITY, PANE_CAPABILITY), "Unsupported capability or ABI.")
     check(re.fullmatch(r"[0-9a-f]{64}", record["publisherKey"]), "Invalid publisher key.")
     check(re.fullmatch(r"[0-9a-f]{128}", record["signature"]), "Invalid signature.")
     check(len(record["module"]) <= ((MAX_MODULE + 2) // 3) * 4, "Module exceeds size limit.")
@@ -145,7 +146,7 @@ def main():
     build = commands.add_parser("pack")
     for argument in ("module", "private-key", "id", "name", "release", "output"):
         build.add_argument("--" + argument, required=True)
-    build.add_argument("--capability", choices=(CAPABILITY, ACTION_CAPABILITY, WORKFLOW_CAPABILITY), default=CAPABILITY)
+    build.add_argument("--capability", choices=(CAPABILITY, ACTION_CAPABILITY, WORKFLOW_CAPABILITY, PANE_CAPABILITY), default=CAPABILITY)
     check_package = commands.add_parser("verify")
     check_package.add_argument("--package", required=True)
     check_package.add_argument("--fingerprint", required=True, help="Previously trusted SHA-256 of raw Ed25519 public key")

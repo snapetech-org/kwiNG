@@ -30,6 +30,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <mutex>
@@ -1056,6 +1057,7 @@ public:
     int columns{80};
     int rows{24};
     QSize cellPixels{1, 1};
+    qreal cellScale{1.0};
     LegacyGraphics legacyGraphics;
     Frame frame;
     QVector<bool> blinkingRows;
@@ -1228,8 +1230,9 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         const auto *d = static_cast<Private *>(data);
         *attributes = {};
         attributes->primary.conformance_level = GHOSTTY_DA_CONFORMANCE_VT220;
-        attributes->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
-        attributes->primary.num_features = 1;
+        attributes->primary.features[0] = GHOSTTY_DA_FEATURE_SIXEL;
+        attributes->primary.features[1] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
+        attributes->primary.num_features = 2;
 
         if (d->clipboardWriteHandler) {
             attributes->primary.features[attributes->primary.num_features++] = GHOSTTY_DA_FEATURE_CLIPBOARD;
@@ -1340,27 +1343,58 @@ Terminal::Error Terminal::error() const
 
 bool Terminal::feed(QByteArrayView bytes)
 {
+    return feedImpl(bytes,false);
+}
+
+bool Terminal::feedGraphicsPreservingCursor(QByteArrayView bytes)
+{
+    return feedImpl(bytes,true);
+}
+
+bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
+{
     d->assertThread();
 
     if (!isValid() || d->feeding)
         return false;
 
-    const auto translated=d->legacyGraphics.translate(bytes,{d->columns,d->rows},d->cellPixels,d->frame.background);
-    if(translated){
-        bytes=QByteArrayView(*translated);
-        if(bytes.isEmpty())return true; // incomplete/rejected image control, not text
-    }
+    QList<LegacyGraphics::Reply> replies;
+    const auto translated=d->legacyGraphics.translate(bytes,{d->columns,d->rows},d->cellPixels,d->frame.background,&replies,preserveLegacyCursor,d->cellScale);
+    if(translated)bytes=QByteArrayView(*translated);
+    if(bytes.isEmpty()&&replies.isEmpty())return true;
     if(d->compressionEnabled)d->compressionDebt=qMin(qsizetype(256*1024),d->compressionDebt+qMin(bytes.size(),qsizetype(256*1024)));
     d->feeding = true;
-    ghostty_terminal_vt_write(d->terminal, reinterpret_cast<const uint8_t *>(bytes.data()), size_t(bytes.size()));
-    d->feeding = false;
     bool processingError{false};
-    ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &processingError);
-    d->tickImages();
-
-    d->invalidateFrame();
-
+    const auto write=[&](QByteArrayView segment){
+        if(segment.isEmpty())return;
+        ghostty_terminal_vt_write(d->terminal,reinterpret_cast<const uint8_t *>(segment.data()),size_t(segment.size()));
+        bool failed=false;
+        ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR,&failed);
+        processingError|=failed;
+    };
+    // Interleave adapter responses at exact byte offsets, so a native DA or
+    // DSR followed by an iTerm or Sixel query retains reply order.
+    qsizetype offset=0;
+    for(const auto &reply:replies){
+        write(bytes.sliced(offset,reply.offset-offset));
+        offset=reply.offset;
+        if(reply.mark)Q_EMIT programMarkRequested();
+        else Q_EMIT writeRequested(reply.bytes);
+    }
+    write(bytes.sliced(offset));
+    d->feeding = false;
+    if(!bytes.isEmpty()){
+        d->tickImages();
+        d->invalidateFrame();
+    }
     return !processingError;
+}
+
+void Terminal::setCellScale(qreal devicePixelRatio)
+{
+    d->assertThread();
+    if(std::isfinite(devicePixelRatio)&&devicePixelRatio>=0.25&&devicePixelRatio<=16)
+        d->cellScale=devicePixelRatio;
 }
 
 bool Terminal::resize(int columns, int rows, QSize cellPixels)
@@ -1598,6 +1632,26 @@ quint64 Terminal::markSelectionOrViewport()
     }
     const auto id = d->nextMark++;
     d->marks.insert(id, reference);
+    return id;
+}
+
+quint64 Terminal::markActiveCursor()
+{
+    d->assertThread();
+    if(!isValid()||isModeEnabled(Mode::AlternateScreen)||d->marks.size()>=64)return 0;
+    uint16_t y{};
+    if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&y)!=GHOSTTY_SUCCESS)return 0;
+    // Active coordinates, not viewport coordinates: the user may be reading
+    // older history while the foreground program sets a mark at the cursor.
+    GhosttyGridRef cell{};
+    if(ghostty_terminal_grid_ref(d->terminal,point({0,int(y)},GHOSTTY_POINT_TAG_ACTIVE),&cell)!=GHOSTTY_SUCCESS)return 0;
+    GhosttyTrackedGridRef reference{};
+    if(!d->track(cell,&reference)){
+        if(reference)ghostty_tracked_grid_ref_free(reference);
+        return 0;
+    }
+    const auto id=d->nextMark++;
+    d->marks.insert(id,reference);
     return id;
 }
 

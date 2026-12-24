@@ -873,7 +873,22 @@ void TabModelTest::marksAndExitWatch()
     session->clearScrollback();
     QVERIFY(!session->jumpToMark(id));
     QVERIFY(!session->marks().first().toMap().value(QStringLiteral("available")).toBool());
+    QVERIFY(!session->programMarksEnabled());
+    session->feed("\x1b]1337;SetMark\x07");
+    QCOMPARE(session->marks().size(),1);
+    session->setProgramMarksEnabled(true);
+    for(int i=0;i<18;++i)session->feed("application location\r\n\x1b]1337;SetMark\x07");
+    QCOMPARE(session->marks().size(),17); // 16 app marks plus the manual bookmark
+    QCOMPARE(session->marks().first().toMap().value(QStringLiteral("id")).toString(),id);
+    const auto promoted=session->marks().last().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(session->editMark(promoted,QStringLiteral("User reviewed"),{}));
+    QVERIFY(!session->marks().last().toMap().value(QStringLiteral("program")).toBool());
+    session->feed("\x1b[?1049h\x1b]1337;SetMark\x07\x1b[?1049l");
+    QCOMPARE(session->marks().size(),17);
     session->setPrivatePane(true);
+    QVERIFY(!session->programMarksEnabled());
+    session->setProgramMarksEnabled(true);
+    QVERIFY(!session->programMarksEnabled());
     QVERIFY(session->marks().isEmpty());
     QVERIFY(!session->addMark(QStringLiteral("Private"), {}));
     session->setExitWatch(1);
@@ -1292,6 +1307,21 @@ void TabModelTest::sandboxExtensionPolicy()
         QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-snippet","label":" Name ","value":"hello"}]})"),
         QByteArray(R"({"version":3,"actions":[{"id":"w","kind":"save-runbook","label":"Recipe","value":"{\"steps\":[{\"label\":\"X\",\"kind\":\"wait\",\"text\":\"7200\"}]}"}]})")})
         QVERIFY(SandboxExtension::parseVersionedResult(invalid,3).isEmpty());
+    const QByteArray paneAction(R"({"version":4,"actions":[{"id":"x","kind":"connect-ssh","label":"New connection","value":"user@example.invalid"}]})");
+    QVERIFY(!SandboxExtension::parseVersionedResult(paneAction,4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(paneAction,3).isEmpty());
+    for(const QByteArray &invalid:{
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"connect-ssh","label":"SSH","value":"-oProxyCommand=bad"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-host","label":"Host","value":"ssh://u:p@host"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"open-local-shell","label":"Local","value":"relative"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-composed-watch","label":"Watch","value":"{}"}]})"),
+        QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-serial-profile","label":"Serial","value":"{}"}]})")})
+        QVERIFY(SandboxExtension::parseVersionedResult(invalid,4).isEmpty());
+    // Duplicate JSON keys, including Unicode escapes that decode to the
+    // same name, cannot be accepted under a different parser interpretation.
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"version":4,"message":"ambiguous"})"),4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"facts":[{"label":"One","l\u0061bel":"Two","value":"a"}]})"),4).isEmpty());
+    QVERIFY(SandboxExtension::parseVersionedResult(QByteArray(R"({"version":4,"actions":[{"id":"x","kind":"save-serial-profile","label":"Serial","value":"{\"baud\":9600,\"baud\":115200,\"dataBits\":8,\"stopBits\":1,\"parity\":\"n\",\"flow\":\"n\"}"}]})"),4).isEmpty());
     const auto result=SandboxExtension::parseResult(valid,true);
     QCOMPARE(result.value(QStringLiteral("facts")).toList().size(),1);
     QCOMPARE(result.value(QStringLiteral("actions")).toList().size(),1);
@@ -1343,7 +1373,13 @@ void TabModelTest::liveSandboxExtension()
     QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
     QCOMPARE(extension.draft(),QStringLiteral("git status"));
     QFile signedFile(signedPath);QVERIFY(signedFile.open(QIODevice::ReadOnly));
-    auto tampered=signedFile.readAll();signedFile.close();QVERIFY(tampered.contains("Fixture"));tampered.replace("Fixture","Tampered");
+    auto tampered=signedFile.readAll();signedFile.close();
+    auto ambiguous=tampered;QVERIFY(ambiguous.endsWith('}'));ambiguous.chop(1);ambiguous+=",\"name\":\"Fixture\"}";
+    const auto ambiguousPath=signedFixture.filePath(QStringLiteral("ambiguous.kwiext"));
+    QFile ambiguousFile(ambiguousPath);QVERIFY(ambiguousFile.open(QIODevice::WriteOnly));
+    QCOMPARE(ambiguousFile.write(ambiguous),ambiguous.size());ambiguousFile.close();
+    QVERIFY(!extension.review(QUrl::fromLocalFile(ambiguousPath)));QVERIFY(extension.revision().isEmpty());
+    QVERIFY(tampered.contains("Fixture"));tampered.replace("Fixture","Tampered");
     QVERIFY(signedFile.open(QIODevice::WriteOnly|QIODevice::Truncate));QCOMPARE(signedFile.write(tampered),tampered.size());signedFile.close();
     QVERIFY(!extension.review(QUrl::fromLocalFile(signedPath)));QVERIFY(extension.revision().isEmpty());
 
@@ -1547,6 +1583,70 @@ void TabModelTest::liveSandboxExtension()
     QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::MacroRecipes,runbookName));
     QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::OutputWatchRecipes,watchName));
     QVERIFY(extension.removeInstalled(extension.revision(),true));
+    // V4 proposals are bound to the invocation pane, rather than whichever
+    // pane happens to be selected when the result is reviewed.
+    const auto v4Wat=QFINDTESTDATA("../integrations/extension-sdk/actions-v4.wat");
+    QVERIFY(!v4Wat.isEmpty());
+    const auto v4Wasm=signedFixture.filePath(QStringLiteral("v4.wasm"));
+    QCOMPARE(QProcess::execute(QStringLiteral("wat2wasm"),{v4Wat,QStringLiteral("-o"),v4Wasm}),0);
+    const auto v4Path=signedFixture.filePath(QStringLiteral("v4.kwiext"));
+    QProcess v4Maker;
+    v4Maker.start(QStringLiteral("python3"),{packageTool,QStringLiteral("pack"),QStringLiteral("--module"),v4Wasm,
+        QStringLiteral("--private-key"),key,QStringLiteral("--id"),QStringLiteral("test.pane"),
+        QStringLiteral("--name"),QStringLiteral("Pane actions"),QStringLiteral("--release"),QStringLiteral("4"),
+        QStringLiteral("--capability"),QStringLiteral("explicit-context-actions-v4"),QStringLiteral("--output"),v4Path});
+    QVERIFY(v4Maker.waitForFinished(30000));QCOMPARE(v4Maker.exitCode(),0);
+    QVERIFY(extension.review(QUrl::fromLocalFile(v4Path)));QCOMPARE(extension.protocolVersion(),4);
+    QVERIFY(extension.verifyPublisher(fingerprint,true));
+    const QStringList paneGrants{QStringLiteral("save-host"),QStringLiteral("save-composed-watch"),
+        QStringLiteral("save-serial-profile"),QStringLiteral("open-local-shell"),QStringLiteral("connect-ssh")};
+    QVERIFY(!extension.runWithGrants(extension.revision(),QStringLiteral("reviewed"),paneGrants,true));
+    session->setPrivatePane(true);
+    QVERIFY(extension.previewPaneMetadata(&model,pane,true).isEmpty());
+    QVERIFY(!extension.runForPane(&model,extension.revision(),{},paneGrants,pane,{},true));
+    session->setPrivatePane(false);
+    const auto metadata=extension.previewPaneMetadata(&model,pane,true);
+    QCOMPARE(metadata.size(),4);
+    QVERIFY(!metadata.contains(QStringLiteral("host")));
+    auto staleMetadata=metadata;staleMetadata.insert(QStringLiteral("columns"),-1);
+    QVERIFY(!extension.runForPane(&model,extension.revision(),{},paneGrants,pane,staleMetadata,true));
+    QVERIFY(extension.runForPane(&model,extension.revision(),QStringLiteral("reviewed"),paneGrants,pane,metadata,true));
+    QTRY_VERIFY_WITH_TIMEOUT(!extension.busy(),7000);
+    QCOMPARE(extension.boundPane(),pane);QCOMPARE(extension.proposals().size(),5);
+    const auto paneResult=extension.resultRevision();
+    session->setPrivatePane(true);
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("ssh"),paneResult,pane,true));
+    session->setPrivatePane(false);
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("host"),paneResult,QStringLiteral("wrong"),true));
+    const auto hostName=QStringLiteral("SDK v4 host fixture");
+    QVERIFY(WorkflowStore::saveNew(WorkflowStore::Kind::Hosts,hostName,QStringLiteral("existing.invalid")));
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("host"),paneResult,pane,true));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::Hosts,hostName));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("host"),paneResult,pane,true));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("watch"),paneResult,pane,true));
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("serial"),paneResult,pane,true));
+    bool composedSaved=false,serialSaved=false;
+    const auto composedName=QStringLiteral("SDK v4 watch fixture"),serialName=QStringLiteral("SDK v4 serial fixture");
+    for(const auto &row:WorkflowStore::outputWatchRecipes())if(row.toMap().value(QStringLiteral("name")).toString()==composedName){
+        QCOMPARE(row.toMap().value(QStringLiteral("mode")).toString(),QStringLiteral("ordered"));composedSaved=true;
+    }
+    for(const auto &row:WorkflowStore::serialProfiles())if(row.toMap().value(QStringLiteral("name")).toString()==serialName){
+        QCOMPARE(row.toMap().value(QStringLiteral("baud")).toInt(),115200);serialSaved=true;
+    }
+    QVERIFY(composedSaved);QVERIFY(serialSaved);
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::Hosts,hostName));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::OutputWatchRecipes,composedName));
+    QVERIFY(WorkflowStore::remove(WorkflowStore::Kind::SerialProfiles,serialName));
+    const auto oldCount=model.count();
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("shell"),paneResult,pane,false));
+    QCOMPARE(model.count(),oldCount);
+    QVERIFY(extension.applyProposal(&model,QStringLiteral("shell"),paneResult,pane,true));
+    QCOMPARE(model.count(),oldCount+1);
+    QVERIFY(model.currentPaneId()!=pane);
+    // A second proposal must not silently follow the newly opened tab.
+    QVERIFY(!extension.applyProposal(&model,QStringLiteral("ssh"),paneResult,model.currentPaneId(),true));
+    // Never contact the fixture SSH destination; test target and grant refusal.
+    model.closeTab(model.currentIndex());
     const auto loop=qEnvironmentVariable("KWI_WASM_LOOP");
     QVERIFY(!loop.isEmpty());
     QVERIFY(extension.review(QUrl::fromLocalFile(loop)));
@@ -1848,7 +1948,10 @@ void TabModelTest::tmuxControlPolicy()
     ReplayBuffer replay(20,4,4*1024*1024);
     const auto wrap=[](QByteArray payload) -> QByteArray {
         payload.replace("\x1b","\x1b\x1b");
-        return QByteArray("\x1bPtmux;")+payload+"\x1b\\";
+        QByteArray result{"\x1bPtmux;"};
+        result += payload;
+        result += "\x1b\\";
+        return result;
     };
     QVERIFY(replay.feedTmux(QByteArray("before\r\n")));
     const QByteArray wrapped=wrap(QByteArray("\x1b_Ga=T,i=1,s=1,v=1,f=32,c=2,r=1;/wAA/w==\x1b\\"));
@@ -1870,6 +1973,28 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(graphics.images.size(),1);
     QVERIFY(replay.historyText().contains(QStringLiteral("before")));
     QVERIFY(replay.historyText().contains(QStringLiteral("after")));
+    // Wrapped Sixel and iTerm bitmaps share the native image store but must
+    // not move the tmux server cursor, even if their normal protocol would.
+    replay.reset();
+    const QByteArray legacySixel=wrap(QByteArray("\x1bP7;1q#1;2;100;0;0~\x1b\\"));
+    const QByteArray legacyPng=wrap(QByteArray("\x1b]1337;File=inline=1;width=1;height=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07"));
+    QVERIFY(replay.feedTmux(legacySixel,false));QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
+    QVERIFY(replay.feedTmux(QByteArray("\x1b[2;2H")));
+    for(const char byte:legacySixel)QVERIFY(replay.feedTmux(QByteArrayView(&byte,1)));
+    QVERIFY(replay.snapshot(graphics));QCOMPARE(graphics.images.size(),1);
+    QCOMPARE(graphics.cursor,QPoint(1,1));
+    QCOMPARE(graphics.images.first().image.pixelColor(0,0),QColor(Qt::red));
+    QVERIFY(replay.feedTmux(QByteArray("\x1b[1;4H")));
+    for(const char byte:legacyPng)QVERIFY(replay.feedTmux(QByteArrayView(&byte,1)));
+    QVERIFY(replay.snapshot(graphics));QCOMPARE(graphics.images.size(),2);QCOMPARE(graphics.cursor,QPoint(3,0));
+    bool blueBitmap=false;for(const auto &image:graphics.images)blueBitmap|=image.image.pixelColor(0,0)==QColor(Qt::blue);
+    QVERIFY(blueBitmap);
+    // Nested controls and non-inline downloads cannot produce a placement.
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b]1337;File=inline=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07\x1b[2J"))));
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b]1337;File=inline=0:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==\x07"))));
+    QVERIFY(replay.snapshot(graphics));QCOMPARE(graphics.images.size(),2);
+    QVERIFY(replay.feedTmux(wrap(QByteArray("\x1b_Ga=d,d=A\x1b\\"))));
+    QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
     replay.reset();QVERIFY(replay.snapshot(graphics));QVERIFY(graphics.images.isEmpty());
     TmuxControl control;
     QVERIFY(!control.copyModeSearch(QStringLiteral("test"),true,false,true));
@@ -1998,6 +2123,29 @@ void TabModelTest::liveTmuxControl()
         QVERIFY(interactive.directText(right,QStringLiteral("q")));
         QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_GRAPHICS_DONE")),10000);
         QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
+        QVERIFY(interactive.directText(right,QStringLiteral("l")));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_LEGACY_DRAWN")),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),2,5000);
+        QTest::qWait(700);
+        QCOMPARE(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),2);
+        const auto legacy=interactive.image(right);
+        bool red=false,blue=false;
+        for(int y=0;y<legacy.height()&&(!red||!blue);++y)for(int x=0;x<legacy.width();++x){
+            const auto color=legacy.pixelColor(x,y);
+            red|=color.red()>color.green()+40&&color.red()>color.blue()+40;
+            blue|=color.blue()>color.green()+40&&color.blue()>color.red()+40;
+        }
+        QVERIFY(red&&blue);
+        interactive.disarmDirect();
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.canSend(),10000);
+        QVERIFY(interactive.armDirect(true));
+        QVERIFY(interactive.directText(right,QStringLiteral("x")));
+        QTRY_VERIFY_WITH_TIMEOUT(interactive.selectedText().contains(QStringLiteral("KWI_LEGACY_DONE")),10000);
+        QTRY_COMPARE_WITH_TIMEOUT(interactive.inputCapabilities().value(QStringLiteral("imageCount")).toInt(),0,5000);
+
     }
     const auto pasteScript=qEnvironmentVariable("KWI_TMUX_PASTE_SCRIPT");
     if(!pasteScript.isEmpty()){

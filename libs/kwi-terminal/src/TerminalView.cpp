@@ -822,6 +822,7 @@ void TerminalView::resizeTerminal()
     // Wait for layout instead of reflowing a live session through a 2×1 grid.
     if (m_session && width() >= 2 * m_padding + 2 * m_cellWidth && height() >= 2 * m_padding + m_cellHeight) {
         const qreal dpr{window() ? window()->effectiveDevicePixelRatio() : 1};
+        m_session->setCellScale(dpr);
         m_session->resize(int((width() - 2 * m_padding) / m_cellWidth),
                           int((height() - 2 * m_padding) / m_cellHeight),
                           QSize(qRound(m_cellWidth * dpr), qRound(m_cellHeight * dpr)));

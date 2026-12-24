@@ -5,6 +5,7 @@
 #include "TerminalSession.h"
 #include <KLocalizedString>
 #include <QCryptographicHash>
+#include <QByteArrayView>
 #include <QDir>
 #include <QDirIterator>
 #include <QtConcurrentRun>
@@ -45,6 +46,73 @@ bool trustedHttps(const QString &value){
     const QUrl url(value,QUrl::StrictMode);
     return safeLine(value,2048)&&url.isValid()&&url.scheme()==QLatin1String("https")&&!url.host().isEmpty()&&url.userInfo().isEmpty();
 }
+// Qt's JSON object parser retains only one value for duplicate names.
+// Signature review and protocol validation must not disagree with the SDK's
+// strict wire format. Scan only after Qt has validated JSON grammar, decoding
+// object keys (including escapes) without copying large base64 string values.
+class UniqueJsonKeys {
+public:
+    explicit UniqueJsonKeys(QByteArrayView input):m_input(input){}
+    bool check(){space();return value(0)&&(space(),m_pos==m_input.size());}
+private:
+    char peek() const{return m_pos<m_input.size()?m_input[m_pos]:'\0';}
+    void space(){while(peek()==' '||peek()=='\t'||peek()=='\r'||peek()=='\n')++m_pos;}
+    bool take(char c){space();if(peek()!=c)return false;++m_pos;return true;}
+    bool string(QString *key=nullptr){
+        if(!take('"'))return false;
+        const auto start=m_pos-1;
+        while(m_pos<m_input.size()){
+            const auto c=m_input[m_pos++];
+            if(c=='\\'){if(m_pos==m_input.size())return false;++m_pos;}
+            else if(c=='"'){
+                if(key){
+                    if(m_pos-start>1024||++m_keys>4096)return false;
+                    QByteArray wrapped="[";
+                    wrapped.append(m_input.data()+start,m_pos-start);wrapped+=']';
+                    const auto doc=QJsonDocument::fromJson(wrapped);
+                    if(!doc.isArray()||doc.array().size()!=1||!doc.array().first().isString())return false;
+                    *key=doc.array().first().toString();
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+    bool value(int depth){
+        if(depth>32)return false;
+        space();
+        if(peek()=='{'){
+            ++m_pos;QSet<QString> keys;
+            if(take('}'))return true;
+            do{
+                QString key;
+                if(!string(&key)||keys.contains(key)||!take(':'))return false;
+                keys.insert(key);
+                if(!value(depth+1))return false;
+            }while(take(','));
+            return take('}');
+        }
+        if(peek()=='['){
+            ++m_pos;if(take(']'))return true;
+            do{if(!value(depth+1))return false;}while(take(','));
+            return take(']');
+        }
+        if(peek()=='"')return string();
+        const auto start=m_pos;
+        // The native parser has already validated literal and number syntax.
+        while(m_pos<m_input.size()&&peek()!=','&&peek()!=']'&&peek()!='}'
+              &&peek()!=' '&&peek()!='\t'&&peek()!='\r'&&peek()!='\n')++m_pos;
+        return m_pos!=start;
+    }
+    QByteArrayView m_input;
+    qsizetype m_pos{};
+    int m_keys{};
+};
+QJsonObject strictObject(const QByteArray &bytes){
+    QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
+    if(error.error!=QJsonParseError::NoError||!doc.isObject()||!UniqueJsonKeys(QByteArrayView(bytes)).check())return {};
+    return doc.object();
+}
 QString registryPath(bool create=false){
     const auto root=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if(root.isEmpty())return {};
@@ -61,9 +129,7 @@ QString installedPath(const QString &root,const QString &id){return validId(id)&
 SignedPackage verifiedPackage(const QByteArray &bytes){
 #ifdef KWI_HAVE_ENVELOPE
     if(bytes.size()>MaxPackage)return {};
-    QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
-    if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
-    const auto obj=doc.object();
+    const auto obj=strictObject(bytes);
     if(obj.size()!=9||obj.value(QStringLiteral("version")).toInt()!=1)return {};
     for(const auto &key:{QStringLiteral("id"),QStringLiteral("name"),QStringLiteral("release"),QStringLiteral("abi"),
         QStringLiteral("capability"),QStringLiteral("publisherKey"),QStringLiteral("module"),QStringLiteral("signature")})
@@ -73,7 +139,7 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
         capability=obj.value(QStringLiteral("capability")).toString(),key=obj.value(QStringLiteral("publisherKey")).toString(),
         signature=obj.value(QStringLiteral("signature")).toString(),encoded=obj.value(QStringLiteral("module")).toString();
     if(!matches(id,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$"))||!matches(name,QStringLiteral("^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,79}$"))
-        ||!matches(release,QStringLiteral("^[0-9][A-Za-z0-9.+-]{0,47}$"))||abi!=QLatin1String("wasi-preview1")||(capability!=QLatin1String("explicit-context-draft")&&capability!=QLatin1String("explicit-context-actions-v2")&&capability!=QLatin1String("explicit-context-actions-v3"))
+        ||!matches(release,QStringLiteral("^[0-9][A-Za-z0-9.+-]{0,47}$"))||abi!=QLatin1String("wasi-preview1")||(capability!=QLatin1String("explicit-context-draft")&&capability!=QLatin1String("explicit-context-actions-v2")&&capability!=QLatin1String("explicit-context-actions-v3")&&capability!=QLatin1String("explicit-context-actions-v4"))
         ||!matches(key,QStringLiteral("^[0-9a-f]{64}$"))||!matches(signature,QStringLiteral("^[0-9a-f]{128}$"))
         ||encoded.size()>((MaxModule+2)/3)*4)return {};
     const auto base64=encoded.toLatin1();auto decoded=QByteArray::fromBase64Encoding(base64,QByteArray::AbortOnBase64DecodingErrors);
@@ -90,7 +156,7 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
     EVP_MD_CTX_free(ctx);EVP_PKEY_free(pkey);
     if(!ok)return {};
     return {std::move(module),QString::fromLatin1(QCryptographicHash::hash(publicKey,QCryptographicHash::Sha256).toHex()),
-        name+QStringLiteral(" (")+id+QStringLiteral(" · ")+release+QLatin1Char(')'),id,capability==QLatin1String("explicit-context-actions-v3")?3:capability==QLatin1String("explicit-context-actions-v2")?2:1};
+        name+QStringLiteral(" (")+id+QStringLiteral(" · ")+release+QLatin1Char(')'),id,capability==QLatin1String("explicit-context-actions-v4")?4:capability==QLatin1String("explicit-context-actions-v3")?3:capability==QLatin1String("explicit-context-actions-v2")?2:1};
 #else
     Q_UNUSED(bytes);return {};
 #endif
@@ -152,9 +218,8 @@ RegistryEntry readRegistry(const QString &path,const QString &id){
     if(path.isEmpty()||!info.isFile()||info.isSymLink()||info.size()>MaxRecord||!file.open(QIODevice::ReadOnly))return {};
     const auto bytes=file.read(MaxRecord+1);
     if(bytes.size()>MaxRecord||file.error()!=QFileDevice::NoError)return {};
-    QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
-    if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
-    auto object=doc.object();
+    auto object=strictObject(bytes);
+    if(object.isEmpty())return {};
     const auto version=object.value(QStringLiteral("version")).toInt();
     if(version==1&&object.size()==4){
         object.remove(QStringLiteral("version"));
@@ -193,7 +258,41 @@ QString newGeneration(){return QUuid::createUuid().toString(QUuid::WithoutBraces
 QStringList proposalKinds(int protocol){
     QStringList kinds{QStringLiteral("copy-text"),QStringLiteral("paste-draft"),QStringLiteral("open-https"),QStringLiteral("open-folder")};
     if(protocol>=3)kinds.append(QStringList{QStringLiteral("save-snippet"),QStringLiteral("save-runbook"),QStringLiteral("save-watch")});
+    if(protocol>=4)kinds.append(QStringList{QStringLiteral("save-host"),QStringLiteral("save-composed-watch"),
+        QStringLiteral("save-serial-profile"),QStringLiteral("open-local-shell"),QStringLiteral("connect-ssh")});
     return kinds;
+}
+bool paneProposal(const QString &kind){
+    return kind==QLatin1String("paste-draft")||kind.startsWith(QLatin1String("save-"))
+        ||kind==QLatin1String("open-local-shell")||kind==QLatin1String("connect-ssh");
+}
+bool reviewedPane(TabModel *model,const QString &pane){
+    return model&&!pane.isEmpty()&&model->currentPaneId()==pane&&model->currentSession()&&!model->currentSession()->privatePane();
+}
+QString canonicalFolder(const QString &value){
+    const QFileInfo path(value);const auto canonical=path.canonicalFilePath();
+    return path.isAbsolute()&&path.isDir()&&path.isReadable()&&!path.isSymLink()&&!canonical.isEmpty()
+        &&QDir::cleanPath(value)==canonical?canonical:QString{};
+}
+QVariantMap composedWatch(const QString &value){
+    const auto row=strictObject(value.toUtf8());
+    if(row.size()!=3||!row.value(QStringLiteral("terms")).isArray()||!row.value(QStringLiteral("mode")).isString()
+        ||!row.value(QStringLiteral("repeat")).isBool())return {};
+    QStringList terms;
+    for(const auto &term:row.value(QStringLiteral("terms")).toArray()){
+        if(!term.isString())return {};
+        terms.append(term.toString());
+    }
+    const auto mode=row.value(QStringLiteral("mode")).toString();
+    if(terms.size()<2||!WorkflowStore::validWatchConditions(terms,mode))return {};
+    return {{QStringLiteral("terms"),terms},{QStringLiteral("mode"),mode},{QStringLiteral("repeat"),row.value(QStringLiteral("repeat")).toBool()}};
+}
+QJsonObject serialProfile(const QString &value){
+    const auto row=strictObject(value.toUtf8());
+    if(row.size()!=5||!row.value(QStringLiteral("parity")).isString()||!row.value(QStringLiteral("flow")).isString()
+        ||!WorkflowStore::serialFramingValid(row.value(QStringLiteral("baud")).toInt(-1),row.value(QStringLiteral("dataBits")).toInt(-1),
+            row.value(QStringLiteral("stopBits")).toInt(-1),row.value(QStringLiteral("parity")).toString(),row.value(QStringLiteral("flow")).toString()))return {};
+    return row;
 }
 QString runtime(){return QStandardPaths::findExecutable(QStringLiteral("wasmtime"));}
 }
@@ -471,12 +570,11 @@ QVariantMap SandboxExtension::parseResult(const QByteArray &bytes,bool actionPro
 }
 QVariantMap SandboxExtension::parseVersionedResult(const QByteArray &bytes,int protocol)
 {
-    if(protocol<1||protocol>3||bytes.isEmpty()||bytes.size()>MaxOutput)return {};
+    if(protocol<1||protocol>4||bytes.isEmpty()||bytes.size()>MaxOutput)return {};
     QStringDecoder decoder(QStringDecoder::Utf8);
     const QString decoded=decoder(bytes);if(decoded.isEmpty()||decoder.hasError())return {};
-    QJsonParseError error;const auto doc=QJsonDocument::fromJson(bytes,&error);
-    if(error.error!=QJsonParseError::NoError||!doc.isObject())return {};
-    const auto object=doc.object();
+    const auto object=strictObject(bytes);
+    if(object.isEmpty())return {};
     if(protocol>=2){
         if(object.value(QStringLiteral("version")).toInt()!=protocol)return {};
         for(const auto &key:object.keys())
@@ -509,12 +607,15 @@ QVariantMap SandboxExtension::parseVersionedResult(const QByteArray &bytes,int p
             if(!validId(id)||identities.contains(id)||!safeLine(label,100)||value.isEmpty()||value.size()>8192||!WorkflowStore::validText(value))return {};
             if(kind==QLatin1String("paste-draft")&&!safeLine(value,4096))return {};
             if(kind==QLatin1String("open-https")&&!trustedHttps(value))return {};
-            if(kind==QLatin1String("open-folder")&&(!safeLine(value,4096)||!QDir::isAbsolutePath(value)))return {};
+            if((kind==QLatin1String("open-folder")||kind==QLatin1String("open-local-shell"))&&(!safeLine(value,4096)||!QDir::isAbsolutePath(value)))return {};
             if(!proposalKinds(protocol).contains(kind))return {};
             if(kind.startsWith(QLatin1String("save-"))&&!WorkflowStore::validName(label))return {};
             if(kind==QLatin1String("save-snippet")&&value.trimmed().isEmpty())return {};
-            if(kind==QLatin1String("save-runbook")&&!WorkflowStore::validMacroRecipe(value))return {};
+            if(kind==QLatin1String("save-runbook")&&(strictObject(value.toUtf8()).isEmpty()||!WorkflowStore::validMacroRecipe(value)))return {};
             if(kind==QLatin1String("save-watch")&&!WorkflowStore::validWatchPhrase(value))return {};
+            if((kind==QLatin1String("save-host")||kind==QLatin1String("connect-ssh"))&&!WorkflowStore::validDestination(value))return {};
+            if(kind==QLatin1String("save-composed-watch")&&composedWatch(value).isEmpty())return {};
+            if(kind==QLatin1String("save-serial-profile")&&serialProfile(value).isEmpty())return {};
             identities.insert(id);actions.append(QVariantMap{{QStringLiteral("id"),id},{QStringLiteral("kind"),kind},
                 {QStringLiteral("label"),label},{QStringLiteral("value"),value}});
         }
@@ -539,6 +640,23 @@ bool SandboxExtension::run(const QString &revision,const QString &context,bool c
 }
 bool SandboxExtension::runWithGrants(const QString &revision,const QString &context,const QStringList &grants,bool confirmed)
 {
+    return runInternal(revision,context,grants,nullptr,{},{},confirmed);
+}
+QVariantMap SandboxExtension::previewPaneMetadata(TabModel *model,const QString &pane,bool confirmed) const
+{
+    if(!confirmed||busy()||!reviewedPane(model,pane))return {};
+    const auto *session=model->currentSession();const auto grid=session->gridSize();
+    return {{QStringLiteral("columns"),grid.width()},{QStringLiteral("rows"),grid.height()},
+        {QStringLiteral("alternateScreen"),session->alternateScreen()},{QStringLiteral("sshMetadataAvailable"),session->hasSshInfo()}};
+}
+bool SandboxExtension::runForPane(TabModel *model,const QString &revision,const QString &context,const QStringList &grants,
+                                  const QString &pane,const QVariantMap &reviewedMetadata,bool confirmed)
+{
+    return runInternal(revision,context,grants,model,pane,reviewedMetadata,confirmed);
+}
+bool SandboxExtension::runInternal(const QString &revision,const QString &context,const QStringList &grants,
+                                   TabModel *model,const QString &pane,const QVariantMap &metadata,bool confirmed)
+{
     const auto binary=runtime();
     if(!confirmed||busy()||binary.isEmpty()||m_module.isEmpty()||revision!=m_revision
        ||!publisherVerified()||context.size()>8192||(!context.isEmpty()&&!WorkflowStore::validText(context)))return false;
@@ -552,6 +670,14 @@ bool SandboxExtension::runWithGrants(const QString &revision,const QString &cont
         if(!actionProtocol()||!allowed.contains(grant)||selected.contains(grant))return false;
         selected.insert(grant);
     }
+    QVariantMap canonicalMetadata;
+    if(m_protocolVersion>=4){
+        const bool needsPane=std::any_of(grants.cbegin(),grants.cend(),paneProposal)||!metadata.isEmpty()||!pane.isEmpty();
+        if(!metadata.isEmpty())canonicalMetadata=previewPaneMetadata(model,pane,true);
+        if((needsPane&&!reviewedPane(model,pane))||(!metadata.isEmpty()&&canonicalMetadata!=metadata)){
+            resetResult();m_message=i18n("Review the current non-private pane and refresh its metadata before running this extension.");Q_EMIT changed();return false;
+        }
+    }else if(model||!pane.isEmpty()||!metadata.isEmpty())return false;
     m_dir=std::make_unique<QTemporaryDir>();
     if(!m_dir->isValid()){m_dir.reset();return false;}
     const auto path=m_dir->filePath(QStringLiteral("extension.wasm"));
@@ -565,7 +691,7 @@ bool SandboxExtension::runWithGrants(const QString &revision,const QString &cont
 #endif
     env.insert(QStringLiteral("HOME"),m_dir->path());env.insert(QStringLiteral("XDG_CACHE_HOME"),m_dir->path());
     m_process.setProcessEnvironment(env);m_process.setWorkingDirectory(m_dir->path());
-    m_output.clear();resetResult();m_grants=std::move(selected);m_pending=true;m_failed=false;
+    m_output.clear();resetResult();m_grants=std::move(selected);m_boundModel=model;m_boundPane=pane;m_pending=true;m_failed=false;
     m_message=i18n("Running a capability-limited WebAssembly action…");
     // No host directory, environment, socket, terminal or shell capabilities.
     m_process.start(binary,{QStringLiteral("run"),QStringLiteral("-C"),QStringLiteral("cache=n"),
@@ -575,6 +701,11 @@ bool SandboxExtension::runWithGrants(const QString &revision,const QString &cont
         QStringLiteral("-S"),QStringLiteral("inherit-network=n"),QStringLiteral("-S"),QStringLiteral("inherit-env=n"),path});
     QJsonObject request{{QStringLiteral("version"),m_protocolVersion},{QStringLiteral("context"),context}};
     if(m_protocolVersion>=3){auto ordered=grants;ordered.sort();request.insert(QStringLiteral("grants"),QJsonArray::fromStringList(ordered));}
+    if(m_protocolVersion>=4){
+        QJsonObject target{{QStringLiteral("scope"),pane.isEmpty()?QStringLiteral("none"):QStringLiteral("reviewed-pane")}};
+        if(!canonicalMetadata.isEmpty())target.insert(QStringLiteral("metadata"),QJsonObject::fromVariantMap(canonicalMetadata));
+        request.insert(QStringLiteral("target"),target);
+    }
     const auto payload=QJsonDocument(request).toJson(QJsonDocument::Compact);
     m_process.write(payload);m_process.closeWriteChannel();m_timeout.start(5000);
     Q_EMIT changed();return true;
@@ -606,7 +737,7 @@ void SandboxExtension::finish(bool success)
 }
 void SandboxExtension::resetResult()
 {
-    m_draft.clear();m_resultRevision.clear();m_proposals.clear();m_facts.clear();m_grants.clear();
+    m_draft.clear();m_resultRevision.clear();m_proposals.clear();m_facts.clear();m_grants.clear();m_boundModel.clear();m_boundPane.clear();
 }
 QString SandboxExtension::previewPaneContext(TabModel *model,const QString &pane,bool confirmed)
 {
@@ -624,6 +755,9 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
         if(proposal.value(QStringLiteral("id")).toString()!=id)continue;
         const auto kind=proposal.value(QStringLiteral("kind")).toString(),value=proposal.value(QStringLiteral("value")).toString();
         if(!m_grants.contains(kind))return false;
+        if(m_protocolVersion>=4&&paneProposal(kind)&&(m_boundModel.data()!=model||m_boundPane!=pane||!reviewedPane(model,pane))){
+            m_message=i18n("This action belongs to the original non-private pane. Return to that pane or review a new run.");Q_EMIT changed();return false;
+        }
         bool accepted=false;
         if(kind==QLatin1String("copy-text"))accepted=model->copyDraft(value);
         else if(kind==QLatin1String("paste-draft")){
@@ -632,9 +766,12 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
         }else if(kind==QLatin1String("open-https")){
             accepted=trustedHttps(value)&&QDesktopServices::openUrl(QUrl(value,QUrl::StrictMode));
         }else if(kind==QLatin1String("open-folder")){
-            const QFileInfo path(value);const auto canonical=path.canonicalFilePath();
-            accepted=path.isAbsolute()&&path.isDir()&&path.isReadable()&&!path.isSymLink()&&!canonical.isEmpty()
-                &&QDir::cleanPath(value)==canonical&&QDesktopServices::openUrl(QUrl::fromLocalFile(canonical));
+            const auto canonical=canonicalFolder(value);
+            accepted=!canonical.isEmpty()&&QDesktopServices::openUrl(QUrl::fromLocalFile(canonical));
+        }else if(kind==QLatin1String("open-local-shell")&&m_protocolVersion>=4){
+            const auto canonical=canonicalFolder(value);accepted=!canonical.isEmpty()&&model->openLocalShell(canonical);
+        }else if(kind==QLatin1String("connect-ssh")&&m_protocolVersion>=4){
+            accepted=WorkflowStore::validDestination(value)&&model->connectSsh(value);
         }else if(kind.startsWith(QLatin1String("save-"))&&m_protocolVersion>=3){
             auto *session=model->currentSession();
             const auto name=proposal.value(QStringLiteral("label")).toString();
@@ -646,6 +783,18 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
                     accepted=WorkflowStore::saveNew(WorkflowStore::Kind::MacroRecipes,name,value);
                 else if(kind==QLatin1String("save-watch")&&WorkflowStore::validWatchPhrase(value))
                     accepted=session->saveOutputWatchRecipe(name,value,false,{});
+                else if(m_protocolVersion>=4&&kind==QLatin1String("save-host"))
+                    accepted=WorkflowStore::saveNew(WorkflowStore::Kind::Hosts,name,value);
+                else if(m_protocolVersion>=4&&kind==QLatin1String("save-composed-watch")){
+                    const auto watch=composedWatch(value);
+                    if(!watch.isEmpty())accepted=WorkflowStore::saveComposedWatchRecipe(name,watch.value(QStringLiteral("terms")).toStringList(),
+                        watch.value(QStringLiteral("mode")).toString(),watch.value(QStringLiteral("repeat")).toBool(),{});
+                }else if(m_protocolVersion>=4&&kind==QLatin1String("save-serial-profile")){
+                    const auto profile=serialProfile(value);
+                    if(!profile.isEmpty())accepted=WorkflowStore::saveSerialProfile(name,profile.value(QStringLiteral("baud")).toInt(),
+                        profile.value(QStringLiteral("dataBits")).toInt(),profile.value(QStringLiteral("stopBits")).toInt(),
+                        profile.value(QStringLiteral("parity")).toString(),profile.value(QStringLiteral("flow")).toString(),{});
+                }
                 if(!accepted){m_message=i18n("Workflow was not saved. Its name may already exist or the local store rejected it. No existing definition was replaced.");Q_EMIT changed();return false;}
             }
         }

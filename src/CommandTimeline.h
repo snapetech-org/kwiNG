@@ -29,9 +29,9 @@ public:
 private:
     enum class Parse { Ground, Escape, Osc, OscEscape, OtherString, OtherEscape };
     struct Result {
-        QString id, created, label;
+        QString id, created, label{};
         QSize grid;
-        QByteArray output;
+        QByteArray output{};
         qint64 duration{-1};
         qsizetype streamBytes{};
         int status{-1};

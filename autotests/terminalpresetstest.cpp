@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "settings/TerminalPresets.h"
+#include "settings/ConfigSync_p.h"
 #include "settings/TerminalSettings.h"
 
 #include <KConfig>
@@ -47,7 +48,7 @@ void TerminalPresetsTest::init()
         config->deleteGroup(group);
     }
 
-    QVERIFY(config->sync());
+    QVERIFY(Kwi::syncConfig(*config));
     QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/kwi/presets")).removeRecursively();
     QDir(qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")).removeRecursively();
 }
@@ -80,7 +81,7 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(QFile::copy(saved->path, installedPath));
     KConfig installed{installedPath, KConfig::SimpleConfig};
     installed.group(QStringLiteral("General")).writeEntry("Name", QStringLiteral("Installed"));
-    QVERIFY(installed.sync());
+    QVERIFY(Kwi::syncConfig(installed));
     QFile file{installedPath};
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray original{file.readAll()};

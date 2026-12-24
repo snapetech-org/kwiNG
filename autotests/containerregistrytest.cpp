@@ -16,7 +16,9 @@ QString writeScript(const QDir &dir, const QString &name, const QByteArray &cont
 {
     const QString path{dir.filePath(name)};
     QFile script{path};
-    script.open(QIODevice::WriteOnly);
+    if (!script.open(QIODevice::WriteOnly)) {
+        return {};
+    }
     script.write(content);
     script.close();
     QFile::setPermissions(path, QFileDevice::ExeUser | QFileDevice::ReadUser | QFileDevice::WriteUser);

@@ -172,7 +172,11 @@ public:
     [[nodiscard]] Error error() const;
 
     bool feed(QByteArrayView bytes);
+    // For reviewed tmux passthrough only: decoded legacy placements may not
+    // independently move the authoritative server-side cursor.
+    bool feedGraphicsPreservingCursor(QByteArrayView bytes);
     bool resize(int columns, int rows, QSize cellPixels = {});
+    void setCellScale(qreal devicePixelRatio);
     bool snapshot(Frame &frame);
 
     void setScrollbackLines(qint64 lines);
@@ -199,6 +203,7 @@ public:
     void scrollBottom();
     void scrollPrompt(int delta);
     [[nodiscard]] quint64 markSelectionOrViewport();
+    [[nodiscard]] quint64 markActiveCursor();
     [[nodiscard]] bool markAvailable(quint64 id) const;
     bool scrollToMark(quint64 id);
     void removeMark(quint64 id);
@@ -251,12 +256,14 @@ Q_SIGNALS:
     void titleChanged(const QString &title);
     void workingDirectoryChanged();
     void bell();
+    void programMarkRequested();
     void programStatusReported(const GhosttyQt::ProgramStatus &status);
     void frameChanged();
     void geometryChanged();
     void errorOccurred(GhosttyQt::Terminal::Error error);
 
 private:
+    bool feedImpl(QByteArrayView bytes,bool preserveLegacyCursor);
     friend class Search;
     bool selectSearchMatch(const Search &search, bool forward);
     bool applySearchSelection(const Search &search);

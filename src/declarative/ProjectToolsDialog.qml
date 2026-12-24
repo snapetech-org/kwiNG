@@ -21,6 +21,11 @@ Controls.Dialog {
     property var selection: null
     property var manifest: []
     property string status: ""
+    property var extensionMetadata: ({})
+    property string extensionMetadataPane: ""
+    function paneAction(kind): bool {
+        return kind === "paste-draft" || kind.startsWith("save-") || kind === "open-local-shell" || kind === "connect-ssh"
+    }
     function resetExtensionGrants(): void {
         grantCopy.checked = false
         grantPaste.checked = false
@@ -29,6 +34,13 @@ Controls.Dialog {
         grantSnippet.checked = false
         grantRunbook.checked = false
         grantWatch.checked = false
+        grantHost.checked = false
+        grantComposedWatch.checked = false
+        grantSerial.checked = false
+        grantShell.checked = false
+        grantSsh.checked = false
+        extensionMetadata = ({})
+        extensionMetadataPane = ""
     }
     function extensionGrants(): var {
         const result = []
@@ -40,6 +52,13 @@ Controls.Dialog {
             if (grantSnippet.checked) result.push("save-snippet")
             if (grantRunbook.checked) result.push("save-runbook")
             if (grantWatch.checked) result.push("save-watch")
+        }
+        if (wasm.protocolVersion >= 4) {
+            if (grantHost.checked) result.push("save-host")
+            if (grantComposedWatch.checked) result.push("save-composed-watch")
+            if (grantSerial.checked) result.push("save-serial-profile")
+            if (grantShell.checked) result.push("open-local-shell")
+            if (grantSsh.checked) result.push("connect-ssh")
         }
         return result
     }
@@ -209,14 +228,24 @@ Controls.Dialog {
             case "save-snippet": return KI18n.i18nc("@info","Create a new reusable snippet; never paste or replace an existing snippet")
             case "save-runbook": return KI18n.i18nc("@info","Create a new runbook recipe; no steps are executed")
             case "save-watch": return KI18n.i18nc("@info","Create a new output watch recipe; the watch is not armed")
+            case "save-host": return KI18n.i18nc("@info","Create a saved SSH destination without connecting or replacing an existing host")
+            case "save-composed-watch": return KI18n.i18nc("@info","Save a multi-condition output watch; it will not be armed")
+            case "save-serial-profile": return KI18n.i18nc("@info","Save serial framing settings without opening any device")
+            case "open-local-shell": return KI18n.i18nc("@info","Open a new local terminal with your configured shell profile in this exact directory")
+            case "connect-ssh": return KI18n.i18nc("@info","Start a new SSH session to this exact destination using your local OpenSSH configuration and normal host-key checks")
             default: return KI18n.i18nc("@info","Unsupported action")
             }
         }
         contentItem: ColumnLayout {
             Controls.Label { Layout.fillWidth:true; text:proposalReview.proposal?.label ?? ""; font.bold:true; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText }
             Controls.Label { Layout.fillWidth:true; wrapMode:Text.WordWrap; text:proposalReview.describeKind(proposalReview.proposal?.kind ?? "") }
-            Controls.Label { Layout.fillWidth:true; visible:proposalReview.proposal?.kind==="paste-draft" || (proposalReview.proposal?.kind ?? "").startsWith("save-"); wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+            Controls.Label { Layout.fillWidth:true; visible:dialog.paneAction(proposalReview.proposal?.kind ?? ""); wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
                 text:KI18n.i18nc("@info","Target pane: %1",proposalReview.paneTitle) }
+            Controls.Label {
+                Layout.fillWidth:true; wrapMode:Text.WordWrap
+                visible:wasm.protocolVersion>=4&&dialog.paneAction(proposalReview.proposal?.kind ?? "")&&wasm.boundPane!==proposalReview.pane
+                text:KI18n.i18nc("@info","This action belongs to another pane. Cancel and return to the original pane, or run the extension again.")
+            }
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.fillHeight:true
                 Controls.TextArea { readOnly:true; text:proposalReview.proposal?.value ?? ""; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
@@ -226,6 +255,7 @@ Controls.Dialog {
             Controls.Button {
                 text:KI18n.i18nc("@action:button","Apply reviewed action")
                 enabled:approveProposal.checked&&!!proposalReview.proposal&&proposalReview.resultRevision===wasm.resultRevision
+                    &&(wasm.protocolVersion<4||!dialog.paneAction(proposalReview.proposal?.kind ?? "")||wasm.boundPane===proposalReview.pane)
                 onClicked:{
                     if(wasm.applyProposal(dialog.sessionModel,proposalReview.proposal.id,proposalReview.resultRevision,proposalReview.pane,true))proposalReview.close()
                     else approveProposal.checked=false
@@ -600,7 +630,9 @@ Controls.Dialog {
                         enabled:consent.checked&&!wasm.busy
                         onClicked:{wasm.rollbackInstalled(wasm.revision,wasm.registryInfo.previousRevision,true);wasmContext.clear();dialog.resetExtensionGrants();consent.checked=false;}
                     }
-                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=3
+                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=4
+                        ? KI18n.i18nc("@info","Pane-bound actions, optionally reviewed grid metadata, compound watches, serial profiles, saved hosts, and separately approved local or SSH sessions, in addition to earlier capabilities.")
+                        : wasm.protocolVersion>=3
                         ? KI18n.i18nc("@info","Capabilities: facts, copy, paste draft, HTTPS and folder proposals, plus create-only snippets, runbooks and output watch recipes.")
                         : wasm.actionProtocol
                         ? KI18n.i18nc("@info","Capabilities: reviewed facts, copy, paste draft, HTTPS browser and local folder proposals.")
@@ -622,6 +654,28 @@ Controls.Dialog {
                         Accessible.name:placeholderText; enabled:!wasm.busy; textFormat:TextEdit.PlainText; wrapMode:TextEdit.Wrap
                         onTextChanged:consent.checked=false
                     }
+                    RowLayout {
+                        Layout.fillWidth:true; visible:wasm.protocolVersion>=4 && !!wasm.revision
+                        Controls.Button {
+                            text:KI18n.i18nc("@action:button","Preview pane metadata")
+                            enabled:!wasm.busy&&!!dialog.sessionModel.currentSession&&!dialog.sessionModel.currentSession.privatePane
+                            onClicked:{
+                                dialog.extensionMetadataPane=dialog.sessionModel.currentPaneId()
+                                dialog.extensionMetadata=wasm.previewPaneMetadata(dialog.sessionModel,dialog.extensionMetadataPane,true)
+                                consent.checked=false
+                            }
+                        }
+                        Controls.Button {
+                            text:KI18n.i18nc("@action:button","Exclude metadata")
+                            enabled:!wasm.busy&&Object.keys(dialog.extensionMetadata).length>0
+                            onClicked:{dialog.extensionMetadata=({});dialog.extensionMetadataPane="";consent.checked=false}
+                        }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                        visible:wasm.protocolVersion>=4&&Object.keys(dialog.extensionMetadata).length>0
+                        text:KI18n.i18nc("@info","Reviewed metadata (no names, host addresses, paths or output): %1",JSON.stringify(dialog.extensionMetadata))
+                    }
                     Controls.Label {
                         Layout.fillWidth:true; visible:wasm.actionProtocol && !!wasm.revision
                         wrapMode:Text.WordWrap
@@ -636,11 +690,30 @@ Controls.Dialog {
                         Controls.CheckBox { id:grantSnippet; visible:wasm.protocolVersion>=3; text:KI18n.i18nc("@option:check","Propose new reusable snippets"); enabled:!wasm.busy; onToggled:consent.checked=false }
                         Controls.CheckBox { id:grantRunbook; visible:wasm.protocolVersion>=3; text:KI18n.i18nc("@option:check","Propose new runbook recipes (never run automatically)"); enabled:!wasm.busy; onToggled:consent.checked=false }
                         Controls.CheckBox { id:grantWatch; visible:wasm.protocolVersion>=3; text:KI18n.i18nc("@option:check","Propose new output watch recipes (never arm automatically)"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantHost; visible:wasm.protocolVersion>=4; text:KI18n.i18nc("@option:check","Propose saved SSH destinations"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantComposedWatch; visible:wasm.protocolVersion>=4; text:KI18n.i18nc("@option:check","Propose compound output watch recipes"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantSerial; visible:wasm.protocolVersion>=4; text:KI18n.i18nc("@option:check","Propose serial port profiles (no device access)"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantShell; visible:wasm.protocolVersion>=4; text:KI18n.i18nc("@option:check","Propose opening a local terminal"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                        Controls.CheckBox { id:grantSsh; visible:wasm.protocolVersion>=4; text:KI18n.i18nc("@option:check","Propose opening an SSH session"); enabled:!wasm.busy; onToggled:consent.checked=false }
+                    }
+                    Controls.Label {
+                        Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; textFormat:Text.PlainText
+                        visible:wasm.protocolVersion>=4&&dialog.extensionGrants().some(kind => dialog.paneAction(kind))
+                        text:KI18n.i18nc("@info","Pane actions will be bound to the current non-private pane. Switch to the intended pane before running.")
                     }
                     Controls.Button {
                         text:KI18n.i18nc("@action:button","Run reviewed module")
                         enabled:!!wasm.revision&&wasm.publisherVerified&&wasm.reviewedEnabled&&wasm.available&&consent.checked&&!wasm.busy&&wasmContext.length<=8192
-                        onClicked:{wasm.runWithGrants(wasm.revision,wasmContext.text,dialog.extensionGrants(),true);dialog.resetExtensionGrants();consent.checked=false;}
+                        onClicked:{
+                            const grants=dialog.extensionGrants()
+                            const hasMetadata=Object.keys(dialog.extensionMetadata).length>0
+                            const needsPane=wasm.protocolVersion>=4&&(hasMetadata||grants.some(kind => dialog.paneAction(kind)))
+                            if (needsPane) {
+                                const pane=hasMetadata?dialog.extensionMetadataPane:dialog.sessionModel.currentPaneId()
+                                wasm.runForPane(dialog.sessionModel,wasm.revision,wasmContext.text,grants,pane,dialog.extensionMetadata,true)
+                            } else wasm.runWithGrants(wasm.revision,wasmContext.text,grants,true)
+                            dialog.resetExtensionGrants();consent.checked=false
+                        }
                     }
                     Controls.BusyIndicator { visible:wasm.busy; running:wasm.busy }
                     Controls.Label { Layout.fillWidth:true; wrapMode:Text.WrapAnywhere; text:wasm.message; textFormat:Text.PlainText }

@@ -44,6 +44,10 @@ Controls.Dialog {
         message = "";
     }
 
+    Connections {
+        target: dialog.target
+        function onMarksChanged() { dialog.refresh(); if (dialog.selectedId.length && !dialog.entries.some(entry => entry.id === dialog.selectedId)) dialog.clearEditor() }
+    }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
@@ -55,6 +59,14 @@ Controls.Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info", "Bookmarks mark the selection start, or the first visible row. They exist only in this pane and can expire as scrollback is discarded or resized. Private mode removes bookmarks and notes.")
+        }
+        Controls.CheckBox {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@option:check", "Allow application-generated bookmarks in this pane")
+            checked: dialog.target?.programMarksEnabled ?? false
+            enabled: !!dialog.target && !dialog.target.privatePane
+            onToggled: if (dialog.target) dialog.target.programMarksEnabled = checked
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Accepts up to sixteen iTerm-compatible application bookmarks; existing user bookmarks are protected. Private mode disables this.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -77,7 +89,8 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: entry.modelData.available ? entry.modelData.note : KI18n.i18nc("@info", "Position no longer retained")
+                            text: !entry.modelData.available ? KI18n.i18nc("@info", "Position no longer retained")
+                                : entry.modelData.program ? KI18n.i18nc("@info", "Set by terminal application") : entry.modelData.note
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             opacity: 0.7

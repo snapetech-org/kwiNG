@@ -69,6 +69,7 @@ if(BUILD_APP)
         set_tests_properties(cloudwebtest PROPERTIES TIMEOUT 45 LABELS "integration;application;webengine" RESOURCE_LOCK kwi_gui)
     endif()
     kwi_add_test_program(clitest KF6::ConfigCore Qt6::DBus)
+    target_include_directories(clitest PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_compile_definitions(clitest PRIVATE KWI_EXECUTABLE_PATH="$<TARGET_FILE:kwi>")
     add_dependencies(clitest kwi)
     add_test(NAME clitest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

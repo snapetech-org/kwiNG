@@ -511,6 +511,7 @@ public:
     bool attachTeletype(int masterFd);
     void refreshProcessInfo(std::function<void()> completed);
     void resize(int columns, int rows, QSize cellPixels = {});
+    void setCellScale(qreal devicePixelRatio);
     bool send(const QByteArray &bytes);
     void feed(const QByteArray &bytes);
     bool snapshot(GhosttyQt::Frame &frame);
@@ -565,6 +566,7 @@ Q_SIGNALS:
     void outputReceived();
     // Output bytes only; never emitted for input sent to the PTY. May include echoed input.
     void outputChunkReceived(const QByteArray &bytes);
+    void programMarkRequested();
     void historyDiscarded();
     /*!
      * \qmlsignal Session::activityDetected()

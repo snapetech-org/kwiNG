@@ -94,7 +94,7 @@ private:
         bool directory{};
         bool stageOwned{};
         qint64 resumed{};
-        QUrl stage;
+        QUrl stage{};
     };
     bool browse(const QUrl &url, bool retry = false);
     void openJournal();
