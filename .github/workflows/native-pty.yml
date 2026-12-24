@@ -35,7 +35,20 @@ jobs:
           security default-keychain -s "$keychain"
           security list-keychains -d user -s "$keychain"
       - name: Native PTY and credential lifecycle
-        run: ctest --test-dir native-build -C Release --output-on-failure
+        run: ctest --test-dir native-build -C Release --output-on-failure -E native-pty-benchmark
+      - name: Native OS PTY performance evidence (not GPU timing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          printf "%s\n" "$RUNNER_OS $RUNNER_ARCH $GITHUB_SHA" > native-evidence/platform.txt
+          ctest --test-dir native-build -C Release --no-tests=error -V -R "^native-pty-benchmark$" | tee native-evidence/pty-benchmark.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-pty-evidence-${{ matrix.os }}
+          path: native-evidence/
+          if-no-files-found: warn
       - name: Remove qualification keychain
         if: always() && runner.os == 'macOS'
         shell: bash

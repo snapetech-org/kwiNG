@@ -66,7 +66,7 @@ bool AccountProfileSync::available() const{
 #endif
 }
 QString AccountProfileSync::channelFor(const QString &name,const QByteArray &routingKey){
-    const auto message=QByteArray("kwing-account-profile/v1:")+name.toUtf8();
+    const QByteArray message=QByteArray("kwing-account-profile/v1:")+name.toUtf8();
     return QStringLiteral("a-")+QString::fromLatin1(QMessageAuthenticationCode::hash(message,routingKey,QCryptographicHash::Sha256).toHex().left(32));
 }
 bool AccountProfileSync::start(TabModel *model,const QString &origin,const QString &account,const QString &token,const QString &passphrase,bool confirmed){
@@ -91,7 +91,7 @@ bool AccountProfileSync::start(TabModel *model,const QString &origin,const QStri
     // A profile filename must not create a fast offline passphrase oracle.
     // Derive a separate routing key using the same work factor as the envelope.
 #ifdef KWI_HAVE_ENVELOPE
-    auto secret=passphrase.toUtf8();const auto salt=QByteArray("kwing-account-routing/v1:")+url.toEncoded();
+    auto secret=passphrase.toUtf8();const QByteArray salt=QByteArray("kwing-account-routing/v1:")+url.toEncoded();
     QByteArray key(32,'\0');
     const bool derived=PKCS5_PBKDF2_HMAC(secret.constData(),int(secret.size()),
         reinterpret_cast<const unsigned char*>(salt.constData()),int(salt.size()),600000,EVP_sha256(),

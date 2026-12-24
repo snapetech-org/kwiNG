@@ -36,6 +36,8 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME native-pty-transport COMMAND native-pty-test)
     set_tests_properties(native-pty-transport PROPERTIES TIMEOUT 30)
+    add_test(NAME native-pty-benchmark COMMAND native-pty-test --benchmark)
+    set_tests_properties(native-pty-benchmark PROPERTIES TIMEOUT 260 LABELS "performance")
 endif()
 
 # Encryption is enabled only with the audited system crypto library, never a

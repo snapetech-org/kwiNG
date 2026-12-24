@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
 #include "NativePty.h"
 #include <chrono>
+#include <ctime>
+#include <iomanip>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -102,15 +104,92 @@ Launch setup(const char *program) {
 #endif
     return launch;
 }
+constexpr int BenchmarkLines=25000, BenchmarkTrials=7;
+constexpr std::string_view BenchmarkLine="0123456789 abcdefghijklmnopqrstuvwxyz Native PTY benchmark output.\n";
+int benchmarkChild(){
+    std::cout<<"KWI_BENCH_READY\n"<<std::flush;
+    std::string input;if(!std::getline(std::cin,input)||input!="go")return 24;
+    std::cout<<"KWI_BENCH_ACK\n"<<std::flush;
+    for(int i=0;i<BenchmarkLines;++i)std::cout<<BenchmarkLine;
+    std::cout<<"KWI_BENCH_DONE\n"<<std::flush;
+    return std::cout.good()?0:25;
+}
+double benchmarkCpuMs(){
+#ifdef _WIN32
+    FILETIME created{},exited{},kernel{},user{};
+    if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return -1;
+    ULARGE_INTEGER k{},u{};k.LowPart=kernel.dwLowDateTime;k.HighPart=kernel.dwHighDateTime;
+    u.LowPart=user.dwLowDateTime;u.HighPart=user.dwHighDateTime;
+    return double(k.QuadPart+u.QuadPart)/10000.0;
+#else
+    const auto cpu=std::clock();return cpu==std::clock_t(-1)?-1:1000.0*double(cpu)/CLOCKS_PER_SEC;
+#endif
+}
+int benchmark(const char *program){
+    using Clock=std::chrono::steady_clock;
+    auto milliseconds=[](auto duration){return std::chrono::duration<double,std::milli>(duration).count();};
+    auto launch=setup(program);launch.arguments={"--benchmark-child"};
+    for(int trial=0;trial<=BenchmarkTrials;++trial){
+        NativePty pty;std::string error,window;
+        const auto cpuStart=benchmarkCpuMs();const auto begin=Clock::now();
+        check(pty.start(launch,120,40,error),"Native benchmark start failed: "+error);
+        auto deadline=begin+30s;std::size_t wireBytes=0;
+        bool ready=false,ack=false,done=false;
+        Clock::time_point readyAt,sendAt,ackAt,doneAt;
+        std::string pending;
+        do {
+            auto bytes=pty.read(256*1024);
+            wireBytes+=bytes.size();window+=bytes;
+            // Parse once per transport chunk plus a tiny previous overlap.
+            // Preserve cross-boundary markers without rescanning scrollback.
+            if(!bytes.empty()){
+                const auto visible=visibleOutput(window);
+                if(!ready&&visible.find("KWI_BENCH_READY")!=std::string::npos){
+                    ready=true;readyAt=Clock::now();sendAt=readyAt;
+#ifdef _WIN32
+                    pending="go\r";
+#else
+                    pending="go\n";
+#endif
+                }
+                if(ready&&!ack&&visible.find("KWI_BENCH_ACK")!=std::string::npos){ack=true;ackAt=Clock::now();}
+                if(ack&&!done&&visible.find("KWI_BENCH_DONE")!=std::string::npos){done=true;doneAt=Clock::now();}
+                if(window.size()>512)window.erase(0,window.size()-512);
+            }
+            if(!pending.empty()){
+                const auto accepted=pty.write(pending.data(),pending.size());
+                pending.erase(0,accepted);
+            }
+            const auto status=pty.status();
+            if(status.exited){check(done&&status.code==0&&!status.crashed,"Native benchmark child failed, status "+std::to_string(status.code));break;}
+            if(bytes.empty())std::this_thread::sleep_for(1ms);
+        }while(Clock::now()<deadline);
+        check(ready&&ack&&done&&pty.status().exited,"Native benchmark timed out");
+        const double elapsed=milliseconds(doneAt-ackAt),cpuEnd=benchmarkCpuMs();
+        const double cpu=cpuStart<0||cpuEnd<0?-1:cpuEnd-cpuStart;
+        if(trial==0)continue; // warm cache, then retain every measured trial
+        std::cout<<std::fixed<<std::setprecision(3)
+            <<"{\"trial\":"<<trial<<",\"startup_to_ready_ms\":"<<milliseconds(readyAt-begin)
+            <<",\"roundtrip_to_ack_ms\":"<<milliseconds(ackAt-sendAt)
+            <<",\"ack_to_done_ms\":"<<elapsed<<",\"child_payload_bytes\":"<<BenchmarkLine.size()*BenchmarkLines
+            <<",\"drained_wire_bytes\":"<<wireBytes<<",\"parent_cpu_ms\":";
+        if(cpu>=0)std::cout<<cpu;else std::cout<<"null";
+        std::cout<<"}\n";
+    }
+    return 0;
+}
+
 }
 int main(int argc,char **argv) {
     if (argc>1 && std::string(argv[1])=="--child") return child(argc,argv);
+    if (argc>1 && std::string(argv[1])=="--benchmark-child") return benchmarkChild();
     if (argc>1 && std::string(argv[1])=="--linger") {
         std::cout<<"LINGER\n"<<std::flush;
         for (;;) std::this_thread::sleep_for(1s);
     }
     try {
         check(NativePty::supported(),"Native platform PTY missing");
+        if(argc>1&&std::string(argv[1])=="--benchmark")return benchmark(argv[0]);
         check(NativePty::quoteWindowsArgument(L"") == L"\"\"","empty argument quoting");
         check(NativePty::quoteWindowsArgument(L"a\\") == L"\"a\\\\\"","trailing slash quoting");
         auto launch=setup(argv[0]);
