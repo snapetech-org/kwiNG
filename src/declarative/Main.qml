@@ -2145,6 +2145,13 @@ Kirigami.ApplicationWindow {
                             objectName: "applicationMenu"
 
                             readonly property ListView menuItems: contentItem as ListView
+                            onOpened: {
+                                // The menu mixes item and separator heights. Keep its geometry
+                                // stable as rows move in and out of the clipped viewport.
+                                if (menuItems) {
+                                    menuItems.cacheBuffer = Math.ceil(menuItems.contentHeight);
+                                }
+                            }
 
                             // A hovered row can be partially clipped while scrolling. Keep
                             // ListView from moving the viewport to reveal it on every hover.

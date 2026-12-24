@@ -887,7 +887,21 @@ void WindowManagerTest::applicationMenuStaysVisible()
     auto *items = menu->property("contentItem").value<QQuickItem *>();
     QVERIFY(items);
     QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
+    QVERIFY(items->property("interactive").toBool());
     const auto start = items->property("contentY").toReal();
+    auto *popupWindow = items->window();
+    QVERIFY(popupWindow);
+    const auto wheelPosition = items->mapToScene(items->boundingRect().center());
+    for (int step = 0; step < 20 && !items->property("atYEnd").toBool(); ++step) {
+        const auto previous = items->property("contentY").toReal();
+        QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));
+        QTRY_VERIFY_WITH_TIMEOUT(items->property("contentY").toReal() > previous, 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!items->property("moving").toBool(), 1000);
+    }
+    QVERIFY(items->property("atYEnd").toBool());
+    QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, 120));
+    QTRY_VERIFY_WITH_TIMEOUT(!items->property("atYEnd").toBool(), 1000);
+    QTRY_VERIFY_WITH_TIMEOUT(!items->property("moving").toBool(), 1000);
 
     // Menu hover changes currentIndex with OtherFocusReason.
     QVERIFY(menu->setProperty("currentIndex", 1));
