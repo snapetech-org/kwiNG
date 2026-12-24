@@ -10,6 +10,7 @@
 #include "ManagedTunnels.h"
 #include "RemoteFiles.h"
 #include "CommandTimeline.h"
+#include "RemoteSystem.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -52,6 +53,7 @@ private Q_SLOTS:
     void managedTunnelLifecycle();
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
+    void remoteSystemSnapshotPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
@@ -538,6 +540,28 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.pasteDraft(paneId, draft));
     // The explicit paste must not append Enter and execute the command.
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
+}
+
+void TabModelTest::remoteSystemSnapshotPolicy()
+{
+    const QByteArray base("KWI-REMOTE/1\narch\tx86_64\nkernel\t6.11\nmemory\t1024\t512\nload\t0.25\t1.50\t0.10\nuptime\t3600.5\ndisk\t10240\t2048\t8192\n");
+    const QByteArray withoutProcesses = base + "END\n";
+    const auto snapshot = RemoteSystem::parse(withoutProcesses, false);
+    QVERIFY(snapshot.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(snapshot.value(QStringLiteral("memoryTotal")).toULongLong(), 1024ULL);
+    QCOMPARE(snapshot.value(QStringLiteral("diskAvailable")).toULongLong(), 8192ULL);
+    QVERIFY(snapshot.value(QStringLiteral("processes")).toList().isEmpty());
+    const QByteArray withProcesses = base + "proc\t123\t1\t400\tworker\nEND\n";
+    QVERIFY(!RemoteSystem::parse(withProcesses, false).value(QStringLiteral("valid")).toBool());
+    const auto rows = RemoteSystem::parse(withProcesses, true).value(QStringLiteral("processes")).toList();
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("worker"));
+    QVERIFY(!RemoteSystem::parse(base, false).value(QStringLiteral("valid")).toBool());
+    const QByteArray duplicate = base + "load\t1\t2\t3\nEND\n";
+    QVERIFY(!RemoteSystem::parse(duplicate, false).value(QStringLiteral("valid")).toBool());
+    RemoteSystem probe;
+    QVERIFY(!probe.query(QStringLiteral("-bad"), true));
+    QVERIFY(!probe.busy());
 }
 
 void TabModelTest::commandTimelineSemantics()

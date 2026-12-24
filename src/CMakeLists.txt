@@ -12,6 +12,7 @@ add_library(kwi-core STATIC
     ManagedTunnels.cpp ManagedTunnels.h
     RemoteFiles.cpp RemoteFiles.h
     CommandTimeline.cpp CommandTimeline.h
+    RemoteSystem.cpp RemoteSystem.h
     containers/ContainerDetector.h containers/ContainerInfo.cpp
     containers/ContainerRegistry.cpp containers/ShellContainerDetector.cpp
     containers/ToolboxDetector.cpp containers/DistroboxDetector.cpp containers/KapsuleDetector.cpp
@@ -85,6 +86,7 @@ if(BUILD_APP)
         declarative/ManagedTunnelDialog.qml
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml
+        declarative/RemoteSystemDialog.qml
         declarative/TerminalWorkspace.qml
         declarative/PaneContent.qml
         declarative/PaneDrag.qml
