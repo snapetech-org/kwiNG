@@ -315,10 +315,11 @@ These are results for specific revisions, not a blanket release certification.
 Trusted release signing/notarization, full native desktop builds and installer
 acceptance on the approved SDKs, physical screen-reader/hardware measurement,
 real provider accounts/hardware and installation on the authorized existing
-relay host remain release-lab/operator work. The original 49-area ledger also
-contains further product enhancements, such as exact whole-history multi-window
-search and tmux control-mode rendering; the shipped bounded search and
-interactive provider attachment are not described as those features.
+relay host remain release-lab/operator work. This qualification snapshot was
+recorded before the full-history and tmux control-workspace batches below.
+The earlier bounded-search and ordinary attach implementations are now
+supplemented by dedicated native full-retained-history search and live tmux
+control-mode rendering; their remaining boundaries are documented explicitly.
 
 ### Native full-history multi-window search
 
@@ -409,3 +410,25 @@ introduced by this feature.
 - The [search-only revision `cd346ac9`](https://github.com/snapetech-org/kwiNG/commit/cd346ac9b54f65f37156804d795d5fba9994513b) passed Linux, Fedora, Flatpak, comparative and optional WebEngine workflows.
 - [Linux `45e63cdd`](https://github.com/snapetech-org/kwiNG/actions/runs/51633403778) passed the dedicated full-workspace history test and palette-settings tests, alongside the core workflow suite. Fedora, Flatpak and comparative workflows passed; the original action-picker smoke exposed unsupported QML `flatMap`. Subsequent main replaced it with an explicit loop.
 - [Linux `92b49533`](https://github.com/snapetech-org/kwiNG/actions/runs/51634270676) passed core desktop/workflow tests (including serial framing, palette and recipe UI and policy), live keychain/relay, sandboxed WASI, real multiplexer/provider tests, terminal protocol, history and automated input/accessibility tests, and loopback SSH/SFTP. These results are for that revision, not a claim about every later change or physical accessibility testing.
+
+## Current residual product scope (supersedes earlier affected rows)
+
+| Area | Current implemented and qualified boundary | Remaining product work |
+|---|---|---|
+| K08 | Persistent palette pins and real action search; Linux settings and dialog regression passed | Cross-layer shortcut conflict analysis, chord editing and manual AT |
+| K12/K22 | Native full-retained-history literal matches across windows; exact selections, cancellation, live invalidation and privacy tested | Full-history case-sensitive/whole-word/regex modes, arbitrary indexed hit navigation, command-range filters and preview snippets |
+| K25 | Selected text and retained history export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
+| K33 | Live tmux control-mode authoritative styled snapshots and reviewed literal input/keys, qualified on tmux 3.8a | Continuous raw VT delivery, complete direct keyboard/mouse and graphics/copy-mode integration, other server versions |
+| K37 | Named validated serial framing profiles and explicit device selection; Linux workflow and UI tests passed | Physical serial devices, adapters and native provider interoperability |
+| K41 | Persistent attention-only literal recipes, explicit arm, privacy and revision checks; Linux workflow and UI tests passed | Composable rule conditions and broader capability-reviewed macros |
+
+The remaining rows from the earlier checklist still apply wherever a later
+entry does not supersede them. In particular, headless comparison is not a
+performance win: in the completed [comparative run at `45e63cdd`](https://github.com/snapetech-org/kwiNG/actions/runs/51633403656),
+across 20 workload iterations per app, median startup-to-child and sampled
+peak launcher-tree RSS were approximately 670 ms/325 MiB for kwiNG, 137 ms/145
+MiB for Alacritty, 177 ms/84 MiB for Konsole and 286 ms/220 MiB for Kitty.
+These are software/headless measurements including toolkit/launcher costs,
+not native GPU frame metrics. Continued startup, memory and rendering-cost
+optimization, native physical accessibility, trusted installers and deployment
+qualification remain open; the ledger does not assert 100% competitor parity.
