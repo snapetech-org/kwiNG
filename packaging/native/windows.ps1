@@ -50,7 +50,7 @@ try {
 # Signing is independent of the build environment. Use a certificate/provider
 # installed in the runner user's Personal store, pinned by thumbprint.
 if ($Sign) {
-    $thumbprint = $env:KWI_WINDOWS_SIGNING_THUMBPRINT
+    $thumbprint = if ($env:KWI_WINDOWS_SIGNING_THUMBPRINT) { $env:KWI_WINDOWS_SIGNING_THUMBPRINT } else { $env:KWI_LOCAL_WINDOWS_SIGNING_THUMBPRINT }
     if ($thumbprint -notmatch '^[A-Fa-f0-9]{40}$') { throw "Trusted signing thumbprint missing" }
     $signTool = $env:KWI_SIGNTOOL
     if (!$signTool -or !(Test-Path $signTool)) { throw "Set KWI_SIGNTOOL to the Windows SDK signtool.exe path" }

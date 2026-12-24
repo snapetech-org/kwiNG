@@ -49,8 +49,36 @@ before shipping. Record the SDK manifest and license notices in the final
 artifact and validate on a clean machine **without** the SDK/PATH present.
 
 ## Create organization-managed signing inputs
-Create new organization secret names in GitHub, granting access specifically
-to this private repository. The values are not generated fake certificates:
+
+The preferred **runner** credential source uses the existing organization's
+enrolled macOS Developer ID signing keychain and a notarization profile already
+stored locally under the authorized runner account. The script never exports,
+unlocks, modifies or deletes these keychains. Set these local runner variables:
+
+| Runner variable | Required value |
+|---|---|
+| KWI_MACOS_KEYCHAIN | Absolute path to existing signing keychain |
+| KWI_MACOS_NOTARY_PROFILE | Existing notarytool keychain profile name |
+| KWI_MACOS_NOTARY_KEYCHAIN | Optional absolute path to the separate notarization profile keychain; defaults to signing keychain |
+| KWI_LOCAL_MACOS_SIGNING_IDENTITY | Exact enrolled Developer ID Application identity (fallback for the configured GitHub identity) |
+| KWI_LOCAL_APPLE_TEAM_ID | Ten-character enrolled team ID (fallback for the configured GitHub team) |
+| KWI_LOCAL_WINDOWS_SIGNING_THUMBPRINT | Thumbprint of existing approved Windows signer (fallback for configured GitHub secret) |
+
+An authorized organization operator enrolls the real certificates and
+provisions the notarytool profile (using the organization's approved Apple
+authentication method). Do not send its password or private key to GitHub in
+runner mode. The signed script preflights the exact identity, pins every final
+artifact to the expected Apple team, requires explicit Accepted notarization
+results, staples the app and DMG, and fails closed if anything is missing.
+Run `KWI_MACOS_SIGNING_SOURCE=runner bash packaging/native/macos.sh /approved/sdk /absolute/staging/kwing signed`
+or manually dispatch the native workflow with signed enabled and macos_credentials
+set to runner (the default). The approved runner account must already have
+permission to use the signing identity and notarytool profile.
+
+For organizations with an explicit authorized export policy, select the
+**secrets** credential source instead. Create the following organization
+secret names in GitHub, granting access specifically to this private
+repository. The values are not generated fake certificates:
 the Windows private key must be issued by a trusted code-signing CA/provider;
 the Apple certificate must come from the organization's Developer ID account.
 Use the organization's approved credential store and never paste passwords
@@ -69,9 +97,10 @@ or private keys into chat, commits, or runner logs.
 Using GitHub CLI from the authorized administrator's local machine:
 `gh secret set KWI_WINDOWS_SIGNING_THUMBPRINT --org snapetech-org --repos kwiNG`
 (and repeat for each secret above; prompt or pipe from protected secret store).
-For macOS, use approved Developer ID certificate export from the organization's
-keychain; the workflow imports it into a disposable keychain and removes it
-on exit. For nonexportable Windows certificates install the approved provider
+For macOS in the optional secrets mode, use an approved Developer ID
+certificate export from the organization's keychain; the workflow imports
+it into a disposable keychain and removes it on exit. The workflow does not
+inject the export or Apple password into runner-mode jobs. For nonexportable Windows certificates install the approved provider
 on the runner; the certificate thumbprint selects the provider key without a
 password in the command line. Signed mode fails on missing secrets or invalid
 signature/notarization. On main, dispatch **Native desktop installers and
@@ -103,8 +132,8 @@ external acceptance gates, not claimed completed just by committing it.
 The user selected organization-managed enrollment on the existing local agent.
 Do not generate self-signed release certificates. An authorized administrator
 must enroll/verify the trusted Windows CA/provider and the organization's
-Apple Developer ID identity, create the seven scoped organization secrets
-listed above, and attach the approved runners. Run a genuinely signed test
+Apple Developer ID identity, configure the approved runner-local identity and keychain profile (or the seven
+scoped organization secrets for authorized export mode), and attach the approved runners. Run a genuinely signed test
 installer, then perform the clean-machine verification. Record artifact SHA
 and use the executable physical-device record workflow in
 docs/native-qualification.md. Only the local agent/organization can provide

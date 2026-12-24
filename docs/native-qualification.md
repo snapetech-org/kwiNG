@@ -235,3 +235,27 @@ contained the child command, producing missing sampled CPU/RSS on several apps.
 The correction leaves writer and startup timing unchanged. Do not use earlier
 null RSS/CPU fields as measured zero consumption. New samples still describe
 only attributable process trees, not server-daemon, display or GPU resources.
+
+
+## Deferred-dialog headless comparison (December 24, 2026)
+
+[Run 51610886280](https://github.com/snapetech-org/kwiNG/actions/runs/51610886280)
+at revision `b52c21b0139e9d8674801629f66ca288cfef8e47` completed all 100
+trials (five applications, four workloads, five repetitions). [Raw evidence
+artifact](https://github.com/snapetech-org/kwiNG/actions/runs/51610886280/artifacts/17779241174).
+All timings below are medians; each application's startup uses 20 trials.
+
+| Application | Startup to child (ms) | Plain (MiB/s) | Unicode (MiB/s) | Styled (MiB/s) | Rewrite (MiB/s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| alacritty | 93.8 | 53.8 | 58.5 | 60.6 | 93.9 |
+| kitty | 197.3 | 60.0 | 65.7 | 60.8 | 99.4 |
+| konsole | 123.2 | 1.8 | 1.9 | 1.8 | 51.5 |
+| kwiNG | 439.7 | 35.3 | 33.6 | 34.7 | 79.4 |
+| xterm | 54.0 | 34.3 | 32.2 | 32.4 | 20.6 |
+
+The preceding [100-trial run](https://github.com/snapetech-org/kwiNG/actions/runs/51596944978)
+measured kwiNG at 1,096.8 ms startup, 17.4 MiB/s plain and 38.5 MiB/s
+rewrite. Other terminals also ran at different speeds between hosted runners,
+so the observed startup reduction is encouraging, not a controlled A/B claim.
+This run predates the CPU/RSS attribution correction. No physical or GPU
+results are inferred.
