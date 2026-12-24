@@ -22,7 +22,9 @@ jobs:
   linux:
     if: ${{ !inputs.recovery_run && !inputs.recovery_tag }}
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container:
+      image: archlinux:base-devel
+      options: --cap-add=IPC_LOCK
     steps:
       - name: Install dependencies
         run: |
@@ -35,6 +37,7 @@ jobs:
       - name: Verify encrypted-team relay TLS and ACL
         run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
       - name: Build and test
+        id: build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF
           cmake --build build --parallel 4
@@ -46,26 +49,33 @@ jobs:
         run: |
           dbus-run-session -- env KWI_RELAY_CLIENT_BINARY="$PWD/build/bin/sessionmodeltest" PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
       - name: Exercise actual Linux Secret Service
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -euo pipefail
           vault="$(mktemp -d)"
           trap 'rm -rf "$vault"' EXIT
           mkdir -m 700 "$vault/run" "$vault/data" "$vault/config"
-          dbus-run-session -- env HOME="$vault" XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
+          useradd --user-group --no-create-home --home-dir "$vault" --shell /bin/bash kwing-vault-test
+          chown -R kwing-vault-test:kwing-vault-test "$vault"
+          setcap cap_ipc_lock=ep /usr/bin/gnome-keyring-daemon
+          runuser -u kwing-vault-test -- env HOME="$vault" XDG_RUNTIME_DIR="$vault/run" XDG_DATA_HOME="$vault/data" XDG_CONFIG_HOME="$vault/config" \
             KWI_QUALIFY_KEYCHAIN=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-            bash -ec 'printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null; "$1" liveCredentialVault' bash "$PWD/build/bin/sessionmodeltest"
+            dbus-run-session -- bash -ec 'printf "%s" "$(openssl rand -hex 32)" | gnome-keyring-daemon --unlock --components=secrets >/dev/null; "$1" liveCredentialVault' bash "$PWD/build/bin/sessionmodeltest"
       - name: Exercise sandboxed WASI extension runtime
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           wat2wasm integrations/extension-sdk/fixture.wat -o "$RUNNER_TEMP/extension.wasm"
           wat2wasm integrations/extension-sdk/loop.wat -o "$RUNNER_TEMP/loop.wasm"
           dbus-run-session -- env QT_QPA_PLATFORM=offscreen KWI_WASM_FIXTURE="$RUNNER_TEMP/extension.wasm" KWI_WASM_LOOP="$RUNNER_TEMP/loop.wasm" "$PWD/build/bin/sessionmodeltest" liveSandboxExtension
       - name: Qualify terminal protocol, input, accessibility and history
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: |
           ctest --test-dir build --output-on-failure -R '^(ghostty-qt-(terminaltest|searchtest|historytest|performancequalificationtest)|hostprocessprotocoltest|ptyprocesstest|sessiontest|terminalcolorstest|outputsavejobtest|accessibilitytest|clipboardtest|imetest|terminalinputtest|terminallinkstest|terminalsearchtest|qmlconsumertest)$'
       - name: Verify live loopback SSH and graphical SFTP workflows
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash autotests/fixtures/remote-workflows.sh build
       - name: Stage and verify Linux packages
         env:
