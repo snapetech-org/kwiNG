@@ -3,6 +3,7 @@
 
 #include "Terminal.h"
 #include "HistoryReader.h"
+#include "LegacyGraphics.h"
 #include "HistoryReader_p.h"
 #include "QtInput_p.h"
 #include "Search.h"
@@ -1055,6 +1056,7 @@ public:
     int columns{80};
     int rows{24};
     QSize cellPixels{1, 1};
+    LegacyGraphics legacyGraphics;
     Frame frame;
     QVector<bool> blinkingRows;
     QColor boldForeground;
@@ -1343,6 +1345,11 @@ bool Terminal::feed(QByteArrayView bytes)
     if (!isValid() || d->feeding)
         return false;
 
+    const auto translated=d->legacyGraphics.translate(bytes,{d->columns,d->rows},d->cellPixels,d->frame.background);
+    if(translated){
+        bytes=QByteArrayView(*translated);
+        if(bytes.isEmpty())return true; // incomplete/rejected image control, not text
+    }
     if(d->compressionEnabled)d->compressionDebt=qMin(qsizetype(256*1024),d->compressionDebt+qMin(bytes.size(),qsizetype(256*1024)));
     d->feeding = true;
     ghostty_terminal_vt_write(d->terminal, reinterpret_cast<const uint8_t *>(bytes.data()), size_t(bytes.size()));
@@ -2253,6 +2260,7 @@ void Terminal::reset()
     d->assertThread();
     d->clearMarks();
     clearSelection();
+    d->legacyGraphics.reset();
     ghostty_terminal_reset(d->terminal);
     d->progress = {};
     d->notification.reset();

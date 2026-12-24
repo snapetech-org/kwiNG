@@ -430,3 +430,33 @@ only saves recipes; it never opens a connection, arms a watch or runs a
 runbook step. Saving a portable file is explicit and owner-only. It can contain
 sensitive user-authored text, so inspect entries before export. The dialog
 closes and discards review on entry into a private pane.
+
+### Legacy inline graphics in native terminal panes
+
+kwiNG accepts the seven-bit iTerm2 OSC 1337 inline bitmap form, including
+MultipartFile/FilePart/FileEnd, and bounded seven-bit DCS Sixel raster output.
+Images use the same clipped native image placement/storage path as Kitty
+graphics. PNG is supported by the existing decoder; JPEG, GIF and WebP
+are decoded only when the installed Qt raster decoder is available, using
+the first frame. Dimensions in cells, pixels, percent or auto and aspect
+ratio fitting are quantized to terminal cells. `doNotMoveCursor=1` is
+honored; otherwise the native Kitty placement cursor policy is used.
+The Sixel subset supports repeat, absolute raster dimensions, transparent
+background, RGB/HLS registers, carriage return, sixel-band advance and
+explicit raster aspect ratio. Unpainted opaque pixels use the last observed
+terminal background (black until available). Legacy DEC palette defaults
+and cursor/scroll modes are not exact emulations; terminal identification
+does not advertise complete Sixel support.
+
+Limits: 1 MiB compressed bitmap, 2 MiB encoded message/data, 2,048 pixels
+per dimension, 2 Mi pixels decoded, bounded Sixel repeat work and per-feed
+translated-output budget. Non-inline file downloads, arbitrary paths,
+links, PDF/SVG/Markdown, animation, and other media are not opened or saved.
+Malformed or oversized controls are discarded until their terminator; valid
+following terminal text continues. Existing Kitty image storage limits also
+apply. This does not imply historical graphics in a tmux text capture or
+complete protocol support in other multiplexers.
+
+Protocol references: [iTerm2 inline images](https://iterm2.com/documentation-images.html),
+[Kitty terminal graphics](https://sw.kovidgoyal.net/kitty/graphics-protocol/),
+and [Sixel protocol grammar](https://github.com/cfoust/vtdn.dev/blob/main/docs/graphics/sixel.mdx).

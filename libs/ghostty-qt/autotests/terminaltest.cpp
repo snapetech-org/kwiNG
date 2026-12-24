@@ -3,6 +3,7 @@
 
 #include "Terminal.h"
 #include "Frame.h"
+#include "LegacyGraphics.h"
 #include "Unicode.h"
 
 #include <QBuffer>
@@ -646,6 +647,120 @@ private Q_SLOTS:
         terminal.feed("\x1b[?1049l");
         QVERIFY(terminal.snapshot(after));
         QCOMPARE(after.images.at(0).image.pixelColor(0, 0), QColor(Qt::blue));
+    }
+
+    // Legacy image adapters must not alter unrelated VT strings, even when
+    // received one byte at a time or when an image-like prefix is nested.
+    void legacyGraphicsStreamIsolation()
+    {
+        LegacyGraphics filter;
+        const QByteArray original("\x1b[31mred\x1b[0m\x1b]7;file:///tmp\x1b\\"
+            "\x1bP$qm\x1b\\\x1b_ordinary\x1b]1337;File=inline=1:invalid\x1b\\"
+            "\x1b]1337;SetMark\x07\x1b[?2004h");
+        QByteArray reconstructed;
+        for(const char byte:original){
+            const QByteArrayView one(&byte,1);
+            const auto result=filter.translate(one,{80,24},{10,20},Qt::black);
+            if(result)reconstructed+=*result;
+            else reconstructed+=byte;
+        }
+        QCOMPARE(reconstructed,original);
+        const QByteArray normal("\x1b[31mstyled\x1b[0mplain");
+        QVERIFY(!filter.translate(normal,{80,24},{10,20},Qt::black).has_value());
+        // A reset clears an incomplete multipart header or data packet.
+        const QByteArray start("\x1b]1337;MultipartFile=inline=1\x07");
+        const auto begin=filter.translate(start,{80,24},{10,20},Qt::black);
+        QVERIFY(begin&&begin->isEmpty());
+        filter.reset();
+        const QByteArray end("\x1b]1337;FileEnd\x07");
+        const auto finish=filter.translate(end,{80,24},{10,20},Qt::black);
+        QVERIFY(finish&&finish->isEmpty());
+    }
+
+    void legacyInlineBitmapDisplay()
+    {
+        Terminal terminal{20,12};
+        QVERIFY(terminal.resize(20,12,{10,20}));
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QImage png{3,2,QImage::Format_RGBA8888};
+        png.fill(QColor(Qt::green));
+        QByteArray bytes;
+        QBuffer buffer(&bytes);QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(png.save(&buffer,"PNG"));
+        const auto encoded=bytes.toBase64();
+        const QByteArray header="inline=1;width=2;height=1;preserveAspectRatio=0;doNotMoveCursor=1;size="+QByteArray::number(bytes.size());
+        const QByteArray inlinePacket="\x1b]1337;File="+header+":"+encoded+"\x07";
+        for(const char byte:inlinePacket)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
+        Frame frame;QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.size(),png.size());
+        QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(Qt::green));
+        QCOMPARE(frame.images.first().pixelSize,QSize(20,20));
+        QCOMPARE(frame.cursor,QPoint(0,0));
+        QVERIFY(replies.isEmpty()); // synthetic Kitty protocol is quiet
+
+        // Split encoded content at arbitrary boundaries, with BEL and ST
+        // terminators. Only FileEnd commits a validated PNG payload.
+        terminal.reset();
+        const QByteArray multipart="\x1b]1337;MultipartFile="+header+"\x1b\\";
+        QVERIFY(terminal.feed(multipart));
+        const QByteArray part1="\x1b]1337;FilePart="+encoded.left(17)+"\x07";
+        const QByteArray part2="\x1b]1337;FilePart="+encoded.mid(17)+"\x1b\\";
+        QVERIFY(terminal.feed(part1));QVERIFY(terminal.feed(part2));
+        QVERIFY(terminal.snapshot(frame));QVERIFY(frame.images.isEmpty());
+        QVERIFY(terminal.feed("\x1b]1337;FileEnd\x07"));
+        QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+
+        // Non-inline downloads, malformed base64 and a hostile declared
+        // size never produce an image. Valid text following them survives.
+        terminal.reset();
+        const QByteArray downloads="\x1b]1337;File=inline=0;name=L3RtcC9rd2ktbm90LWEtdHJhbnNmZXI=:"+encoded+"\x07";
+        QVERIFY(terminal.feed(downloads));
+        QVERIFY(terminal.feed("\x1b]1337;File=inline=1:bad!\x07"));
+        const QByteArray mismatch="\x1b]1337;File=inline=1;size=1:"+encoded+"\x07";
+        QVERIFY(terminal.feed(mismatch));
+        const QByteArray oversize=QByteArray("\x1b]1337;File=inline=1:")+QByteArray(2*1024*1024+1,'A')+"\x07";
+        QVERIFY(terminal.feed(oversize));
+        QVERIFY(terminal.feed("after invalid image"));
+        QVERIFY(terminal.snapshot(frame));QVERIFY(frame.images.isEmpty());
+        QVERIFY(terminal.historyText().contains(QStringLiteral("after invalid image")));
+        QVERIFY(replies.isEmpty());
+        // The following valid image still renders after the rejected packet.
+        QVERIFY(terminal.feed(inlinePacket));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+    }
+
+    void legacySixelDisplay()
+    {
+        Terminal terminal{30,12};
+        QVERIFY(terminal.resize(30,12,{10,20}));
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray raster("\x1bP0;1;0q\"1;1;6;6#1;2;100;0;0!3~#2;2;0;100;0!3~\x1b\\");
+        for(const char byte:raster)QVERIFY(terminal.feed(QByteArrayView(&byte,1)));
+        Frame frame;QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        const auto image=frame.images.first().image;
+        QCOMPARE(image.size(),QSize(6,6));
+        QCOMPARE(image.pixelColor(0,0),QColor(Qt::red));
+        QCOMPARE(image.pixelColor(5,5),QColor(Qt::green));
+        QVERIFY(replies.isEmpty());
+
+        // Transparent untouched pixels, DEC HLS, carriage return, new band.
+        terminal.reset();
+        const QByteArray transparent("\x1bP0;1;0q\"1;1;2;12#1;1;0;50;100@?$-#2;2;100;100;100?@\x1b\\");
+        QVERIFY(terminal.feed(transparent));QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.images.first().image.pixelColor(0,0),QColor(Qt::blue));
+        QCOMPARE(frame.images.first().image.pixelColor(1,0).alpha(),0);
+        QCOMPARE(frame.images.first().image.pixelColor(1,6),QColor(Qt::white));
+
+        terminal.reset();
+        QVERIFY(terminal.feed("\x1bPq!999999999~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bPq\"1;1;4096;4096~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bPq#256;2;100;0;0~\x1b\\"));
+        QVERIFY(terminal.feed("recovered"));
+        QVERIFY(terminal.snapshot(frame));QVERIFY(frame.images.isEmpty());
+        QVERIFY(terminal.historyText().contains(QStringLiteral("recovered")));
+        QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.

@@ -6,6 +6,7 @@ add_library(ghostty-qt STATIC
     Frame.h
     Unicode.cpp Unicode.h
     QtInput.cpp QtInput_p.h
+    LegacyGraphics.cpp LegacyGraphics.h
     Search.cpp Search.h Search_p.h
     HistoryReader.cpp HistoryReader.h HistoryReader_p.h
 )
