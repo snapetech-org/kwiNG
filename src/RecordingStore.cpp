@@ -13,7 +13,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
-#include <Terminal.h>
+#include <ReplayBuffer.h>
 
 namespace Kwi::RecordingStore
 {
@@ -268,7 +268,7 @@ bool RecordingPlayback::load(const QString &id)
 bool RecordingPlayback::resetRenderer()
 {
     const auto grid = m_recording.initialGrid;
-    m_terminal = std::make_unique<GhosttyQt::Terminal>(grid.width(), grid.height(), 256);
+    m_terminal = std::make_unique<ReplayBuffer>(grid.width(), grid.height());
     // No PTY, reply handlers, clipboard handler, notification handler, or link
     // dispatch is connected to this separate terminal. Only text is displayed.
     if (!m_terminal->isValid()) {

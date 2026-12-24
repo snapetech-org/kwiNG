@@ -789,6 +789,28 @@ bool Session::snapshot(GhosttyQt::Frame &frame)
     return m_terminal && m_terminal->snapshot(frame);
 }
 
+quint64 Session::createScrollbackMark()
+{
+    return m_terminal ? m_terminal->markSelectionOrViewport() : 0;
+}
+
+bool Session::scrollbackMarkAvailable(quint64 id) const
+{
+    return m_terminal && m_terminal->markAvailable(id);
+}
+
+bool Session::scrollToScrollbackMark(quint64 id)
+{
+    return m_terminal && m_terminal->scrollToMark(id);
+}
+
+void Session::removeScrollbackMark(quint64 id)
+{
+    if (m_terminal) {
+        m_terminal->removeMark(id);
+    }
+}
+
 GhosttyQt::Terminal *Session::terminal() const
 {
     return m_terminal.get();

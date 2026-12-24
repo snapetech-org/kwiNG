@@ -20,6 +20,7 @@ ecm_add_qml_module(kwi-terminal
     QML_FILES declarative/Terminal.qml
     SOURCES
         Session.h Session.cpp SessionEvents_p.h
+        ReplayBuffer.h ReplayBuffer.cpp
         OutputSaveJob.h OutputSaveJob.cpp
         SessionTitleFormatter.h SessionTitleFormatter.cpp
         TitleFormat_p.h TitleFormat.cpp

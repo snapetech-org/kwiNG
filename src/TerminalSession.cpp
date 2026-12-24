@@ -198,7 +198,7 @@ QVariantList TerminalSession::marks() const
     QVariantList result;
     for (const auto &entry : m_marks) {
         auto mark = entry.toMap();
-        mark.insert(QStringLiteral("available"), terminal() && terminal()->markAvailable(mark.value(QStringLiteral("id")).toString().toULongLong()));
+        mark.insert(QStringLiteral("available"), scrollbackMarkAvailable(mark.value(QStringLiteral("id")).toString().toULongLong()));
         result.append(mark);
     }
     return result;
@@ -210,7 +210,7 @@ bool TerminalSession::addMark(const QString &name, const QString &note)
         || note.size() > 1024 || !WorkflowStore::validText(note)) {
         return false;
     }
-    const auto id = terminal()->markSelectionOrViewport();
+    const auto id = createScrollbackMark();
     if (!id) {
         return false;
     }
@@ -243,7 +243,7 @@ bool TerminalSession::jumpToMark(const QString &id)
     }
     for (const auto &entry : m_marks) {
         if (entry.toMap().value(QStringLiteral("id")).toString() == id) {
-            return terminal()->scrollToMark(id.toULongLong());
+            return scrollToScrollbackMark(id.toULongLong());
         }
     }
     return false;
@@ -257,7 +257,7 @@ bool TerminalSession::removeMark(const QString &id)
     for (qsizetype i = 0; i < m_marks.size(); ++i) {
         if (m_marks.at(i).toMap().value(QStringLiteral("id")).toString() == id) {
             if (terminal()) {
-                terminal()->removeMark(id.toULongLong());
+                removeScrollbackMark(id.toULongLong());
             }
             m_marks.removeAt(i);
             return true;
@@ -471,7 +471,7 @@ void TerminalSession::setPrivatePane(bool enabled)
             setExitWatch(0);
             if (terminal()) {
                 for (const auto &entry : std::as_const(m_marks)) {
-                    terminal()->removeMark(entry.toMap().value(QStringLiteral("id")).toString().toULongLong());
+                    removeScrollbackMark(entry.toMap().value(QStringLiteral("id")).toString().toULongLong());
                 }
             }
             m_marks.clear();

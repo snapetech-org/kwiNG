@@ -16,10 +16,10 @@
 #include <memory>
 
 class QSaveFile;
-namespace GhosttyQt { class Terminal; }
 
 namespace Kwi
 {
+class ReplayBuffer;
 namespace RecordingStore
 {
 constexpr qint64 MaxFileBytes = 8 * 1024 * 1024;
@@ -99,7 +99,7 @@ private:
     void tick();
     bool resetRenderer();
     RecordingStore::Recording m_recording;
-    std::unique_ptr<GhosttyQt::Terminal> m_terminal;
+    std::unique_ptr<ReplayBuffer> m_terminal;
     QTimer m_timer;
     QElapsedTimer m_clock;
     QString m_text;

@@ -493,6 +493,10 @@ public:
      * process are preserved.
      */
     Q_INVOKABLE void clearScrollback();
+    [[nodiscard]] quint64 createScrollbackMark();
+    [[nodiscard]] bool scrollbackMarkAvailable(quint64 id) const;
+    [[nodiscard]] bool scrollToScrollbackMark(quint64 id);
+    void removeScrollbackMark(quint64 id);
     /*!
      * \qmlmethod void Session::resetTerminal()
      * Resets terminal contents and modes. This does not restart the process.
