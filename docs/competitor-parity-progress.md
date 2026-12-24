@@ -788,3 +788,70 @@ passed while logging three null-property QML warnings from the installed
 Kirigami ScrollablePage and desktop ScrollBar during settings-window close.
 The application testcase reproduces them; no minimal dependency-only
 reproducer or app-level fix is established yet. This warning remains open.
+
+### December 24 — typed runbooks, frame reuse and tmux protocol follow-up
+
+- `c817ea46`: recipe-wide typed inputs (text/integer/boolean/absolute path),
+  passed only as per-step `KWI_INPUT_*` environment values to authored local
+  commands and their compensations. Exact input values must be reviewed again
+  to resume; a run-salted input digest and sparse progress journal are
+  persisted, not the values. Explicit parallel dependency waves of 2–4
+  ready noninteractive steps stop scheduling on failure, retain already
+  completed steps, and leave interrupted active steps uncertain for review.
+  Compensation follows reverse dependency order.
+- `653ab376`: frame snapshot caching, incremental visible blink tracking,
+  consolidated isolated-renderer background painting and frame reuse for
+  matching tmux captures. Negotiated tmux extended keyboard format, pane
+  input-off state, bounded image storage, and text-capture/stream parity.
+- `ea5ee3c8`: reviewed per-step accepted exit codes and exact result status,
+  normal/manual compensation distinction, lazy palette watcher, cached
+  font metrics, and no QML allocation for an invalid new-window preset.
+- `4cecde27`: accept bounded inline Kitty graphics in tmux passthrough
+  streams when the provider permits it; do not accept wrapped non-graphics
+  controls or file/shared-memory transports.
+- `fcd3fbac`: explicit printable extended-key encoding for the foreground
+  application's reported mode and format, validated at server dispatch;
+  additional typed-input, failed-wave and stop/recovery regression coverage.
+- `58b2bd41`: explicit pane-bound reviewed multiline paste, maximum
+  2,048 UTF-8 bytes, with no shared paste buffer, no implicit Enter, and
+  server-side refusal when the foreground bracketed mode changes.
+- `be06e7d7`: materialize the graphics regression's Qt byte-array
+  concatenations before passing views to the decoder.
+
+[Linux at c817ea46](https://github.com/snapetech-org/kwiNG/actions/runs/51655210585)
+passed the full suite including the new typed-input and parallel-wave
+regressions. [Linux at 653ab376](https://github.com/snapetech-org/kwiNG/actions/runs/51656242229)
+and [ea5ee3c8](https://github.com/snapetech-org/kwiNG/actions/runs/51656860727)
+passed core and terminal CTest groups but failed the added live extended-key
+fixture. The explicit encoder and diagnostic were added subsequently; do
+not treat the fixture as passing based on the earlier unit-test results.
+[Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51656860292)
+and [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51656860510)
+passed for ea5ee3c8. Linux and comparative build at 4cecde27 failed on the
+graphics test's Qt byte-array builder conversion, corrected at be06e7d7.
+[Combined Linux qualification](https://github.com/snapetech-org/kwiNG/actions/runs/51658757876)
+must be completed against that corrected revision before asserting the
+new live keyboard/graphics/paste fixtures pass.
+
+Comparative Linux headless results (20 standard trials per application per
+run, medians, startup to worker / peak sampled tree RSS):
+
+| Terminal | 653ab376 ms | 653ab376 MiB | ea5ee3c8 ms | ea5ee3c8 MiB |
+| --- | ---: | ---: | ---: | ---: |
+| kwiNG | 701.34 | 296.70 | 629.92 | 301.28 |
+| Alacritty | 140.51 | 145.31 | 133.25 | 145.04 |
+| Kitty | 306.22 | 219.25 | 285.45 | 219.48 |
+| Konsole | 190.90 | 83.71 | 172.26 | 83.69 |
+| xterm | 84.66 | 11.18 | 75.37 | 11.20 |
+
+[653ab376 run](https://github.com/snapetech-org/kwiNG/actions/runs/51656242289);
+[ea5ee3c8 run](https://github.com/snapetech-org/kwiNG/actions/runs/51656860558).
+The second measurement is faster than the first, but memory is slightly
+higher; all comparators also started faster in the second run. Neither a
+causal optimization gain nor native-hardware performance parity is proved.
+The product remains slower and uses more sampled tree RSS than the
+comparators in this harness. Physical screen-reader, native performance,
+trusted signing/installer and authorized relay-host installation gates
+remain separate. The provider and capability backlog still applies; the
+control workspace does not fabricate graphics absent from the stream, or
+claim all tmux/Kitty/Sixel modes are available.
