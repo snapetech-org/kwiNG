@@ -65,6 +65,16 @@ def expand(template, child):
         args.extend(child if item=="{child}" else [item])
     return args
 
+def workload_process(command, child):
+    """Match the actual worker argv, not a terminal launching that argv."""
+    if len(command) != len(child) or len(child) != 6:
+        return False
+    # psutil may report an executable via an alternate path or case on Windows.
+    canonical = lambda path: os.path.normcase(os.path.realpath(path))
+    return (canonical(command[0]) == canonical(child[0])
+            and canonical(command[1]) == canonical(child[1])
+            and command[2:] == child[2:])
+
 def run(adapter, template, workload, count, timeout, attributable):
     try:
         import psutil
@@ -94,13 +104,22 @@ def run(adapter, template, workload, count, timeout, attributable):
                         sample=0
                         # Exclude the identical Python workload and its descendants:
                         # CPU/RSS are for terminal process tree only.
+                        workers = set()
+                        commands = {}
                         for p in processes:
                             try:
-                                cmd=p.cmdline()
-                                if "--worker" in cmd and directory in cmd: continue
-                                key=(p.pid,p.create_time()); touched.add(key)
-                                sample += p.memory_info().rss
-                                cpu=p.cpu_times();cpu_by_pid[key]=cpu.user+cpu.system
+                                commands[p.pid] = p.cmdline()
+                                if workload_process(commands[p.pid], child):
+                                    workers.add(p.pid)
+                                    workers.update(descendant.pid for descendant in p.children(recursive=True))
+                            except (psutil.NoSuchProcess,psutil.AccessDenied):
+                                continue
+                        for p in processes:
+                            try:
+                                if p.pid in workers or not commands.get(p.pid): continue
+                                key=(p.pid,p.create_time())
+                                rss=p.memory_info().rss;cpu=p.cpu_times()
+                                touched.add(key);sample += rss;cpu_by_pid[key]=cpu.user+cpu.system
                             except (psutil.NoSuchProcess,psutil.AccessDenied): pass
                         maximum_rss=max(maximum_rss,sample)
                     except (psutil.NoSuchProcess,psutil.AccessDenied): pass
@@ -124,7 +143,7 @@ def run(adapter, template, workload, count, timeout, attributable):
                 "writer_mib_s":result["bytes"]/1048576/(result["writer_ns"]/1e9),
                 "bytes":result["bytes"],"peak_sampled_tree_rss_mib":maximum_rss/1048576 if touched else None,
                 "sampled_tree_cpu_s":sum(cpu_by_pid.values()) if touched else None,
-                "attribution":"launcher tree sampled; not a GPU/frame metric" if touched else "not attributable or psutil unavailable"}
+                "attribution":"launcher tree sampled excluding exact benchmark worker and descendants; not a GPU/frame metric" if touched else "not attributable or psutil unavailable"}
 
 def main():
     if len(sys.argv)>1 and sys.argv[1]=="--worker":

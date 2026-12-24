@@ -224,3 +224,14 @@ preservation and fresh-device recovery of both edits. Revision upload is
 parent-before-descendant even when recovering from pending local writes.
 The adversarial WASI limit modules now emit valid drafts if the limit were
 bypassed, so passing the fixture is not explained by invalid JSON alone.
+
+
+## Comparative measurement correction
+
+The December 24 comparison harness now identifies the actual Python workload
+by its complete argument vector (and excludes its descendants). The earlier
+substring check also excluded terminal launchers whose argument vector
+contained the child command, producing missing sampled CPU/RSS on several apps.
+The correction leaves writer and startup timing unchanged. Do not use earlier
+null RSS/CPU fields as measured zero consumption. New samples still describe
+only attributable process trees, not server-daemon, display or GPU resources.
