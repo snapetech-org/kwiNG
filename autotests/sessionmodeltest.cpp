@@ -15,6 +15,7 @@
 #include "CredentialVault.h"
 #include "ProjectTools.h"
 #include "SessionShare.h"
+#include "TeamSyncClient.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "settings/LaunchSettings.h"
@@ -67,6 +68,7 @@ private Q_SLOTS:
     void sshAgentPolicy();
     void credentialVaultPolicy();
     void projectIntegrationPolicy();
+    void teamRelayPolicy();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
     void workspaceReviewAndRestore();
@@ -466,6 +468,16 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(model.currentSession()->isReadOnly());
     QVERIFY(model.removeWorkspace(name, revision));
     QVERIFY(!model.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
+}
+
+void TabModelTest::teamRelayPolicy()
+{
+    QCOMPARE(TeamSyncClient::teamUrl(QStringLiteral("https://team.example.org"),QStringLiteral("alpha")).toString(),QStringLiteral("https://team.example.org/v1/teams/alpha/packages"));
+    QVERIFY(TeamSyncClient::teamUrl(QStringLiteral("http://team.example.org"),QStringLiteral("alpha")).isEmpty());
+    QVERIFY(TeamSyncClient::teamUrl(QStringLiteral("https://user:pw@team.example.org"),QStringLiteral("alpha")).isEmpty());
+    QVERIFY(TeamSyncClient::teamUrl(QStringLiteral("https://team.example.org"),QStringLiteral("../beta")).isEmpty());
+    QVERIFY(!TeamSyncClient::validEnvelope(QByteArray("plaintext")));
+    QVERIFY(TeamSyncClient::validEnvelope(QByteArray("KWISYNC1")+QByteArray(64,'x')));
 }
 
 void TabModelTest::projectIntegrationPolicy()

@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""kwiNG opaque encrypted-package relay. TLS required, no decrypted profiles."""
+# SPDX-License-Identifier: GPL-3.0-only
+import argparse
+import contextlib
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import ssl
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+MAX_PACKAGE = 2 * 1024 * 1024 + 52
+MAX_ITEMS = 256
+MAX_TEAM_BYTES = 64 * 1024 * 1024
+TEAM = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
+ID = re.compile(r"[0-9a-f]{64}\Z")
+TOKEN = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{64})\Z")
+PATH = re.compile(r"/v1/teams/([a-z0-9][a-z0-9-]{0,63})/packages(?:/([0-9a-f]{64}))?\Z")
+
+
+def connection(path):
+    db = sqlite3.connect(path, timeout=5)
+    db.execute("PRAGMA foreign_keys=ON")
+    return contextlib.closing(db)
+
+
+def initialize(path):
+    os.umask(0o077)
+    with connection(path) as db, db:
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS members(
+                id TEXT PRIMARY KEY, team TEXT NOT NULL REFERENCES teams(id),
+                label TEXT NOT NULL, digest BLOB NOT NULL,
+                role TEXT CHECK(role IN ('reader','writer')) NOT NULL,
+                expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS packages(
+                team TEXT NOT NULL REFERENCES teams(id), id TEXT NOT NULL,
+                created INTEGER NOT NULL, uploader TEXT NOT NULL,
+                bytes BLOB NOT NULL, PRIMARY KEY(team,id));
+        """)
+
+
+def issue(path, team, label, role, days):
+    if not TEAM.fullmatch(team) or role not in ("reader", "writer") or not (1 <= days <= 365):
+        raise ValueError("Invalid team, role or lifetime")
+    if not label or len(label) > 80 or any(ord(ch) < 32 or 127 <= ord(ch) <= 159 or 0x202A <= ord(ch) <= 0x202E or 0x2066 <= ord(ch) <= 0x2069 for ch in label):
+        raise ValueError("A printable member label is required")
+    ident = secrets.token_hex(16)
+    token = ident + "." + secrets.token_hex(32)
+    with connection(path) as db, db:
+        db.execute("INSERT OR IGNORE INTO teams VALUES(?)", (team,))
+        db.execute("INSERT INTO members(id,team,label,digest,role,expires) VALUES(?,?,?,?,?,?)",
+                   (ident, team, label, hashlib.sha256(token.encode()).digest(),
+                    role, int(time.time()) + 86400 * days))
+    return token
+
+
+def authorize(db, team, token):
+    match = TOKEN.fullmatch(token)
+    if not match:
+        return None
+    row = db.execute("SELECT team,label,digest,role,expires,revoked FROM members WHERE id=?", (match[1],)).fetchone()
+    if not row or not hmac.compare_digest(row[2], hashlib.sha256(token.encode()).digest()):
+        return None
+    if row[0] != team or row[4] <= int(time.time()) or row[5]:
+        return None
+    return row[1], row[3]
+
+
+def publish(db, team, token, payload):
+    """Only a bounded versioned ciphertext envelope is admitted."""
+    if not (52 < len(payload) <= MAX_PACKAGE) or not payload.startswith(b"KWISYNC1"):
+        return 400, None
+    ident = hashlib.sha256(payload).hexdigest()
+    db.execute("BEGIN IMMEDIATE")
+    member = authorize(db, team, token)
+    if member is None or member[1] != "writer":
+        db.rollback()
+        return 403, None
+    label = member[0]
+    if db.execute("SELECT 1 FROM packages WHERE team=? AND id=?", (team, ident)).fetchone():
+        db.commit()
+        return 200, ident
+    count, size = db.execute("SELECT count(*),coalesce(sum(length(bytes)),0) FROM packages WHERE team=?", (team,)).fetchone()
+    if count >= MAX_ITEMS or size + len(payload) > MAX_TEAM_BYTES:
+        db.rollback()
+        return 507, None
+    db.execute("INSERT INTO packages VALUES(?,?,?,?,?)", (team, ident, int(time.time()), label, payload))
+    db.commit()
+    return 201, ident
+
+
+class Relay(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 16
+
+    def __init__(self, address, database):
+        self.database = database
+        self.slots = threading.BoundedSemaphore(16)
+        super().__init__(address, Handler)
+
+    def handle_error(self, request, client_address):
+        # Avoid logging member/client information from connection failures.
+        return
+
+    def get_request(self):
+        sock, addr = super().get_request()
+        sock.settimeout(10)
+        return sock, addr
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "kwiNG-relay/1"
+    sys_version = ""
+
+    def log_message(self, _format, *args):
+        # Never log Authorization headers, URLs, tokens, bodies or client identities.
+        return
+
+    def response(self, status, payload, content_type="application/json"):
+        if not isinstance(payload, bytes):
+            payload = json.dumps(payload, separators=(",", ":")).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(payload)
+
+    def relay_request(self, write=False):
+        match = PATH.fullmatch(self.path)
+        if not match:
+            self.response(404, {"error": "not found"})
+            return
+        token = self.headers.get("Authorization", "")
+        token = token[7:] if token.startswith("Bearer ") else ""
+        try:
+            with connection(self.server.database) as db:
+                member = authorize(db, match[1], token)
+                if member is None:
+                    self.response(401, {"error": "unauthorized"})
+                    return
+                if write:
+                    if member[1] != "writer" or match[2]:
+                        self.response(403, {"error": "not permitted"})
+                        return
+                    if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) != 1 or self.headers.get_content_type() != "application/octet-stream":
+                        self.response(400, {"error": "unsupported body"})
+                        return
+                    raw_length = self.headers.get("Content-Length", "")
+                    if not re.fullmatch(r"[0-9]{1,8}", raw_length) or not (52 < int(raw_length) <= MAX_PACKAGE):
+                        self.response(413, {"error": "invalid package size"})
+                        return
+                    data = self.rfile.read(int(raw_length))
+                    if len(data) != int(raw_length):
+                        self.response(400, {"error": "incomplete package"})
+                        return
+                    # Recheck revocation after accepting the bounded body.
+                    member = authorize(db, match[1], token)
+                    if member is None or member[1] != "writer":
+                        self.response(401, {"error": "unauthorized"})
+                        return
+                    status, ident = publish(db, match[1], token, data)
+                    self.response(status, {"id": ident} if ident else {"error": "package rejected"})
+                elif match[2]:
+                    row = db.execute("SELECT bytes FROM packages WHERE team=? AND id=?", (match[1], match[2])).fetchone()
+                    if row:
+                        self.response(200, row[0], "application/octet-stream")
+                    else:
+                        self.response(404, {"error": "not found"})
+                else:
+                    rows = db.execute("SELECT id,length(bytes),created,uploader FROM packages WHERE team=? ORDER BY created DESC,id LIMIT ?",
+                                      (match[1], MAX_ITEMS)).fetchall()
+                    self.response(200, {"version": 1, "role": member[1], "packages": [
+                        {"id": row[0], "size": row[1], "created": row[2], "uploader": row[3]} for row in rows]})
+        except (sqlite3.Error, OSError, TimeoutError):
+            try:
+                self.response(503, {"error": "relay unavailable"})
+            except OSError:
+                pass
+
+    def do_GET(self):
+        self.relay_request()
+
+    def do_POST(self):
+        self.relay_request(write=True)
+
+
+def tls_server(database, host, port, cert, key):
+    relay = Relay((host, port), database)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert, key)
+    # Wrap accepted sockets rather than doing a blocking TLS handshake in accept.
+    original = relay.get_request
+
+    def accept_tls():
+        sock, address = original()
+        return context.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
+
+    relay.get_request = accept_tls
+    return relay
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", required=True, help="Private SQLite database path")
+    sub = parser.add_subparsers(dest="command", required=True)
+    grant = sub.add_parser("issue", help="Create a team/member; print bearer once")
+    grant.add_argument("--team", required=True)
+    grant.add_argument("--label", required=True)
+    grant.add_argument("--role", choices=["reader", "writer"], required=True)
+    grant.add_argument("--days", type=int, default=30)
+    revoke = sub.add_parser("revoke")
+    revoke.add_argument("--member", required=True, help="First 32 hex characters of bearer")
+    prune = sub.add_parser("remove-package")
+    prune.add_argument("--team", required=True)
+    prune.add_argument("--id", required=True)
+    serve = sub.add_parser("serve")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=9443)
+    serve.add_argument("--cert", required=True)
+    serve.add_argument("--key", required=True)
+    sub.add_parser("init")
+    args = parser.parse_args()
+    os.umask(0o077)
+    initialize(args.db)
+    if args.command == "issue":
+        print(issue(args.db, args.team, args.label, args.role, args.days))
+    elif args.command == "revoke":
+        with connection(args.db) as db, db:
+            db.execute("UPDATE members SET revoked=1 WHERE id=?", (args.member,))
+    elif args.command == "remove-package":
+        if not TEAM.fullmatch(args.team) or not ID.fullmatch(args.id):
+            parser.error("invalid package identity")
+        with connection(args.db) as db, db:
+            db.execute("DELETE FROM packages WHERE team=? AND id=?", (args.team, args.id))
+    elif args.command == "serve":
+        with tls_server(args.db, args.host, args.port, args.cert, args.key) as relay:
+            relay.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import hashlib
+import http.client
+import json
+import os
+import ssl
+import subprocess
+import tempfile
+import threading
+import unittest
+import server
+
+
+class RelayTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.temp.name, "relay.db")
+        server.initialize(self.db)
+        self.writer = server.issue(self.db, "alpha", "Writer", "writer", 1)
+        self.reader = server.issue(self.db, "alpha", "Reader", "reader", 1)
+        self.other = server.issue(self.db, "beta", "Other", "writer", 1)
+        self.envelope = b"KWISYNC1" + os.urandom(128)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_acl_and_revocation(self):
+        with server.connection(self.db) as db:
+            self.assertIsNone(server.authorize(db, "beta", self.writer))
+            self.assertEqual(server.publish(db, "alpha", self.reader, self.envelope), (403, None))
+            self.assertEqual(server.publish(db, "alpha", self.writer, b"plaintext"), (400, None))
+            code, ident = server.publish(db, "alpha", self.writer, self.envelope)
+            self.assertEqual(code, 201)
+            self.assertEqual(ident, hashlib.sha256(self.envelope).hexdigest())
+            self.assertEqual(server.publish(db, "alpha", self.writer, self.envelope), (200, ident))
+            with db:
+                db.execute("UPDATE members SET revoked=1 WHERE id=?", (self.writer.split(".")[0],))
+            self.assertEqual(server.publish(db, "alpha", self.writer, self.envelope), (403, None))
+
+    def test_https(self):
+        cert, key = (os.path.join(self.temp.name, name) for name in ("cert.pem", "key.pem"))
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                        "-days", "1", "-keyout", key, "-out", cert],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with server.tls_server(self.db, "127.0.0.1", 0, cert, key) as relay:
+            thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            try:
+                context = ssl.create_default_context(cafile=cert)
+                path = "/v1/teams/alpha/packages"
+
+                def request(method, token, url=path, body=None):
+                    conn = http.client.HTTPSConnection("localhost", relay.server_port, context=context, timeout=5)
+                    try:
+                        conn.request(method, url, body, {"Authorization": "Bearer " + token,
+                                                        "Content-Type": "application/octet-stream"})
+                        res = conn.getresponse()
+                        return res.status, res.read()
+                    finally:
+                        conn.close()
+
+                self.assertEqual(request("POST", self.reader, body=self.envelope)[0], 403)
+                self.assertEqual(request("GET", self.other)[0], 401)
+                code, answer = request("POST", self.writer, body=self.envelope)
+                self.assertEqual(code, 201)
+                ident = json.loads(answer)["id"]
+                self.assertEqual(request("GET", self.reader, path + "/" + ident), (200, self.envelope))
+                self.assertEqual(json.loads(request("GET", self.reader)[1])["packages"][0]["id"], ident)
+                self.assertEqual(request("GET", self.other, "/v1/teams/beta/packages/" + ident)[0], 404)
+            finally:
+                relay.shutdown()
+                thread.join(5)
+
+
+if __name__ == "__main__":
+    unittest.main()

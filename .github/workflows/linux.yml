@@ -32,6 +32,8 @@ jobs:
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
             qqc2-desktop-style appstream desktop-file-utils openssh kio-extras curl openssl
       - uses: actions/checkout@v4
+      - name: Verify encrypted-team relay TLS and ACL
+        run: PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s services/team-sync -v
       - name: Build and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF

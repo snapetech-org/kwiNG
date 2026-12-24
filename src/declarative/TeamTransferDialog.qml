@@ -30,6 +30,15 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: { resetReview(); names.model = sessionModel.teamNames(itemKind); sourceFile = ""; }
     onClosed: { resetReview(); sourceFile = ""; }
+    TeamSyncDialog {
+        id: relayDialog
+        parent: dialog
+        onPackageDownloaded: file => {
+            dialog.resetReview();
+            dialog.sourceFile = file;
+            relayDialog.close();
+        }
+    }
     Dialogs.FolderDialog { id: folderPicker; title: KI18n.i18nc("@title:window", "Choose a Shared or Synchronized Folder"); onAccepted: transfer.watchFolder(selectedFolder) }
     Dialogs.FileDialog {
         id: openFile
@@ -52,12 +61,13 @@ Controls.Dialog {
     }
     contentItem: ColumnLayout {
         Controls.Label { Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Share encrypted, individually reviewed profiles, snippets, hosts or layouts through your existing synchronized folder. AES-256-GCM authenticates each package. No background application of incoming changes, cloud account, transcript, environment variables or vault secrets.")
+            text: KI18n.i18nc("@info", "Share encrypted, individually reviewed profiles, snippets, hosts or layouts through your existing synchronized folder. AES-256-GCM authenticates each package. Use a shared folder or your authenticated team relay. No background application, transcript, environment variables or vault secrets.")
         }
         Kirigami.InlineMessage { Layout.fillWidth: true; visible: !transfer.available; type: Kirigami.MessageType.Warning; text: KI18n.i18nc("@info", "This build lacks OpenSSL encryption support. No plaintext fallback is available.") }
         RowLayout {
             Layout.fillWidth: true
             Controls.Button { text: KI18n.i18nc("@action:button", "Shared folder…"); enabled: !transfer.busy; onClicked: folderPicker.open() }
+            Controls.Button { text: KI18n.i18nc("@action:button", "Team relay…"); enabled: transfer.available && !transfer.busy; onClicked: relayDialog.open() }
             Controls.Label { Layout.fillWidth: true; text: transfer.folder || KI18n.i18nc("@info", "No folder selected"); textFormat: Text.PlainText; elide: Text.ElideMiddle }
         }
         RowLayout {
