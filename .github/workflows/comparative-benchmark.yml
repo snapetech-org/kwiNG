@@ -8,6 +8,10 @@ on:
       - 'src/declarative/Main.qml'
       - 'src/declarative/components/DialogLoader.qml'
       - 'src/WindowManager.*'
+      - 'src/TabModel.*'
+      - 'src/containers/**'
+      - 'src/settings/TerminalPaletteModel.*'
+      - 'src/settings/PresetEditor.*'
       - 'src/Session.*'
       - 'src/TerminalSession.*'
       - 'libs/**'
@@ -50,6 +54,16 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
             python benchmarks/terminal-qualification.py --apps kwing kitty alacritty konsole xterm --repeats 5 --lines 100000 --out evidence/comparative.json
+      - name: Profile startup, idle and settled terminal RSS
+        run: |
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+            python benchmarks/terminal-qualification.py --apps kwing --repeats 3 --lines 100000 --profile-phases --out evidence/kwing-phases.json
+      - name: Exercise ten actual tabs with nine concurrent hidden writers
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+            python benchmarks/background-tabs.py --tabs 10 --out evidence/background-tabs.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

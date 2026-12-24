@@ -587,6 +587,9 @@ Other capability backlog rows are not declared closed by this continuation.
   the current frame and accessible text. Added provider-idle, lazy-editor and
   visibility regression coverage. The comparative workflow is the evidence
   gate; no measured memory or startup delta is claimed without its results.
+  Added an isolated Linux ten-tab benchmark with nine concurrent hidden PTY
+  writers, one idle visible tab, distinct session/worker-tree attribution,
+  idle and settled RSS sampling, and a phase-resolved single-tab CI run.
 - **K33:** Native interactive tmux copy mode now has earlier/later literal and
   regex search, repeat/reverse, cursor navigation, selection and reviewed
   server-buffer copy. SGR/classic/UTF-8 mouse transport respects provider
