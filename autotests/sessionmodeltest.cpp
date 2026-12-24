@@ -402,6 +402,22 @@ void TabModelTest::workspaceReviewAndRestore()
     const auto revision = review.value(QStringLiteral("revision")).toString();
     QVERIFY(!revision.isEmpty());
     QCOMPARE(model.workspaceEntries().size(), 1);
+    QTemporaryDir portable;
+    QVERIFY(portable.isValid());
+    const auto url = QUrl::fromLocalFile(portable.filePath(QStringLiteral("layout.json")));
+    QVERIFY(model.exportWorkspace(name, revision, url));
+    const auto copied = QStringLiteral("Imported workspace");
+    auto imported = model.reviewWorkspaceImport(copied, url);
+    QVERIFY(imported.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!imported.value(QStringLiteral("exists")).toBool());
+    QVERIFY(model.importWorkspace(copied, url, imported.value(QStringLiteral("revision")).toString(), false));
+    QCOMPARE(model.count(), 1);
+    imported = model.reviewWorkspaceImport(copied, url);
+    QVERIFY(imported.value(QStringLiteral("exists")).toBool());
+    QVERIFY(!model.importWorkspace(copied, url, imported.value(QStringLiteral("revision")).toString(), false));
+    const auto importedLayout = model.reviewWorkspace(copied);
+    QVERIFY(importedLayout.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.removeWorkspace(copied, importedLayout.value(QStringLiteral("revision")).toString()));
     QVERIFY(!model.restoreWorkspace(name, QStringLiteral("outdated"), true));
     QCOMPARE(model.count(), 1);
 

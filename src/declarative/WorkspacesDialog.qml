@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -19,6 +20,13 @@ Controls.Dialog {
     property string preferredName: ""
     property string message: ""
     property bool deleting: false
+    property bool importing: false
+    property string importTarget: ""
+    property url importSource: ""
+    property var importedReview: ({})
+    property string exportName: ""
+    property string exportRevision: ""
+    readonly property var activeReview: importing ? importedReview : review
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
 
     objectName: "workspacesDialog"
@@ -45,7 +53,16 @@ Controls.Dialog {
         return records.some(record => record.name === name);
     }
 
+    function cancelImport(): void {
+        importing = false;
+        importTarget = "";
+        importSource = "";
+        importedReview = ({});
+        replacement.checked = false;
+    }
+
     function updateReview(): void {
+        cancelImport();
         review = workspaceBox.currentIndex >= 0 ? sessionModel.reviewWorkspace(selectedName) : ({});
         replacement.checked = false;
         deleting = false;
@@ -57,11 +74,39 @@ Controls.Dialog {
         refresh(preferredName);
     }
     onClosed: {
+        cancelImport();
+        exportName = "";
+        exportRevision = "";
         records = [];
         review = ({});
         saveName.clear();
         replacement.checked = false;
         deleting = false;
+    }
+
+    Dialogs.FileDialog {
+        id: importPicker
+        title: KI18n.i18nc("@title:window", "Review Portable Workspace")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
+        onAccepted: {
+            dialog.importing = true;
+            dialog.importSource = selectedFile;
+            dialog.importedReview = dialog.sessionModel.reviewWorkspaceImport(dialog.importTarget, dialog.importSource);
+            replacement.checked = false;
+            dialog.message = dialog.importedReview.valid ? KI18n.i18nc("@info", "Review the portable layout. Importing only saves it; no shells will be opened.")
+                : KI18n.i18nc("@info", "The portable workspace is invalid or the destination cannot be used.");
+        }
+    }
+    Dialogs.FileDialog {
+        id: exportPicker
+        title: KI18n.i18nc("@title:window", "Export Saved Workspace")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
+        onAccepted: dialog.message = dialog.sessionModel.exportWorkspace(dialog.exportName, dialog.exportRevision, selectedFile)
+            ? KI18n.i18nc("@info", "Workspace exported. It contains paths, titles and profile references, not process history.")
+            : KI18n.i18nc("@info", "Export failed. Review the saved workspace and choose a writable external destination.")
     }
 
     contentItem: ColumnLayout {
@@ -77,6 +122,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             Controls.TextField {
                 id: saveName
+                enabled: !dialog.importing
                 Layout.fillWidth: true
                 maximumLength: 100
                 placeholderText: KI18n.i18nc("@info:placeholder", "Name this window's layout")
@@ -84,7 +130,7 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: dialog.exists(saveName.text.trim()) ? KI18n.i18nc("@action:button", "Replace Workspace") : KI18n.i18nc("@action:button", "Save Workspace")
-                enabled: saveName.text.trim().length > 0 && dialog.sessionModel.count > 0
+                enabled: !dialog.importing && saveName.text.trim().length > 0 && dialog.sessionModel.count > 0
                 onClicked: {
                     const name = saveName.text.trim();
                     if (dialog.sessionModel.hasPrivatePanes()) {
@@ -103,6 +149,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             Controls.ComboBox {
                 id: workspaceBox
+                enabled: !dialog.importing
                 objectName: "workspaceChooser"
                 Layout.fillWidth: true
                 model: dialog.records
@@ -116,11 +163,12 @@ Controls.Dialog {
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Refresh")
+                enabled: !dialog.importing
                 onClicked: dialog.refresh(dialog.selectedName)
             }
             Controls.Button {
                 text: dialog.deleting ? KI18n.i18nc("@action:button", "Confirm Removal") : KI18n.i18nc("@action:button", "Remove")
-                enabled: dialog.selectedName.length > 0 && !!dialog.review.valid
+                enabled: !dialog.importing && dialog.selectedName.length > 0 && !!dialog.review.valid
                 onClicked: {
                     if (!dialog.deleting) {
                         dialog.deleting = true;
@@ -133,10 +181,41 @@ Controls.Dialog {
             }
         }
 
-        Controls.Label {
-            visible: !!dialog.review.valid
+        RowLayout {
             Layout.fillWidth: true
-            text: visible ? KI18n.i18nc("@info", "Preview: %1 tabs, %2 panes", dialog.review.tabs, dialog.review.panes.length) : ""
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Export Selected…")
+                enabled: !dialog.importing && !!dialog.review.valid
+                onClicked: {
+                    dialog.exportName = dialog.selectedName;
+                    dialog.exportRevision = dialog.review.revision;
+                    exportPicker.open();
+                }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Import Using Name Above…")
+                enabled: !dialog.importing && saveName.text.trim().length > 0
+                onClicked: {
+                    dialog.importTarget = saveName.text.trim();
+                    importPicker.open();
+                }
+            }
+            Controls.Button {
+                visible: dialog.importing
+                text: KI18n.i18nc("@action:button", "Cancel Import")
+                onClicked: {
+                    dialog.cancelImport();
+                    dialog.message = "";
+                }
+            }
+        }
+        Controls.Label {
+            visible: !!dialog.activeReview.valid
+            Layout.fillWidth: true
+            text: visible ? (dialog.importing ? KI18n.i18nc("@info", "Import as %1: %2 tabs, %3 panes", dialog.importTarget, dialog.activeReview.tabs, dialog.activeReview.panes.length)
+                : KI18n.i18nc("@info", "Preview: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)) : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
         }
 
         Controls.ScrollView {
@@ -146,14 +225,39 @@ Controls.Dialog {
 
             ListView {
                 clip: true
-                model: dialog.review.panes ?? []
+                model: dialog.activeReview.panes ?? []
                 delegate: Controls.ItemDelegate {
                     id: row
                     required property var modelData
                     width: ListView.view.width
                     text: modelData.title
                     Accessible.description: modelData.description + " " + modelData.issue
-                    contentItem: ColumnLayout {
+                    Dialogs.FileDialog {
+        id: importPicker
+        title: KI18n.i18nc("@title:window", "Review Portable Workspace")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
+        onAccepted: {
+            dialog.importing = true;
+            dialog.importSource = selectedFile;
+            dialog.importedReview = dialog.sessionModel.reviewWorkspaceImport(dialog.importTarget, dialog.importSource);
+            replacement.checked = false;
+            dialog.message = dialog.importedReview.valid ? KI18n.i18nc("@info", "Review the portable layout. Importing only saves it; no shells will be opened.")
+                : KI18n.i18nc("@info", "The portable workspace is invalid or the destination cannot be used.");
+        }
+    }
+    Dialogs.FileDialog {
+        id: exportPicker
+        title: KI18n.i18nc("@title:window", "Export Saved Workspace")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
+        onAccepted: dialog.message = dialog.sessionModel.exportWorkspace(dialog.exportName, dialog.exportRevision, selectedFile)
+            ? KI18n.i18nc("@info", "Workspace exported. It contains paths, titles and profile references, not process history.")
+            : KI18n.i18nc("@info", "Export failed. Review the saved workspace and choose a writable external destination.")
+    }
+
+    contentItem: ColumnLayout {
                         Controls.Label {
                             Layout.fillWidth: true
                             text: row.modelData.title
@@ -181,7 +285,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            visible: workspaceBox.currentIndex >= 0 && !dialog.review.valid
+            visible: !dialog.importing && workspaceBox.currentIndex >= 0 && !dialog.review.valid
             text: KI18n.i18nc("@info", "This workspace is missing or invalid. No shells will be opened.")
             wrapMode: Text.WordWrap
         }
@@ -189,8 +293,9 @@ Controls.Dialog {
         Controls.CheckBox {
             id: replacement
             Layout.fillWidth: true
-            visible: !!dialog.review.needsReplacement
-            text: KI18n.i18nc("@option:check", "Accept listed replacements and local shells")
+            visible: dialog.importing ? !!dialog.importedReview.exists : !!dialog.review.needsReplacement
+            text: dialog.importing ? KI18n.i18nc("@option:check", "Replace existing saved workspace")
+                : KI18n.i18nc("@option:check", "Accept listed replacements and local shells")
         }
 
         Controls.Label {
@@ -209,10 +314,19 @@ Controls.Dialog {
         }
         Controls.Button {
             objectName: "restoreWorkspace"
-            text: KI18n.i18nc("@action:button", "Open Fresh Shells")
+            text: dialog.importing ? KI18n.i18nc("@action:button", "Import Workspace") : KI18n.i18nc("@action:button", "Open Fresh Shells")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: !!dialog.review.valid && (!dialog.review.needsReplacement || replacement.checked)
+            enabled: dialog.importing ? !!dialog.importedReview.valid && (!dialog.importedReview.exists || replacement.checked)
+                : !!dialog.review.valid && (!dialog.review.needsReplacement || replacement.checked)
             onClicked: {
+                if (dialog.importing) {
+                    const name = dialog.importTarget;
+                    const ok = dialog.sessionModel.importWorkspace(name, dialog.importSource, dialog.importedReview.revision, replacement.checked);
+                    dialog.refresh(ok ? name : dialog.selectedName);
+                    dialog.message = ok ? KI18n.i18nc("@info", "Workspace imported. Review it separately before opening fresh shells.")
+                        : KI18n.i18nc("@info", "Import failed or the source/destination changed. Review it again.");
+                    return;
+                }
                 if (dialog.sessionModel.restoreWorkspace(dialog.selectedName, dialog.review.revision, replacement.checked)) {
                     dialog.close();
                 } else {

@@ -27,6 +27,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
+#include <cmath>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTimer>
@@ -212,6 +214,100 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
     }
     return {{QStringLiteral("valid"), true}, {QStringLiteral("revision"), revisionOf(bytes)}, {QStringLiteral("needsReplacement"), needsReplacement},
             {QStringLiteral("panes"), rows}, {QStringLiteral("tabs"), entries.size()}};
+}
+
+// Portable documents carry only layout data, never commands or environment.
+std::optional<QJsonObject> portablePane(const QJsonObject &node, int depth, int &remaining)
+{
+    if (node.isEmpty() || depth > MaxLayoutDepth) return std::nullopt;
+    const auto bounded = [&](const QString &key, qsizetype max) {
+        const auto value = node.value(key);
+        return (value.isUndefined() || value.isString()) && value.toString().size() <= max && WorkflowStore::validText(value.toString());
+    };
+    if (node.value(QStringLiteral("directory")).isString() && node.value(QStringLiteral("preset")).isString()) {
+        if (remaining-- <= 0 || node.contains(QStringLiteral("first")) || node.contains(QStringLiteral("second"))
+            || !bounded(QStringLiteral("directory"), 4096) || !bounded(QStringLiteral("preset"), 256)
+            || !bounded(QStringLiteral("presetId"), 128) || !bounded(QStringLiteral("title"), 128)
+            || !bounded(QStringLiteral("context"), 16)) return std::nullopt;
+        const auto context = node.value(QStringLiteral("context")).toString();
+        if (!context.isEmpty() && context != QLatin1String("local") && context != QLatin1String("ssh") && context != QLatin1String("container")) return std::nullopt;
+        const auto readOnly = node.value(QStringLiteral("readOnly"));
+        if (!readOnly.isUndefined() && !readOnly.isBool()) return std::nullopt;
+        return QJsonObject{{QStringLiteral("directory"), node.value(QStringLiteral("directory"))}, {QStringLiteral("preset"), node.value(QStringLiteral("preset"))},
+            {QStringLiteral("presetId"), node.value(QStringLiteral("presetId")).toString()}, {QStringLiteral("title"), node.value(QStringLiteral("title")).toString()},
+            {QStringLiteral("context"), context}, {QStringLiteral("readOnly"), readOnly.toBool()}};
+    }
+    const auto orientation = node.value(QStringLiteral("orientation")).toString();
+    const double ratio = node.value(QStringLiteral("ratio")).toDouble(0.5);
+    if ((orientation != QLatin1String("horizontal") && orientation != QLatin1String("vertical"))
+        || !std::isfinite(ratio) || ratio <= 0 || ratio >= 1) return std::nullopt;
+    const auto first = portablePane(node.value(QStringLiteral("first")).toObject(), depth + 1, remaining);
+    const auto second = portablePane(node.value(QStringLiteral("second")).toObject(), depth + 1, remaining);
+    if (!first || !second) return std::nullopt;
+    return QJsonObject{{QStringLiteral("first"), *first}, {QStringLiteral("second"), *second},
+        {QStringLiteral("orientation"), orientation}, {QStringLiteral("ratio"), ratio}};
+}
+
+std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString &name)
+{
+    const auto layout = QJsonDocument::fromJson(bytes).object();
+    const auto tabs = layout.value(QStringLiteral("tabs")).toArray();
+    if (bytes.isEmpty() || bytes.size() > MaxLayoutBytes || layout.value(QStringLiteral("version")).toInt() != 1
+        || tabs.isEmpty() || tabs.size() > MaxLayoutTabs || (!name.isEmpty() && !WorkflowStore::validName(name))) return std::nullopt;
+    QJsonArray sanitized;
+    int remaining = MaxLayoutPanes;
+    for (const auto &item : tabs) {
+        const auto entry = item.toObject();
+        const auto title = entry.value(QStringLiteral("title")).toString();
+        if (title.size() > 128 || !WorkflowStore::validText(title)) return std::nullopt;
+        const int before = remaining;
+        const auto tree = portablePane(entry.value(QStringLiteral("tree")).toObject(), 0, remaining);
+        if (!tree) return std::nullopt;
+        const int count = before - remaining;
+        if (count <= 0) return std::nullopt;
+        const int active = qBound(0, entry.value(QStringLiteral("active")).toInt(), count - 1);
+        sanitized.append(QJsonObject{{QStringLiteral("title"), title}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree}});
+    }
+    return QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+        {QStringLiteral("active"), qBound(0, layout.value(QStringLiteral("active")).toInt(), static_cast<int>(tabs.size()) - 1)},
+        {QStringLiteral("tabs"), sanitized}};
+}
+
+QString externalLayoutPath(const QUrl &url)
+{
+    if (!url.isLocalFile() || !url.host().isEmpty()) return {};
+    const QFileInfo file(url.toLocalFile());
+    if (!file.isAbsolute() || file.isSymLink()) return {};
+    const QString parent = QFileInfo(file.absolutePath()).canonicalFilePath();
+    const QString data = QFileInfo(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).canonicalFilePath();
+    if (parent.isEmpty() || (!data.isEmpty() && (parent == data || parent.startsWith(data + QLatin1Char('/'))))) return {};
+    return QDir(parent).filePath(file.fileName());
+}
+
+QByteArray readPortableLayout(const QUrl &url)
+{
+    const auto path = externalLayoutPath(url);
+    const QFileInfo info(path);
+    QFile file(path);
+    if (path.isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxLayoutBytes || !file.open(QIODevice::ReadOnly)) return {};
+    const auto bytes = file.read(MaxLayoutBytes + 1);
+    return bytes.size() <= MaxLayoutBytes && file.error() == QFileDevice::NoError ? bytes : QByteArray{};
+}
+
+QString workspaceImportRevision(const QByteArray &source, const QString &name)
+{
+    const auto bytes = QJsonDocument(QJsonArray{revisionOf(source), name, revisionOf(readLayout(name)), QFileInfo::exists(layoutPath(name))}).toJson(QJsonDocument::Compact);
+    return revisionOf(bytes);
+}
+
+bool writeLayoutFile(const QString &path, const QByteArray &bytes)
+{
+    if (path.isEmpty() || bytes.isEmpty() || bytes.size() > MaxLayoutBytes || QFileInfo(path).isSymLink()
+        || (QFileInfo::exists(path) && !QFileInfo(path).isFile())) return false;
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
 }
 
 int rightLeafOffset(const QJsonObject &node)
@@ -825,13 +921,56 @@ QVariantMap TabModel::reviewWorkspace(const QString &name) const
     return reviewLayout(readLayout(name), name, m_presets);
 }
 
+bool TabModel::exportWorkspace(const QString &name, const QString &revision, const QUrl &file) const
+{
+    const auto bytes = readLayout(name);
+    const auto layout = portableLayout(bytes, name);
+    const auto path = externalLayoutPath(file);
+    return !revision.isEmpty() && revisionOf(bytes) == revision && layout && writeLayoutFile(path, QJsonDocument(*layout).toJson(QJsonDocument::Compact));
+}
+
+QVariantMap TabModel::reviewWorkspaceImport(const QString &name, const QUrl &file) const
+{
+    const auto destination = layoutPath(name);
+    const auto raw = readPortableLayout(file);
+    const auto layout = portableLayout(raw, name);
+    if (name.isEmpty() || destination.isEmpty() || !layout || QFileInfo(destination).isSymLink()
+        || (QFileInfo::exists(destination) && readLayout(name).isEmpty())) {
+        return {{QStringLiteral("valid"), false}};
+    }
+    auto review = reviewLayout(QJsonDocument(*layout).toJson(QJsonDocument::Compact), name, m_presets);
+    if (review.value(QStringLiteral("valid")).toBool()) {
+        review.insert(QStringLiteral("revision"), workspaceImportRevision(raw, name));
+        review.insert(QStringLiteral("exists"), QFileInfo::exists(destination));
+    }
+    return review;
+}
+
+bool TabModel::importWorkspace(const QString &name, const QUrl &file, const QString &revision, bool replace) const
+{
+    const auto path = layoutPath(name);
+    if (name.isEmpty() || path.isEmpty() || revision.isEmpty() || QFileInfo(path).isSymLink()
+        || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(0) || (QFileInfo::exists(path) && (!replace || readLayout(name).isEmpty()))
+        || (!QFileInfo::exists(path) && workspaceEntries().size() >= MaxLayoutTabs)) return false;
+    const auto raw = readPortableLayout(file);
+    const auto layout = portableLayout(raw, name);
+    if (!layout || workspaceImportRevision(raw, name) != revision) return false;
+    return writeLayoutFile(path, QJsonDocument(*layout).toJson(QJsonDocument::Compact));
+}
+
 bool TabModel::removeWorkspace(const QString &name, const QString &revision) const
 {
     if (name.isEmpty() || revision.isEmpty()) {
         return false;
     }
+    const auto path = layoutPath(name);
+    if (path.isEmpty()) return false;
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
     const auto bytes = readLayout(name);
-    return !bytes.isEmpty() && revisionOf(bytes) == revision && QFile::remove(layoutPath(name));
+    return !bytes.isEmpty() && revisionOf(bytes) == revision && QFile::remove(path);
 }
 
 bool TabModel::saveWorkspace(const QString &name) const
@@ -858,9 +997,9 @@ bool TabModel::saveWorkspace(const QString &name) const
         || !QDir().mkpath(QFileInfo(path).absolutePath())) {
         return false;
     }
-    QSaveFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
-        && file.write(bytes) == bytes.size() && file.commit();
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    return writeLayoutFile(path, bytes);
 }
 
 bool TabModel::restoreLayout()

@@ -126,6 +126,9 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspace(const QString &name) const;
     Q_INVOKABLE bool restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement);
     Q_INVOKABLE bool removeWorkspace(const QString &name, const QString &revision) const;
+    Q_INVOKABLE bool exportWorkspace(const QString &name, const QString &revision, const QUrl &file) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceImport(const QString &name, const QUrl &file) const;
+    Q_INVOKABLE bool importWorkspace(const QString &name, const QUrl &file, const QString &revision, bool replace) const;
     [[nodiscard]] QVariantList availableContainers() const;
     Q_INVOKABLE void refreshContainers();
     Q_INVOKABLE bool newTabInContainer(const QString &type, const QString &name);
