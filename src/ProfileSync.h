@@ -31,7 +31,7 @@ public:
     ~ProfileSync() override;
     bool available() const;
     bool active() const{return m_active;}
-    bool busy() const{return m_scan.isRunning()||m_write.isRunning();}
+    bool busy() const{return m_scanPending||m_writePending;}
     QString message() const{return m_message;}
     QString profile() const{return m_name;}
     QString conflict() const{return m_conflict;}
@@ -61,6 +61,6 @@ private:
     QMap<QString,Node> m_graph;
     QStringList m_heads;
     QString m_directory,m_channel,m_name,m_base,m_message,m_conflict,m_publishId;
-    bool m_active{};
+    bool m_active{},m_scanPending{},m_writePending{};
 };
 }

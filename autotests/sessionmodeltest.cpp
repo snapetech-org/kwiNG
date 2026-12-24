@@ -561,7 +561,7 @@ void TabModelTest::continuousProfileSync()
     auto local=initial;local.command.append(QStringLiteral("-i"));QVERIFY(presets.savePreset(name,local));
     sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
     // A published merge and local update must both have completed.
-    QTRY_VERIFY_WITH_TIMEOUT(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,15000);
+    QVERIFY2(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,qPrintable(sync.message()));
     QCOMPARE(presets.preset(name)->launch.command,local.command);QCOMPARE(presets.preset(name)->launch.environment,initial.environment);
     graph=ProfileSync::readGraph(dir.path(),channel,name,pass);QVERIFY2(graph.ok,qPrintable(graph.error));
     QCOMPARE(graph.nodes.size(),3);id=ProfileSync::heads(graph.nodes).first();

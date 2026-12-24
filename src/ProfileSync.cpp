@@ -60,14 +60,14 @@ QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObjec
 }
 ProfileSync::ProfileSync(QObject *parent):QObject(parent){
     m_timer.setInterval(30000);connect(&m_timer,&QTimer::timeout,this,&ProfileSync::poll);
-    connect(&m_scan,&QFutureWatcher<Scan>::finished,this,[this]{auto result=m_scan.future().takeResult();if(m_active)reviewGraph(std::move(result));Q_EMIT changed();});
+    connect(&m_scan,&QFutureWatcher<Scan>::finished,this,[this]{auto result=m_scan.future().takeResult();if(m_active)reviewGraph(std::move(result));m_scanPending=false;Q_EMIT changed();});
     connect(&m_write,&QFutureWatcher<bool>::finished,this,[this]{
         const bool ok=m_write.result();
         if(m_active){
             if(ok)commitLocal(m_publishing,m_expected,m_publishId);
             else m_message=i18n("Encrypted revision could not be written. The local profile was not changed.");
         }
-        m_publishing={};m_expected.clear();m_publishId.clear();Q_EMIT changed();
+        m_publishing={};m_expected.clear();m_publishId.clear();m_writePending=false;Q_EMIT changed();
     });
 }
 ProfileSync::~ProfileSync(){stop();}
@@ -189,7 +189,7 @@ bool ProfileSync::start(TabModel *model,const QUrl &folder,const QString &channe
 }
 void ProfileSync::poll(){
     if(!m_active||busy()||!m_model)return;
-    m_message=i18n("Authenticating encrypted revision history…");Q_EMIT changed();
+    m_scanPending=true;m_message=i18n("Authenticating encrypted revision history…");Q_EMIT changed();
     const auto directory=m_directory,channel=m_channel,name=m_name;const auto pass=m_pass;const auto cache=m_graph;
     m_scan.setFuture(QtConcurrent::run([directory,channel,name,pass,cache]{return readGraph(directory,channel,name,pass,cache);}));
 }
@@ -240,7 +240,7 @@ void ProfileSync::publish(const QJsonObject &document,const QStringList &parents
     m_publishId=QUuid::createUuid().toString(QUuid::Id128);m_publishing=document;m_expected=expected;
     const Node node{m_publishId,parents,document,{}};
     const auto directory=m_directory,channel=m_channel,name=m_name;const auto pass=m_pass;
-    m_message=i18n("Publishing authenticated merged revision…");
+    m_writePending=true;m_message=i18n("Publishing authenticated merged revision…");
     m_write.setFuture(QtConcurrent::run([directory,channel,name,node,pass]{return writeNode(directory,channel,name,node,pass);}));
 }
 void ProfileSync::commitLocal(const QJsonObject &document,const QByteArray &expected,const QString &id){
