@@ -34,6 +34,18 @@ Controls.Dialog {
         function onChanged(): void {
             if (dialog.reviewedPane !== mux.selectedPane || !mux.active) dialog.resetInput();
         }
+        function onLayoutChanged(): void {
+            // Review the new topology before sending any draft, even if the
+            // selected pane ID survived. Preserve the unsent draft itself.
+            consent.checked = false;
+        }
+    }
+
+    function itemIndex(items: var, id: string): int {
+        for (let index = 0; index < items.length; ++index) {
+            if (items[index].id === id) return index;
+        }
+        return -1;
     }
 
     onAboutToShow: { enableInput.checked = false; attachConsent.checked = false; resetInput(); }
@@ -78,7 +90,7 @@ Controls.Dialog {
                 model: mux.windows
                 textRole: "label"
                 valueRole: "id"
-                currentIndex: mux.windows.findIndex(item => item.id === mux.selectedWindow)
+                currentIndex: dialog.itemIndex(mux.windows, mux.selectedWindow)
                 Accessible.name: KI18n.i18nc("@label", "tmux window")
                 onActivated: mux.selectWindow(currentValue)
             }
@@ -87,7 +99,7 @@ Controls.Dialog {
                 model: mux.panes
                 textRole: "id"
                 valueRole: "id"
-                currentIndex: mux.panes.findIndex(item => item.id === mux.selectedPane)
+                currentIndex: dialog.itemIndex(mux.panes, mux.selectedPane)
                 Accessible.name: KI18n.i18nc("@label", "tmux pane")
                 onActivated: mux.selectPane(currentValue)
             }

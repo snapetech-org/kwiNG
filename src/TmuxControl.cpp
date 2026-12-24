@@ -70,12 +70,13 @@ bool TmuxControl::start(const QString &sessionId, bool writable, bool confirmed)
     m_active = true;
     m_pending = Command::Attach;
     m_status = i18n("Connecting to the reviewed tmux session…");
-    // Never resize the server or create a new session. no-output prevents
+    // Never resize, create a new session or update its environment (-E).
+    // no-output prevents
     // redundant unbounded streams; captures are requested through control
     // mode in a bounded refresh cycle.
     const auto flags = writable ? QStringLiteral("ignore-size,no-output") : QStringLiteral("read-only,ignore-size,no-output");
     m_process.start(binary, {QStringLiteral("-N"), QStringLiteral("-C"), QStringLiteral("attach-session"),
-        QStringLiteral("-f"), flags, QStringLiteral("-t"), sessionId});
+        QStringLiteral("-E"), QStringLiteral("-f"), flags, QStringLiteral("-t"), sessionId});
     m_watchdog.start();
     Q_EMIT changed();
     return true;

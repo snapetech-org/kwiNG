@@ -342,10 +342,10 @@ geometry drive the local split-pane workspace. The client reads authoritative
 styled screen captures, not incomplete escape-stream guesses; it refreshes
 layout and captures asynchronously, renders each native grid and cursor through
 the isolated emulator, and provides selected-pane accessible text. The
-default is a non-resizing, read-only client; a separately authorized writable
+default is a non-resizing, read-only client that does not update the session environment; a separately authorized writable
 connection permits explicit single-line literal UTF-8 input and a fixed set
 of reviewed keys to the selected pane (no implicit Enter, clipboard or
-background execution). A layout or session change invalidates stale input;
+background execution). A layout change clears input authorization while preserving an unsent same-pane draft, and a session change disconnects;
 closing only disconnects the control client. No text or screen is persisted.
 This follows the upstream [tmux control-mode protocol](https://github.com/tmux/tmux/wiki/Control-Mode).
 It is a bounded authoritative screen renderer, not unrestricted native
@@ -403,3 +403,9 @@ are restricted to the owner. Tests compare a multi-chunk Unicode structured
 export with the original plain-text streamed export and check selection scope
 and stale selection review. Printing and historical per-line times are not
 introduced by this feature.
+
+### December 24 incremental runtime qualification
+
+- The [search-only revision `cd346ac9`](https://github.com/snapetech-org/kwiNG/commit/cd346ac9b54f65f37156804d795d5fba9994513b) passed Linux, Fedora, Flatpak, comparative and optional WebEngine workflows.
+- [Linux `45e63cdd`](https://github.com/snapetech-org/kwiNG/actions/runs/51633403778) passed the dedicated full-workspace history test and palette-settings tests, alongside the core workflow suite. Fedora, Flatpak and comparative workflows passed; the original action-picker smoke exposed unsupported QML `flatMap`. Subsequent main replaced it with an explicit loop.
+- [Linux `92b49533`](https://github.com/snapetech-org/kwiNG/actions/runs/51634270676) passed core desktop/workflow tests (including serial framing, palette and recipe UI and policy), live keychain/relay, sandboxed WASI, real multiplexer/provider tests, terminal protocol, history and automated input/accessibility tests, and loopback SSH/SFTP. These results are for that revision, not a claim about every later change or physical accessibility testing.

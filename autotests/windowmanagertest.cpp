@@ -291,6 +291,17 @@ void WindowManagerTest::workflowDialogs()
             QTRY_VERIFY(dialog->property("reviewed").toBool());
             QCOMPARE(dialog->property("finalText").toString(), QStringLiteral("printf %s 'a b'"));
         }
+        if (item.first == QLatin1String("projectToolsAction")) {
+            auto *control=window->findChild<QObject *>(QStringLiteral("tmuxControlDialog"));
+            QVERIFY(control);
+            QVERIFY(control->setProperty("sessionId",QStringLiteral("$0")));
+            QVERIFY(QMetaObject::invokeMethod(control,"open"));
+            QTRY_VERIFY(control->property("visible").toBool());
+            auto *client=control->findChild<QObject *>(QStringLiteral("tmuxControl"));
+            QVERIFY(client && !client->property("active").toBool()); // no connection without review
+            QVERIFY(QMetaObject::invokeMethod(control,"close"));
+            QTRY_VERIFY(!control->property("visible").toBool());
+        }
         if(item.first==QLatin1String("teamTransferAction")){
             auto *relay=window->findChild<QObject *>(QStringLiteral("teamSyncDialog"));
             QVERIFY(relay);
