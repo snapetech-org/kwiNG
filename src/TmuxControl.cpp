@@ -21,7 +21,7 @@ namespace {
 constexpr qsizetype MaxReply = 1024 * 1024;
 constexpr int MaxPanes = 64, MaxWindowCells = 60000, MaxDimension = 300;
 constexpr size_t ControlPaneImageBudget=4*1024*1024;
-constexpr auto LayoutFormat = "#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}|#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_sgr_flag}|#{pane_mode}|#{mouse_utf8_flag}|#{copy_cursor_x}|#{copy_cursor_y}|#{scroll_position}|#{search_count}|#{search_count_current}|#{selection_present}|#{selection_active}|#{pane_key_mode}|#{extended-keys-format}|#{pane_input_off}|#{allow-passthrough}";
+constexpr auto LayoutFormat = "#{session_id}|#{window_id}|#{pane_id}|#{pane_left}|#{pane_top}|#{pane_width}|#{pane_height}|#{window_width}|#{window_height}|#{pane_active}|#{window_active}|#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{window_zoomed_flag}|#{pane_in_mode}|#{mouse_standard_flag}|#{mouse_button_flag}|#{mouse_all_flag}|#{mouse_sgr_flag}|#{pane_mode}|#{mouse_utf8_flag}|#{copy_cursor_x}|#{copy_cursor_y}|#{scroll_position}|#{search_count}|#{search_count_current}|#{selection_present}|#{selection_active}|#{pane_key_mode}|#{extended-keys-format}|#{pane_input_off}|#{allow-passthrough}|#{bracket_paste_flag}";
 int number(const QByteArray &value, int max, bool &ok)
 {
     if (value.isEmpty() || value.size() > 6 ||
@@ -289,11 +289,12 @@ void TmuxControl::reply(bool success, QByteArray result)
         refresh();
         break;
     case Command::ConditionalInput:
-        if(result.trimmed()=="KWI_COPY_MODE_CHANGED"||result.trimmed()=="KWI_MOUSE_MODE_CHANGED"||result.trimmed()=="KWI_INPUT_MODE_CHANGED"||result.trimmed()=="KWI_KEY_MODE_CHANGED"){
+        if(result.trimmed()=="KWI_COPY_MODE_CHANGED"||result.trimmed()=="KWI_MOUSE_MODE_CHANGED"||result.trimmed()=="KWI_INPUT_MODE_CHANGED"||result.trimmed()=="KWI_KEY_MODE_CHANGED"||result.trimmed()=="KWI_PASTE_MODE_CHANGED"){
             m_inputReady=false;
             disarmDirect();
             m_status=result.trimmed()=="KWI_COPY_MODE_CHANGED"
                 ?i18n("Copy mode changed before dispatch. Review the current pane.")
+                :result.trimmed()=="KWI_PASTE_MODE_CHANGED" ? i18n("The foreground program stopped requesting bracketed paste. No paste was sent.")
                 :result.trimmed()=="KWI_KEY_MODE_CHANGED" ? i18n("Keyboard reporting mode changed before dispatch. Unsent input was discarded.")
                 :result.trimmed()=="KWI_INPUT_MODE_CHANGED" ? i18n("The pane entered another mode or disabled input before dispatch. Unsent input was discarded.")
                 :i18n("The foreground program stopped requesting mouse reports. Unsent input was discarded.");
@@ -331,7 +332,7 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
     for (const auto &line : data.split('\n')) {
         if (line.isEmpty()) continue;
         const auto f = line.split('|');
-        if ((f.size() != 16 && f.size() != 20 && f.size() != 21 && f.size() != 28 && f.size() != 29 && f.size() != 32 && f.size() != 33) || QString::fromLatin1(f[0]) != session) return {};
+        if ((f.size() != 16 && f.size() != 20 && f.size() != 21 && f.size() != 28 && f.size() != 29 && f.size() != 32 && f.size() != 33 && f.size() != 34) || QString::fromLatin1(f[0]) != session) return {};
         const auto window = QString::fromLatin1(f[1]), pane = QString::fromLatin1(f[2]);
         if (!validId(window,u'@') || !validId(pane,u'%') || seen.contains(pane)) return {};
         bool ok = true;
@@ -366,6 +367,7 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
         const auto knownFormat=keyFormat=="xterm"||keyFormat=="csi-u";
         const bool inputOff=optionalNumber(31,1)==1;
         const bool graphicsPassthrough=f.value(32)=="on"||f.value(32)=="all";
+        const bool bracketedPaste=optionalNumber(33,1)==1;
         if (!ok || w<1 || h<1 || ww<1 || wh<1 || cx>w || cy>=h || ww*wh>MaxWindowCells) return {};
         seen.insert(pane);
         if (seen.size()>MaxPanes) return {};
@@ -386,7 +388,7 @@ QVariantList TmuxControl::parseLayout(const QByteArray &data, const QString &ses
             {QStringLiteral("selection"),selection},{QStringLiteral("selectionActive"),selectionActive},
             {QStringLiteral("keyMode"),knownMode?QString::fromLatin1(keyMode):QString{}},
             {QStringLiteral("keyFormat"),knownFormat?QString::fromLatin1(keyFormat):QString{}},
-            {QStringLiteral("inputOff"),inputOff},{QStringLiteral("graphicsPassthrough"),graphicsPassthrough}});
+            {QStringLiteral("inputOff"),inputOff},{QStringLiteral("graphicsPassthrough"),graphicsPassthrough},{QStringLiteral("bracketedPaste"),bracketedPaste}});
     }
     // Reject overlapping visible panes (a malformed layout must not route
     // input to a visually occluded, different identity).
@@ -648,7 +650,7 @@ QVariantList TmuxControl::panes() const
         // Dynamic cursor/capture state is not part of the topology model.
         info.remove(QStringLiteral("cursorX")); info.remove(QStringLiteral("cursorY")); info.remove(QStringLiteral("cursorVisible"));
         info.remove(QStringLiteral("mouseStandard"));info.remove(QStringLiteral("mouseButton"));info.remove(QStringLiteral("mouseAll"));info.remove(QStringLiteral("mouseSgr"));info.remove(QStringLiteral("mouseUtf8"));
-        for (const auto *key : {"copyX","copyY","copyScroll","searchCount","searchCurrent","selection","selectionActive","keyMode","keyFormat","inputOff","graphicsPassthrough"})
+        for (const auto *key : {"copyX","copyY","copyScroll","searchCount","searchCurrent","selection","selectionActive","keyMode","keyFormat","inputOff","graphicsPassthrough","bracketedPaste"})
             info.remove(QString::fromLatin1(key));
         result.append(info);
     }
@@ -718,6 +720,7 @@ QVariantMap TmuxControl::inputCapabilities() const
         {QStringLiteral("keyFormat"),it->info.value(QStringLiteral("keyFormat"))},
         {QStringLiteral("inputOff"),flag(it->info,"inputOff")},
         {QStringLiteral("graphicsPassthrough"),flag(it->info,"graphicsPassthrough")},
+        {QStringLiteral("bracketedPaste"),flag(it->info,"bracketedPaste")},
         {QStringLiteral("imageCount"),it->valid?it->imageCount:0}};
 }
 bool TmuxControl::submitCopyAction(QByteArray command,bool enter)
@@ -986,6 +989,38 @@ QByteArray TmuxControl::literalInputCommand(const QString &paneId,const QString 
     for(const auto byte:bytes)command+='\\'+QByteArray::number(static_cast<unsigned char>(byte),8).rightJustified(3,'0');
     return command+'"';
 }
+namespace {
+QByteArray checkedPaste(const QString &text)
+{
+    // Preserve exact LF/TAB text. Reject ESC, CR, C1, NUL and format/bidi
+    // controls, so the payload cannot terminate its own bracketed paste.
+    if(text.isEmpty()||text.size()>2048||std::any_of(text.cbegin(),text.cend(),[](QChar c){
+        return (c.category()==QChar::Other_Control&&c!=u'\n'&&c!=u'\t')||c.category()==QChar::Other_Format||
+            c.category()==QChar::Separator_Line||c.category()==QChar::Separator_Paragraph;
+    }))return {};
+    const auto bytes=text.toUtf8();
+    if(bytes.size()>2048||QString::fromUtf8(bytes)!=text)return {};
+    return bytes;
+}
+}
+int TmuxControl::pasteByteCount(const QString &text) const
+{
+    return int(checkedPaste(text).size());
+}
+QByteArray TmuxControl::pasteInputCommand(const QString &paneId,const QString &text)
+{
+    if(!validId(paneId,u'%'))return {};
+    const auto payload=checkedPaste(text);
+    if(payload.isEmpty())return {};
+    // Do not use the server-global paste buffer or quote shell input.
+    // Hex octets are finite, validated arguments to one local tmux command.
+    const QByteArray bytes=QByteArray("\x1b[200~")+payload+"\x1b[201~";
+    QByteArray command="send-keys -H -t "+paneId.toLatin1()+" ";
+    command.reserve(command.size()+3*bytes.size());
+    for(const auto byte:bytes)command+=QByteArray::number(static_cast<unsigned char>(byte),16).rightJustified(2,'0')+' ';
+    command.chop(1);
+    return command;
+}
 QByteArray TmuxControl::keyInputCommand(const QString &paneId,const QString &key)
 {
     static const QSet<QString> keys{QStringLiteral("Enter"),QStringLiteral("Escape"),QStringLiteral("Tab"),QStringLiteral("BSpace"),
@@ -1002,6 +1037,22 @@ bool TmuxControl::sendText(const QString &paneId,const QString &text,bool confir
     const QByteArray scoped = QByteArray("-t ")+scopedTarget(paneId)+" ";
     command.replace(original, scoped);
     m_inputReady=false;m_poll.stop();return submit(Command::ConditionalInput,guardedInput(paneId,command));
+}
+bool TmuxControl::pasteText(const QString &paneId,const QString &text,bool confirmed)
+{
+    if(!confirmed||directInput()||!targetValid(paneId)||!flag(m_panes.value(paneId).info,"bracketedPaste"))return false;
+    auto command=pasteInputCommand(paneId,text);
+    if(command.isEmpty())return false;
+    const auto target=scopedTarget(paneId);
+    const QByteArray original=QByteArray("-t ")+paneId.toLatin1()+" ";
+    const QByteArray scoped=QByteArray("-t ")+target+" ";
+    command.replace(original,scoped);
+    m_inputReady=false;m_poll.stop();
+    // Recheck the live server mode at dispatch. Never degrade a multiline
+    // paste into unbracketed typing or an implicit Enter.
+    return submit(Command::ConditionalInput,"if-shell -F -t "+target+
+        " '#{&&:#{&&:#{==:#{pane_in_mode},0},#{!=:#{pane_input_off},1}},#{bracket_paste_flag}}' { "+
+        command+" } { display-message -p KWI_PASTE_MODE_CHANGED }");
 }
 bool TmuxControl::sendKey(const QString &paneId,const QString &key,bool confirmed)
 {

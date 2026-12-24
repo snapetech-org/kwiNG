@@ -79,6 +79,8 @@ public:
     Q_INVOKABLE bool selectWindow(const QString &id);
     Q_INVOKABLE bool selectPane(const QString &id);
     Q_INVOKABLE bool sendText(const QString &paneId, const QString &text, bool confirmed);
+    Q_INVOKABLE bool pasteText(const QString &paneId,const QString &text,bool confirmed);
+    Q_INVOKABLE int pasteByteCount(const QString &text) const;
     Q_INVOKABLE bool sendKey(const QString &paneId, const QString &key, bool confirmed);
     Q_INVOKABLE void refresh();
 
@@ -86,6 +88,7 @@ public:
     // fixture bytes independently of a running provider.
     static bool validId(const QString &id, QChar prefix);
     static QByteArray literalInputCommand(const QString &paneId, const QString &text);
+    static QByteArray pasteInputCommand(const QString &paneId,const QString &text);
     static QByteArray keyInputCommand(const QString &paneId, const QString &key);
     static QByteArray styledGrid(const QByteArray &capture, int columns, int rows, int cursorX, int cursorY, bool cursorVisible);
     static QVariantList parseLayout(const QByteArray &data, const QString &session);
