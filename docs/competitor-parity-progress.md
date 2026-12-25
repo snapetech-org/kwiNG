@@ -1304,3 +1304,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - K01 remains open. Next work is to profile Main QML and action construction
   at component level, make one measured change that lowers launch cost without
   moving the stall to first interaction, and rerun this same hosted workflow.
+
+### December 25 parity integration and local regression pass
+
+- Integrated `main` through `633279a` into the action-discovery branch. The
+  merge brings in DEC Sixel reset and viewport behavior, animated inline
+  graphics, updated graphics capability reporting and accessibility, bounded
+  extension protocol v6 local key/value storage, and Emacs and Neovim
+  integrations. The action-route inventory, numbered-tab palette coverage,
+  and headless informational CLI changes remain present.
+- Fixed the missing empty-storage initializer in legacy extension registry
+  decoding; the Release rebuild then completed without that compiler warning.
+- The merged build passed the full local CTest suite: **49/49** under Xvfb
+  with `QT_QPA_PLATFORM=xcb`. This includes the Sixel viewport regression,
+  `application-actionPicker`, `windowmanager-applicationMenu`, and `clitest`.
+  The first Xvfb attempt inherited the desktop's Wayland selection and failed
+  popup-grab tests; the explicit XCB run passed. Native Wayland interaction
+  and the hosted workflow for the merged revision remain separate checks.
