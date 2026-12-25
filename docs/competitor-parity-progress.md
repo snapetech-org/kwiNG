@@ -1266,3 +1266,34 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   variables to guard the no-display path. The rebuilt application prints these
   successfully without X11 or Wayland; the full Release CTest suite passed
   **49/49** again.
+
+### December 25 hosted K01 baseline
+
+- The [comparative workflow](https://github.com/snapetech-org/kwiNG/actions/runs/51851056518)
+  passed all steps on the public Ubuntu-hosted runner in its Arch Linux
+  container at `51b43787fdb7bb7052b451bd10b3b8e76cbd9e09`. It completed 100
+  GUI terminal trials: five each for plain, Unicode, styled and rewrite
+  workloads on kwiNG, Alacritty, Kitty, Konsole and xterm. All 100 produced
+  valid worker results. Versions and evidence are retained in the workflow
+  artifact `linux-headless-comparative-evidence`.
+- Median launch-to-child times across those four workloads were 397.49 ms for
+  kwiNG, 95.53 ms for Alacritty, 198.10 ms for Kitty, 121.66 ms for Konsole
+  and 55.73 ms for xterm. Median peak sampled process-tree RSS was 307.86 MiB
+  for kwiNG, 145.29 MiB for Alacritty, 219.79 MiB for Kitty, 83.51 MiB for
+  Konsole and 11.18 MiB for xterm. This is a hosted software-X11 baseline,
+  not a GPU or presented-frame measurement.
+- Three phase-profiled kwiNG runs sampled about 220–224 MiB before output,
+  about 268–270 MiB median while writing and 227–232 MiB once settled; sampled
+  write peaks were 303–313 MiB. A separate ten-tab run opened nine hidden
+  writers, each emitting 100,000 lines / 5 MB. The first tab was ready in
+  612 ms; later tabs took 121–147 ms each. The process tree peaked at
+  693.06 MiB during writes and settled at 260.52 MiB. The benchmark has no
+  rendered-frame fence, and this is not a before/after optimization claim.
+- An isolated Xvfb trace of the same candidate on `kspls0` reached first frame
+  at 432.14 ms. It attributed 94.66 ms to action-definition setup, 48.94 ms
+  to Main QML loading and 157.58 ms to Main QML object creation. This was one
+  software-display trace, not a comparative timing. Startup tracing remains
+  opt-in through `KWI_STARTUP_TRACE=1`.
+- K01 remains open. Next work is to profile Main QML and action construction
+  at component level, make one measured change that lowers launch cost without
+  moving the stall to first interaction, and rerun this same hosted workflow.
