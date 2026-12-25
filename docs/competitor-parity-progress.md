@@ -1153,3 +1153,25 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `perf_event_paranoid=2` policy. The policy was left unchanged. Native
   compositor frame latency, a same-hardware comparator run, and a measured
   startup or memory reduction remain open K01 acceptance work.
+
+### December 24 first-run hint follow-up
+
+- `Main.qml` now creates the welcome `InlineMessage` only for eligible normal
+  windows after a current session exists. Command-driven windows avoid that
+  object entirely. Once created, it stays owned by its Loader after the tour
+  is marked seen, preventing the tour close path from invalidating a live
+  QML reference.
+- `windowmanagertest` checks the command-window no-load case, normal first-run
+  visibility, and workflow-dialog behavior. The getting-started tour regression
+  test confirms the hint remains valid and hides after the tour is completed.
+  The Release build passed all 49 CTest cases, including these cases.
+- The focused workflow-dialog test also passed with `QT_QPA_PLATFORM=wayland`
+  under private headless Weston. The menu test cannot open its grabbing popup
+  from QTest's synthetic in-process click: Weston reports that the parent
+  window has not received Wayland input. A test-side `requestActivate()` also
+  cannot manufacture a compositor activation token. This records a test-input
+  limitation, not successful native Wayland menu qualification; real pointer
+  and keyboard interaction on supported compositors is still required.
+- No comparable Release first-frame measurement was made for this hint change.
+  The 26.33 ms profiler range above belongs to the separate hidden layout-error
+  prompt. Do not add the two values or claim an application-wide launch gain.

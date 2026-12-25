@@ -2650,24 +2650,33 @@ Kirigami.ApplicationWindow {
 
                 // Do not seize terminal focus or block actions on first launch.
                 // The getting-started tour opens only by explicit user choice.
-                Kirigami.InlineMessage {
-                    objectName: "gettingStartedHint"
+                Loader {
+                    id: gettingStartedHintLoader
+                    objectName: "gettingStartedHintLoader"
+
                     Layout.fillWidth: true
-                    visible: root.gettingStartedHintEligible && !root.quickTerminalWindow
+                    active: (root.gettingStartedHintEligible && !root.quickTerminalWindow
                         && !root.appSettings.gettingStartedTourSeen && !!root.currentSession
-                        && !root.currentSession.alternateScreen
-                    type: Kirigami.MessageType.Information
-                    text: KI18n.i18nc("@info", "New to kwiNG? Discover tabs, panes, shortcuts and workspace tools.")
-                    actions: [
-                        Kirigami.Action {
-                            text: KI18n.i18nc("@action", "Getting Started")
-                            onTriggered: root.showGettingStarted()
-                        },
-                        Kirigami.Action {
-                            text: KI18n.i18nc("@action", "Dismiss")
-                            onTriggered: root.dismissGettingStarted()
-                        }
-                    ]
+                        && !root.currentSession.alternateScreen) || item !== null
+
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "gettingStartedHint"
+                        visible: root.gettingStartedHintEligible && !root.quickTerminalWindow
+                            && !root.appSettings.gettingStartedTourSeen && !!root.currentSession
+                            && !root.currentSession.alternateScreen
+                        type: Kirigami.MessageType.Information
+                        text: KI18n.i18nc("@info", "New to kwiNG? Discover tabs, panes, shortcuts and workspace tools.")
+                        actions: [
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Getting Started")
+                                onTriggered: root.showGettingStarted()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Dismiss")
+                                onTriggered: root.dismissGettingStarted()
+                            }
+                        ]
+                    }
                 }
 
                 Kirigami.InlineMessage {

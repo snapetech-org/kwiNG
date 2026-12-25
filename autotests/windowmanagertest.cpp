@@ -213,6 +213,16 @@ void WindowManagerTest::workflowDialogs()
     QTRY_COMPARE(fixture.manager.count(),0);
     // Rejected initial launches must not retain hidden windows or affect
     // the successful subsequent launch.
+    auto *commandWindow = fixture.manager.launch({.launch={.command=QStringList{QStringLiteral("/bin/cat")}}});
+    QVERIFY(commandWindow);
+    QTRY_COMPARE(fixture.manager.count(),1);
+    QVERIFY(!commandWindow->property("gettingStartedHintEligible").toBool());
+    auto *commandHintLoader = commandWindow->findChild<QObject *>(QStringLiteral("gettingStartedHintLoader"));
+    QVERIFY(commandHintLoader);
+    QVERIFY(!commandHintLoader->property("active").toBool());
+    QVERIFY(!commandWindow->findChild<QObject *>(QStringLiteral("gettingStartedHint")));
+    commandWindow->close();
+    QTRY_COMPARE(fixture.manager.count(),0);
 
     auto *window = fixture.open();
     QVERIFY(window);
@@ -220,7 +230,11 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(model && model->currentSession());
     auto *hint=findVisualItem(window->contentItem(),QStringLiteral("gettingStartedHint"));
     QVERIFY(hint);
+    auto *hintLoader = window->findChild<QObject *>(QStringLiteral("gettingStartedHintLoader"));
+    QVERIFY(hintLoader);
+    QVERIFY(hintLoader->property("active").toBool());
     QTRY_VERIFY(hint->isVisible());
+    QVERIFY(hint->height() > 0);
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("layoutError")));
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
