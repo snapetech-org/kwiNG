@@ -1350,10 +1350,30 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   container ([run 51862350036](https://github.com/snapetech-org/kwiNG/actions/runs/51862350036));
   the revision request and failure log are retained in task evidence. Commit
   `5edddc1` now trusts only that job's checkout path. The corrected comparison
-  is running as
-  [51863325559](https://github.com/snapetech-org/kwiNG/actions/runs/51863325559).
-  K01 remains open until same-host evidence supports a result and the separate
-  presented-frame, first-prompt, cold/warm and multi-pane measures are covered.
+  [51863325559](https://github.com/snapetech-org/kwiNG/actions/runs/51863325559)
+  completed 30 pairs per workload (120 total). The aggregate launch-to-child
+  median fell from 377.19 ms to 372.25 ms: a paired change of **-2.07%** with a
+  bootstrap 95% interval of **[-2.73%, -1.21%]**. This is below the plan's 10%
+  improvement bar. Writer throughput changed **+0.11%** (95% interval
+  **[-2.04%, +1.99%]**) and sampled peak RSS changed **-0.05%** (95% interval
+  **[-0.51%, +0.29%]**); neither is a qualified improvement. The next comparison,
+  `538ff13` to `6398af3`, completed in
+  [51865497933](https://github.com/snapetech-org/kwiNG/actions/runs/51865497933),
+  with 30 pairs per workload (120 total). Launch-to-child median changed from
+  487.27 ms to 476.58 ms (**-1.46%**, 95% interval **[-2.11%, -0.87%]**).
+  Sampled peak RSS changed **-0.55%** (95% interval **[-0.87%, -0.05%]**);
+  writer throughput changed **+0.74%** (95% interval **[-2.48%, +2.53%]**).
+  The small startup and RSS shifts are below the plan's 10% improvement bar.
+  K01 remains open; these measurements stop at child creation, while
+  presented-frame, first-prompt, cold/warm and multi-pane measures are still
+  needed.
+- Commit `a2439fa` adds a GUI-level IME composition check: preedit is not sent
+  to the PTY before commit, cursor offsets inside a combining cluster snap to
+  its boundary, the cursor advances at a wide grapheme, and committed UTF-8
+  reaches the shell. Its focused test and the full local suite pass **51/51**
+  under Xvfb/XCB. Hosted Linux qualification for this test commit passed in
+  [51865530816](https://github.com/snapetech-org/kwiNG/actions/runs/51865530816);
+  a real desktop IME and native compositor matrix remain open.
 - The `6398af3` version is installed on `kspld0` and `kspls0` as
   `~/.local/opt/kwing/codex-6398af3`; both installed executables have SHA-256
   `bb5c4f0b2a97e379c7a82b2dccf6ade8d23d28a317fd70f501992d0235ff8363` and report
