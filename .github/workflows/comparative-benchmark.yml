@@ -104,6 +104,9 @@ jobs:
       - name: Resolve immutable comparison revisions
         run: |
           set -euo pipefail
+          # The Arch container runs as root while checkout files are owned by
+          # the hosted runner. Trust only this job's checked-out repository.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p evidence
           printf 'requested before_ref=%s\nrequested after_ref=%s\n' "$BEFORE_REF" "$AFTER_REF" > evidence/revisions.txt
           BEFORE_SHA="$(git rev-parse --verify "${BEFORE_REF}^{commit}")"
