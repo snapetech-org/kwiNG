@@ -39,6 +39,11 @@ limits, and consequences.
   assistive technology. When reading terminal output through an assistive
   technology, use the terminal's accessible actions to enter keyboard
   selection mode.
+- A terminal's accessible description reports when inline graphics are visible
+  and how many there are. It politely announces the arrival of graphics when
+  the terminal has focus. kwiNG does not expose text alternatives for graphic
+  content, so assistive technology can identify its presence but cannot infer
+  or describe its visual contents.
 - Use **Help → Report a kwiNG Issue** to report a missing label, unclear state,
   keyboard trap, or documentation mismatch.
 

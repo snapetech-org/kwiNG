@@ -147,13 +147,21 @@ public:
         }
 
         if (type == QAccessible::Description) {
-            const QString description{QQmlProperty::read(view(), QStringLiteral("Accessible.description"), qmlContext(view())).toString()};
+            QString description{QQmlProperty::read(view(), QStringLiteral("Accessible.description"), qmlContext(view())).toString()};
 
-            if (!description.isEmpty()) {
-                return description;
+            if (description.isEmpty()) {
+                description = i18n("Terminal output. Use keyboard selection mode to review and copy text.");
             }
 
-            return i18n("Terminal output. Use keyboard selection mode to review and copy text.");
+            const QString graphics{view()->inlineGraphicsDescription()};
+            if (!graphics.isEmpty() && !description.contains(graphics)) {
+                if (!description.isEmpty()) {
+                    description.append(QLatin1Char(' '));
+                }
+                description.append(graphics);
+            }
+
+            return description;
         }
 
         if (type == QAccessible::Value) {
@@ -566,6 +574,14 @@ public:
             QAccessible::updateAccessibility(&event);
         }
 
+        const QString description{text(QAccessible::Description)};
+
+        if (description != m_previousDescription) {
+            m_previousDescription = description;
+            QAccessibleEvent event(view(), QAccessible::DescriptionChanged);
+            QAccessible::updateAccessibility(&event);
+        }
+
         const auto currentState = state();
 
         if (m_previousFocused != currentState.focused || m_previousReadOnly != currentState.readOnly) {
@@ -707,6 +723,7 @@ private:
     QVector<TextRow> m_previousRows;
     quint64 m_previousTerminalId{0};
     QString m_previousName;
+    QString m_previousDescription;
     int m_previousCursor{-1};
     QPair<int, int> m_previousSelection{-1, -1};
     bool m_previousFocused{false};

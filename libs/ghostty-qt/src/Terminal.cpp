@@ -1375,15 +1375,58 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
     // Interleave adapter responses at exact byte offsets, so a native DA or
     // DSR followed by an iTerm or Sixel query retains reply order.
     qsizetype offset=0;
+    bool wroteTerminalInput=false;
     for(const auto &reply:replies){
         write(bytes.sliced(offset,reply.offset-offset));
         offset=reply.offset;
         if(reply.mark)Q_EMIT programMarkRequested();
+        else if(reply.terminalInput){
+            if(reply.fixedSixelPosition){
+                uint16_t x{},y{};
+                if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&x)==GHOSTTY_SUCCESS
+                    &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&y)==GHOSTTY_SUCCESS){
+                    // DECSDM reset paints from home without changing the text
+                    // cursor. Capture at the packet's stream offset, since
+                    // earlier bytes in this same feed may have moved it.
+                    const bool originMode=d->mode(GHOSTTY_MODE_ORIGIN);
+                    if(originMode)write("\x1b[?6l");
+                    write("\x1b[1;1H");
+                    write(reply.bytes);
+                    if(originMode){
+                        // Re-entering DECOM homes to the active margins. Read
+                        // that origin and restore the captured position with
+                        // relative movement, which also works with non-default
+                        // scroll and horizontal margins.
+                        write("\x1b[?6h");
+                        uint16_t originX{},originY{};
+                        if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&originX)==GHOSTTY_SUCCESS
+                            &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&originY)==GHOSTTY_SUCCESS){
+                            if(y>=originY&&y>originY){
+                                const QByteArray restoreRow=QByteArray("\x1b[")+QByteArray::number(y-originY)+'B';
+                                write(restoreRow);
+                            }
+                            if(x>=originX&&x>originX){
+                                const QByteArray restoreColumn=QByteArray("\x1b[")+QByteArray::number(x-originX)+'C';
+                                write(restoreColumn);
+                            }
+                        }
+                    }else{
+                        const QByteArray restoreCursor=QByteArray("\x1b[")+QByteArray::number(y+1)+';'+QByteArray::number(x+1)+'H';
+                        write(restoreCursor);
+                    }
+                    wroteTerminalInput=true;
+                }
+            }else{
+                write(reply.bytes);
+                if(reply.sixelAdvanceLines)write(QByteArray("\x1b" "D").repeated(reply.sixelAdvanceLines));
+                wroteTerminalInput=true;
+            }
+        }
         else Q_EMIT writeRequested(reply.bytes);
     }
     write(bytes.sliced(offset));
     d->feeding = false;
-    if(!bytes.isEmpty()){
+    if(!bytes.isEmpty()||wroteTerminalInput){
         d->tickImages();
         d->invalidateFrame();
     }

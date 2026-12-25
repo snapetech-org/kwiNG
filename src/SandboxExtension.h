@@ -104,6 +104,7 @@ private:
                      TabModel *model,const QString &pane,const QVariantMap &metadata,bool confirmed,
                      const QString &stateRevision={},bool includeState=false);
     bool replaceSavedState(const QString &stateRevision,const QString &value,bool requireEnabled);
+    bool replaceSavedStorage(const QString &stateRevision,const QString &key,const QString &value,bool requireEnabled);
     bool reviewPackage(const QByteArray &bytes);
     void resetResult();
     void rememberRegistry(bool bound);

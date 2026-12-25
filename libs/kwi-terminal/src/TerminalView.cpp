@@ -315,6 +315,7 @@ void TerminalView::setSession(Session *newSession)
 void TerminalView::changeSession(Session *newSession)
 {
     const bool hadColors{m_frame.foreground.isValid() || m_frame.background.isValid()};
+    const bool hadInlineGraphics{!m_frame.images.isEmpty()};
     resetPreedit();
     if (m_search) m_search->setSession(newSession);
 
@@ -332,6 +333,9 @@ void TerminalView::changeSession(Session *newSession)
     m_selectionTextDirty = false;
     m_zoom = m_session ? m_session->zoomOffset() : 0;
     m_frame = {};
+    if (hadInlineGraphics) {
+        Q_EMIT inlineGraphicsDescriptionChanged();
+    }
     m_searchMatches = {};
     m_hasBlinkingText = false;
     updateBlinkTimers();
@@ -688,6 +692,18 @@ qsizetype TerminalView::searchMatchCount() const
     return m_search ? m_search->matchCount() : -1;
 }
 
+QString TerminalView::inlineGraphicsDescription() const
+{
+    const auto count = m_frame.images.size();
+    if (count <= 0) {
+        return {};
+    }
+
+    return i18np("%1 inline graphic is visible. No text alternative is available.",
+                 "%1 inline graphics are visible. No text alternatives are available.",
+                 count);
+}
+
 qreal TerminalView::scrollPosition() const
 {
     return m_frame.scrollTotal ? qreal(m_frame.scrollOffset) / m_frame.scrollTotal : 0;
@@ -713,6 +729,7 @@ void TerminalView::updatePolish()
     const auto previousOffset = m_frame.scrollOffset;
     const auto previousScrollTotal = m_frame.scrollTotal;
     const auto previousVisibleRows = m_frame.rows.size();
+    const auto previousInlineGraphicsCount = m_frame.images.size();
     const QRectF previousInputMethodCursor{inputMethodQuery(Qt::ImCursorRectangle).toRectF()};
     const auto previousCursor = m_frame.cursor;
     const QColor previousForeground{m_frame.foreground};
@@ -726,6 +743,9 @@ void TerminalView::updatePolish()
     if (!isVisible()) return;
 
     if (m_session && m_session->snapshot(m_frame)) {
+        if (m_frame.images.size() != previousInlineGraphicsCount) {
+            Q_EMIT inlineGraphicsDescriptionChanged();
+        }
         m_searchMatches = m_search ? m_search->viewportMatches(previousOffset != m_frame.scrollOffset) : QRegion();
         ++m_frameRevision;
 
@@ -898,7 +918,11 @@ void TerminalView::visibilityChanged()
     } else {
         // Release the view's retained row/image snapshots. The parser owns its
         // history separately; dropping this reference cannot truncate output.
+        const bool hadInlineGraphics{!m_frame.images.isEmpty()};
         m_frame = {};
+        if (hadInlineGraphics) {
+            Q_EMIT inlineGraphicsDescriptionChanged();
+        }
         m_searchMatches = {};
         m_hasBlinkingText = false;
         ++m_frameRevision;

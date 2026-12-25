@@ -244,6 +244,15 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * partial or retain the previous count while searchBusy is true.
      */
     Q_PROPERTY(qsizetype searchMatchCount READ searchMatchCount NOTIFY searchStatusChanged)
+    /*!
+     * \qmlproperty string TerminalView::inlineGraphicsDescription
+     * \readonly
+     * A translated accessibility description of the visible inline terminal
+     * graphics, or an empty string when none are visible. The terminal view
+     * does not expose a text alternative for graphic content, so the
+     * description reports its presence without guessing at image content.
+     */
+    Q_PROPERTY(QString inlineGraphicsDescription READ inlineGraphicsDescription NOTIFY inlineGraphicsDescriptionChanged)
 
     /*!
      * \qmlproperty real TerminalView::scrollPosition
@@ -344,6 +353,7 @@ public:
     [[nodiscard]] QString searchStatus() const;
     [[nodiscard]] bool isSearchBusy() const;
     [[nodiscard]] qsizetype searchMatchCount() const;
+    [[nodiscard]] QString inlineGraphicsDescription() const;
 
     [[nodiscard]] qreal scrollPosition() const;
     [[nodiscard]] qreal scrollSize() const;
@@ -498,6 +508,7 @@ Q_SIGNALS:
     void requireCtrlForLinksChanged();
     void selectionChanged();
     void searchStatusChanged();
+    void inlineGraphicsDescriptionChanged();
     void scrollChanged();
     /*!
      * \qmlsignal TerminalView::multilinePasteRequested(Session origin, string text)

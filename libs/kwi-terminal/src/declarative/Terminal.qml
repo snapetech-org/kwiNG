@@ -58,6 +58,11 @@ FocusScope {
     */
     property bool visualBell: true
 
+    // Announce only the transition from no visible graphics to graphics. The
+    // accessible description reports count changes without repeating an
+    // announcement while scrolling among graphic placements.
+    property bool inlineGraphicsWereVisible: false
+
     /*!
         \qmlmethod size Terminal::sizeForGrid(int columns, int rows)
         Returns the size from \l {TerminalView::sizeForGrid()}{view.sizeForGrid()}
@@ -101,7 +106,10 @@ FocusScope {
         focus: true
         Accessible.role: Accessible.EditableText
         Accessible.name: session ? translations.i18nc("@info:accessibility", "Terminal: %1", (session.applicationTitle || session.launchedProgramName)) : translations.i18nc("@info:accessibility", "Terminal")
-        Accessible.description: translations.i18nc("@info:accessibility", "Terminal output and command input.")
+        Accessible.description: [
+            translations.i18nc("@info:accessibility", "Terminal output and command input."),
+            terminal.inlineGraphicsDescription
+        ].filter(text => text.length > 0).join(" ")
 
         onMultilinePasteRequested: (origin, text) => root.multilinePasteRequested(origin, text)
         onContextMenuRequested: position => root.contextMenuRequested(position)
@@ -163,6 +171,18 @@ FocusScope {
                 if (root.visualBell) {
                     bellPulse.restart();
                 }
+            }
+        }
+
+        Connections {
+            target: terminal
+
+            function onInlineGraphicsDescriptionChanged(): void {
+                const visible = terminal.inlineGraphicsDescription.length > 0;
+                if (visible && !root.inlineGraphicsWereVisible && terminal.activeFocus) {
+                    terminal.Accessible.announce(terminal.inlineGraphicsDescription, Accessible.Polite);
+                }
+                root.inlineGraphicsWereVisible = visible;
             }
         }
     }
