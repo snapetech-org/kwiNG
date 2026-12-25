@@ -87,7 +87,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K05 | Input, clipboard and privacy | Reviewed paste, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, clipboard policies, remote consent and platform qualification. |
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
-| K08 | Action discovery | Real action palette, ranking, transient recency, synonyms, contextual disabled reasons | Persistent pins, richer shortcut conflict feedback, complete keyboard/AT qualification. |
+| K08 | Action discovery | Real action palette, ranking, transient recency, persistent pins, synonyms and contextual disabled reasons | Full action-to-surface route inventory, richer shortcut conflict feedback, complete keyboard/AT qualification. |
 | K09 | Keys | Existing configurable key routing | Conflict reports across layers, key chord editor, terminal/application routing help. |
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop. |
@@ -1210,3 +1210,32 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   repository's `index.theme`; the desktop entry and icon files are present.
   CMake updated the user's `.icon-theme.cache` as part of its normal hook; no
   other user icon files were changed by this task.
+
+### December 24 action-palette coverage follow-up
+
+- A route audit found that reverse last-used-tab and the four existing line/page
+  scrollback actions were missing from the action palette. They now use their
+  existing action objects, shortcut bindings, and execution paths. The palette
+  explains why reverse last-used-tab is unavailable with one tab, and reports
+  the alternate-screen, keyboard-selection, or terminal-focus condition for
+  scrollback actions when those conditions disable them.
+- `application-actionPicker` checks the one-tab denial, restoration after a
+  second tab opens, and search plus availability for **Scroll Down One Page**.
+  `windowmanager-applicationMenu` also passed, and the full Release CTest suite
+  passed **49/49** under Xvfb/XCB. `clang-format --dry-run --Werror` and
+  `git diff --check` pass.
+- The staged install archive is
+  `kwing-action-routes-install.tar.gz` (SHA-256
+  `fe8c9d6fd9a2538eec85d8ed53c376eafefe8841a523a209dcb2dc205d25d8ca`). Its
+  installed executable hash is
+  `fdce547ac7578b699601ebfdcbc64aef745f335d0115c4dbd74ddc18b5859586` on both
+  `kspld0` and `kspls0`. Both report `kwing 0.3.81`, resolve shared libraries,
+  contain the desktop entry and terminal QML module, and reach the first frame
+  in isolated Xvfb runs (329.763 ms and 577.701 ms respectively). These are
+  separate smoke runs, not a comparison. Both private D-Bus sessions also
+  reported `/run/user/1000/doc` was already in use by another document-portal
+  instance; the app still reached first frame without QML load errors.
+- The full generated action-ID-to-menu/palette/help/shortcut report remains
+  open. So do native Wayland pointer/keyboard menu interaction, screen-reader
+  runs, platform-specific menu qualification, and end-to-end availability
+  reasons on every menu surface. This closes five palette omissions only.

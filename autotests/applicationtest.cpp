@@ -229,12 +229,45 @@ void ApplicationTest::actionPicker()
     auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
     // SearchDialog clears its field and takes focus at the end of the opening transition.
     QTRY_VERIFY(picker->property("opened").toBool());
+    const auto paletteEntry = [picker](const QString &objectName) {
+        for (const auto &value : picker->property("entries").toList()) {
+            const auto entry = value.toMap();
+            const auto action = entry.value(QStringLiteral("action")).value<QObject *>();
+            if (action && action->objectName() == objectName)
+                return entry;
+        }
+        return QVariantMap{};
+    };
+    const auto reverseLastUsed = paletteEntry(QStringLiteral("lastUsedTabReverseAction"));
+    QVERIFY(!reverseLastUsed.isEmpty());
+    QVERIFY(!reverseLastUsed.value(QStringLiteral("available")).toBool());
+    QVERIFY(reverseLastUsed.value(QStringLiteral("description")).toString().contains(QStringLiteral("Requires more than one tab")));
+    const auto scrollDown = paletteEntry(QStringLiteral("scrollLineDownAction"));
+    QVERIFY(!scrollDown.isEmpty());
+    QVERIFY(scrollDown.value(QStringLiteral("available")).toBool());
+
     typeText(window, "new tab");
     QTRY_COMPARE(picker->property("text").toString(), QStringLiteral("new tab"));
     QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_COMPARE(sessions->count(), 2);
     QTRY_VERIFY(sessions->currentSession() != first);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    const auto reverseLastUsedNowAvailable = paletteEntry(QStringLiteral("lastUsedTabReverseAction"));
+    QVERIFY(!reverseLastUsedNowAvailable.isEmpty());
+    QVERIFY(reverseLastUsedNowAvailable.value(QStringLiteral("available")).toBool());
+    typeText(window, "scroll down one page");
+    QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
+    const auto currentResult = picker->property("currentItem").value<QQuickItem *>();
+    const auto currentEntry = currentResult->property("modelData").toMap();
+    const auto currentAction = currentEntry.value(QStringLiteral("action")).value<QObject *>();
+    QVERIFY(currentAction);
+    QCOMPARE(currentAction->objectName(), QStringLiteral("scrollPageDownAction"));
+    QVERIFY(currentEntry.value(QStringLiteral("available")).toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
 
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
@@ -261,7 +294,7 @@ void ApplicationTest::gettingStartedTour()
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
     auto *action = window->findChild<QObject *>(QStringLiteral("gettingStartedAction"));
     QVERIFY(action);
-    QVERIFY(QMetaObject::invokeMethod(action,"trigger"));
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
     auto *dialog = window->findChild<QObject *>(QStringLiteral("gettingStartedDialog"));
     QVERIFY(dialog);
     QTRY_VERIFY(dialog->property("opened").toBool());

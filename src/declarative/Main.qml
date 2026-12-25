@@ -331,8 +331,16 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Pane is read-only");
         if ((action === pasteAction || action === pasteSelectionAction || action === activityOnceAction || action === silenceOnceAction) && !root.currentSession.active)
             return KI18n.i18nc("@info:status", "Requires a running process");
-        if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === detachTabAction) && root.sessionModel.count < 2)
+        if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === lastUsedTabReverseAction || action === detachTabAction) && root.sessionModel.count < 2)
             return KI18n.i18nc("@info:status", "Requires more than one tab");
+        if ([scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction].includes(action)) {
+            if (root.currentSession.alternateScreen)
+                return KI18n.i18nc("@info:status", "Unavailable while a full-screen terminal program is active");
+            if (root.terminal?.keyboardSelectionMode)
+                return KI18n.i18nc("@info:status", "Exit keyboard selection mode first");
+            if (!root.terminal?.activeFocus)
+                return KI18n.i18nc("@info:status", "Focus the terminal first");
+        }
         if (action === paneActions.focusDivider && root.currentTab?.maximized)
             return KI18n.i18nc("@info:status", "Restore the split layout before focusing a divider");
         if ([paneActions.maximize, paneActions.equalize, paneActions.detach, paneActions.moveToTab,
@@ -434,7 +442,7 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
-                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
+                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
@@ -445,7 +453,8 @@ Kirigami.ApplicationWindow {
                 paneActions.resizeUp, paneActions.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
-                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
+                findPreviousAction, scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction,
+                zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
