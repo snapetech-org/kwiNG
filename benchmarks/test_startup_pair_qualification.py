@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import importlib.util
+from collections import Counter
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location("startup_pair_qualification", Path(__file__).with_name("startup-pair-qualification.py"))
+pair = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pair)
+
+
+class StartupPairQualificationTest(unittest.TestCase):
+    def test_trial_order_is_balanced_for_thirty_pairs(self):
+        orders = [pair.order_for_trial("before", iteration) for iteration in range(1, 31)]
+        self.assertEqual(Counter(order[0] for order in orders), {"before": 15, "after": 15})
+
+    def test_thirty_stable_pairs_pass_ten_percent_threshold(self):
+        result = pair.summarize_metric([100.0] * 30, [87.0] * 30, lower_is_better=True, seed=1)
+        self.assertEqual(result["pairs"], 30)
+        self.assertEqual(result["paired_median_percent_change"], -13.0)
+        self.assertEqual(result["paired_median_percent_change_bootstrap_95_ci"], [-13.0, -13.0])
+        self.assertTrue(result["at_least_10_percent_better_with_95_ci"])
+
+    def test_under_sampled_result_is_not_qualified(self):
+        result = pair.summarize_metric([100.0] * 5, [80.0] * 5, lower_is_better=True, seed=1)
+        self.assertFalse(result["at_least_10_percent_better_with_95_ci"])
+
+    def test_direction_is_reversed_for_throughput(self):
+        result = pair.summarize_metric([10.0] * 30, [11.5] * 30, lower_is_better=False, seed=2)
+        self.assertTrue(result["at_least_10_percent_better_with_95_ci"])
+
+    def test_invalid_pairs_are_rejected(self):
+        with self.assertRaises(ValueError):
+            pair.summarize_metric([], [], lower_is_better=True, seed=3)
+        with self.assertRaises(ValueError):
+            pair.summarize_metric([100.0], [90.0, 80.0], lower_is_better=True, seed=3)
+
+
+if __name__ == "__main__":
+    unittest.main()
