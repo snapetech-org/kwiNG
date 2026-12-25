@@ -323,6 +323,9 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        const tabActionMatch = /^switchToTab([1-9])Action$/.exec(action.objectName);
+        if (tabActionMatch && Number(tabActionMatch[1]) > root.sessionModel.count)
+            return KI18n.i18nc("@info:status", "Open tab %1 first", tabActionMatch[1]);
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
@@ -444,7 +447,7 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
-                autoHideTabBarAction]],
+                autoHideTabBarAction].concat(numberedTabActions.actions)],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
@@ -2272,14 +2275,17 @@ Kirigami.ApplicationWindow {
     }
 
     Instantiator {
+        id: numberedTabActions
         model: 9
+        readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
 
         delegate: Kirigami.Action {
             required property int index
 
+            objectName: "switchToTab" + (index + 1) + "Action"
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
             AC.ActionCollection.action: "tab_" + (index + 1)
-            enabled: root.terminalActionsEnabled && root.sessionModel.count > 1 && index < root.sessionModel.count
+            enabled: root.terminalActionsEnabled && index < root.sessionModel.count
 
             onTriggered: {
                 root.sessionModel.currentIndex = index;

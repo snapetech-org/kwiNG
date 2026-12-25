@@ -1239,3 +1239,24 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   open. So do native Wayland pointer/keyboard menu interaction, screen-reader
   runs, platform-specific menu qualification, and end-to-end availability
   reasons on every menu surface. This closes five palette omissions only.
+
+### December 25 action-route inventory and numbered-tab discovery
+
+- Added a generated 111-row [`action-route-inventory.csv`](action-route-inventory.csv)
+  covering named QML actions, dynamic preset actions and all nine dynamically
+  created numbered-tab actions. It records source, collection and definition,
+  default and alternate shortcut, menu routes, palette/help exposure and
+  platform-owned route notes. The inventory currently finds 88 menu routes,
+  107 palette routes, 27 help routes and 48 default shortcuts. These are source
+  route counts, not claims that each route has passed runtime qualification.
+- Added `action-route-inventory` to CTest. CI now fails if the checked-in CSV
+  drifts from the QML action surface or if a named action has no menu or
+  palette route and no explicit platform/global explanation.
+- The numbered-tab actions now appear in Find an Action. Tab 1 remains usable
+  in a one-tab window; tab numbers beyond the current tab count are disabled
+  with an actionable “Open tab N first” explanation. The GUI regression checks
+  all nine entries, availability changes after creating tab 2, palette search
+  and activation to switch tabs.
+- Full route audit, native menu behavior, actual shortcut invocation,
+  screen-reader access and platform qualification remain open. The kitchen-sink
+  scope and the larger acceptance matrix remain active.

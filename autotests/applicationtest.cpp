@@ -245,6 +245,15 @@ void ApplicationTest::actionPicker()
     const auto scrollDown = paletteEntry(QStringLiteral("scrollLineDownAction"));
     QVERIFY(!scrollDown.isEmpty());
     QVERIFY(scrollDown.value(QStringLiteral("available")).toBool());
+    const auto firstNumberedTab = paletteEntry(QStringLiteral("switchToTab1Action"));
+    QVERIFY(!firstNumberedTab.isEmpty());
+    QVERIFY(firstNumberedTab.value(QStringLiteral("available")).toBool());
+    for (int tabNumber = 2; tabNumber <= 9; ++tabNumber) {
+        const auto numberedTab = paletteEntry(QStringLiteral("switchToTab%1Action").arg(tabNumber));
+        QVERIFY2(!numberedTab.isEmpty(), qPrintable(QStringLiteral("Missing numbered tab action %1").arg(tabNumber)));
+        QVERIFY(!numberedTab.value(QStringLiteral("available")).toBool());
+        QVERIFY(numberedTab.value(QStringLiteral("description")).toString().contains(QStringLiteral("Open tab %1 first").arg(tabNumber)));
+    }
 
     typeText(window, "new tab");
     QTRY_COMPARE(picker->property("text").toString(), QStringLiteral("new tab"));
@@ -259,6 +268,23 @@ void ApplicationTest::actionPicker()
     const auto reverseLastUsedNowAvailable = paletteEntry(QStringLiteral("lastUsedTabReverseAction"));
     QVERIFY(!reverseLastUsedNowAvailable.isEmpty());
     QVERIFY(reverseLastUsedNowAvailable.value(QStringLiteral("available")).toBool());
+    const auto secondNumberedTab = paletteEntry(QStringLiteral("switchToTab2Action"));
+    QVERIFY(!secondNumberedTab.isEmpty());
+    QVERIFY(secondNumberedTab.value(QStringLiteral("available")).toBool());
+    typeText(window, "switch to tab 1");
+    QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
+    const auto tabResult = picker->property("currentItem").value<QQuickItem *>();
+    const auto tabEntry = tabResult->property("modelData").toMap();
+    const auto tabAction = tabEntry.value(QStringLiteral("action")).value<QObject *>();
+    QVERIFY(tabAction);
+    QCOMPARE(tabAction->objectName(), QStringLiteral("switchToTab1Action"));
+    QVERIFY(tabEntry.value(QStringLiteral("available")).toBool());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(sessions->currentIndex(), 0);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(picker->property("opened").toBool());
     typeText(window, "scroll down one page");
     QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
     const auto currentResult = picker->property("currentItem").value<QQuickItem *>();
