@@ -193,21 +193,34 @@ void CliTest::forwardingAndCommandLineErrors()
     QCOMPARE(m_primary.state(), QProcess::Running);
 
     for (const auto &arguments : {QStringList{QStringLiteral("--help")},
+                                  QStringList{QStringLiteral("--help-all")},
+                                  QStringList{QStringLiteral("-h")},
                                   QStringList{QStringLiteral("--version")},
+                                  QStringList{QStringLiteral("-v")},
+                                  QStringList{QStringLiteral("--author")},
+                                  QStringList{QStringLiteral("--license")},
                                   QStringList{QStringLiteral("-e")},
                                   QStringList{QStringLiteral("--preset"), QString{}}}) {
+        const bool informational{arguments.first() == QStringLiteral("--help") || arguments.first() == QStringLiteral("--help-all")
+                                 || arguments.first() == QStringLiteral("-h") || arguments.first() == QStringLiteral("--version")
+                                 || arguments.first() == QStringLiteral("-v") || arguments.first() == QStringLiteral("--author")
+                                 || arguments.first() == QStringLiteral("--license")};
         QProcess command;
         prepare(command);
         auto environment = m_environment;
         environment.remove(QStringLiteral("QT_LOGGING_TO_CONSOLE"));
         environment.remove(QStringLiteral("QT_FORCE_STDERR_LOGGING"));
         environment.remove(QStringLiteral("QT_ASSUME_STDERR_HAS_CONSOLE"));
+        if (informational) {
+            environment.remove(QStringLiteral("DISPLAY"));
+            environment.remove(QStringLiteral("WAYLAND_DISPLAY"));
+            environment.remove(QStringLiteral("QT_QPA_PLATFORM"));
+        }
         command.setProcessEnvironment(environment);
         command.setArguments(arguments);
         command.start();
         QVERIFY2(command.waitForFinished(10000), qPrintable(command.errorString()));
         QCOMPARE(command.exitStatus(), QProcess::NormalExit);
-        const bool informational{arguments.first() == QStringLiteral("--help") || arguments.first() == QStringLiteral("--version")};
         QCOMPARE(command.exitCode(), informational ? 0 : 2);
 
         if (informational) {

@@ -1257,6 +1257,12 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   with an actionable “Open tab N first” explanation. The GUI regression checks
   all nine entries, availability changes after creating tab 2, palette search
   and activation to switch tabs.
-- Full route audit, native menu behavior, actual shortcut invocation,
-  screen-reader access and platform qualification remain open. The kitchen-sink
-  scope and the larger acceptance matrix remain active.
+- Runtime route qualification, native menu behavior, actual shortcut
+  invocation, screen-reader access and platform qualification remain open. The
+  kitchen-sink scope and the larger acceptance matrix remain active.
+- A headless install check found that Qt initialized the GUI before processing
+  `--help` and `--version`. These informational options plus `--author` and
+  `--license` now use `QCoreApplication` first, and `clitest` removes display
+  variables to guard the no-display path. The rebuilt application prints these
+  successfully without X11 or Wayland; the full Release CTest suite passed
+  **49/49** again.
