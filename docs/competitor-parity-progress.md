@@ -1321,3 +1321,41 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   The first Xvfb attempt inherited the desktop's Wayland selection and failed
   popup-grab tests; the explicit XCB run passed. Native Wayland interaction
   and the hosted workflow for the merged revision remain separate checks.
+
+### December 25 deferred terminal UI and paired K01 qualification
+
+- `538ff13` keeps the hidden terminal key toolbar unloaded unless the user
+  enables it or a compact device layout needs it. The Qt QML trace has 45
+  toolbar creation ranges before this change and none after it. The focused
+  lazy-initialization test and all **50/50** local CTest cases pass. Hosted
+  Linux qualification passed in run [51857874904](https://github.com/snapetech-org/kwiNG/actions/runs/51857874904).
+- The exact-revision hosted GUI workload runs [51857222755](https://github.com/snapetech-org/kwiNG/actions/runs/51857222755)
+  (`8ca8c15`) and [51858858334](https://github.com/snapetech-org/kwiNG/actions/runs/51858858334)
+  (`538ff13`) both completed 100/100 trials. Their aggregate kwiNG launch-to-child
+  medians were 607.1 ms and 523.7 ms, while median writer rates were 13.25 and
+  18.71 MiB/s. The workflows ran on different hosted VM identities, so this
+  cross-run difference is not an attributable performance result.
+- `6398af3` also defers the hidden Find bar until the first Find action. Its
+  GUI test verifies that the bar is absent at startup, created on first use,
+  and retained after closing so subsequent searches work. The full local CTest
+  suite passed **50/50** and hosted Linux qualification passed in run
+  [51860857488](https://github.com/snapetech-org/kwiNG/actions/runs/51860857488).
+- The paired benchmark workflow now builds both immutable refs on the same
+  public Ubuntu-hosted job, primes each workload once, balances before/after
+  order, and measures 30 adjacent pairs for each of four workloads. It reports
+  paired median changes and a bootstrap 95% interval. Its metric is process
+  launch to terminal child creation; it is not a first-frame measurement. The
+  first 30-pair comparison, `8ca8c15` to `538ff13`, initially stopped before
+  either build because Git rejected checkout ownership inside the Arch
+  container ([run 51862350036](https://github.com/snapetech-org/kwiNG/actions/runs/51862350036));
+  the revision request and failure log are retained in task evidence. Commit
+  `5edddc1` now trusts only that job's checkout path. The corrected comparison
+  is running as
+  [51863325559](https://github.com/snapetech-org/kwiNG/actions/runs/51863325559).
+  K01 remains open until same-host evidence supports a result and the separate
+  presented-frame, first-prompt, cold/warm and multi-pane measures are covered.
+- The `6398af3` version is installed on `kspld0` and `kspls0` as
+  `~/.local/opt/kwing/codex-6398af3`; both installed executables have SHA-256
+  `bb5c4f0b2a97e379c7a82b2dccf6ade8d23d28a317fd70f501992d0235ff8363` and report
+  `kwing 0.3.81`. New launches resolve through the updated user-local launcher;
+  the already-running older process on `kspld0` was left open.
