@@ -2968,13 +2968,17 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    footer: TerminalKeyToolBar {
-        id: terminalKeyToolBar
+    footer: Loader {
+        id: terminalKeyToolBarLoader
+        objectName: "terminalKeyToolBarLoader"
         anchors.left: parent.left
         anchors.right: parent.right
-        y: -1
-        visible: Kirigami.Settings.isMobile || Kirigami.Settings.tabletMode || root.appSettings.showKeyToolBar
-        terminal: root.terminal
+        active: Kirigami.Settings.isMobile || Kirigami.Settings.tabletMode || root.appSettings.showKeyToolBar
+        sourceComponent: TerminalKeyToolBar {
+            objectName: "terminalKeyToolBar"
+            y: -1
+            terminal: root.terminal
+        }
     }
 
 

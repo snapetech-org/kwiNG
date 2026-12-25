@@ -86,6 +86,7 @@ private Q_SLOTS:
     void keyboardTabsAndSearch();
     void keyboardPanes();
     void actionPicker();
+    void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
     void closePaneButton();
@@ -302,6 +303,30 @@ void ApplicationTest::actionPicker()
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     QCOMPARE(sessions->count(), 2);
+}
+
+void ApplicationTest::keyToolBarLazyInitialization()
+{
+    ApplicationFixture fixture;
+    fixture.settings.setShowKeyToolBar(false);
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    auto *loader = window->findChild<QObject *>(QStringLiteral("terminalKeyToolBarLoader"));
+    QVERIFY(loader);
+    QVERIFY(!loader->property("active").toBool());
+    QVERIFY(!loader->property("item").value<QObject *>());
+
+    fixture.settings.setShowKeyToolBar(true);
+    QTRY_VERIFY(loader->property("active").toBool());
+    QTRY_VERIFY(loader->property("item").value<QObject *>());
+    QCOMPARE(loader->property("item").value<QObject *>()->objectName(), QStringLiteral("terminalKeyToolBar"));
+
+    fixture.settings.setShowKeyToolBar(false);
+    QTRY_VERIFY(!loader->property("active").toBool());
+    QTRY_VERIFY(!loader->property("item").value<QObject *>());
 }
 
 void ApplicationTest::gettingStartedTour()
