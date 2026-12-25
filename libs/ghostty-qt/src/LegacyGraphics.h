@@ -40,7 +40,7 @@ private:
     Kind m_kind{Kind::File};
     bool m_osc{},m_discard{},m_multipart{};
     int m_sixelBackground{},m_sixelAspect{2},m_registerCount{256};
-    bool m_sixelScrolling{true};
+    bool m_sixelScrolling{false};
     bool m_privatePalette{true};
     quint32 m_nextImageNumber{1};
     std::optional<std::array<QRgb,256>> m_sharedPalette;

@@ -990,9 +990,10 @@ Scope: legacy bitmaps are not complete DEC Sixel emulation. Animated GIF and
 WebP inline payloads now use validated full-canvas Kitty animation frames,
 delays, and source loop counts, with a 32-frame, 8 MiB decoded, 11 MiB encoded
 budget and first-frame fallback on malformed or over-budget input. DECSDM
-mode 80 set draws from the active cursor and scrolls down the same column;
-reset draws from home and restores cursor coordinates, but cannot restore a
-pre-existing pending-wrap bit through the bundled read-only Ghostty cursor
+mode 80 defaults to reset: reset draws from home and restores cursor
+coordinates; set draws from the active cursor and scrolls down the same column.
+The fixed-position path cannot restore a pre-existing pending-wrap bit through
+the bundled read-only Ghostty cursor
 API. Historical tmux graphics
 reconstruction remains a gap. No full-Sixel DA capability claim is made. The signed SDK remains a bounded, reviewed request/response
 system, not unrestricted background plug-ins or a remote marketplace. Physical

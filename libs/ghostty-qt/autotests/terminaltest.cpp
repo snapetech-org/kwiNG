@@ -806,16 +806,27 @@ private Q_SLOTS:
         }
         QCOMPARE(red,2);QCOMPARE(blue,1);
         terminal.reset();
+        QVERIFY(terminal.feed("\x1b[?80$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?80;2$y"));
         QVERIFY(terminal.feed("\x1b[?1070$p"));
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?1070;1$y"));
         // P1 legacy ratio, an explicit raster ratio override, and a blank
         // opaque sixel band all retain a real extent.
         QVERIFY(terminal.resize(30,12,{2,2}));
-        QVERIFY(terminal.feed("\x1b[1;1H\x1bP2;1q~\x1b\\"));
+        QVERIFY(terminal.feed("\x1b[6;5H\x1bP2;1q~\x1b\\"));
         QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
         QCOMPARE(frame.images.first().image.size(),QSize(1,6));
         // Fit is capped by the viewport (24 physical pixels tall).
         QCOMPARE(frame.images.first().pixelSize.height(),24);
+        QCOMPARE(frame.cursor,QPoint(4,5));
+        terminal.reset();
+        QVERIFY(terminal.feed("\x1b[?80h\x1b[?80$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?80;1$y"));
+        QVERIFY(terminal.feed("\x1b[10;1H\x1bP0;1;0q??\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.cursor,QPoint(0,11));
+        QVERIFY(terminal.feed("\x1b[?80l\x1b[?80$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?80;2$y"));
         terminal.reset();
         QVERIFY(terminal.feed("\x1bP7;0q??\x1b\\"));
         QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);

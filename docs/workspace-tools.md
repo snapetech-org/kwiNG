@@ -468,10 +468,10 @@ percent or auto and aspect ratio fitting are quantized to terminal cells.
 honored; otherwise the native Kitty placement cursor policy is used.
 The Sixel subset supports repeat, absolute raster dimensions, transparent
 background, RGB/HLS registers, carriage return, sixel-band advance and
-explicit raster aspect ratio. DECSDM mode 80 set paints at the active text
-cursor and advances down the same column, scrolling at terminal margins;
-reset paints at home and restores cursor coordinates. The fixed-position path
-does not preserve a pre-existing pending-wrap bit because the bundled Ghostty
+explicit raster aspect ratio. DECSDM mode 80 resets by default. Set paints at
+the active text cursor and advances down the same column, scrolling at terminal
+margins; reset paints at home and restores cursor coordinates. The fixed-position
+path does not preserve a pre-existing pending-wrap bit because the bundled Ghostty
 API exposes that state as read-only. Unpainted opaque pixels use the last
 observed terminal background (black until available). Legacy DEC palette
 defaults and other scroll-region details are not exact emulations. Terminal
