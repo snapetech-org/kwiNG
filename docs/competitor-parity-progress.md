@@ -1172,6 +1172,41 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   cannot manufacture a compositor activation token. This records a test-input
   limitation, not successful native Wayland menu qualification; real pointer
   and keyboard interaction on supported compositors is still required.
-- No comparable Release first-frame measurement was made for this hint change.
-  The 26.33 ms profiler range above belongs to the separate hidden layout-error
-  prompt. Do not add the two values or claim an application-wide launch gain.
+- At this point in the implementation log, no comparable Release first-frame
+  measurement was available. The 30-pair follow-up below found no supported
+  application-wide launch gain. The 26.33 ms profiler range above belongs to
+  the separate hidden layout-error prompt; do not add the measurements.
+
+### K01 paired first-frame recheck and install (`b5f4494`)
+
+- Compared `0039f64` with `b5f4494` in 30 randomized same-host pairs on
+  `kspld0`. Each run launched a fresh process with an isolated configuration
+  and data directory, `--execute /bin/cat`, Qt's software renderer, Xvfb/XCB,
+  and a private D-Bus session. All 60 launches produced the instrumented
+  first-frame event. OS page caches were not cleared; this measures fresh
+  application processes, not cold-boot performance or a native compositor.
+- Median first-frame times were 336.106 ms at `0039f64` and 342.982 ms at
+  `b5f4494`. The paired median delta was +7.305 ms, mean +1.359 ms, with a
+  95% bootstrap interval for the mean of -15.128 to +17.677 ms. The interval
+  includes zero, so this change has no demonstrated end-to-end performance
+  gain or loss. Keep the QML change only for avoiding a hidden message object
+  in command-driven windows; continue K01 profiling before claiming speedup.
+- The new install archive
+  `kwing-b5f4494-install.tar.gz` (SHA-256
+  `032c78fc2c29164cc316826a175efffdb8bc48e4f215c5ae74eeda838550f107`)
+  was installed on `kspld0` and copied to `kspls0`; executable hashes match,
+  both report `kwing 0.3.81`, and neither has unresolved shared libraries.
+  Isolated Xvfb launches reached first frame in 393.560 ms on `kspld0` and
+  741.781 ms on `kspls0`; these separate smoke runs are not a comparison
+  between machines. An existing desktop kwiNG process was left running.
+- Hosted Linux, Fedora RPM, Flatpak, and comparative benchmark jobs for
+  `b5f4494` all passed: [Linux](https://github.com/snapetech-org/kwiNG/actions/runs/51691772976),
+  [Fedora RPM](https://github.com/snapetech-org/kwiNG/actions/runs/51691772902),
+  [Flatpak](https://github.com/snapetech-org/kwiNG/actions/runs/51691772924),
+  and [comparative benchmark](https://github.com/snapetech-org/kwiNG/actions/runs/51691772866).
+- CMake's local install hook emitted `gtk-update-icon-cache: The generated
+  cache was invalid` while updating the existing user icon tree. The seven
+  installed kwiNG icons pass an isolated cache-generation check using the
+  repository's `index.theme`; the desktop entry and icon files are present.
+  CMake updated the user's `.icon-theme.cache` as part of its normal hook; no
+  other user icon files were changed by this task.
