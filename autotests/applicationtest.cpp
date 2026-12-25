@@ -369,6 +369,10 @@ void ApplicationTest::keyboardTabsAndSearch()
     auto *sessions = fixture.windows.sessions(window);
     QVERIFY(sessions);
     QTRY_VERIFY(sessions->currentSession()->isActive());
+    auto *findBarLoader = window->findChild<QObject *>(QStringLiteral("terminalSearchBarLoader"));
+    QVERIFY(findBarLoader);
+    QVERIFY(!findBarLoader->property("active").toBool());
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("terminalSearchBar")));
     QPointer<TerminalSession> first{sessions->currentSession()};
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     auto *view = qobject_cast<TerminalView *>(window->activeFocusItem());
@@ -380,12 +384,15 @@ void ApplicationTest::keyboardTabsAndSearch()
 
     QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem() != view);
+    QTRY_VERIFY(findBarLoader->property("active").toBool());
+    QVERIFY(window->findChild<QObject *>(QStringLiteral("terminalSearchBar")));
     typeText(window, "KEYBOARD_READY");
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_VERIFY(view->searchMatchCount() > 0);
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->activeFocusItem(), view);
     QCOMPARE(view->searchMatchCount(), -1);
+    QVERIFY(findBarLoader->property("active").toBool());
 
     QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_COMPARE(sessions->count(), 2);

@@ -258,7 +258,9 @@ Kirigami.ApplicationWindow {
     }
 
     function search(forward: bool): void {
-        findBar.search(forward);
+        const bar = findBarLoader.item as TerminalSearchBar;
+        if (bar)
+            bar.search(forward);
     }
 
     function showRename(tab: TerminalTab): void {
@@ -519,8 +521,12 @@ Kirigami.ApplicationWindow {
 
     function showFind(): void {
         if (workspace.activeContent) {
+            findBarLoader.active = true;
+            const bar = findBarLoader.item as TerminalSearchBar;
+            if (!bar)
+                return;
             workspace.activeContent.searchVisible = true;
-            findBar.focusSearch();
+            bar.focusSearch();
         }
     }
 
@@ -528,7 +534,9 @@ Kirigami.ApplicationWindow {
         if (workspace.activeContent)
             workspace.activeContent.searchVisible = false;
 
-        findBar.cancelPendingSearch();
+        const bar = findBarLoader.item as TerminalSearchBar;
+        if (bar)
+            bar.cancelPendingSearch();
         if (terminal)
             terminal.clearSearch();
         focusTerminal();
@@ -1457,7 +1465,7 @@ Kirigami.ApplicationWindow {
         objectName: "findNextAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_next"
-        enabled: root.terminalActionsEnabled && root.findVisible && findBar.text.length > 0
+        enabled: root.terminalActionsEnabled && root.findVisible && (findBarLoader.item?.text.length ?? 0) > 0
 
         onTriggered: root.search(true)
     }
@@ -1468,7 +1476,7 @@ Kirigami.ApplicationWindow {
         objectName: "findPreviousAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_prev"
-        enabled: root.terminalActionsEnabled && root.findVisible && findBar.text.length > 0
+        enabled: root.terminalActionsEnabled && root.findVisible && (findBarLoader.item?.text.length ?? 0) > 0
 
         onTriggered: root.search(false)
     }
@@ -2735,26 +2743,36 @@ Kirigami.ApplicationWindow {
                     }]
                 }
 
-                TerminalSearchBar {
-                    id: findBar
+                Loader {
+                    id: findBarLoader
 
-                    visible: root.findVisible
+                    objectName: "terminalSearchBarLoader"
+                    active: false
+                    asynchronous: false
                     Layout.fillWidth: true
-                    terminal: root.terminal
-                    text: workspace.activeContent ? workspace.activeContent.searchText : ""
-                    tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
+                    sourceComponent: Component {
+                        TerminalSearchBar {
+                            objectName: "terminalSearchBar"
 
-                    onQueryEdited: query => {
-                        if (workspace.activeContent)
-                            workspace.activeContent.searchText = query;
+                            visible: root.findVisible
+                            width: parent.width
+                            terminal: root.terminal
+                            text: workspace.activeContent ? workspace.activeContent.searchText : ""
+                            tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
+
+                            onQueryEdited: query => {
+                                if (workspace.activeContent)
+                                    workspace.activeContent.searchText = query;
+                            }
+                            allowWorkspaceSearch: true
+                            onWorkspaceSearchRequested: {
+                                const historyDialog = paneHistoryDialog.load();
+                                historyDialog.initialQuery = text;
+                                historyDialog.open();
+                            }
+                            onCloseRequested: root.hideFind()
+                        }
                     }
-                    allowWorkspaceSearch: true
-                    onWorkspaceSearchRequested: {
-                        const historyDialog = paneHistoryDialog.load();
-                        historyDialog.initialQuery = text;
-                        historyDialog.open();
-                    }
-                    onCloseRequested: root.hideFind()
                 }
 
                 Kirigami.InlineMessage {
