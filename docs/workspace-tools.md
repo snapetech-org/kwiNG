@@ -257,6 +257,7 @@ Keep a separate recovery backup; the relay cannot recover the passphrase.
 ## Projects, Consoles & Extensions
 
 - **Projects:** Choose a Git working directory. The installed Git provider returns a bounded, read-only worktree list. Select an exact worktree and open a fresh shell, local file manager, Code, VSCodium, Kate or IntelliJ launcher (installed executable on PATH). No project tasks or hooks are launched. With a reviewed worktree and an installed, authenticated GitHub CLI (gh) or GitLab CLI (glab), list up to 50 open GitHub issues, GitHub pull requests, or GitLab issues. Entries are read-only, bounded and validated; explicitly open the reviewed HTTPS URL in the system browser. No comments, issue edits, PR merges, repository writes or credentials collected by kwiNG.
+- **IDE and editor integrations:** VS Code and VSCodium have a desktop extension; Neovim and Emacs have local plugins. Other IDEs can call `kwing --new-tab --workdir /absolute/project/path` as an external tool. See the [integration guides](../integrations/).
 - **tmux:** Discover panes by stable session/window/pane IDs, explicitly switch focus or attach a new terminal client. Open Control Workspace to inspect the live styled layout. A separate input grant allows keyboard or foreground SGR, classic or UTF-8 mouse input to the selected pane only; disarm on focus loss, selection or topology change. The pane’s reported keyboard mode and extended-key format are visible. Supported tmux versions negotiate xterm or CSI-u extended keys; raw special-key dispatch rechecks the mode on the server. Reviewed multiline paste is available only while the selected foreground application requests bracketed paste: up to 2,048 UTF-8 bytes with LF/TAB, no other controls, no global paste buffer, and no implicit Enter. Dispatch rechecks the mode; ordinary reviewed single-line input remains separate. Native copy-mode navigation, literal/regex searches in either direction, repeat/reverse, cursor and selection operations are separate. Explicitly copy selected text into the shared tmux paste buffer; this does not change the system clipboard. Native mode captures and reported selection/match metadata are used when supported; retained-history fallback is clearly labeled. Live image placements are rendered if delivered by the provider. With tmux passthrough enabled, the control workspace incrementally decodes bounded inline Kitty graphics packets, rejecting wrapped non-graphics controls and file/shared-memory media. Placement retains tmux’s authoritative cursor. A text capture cannot reconstruct omitted or historical graphics. Each control-pane replay has a 4 MiB image-storage budget. Ordinary Attach remains the compatibility path for unsupported modes and protocols. Focus changes may affect existing clients. tmux server and authentication state remain with the installed provider.
 - **Cloud:** Enter an explicit AWS CLI profile + region, Azure subscription UUID + resource group, Google Cloud project ID + zone, or Kubernetes context + namespace. With review consent, Discover resources asks the installed authenticated CLI for up to 50 managed instances, VMs or running pods. Select an entry or enter an exact target manually; inspect the resulting argument preview and confirm a separate interactive console launch. Both discovery and launch use the same explicit scope. Status is provider-reported and not a reachability guarantee. The installed CLI owns authentication; kwiNG never requests cloud secrets. AWS/Azure/GCP official web consoles open in your system browser with its own account context on request, not an embedded web view or native OAuth broker. Inventory is bounded, not an exhaustive cross-account search.
 - **Extensions:** Version 1 manifests are local JSON with an explicit review, install/update and remove flow. No binary code, background callbacks, terminal writes, environment variables or vault access. Each action is either a copy-only single-line draft or an HTTPS link. Invocation rechecks the reviewed manifest revision. Example:
@@ -456,16 +457,26 @@ kwiNG accepts the seven-bit iTerm2 OSC 1337 inline bitmap form, including
 MultipartFile/FilePart/FileEnd, and bounded seven-bit DCS Sixel raster output.
 Images use the same clipped native image placement/storage path as Kitty
 graphics. PNG is supported by the existing decoder; JPEG, GIF and WebP
-are decoded only when the installed Qt raster decoder is available, using
-the first frame. Dimensions in cells, pixels, percent or auto and aspect
-ratio fitting are quantized to terminal cells. `doNotMoveCursor=1` is
+are decoded only when the installed Qt raster decoder is available. Animated
+GIF and WebP use validated full-canvas Kitty animation frames, delays, and
+source loop counts. Malformed or over-budget animations fall back to the
+decoded first frame.
+Animation decoding is bounded to 32 full frames, 8 MiB of decoded RGBA data,
+and 11 MiB of base64 frame data. Dimensions in cells, pixels,
+percent or auto and aspect ratio fitting are quantized to terminal cells.
+`doNotMoveCursor=1` is
 honored; otherwise the native Kitty placement cursor policy is used.
 The Sixel subset supports repeat, absolute raster dimensions, transparent
 background, RGB/HLS registers, carriage return, sixel-band advance and
-explicit raster aspect ratio. Unpainted opaque pixels use the last observed
-terminal background (black until available). Legacy DEC palette defaults
-and cursor/scroll modes are not exact emulations. Terminal identification
-advertises static Sixel support to applications that probe DA1. XTSMGRAPHICS
+explicit raster aspect ratio. DECSDM mode 80 resets by default. Set paints at
+the active text cursor and advances down the same column, scrolling at terminal
+margins; reset paints at home and restores cursor coordinates. The fixed-position
+path does not preserve a pre-existing pending-wrap bit because the bundled Ghostty
+API exposes that state as read-only. Unpainted opaque pixels use the last
+observed terminal background (black until available). Legacy DEC palette
+defaults and other scroll-region details are not exact emulations. Terminal
+identification advertises static Sixel support to applications that probe
+DA1. XTSMGRAPHICS
 reports the negotiated (1–256) color register count and bounded current and
 maximum geometry. Reset restores 256 registers and clears the shared
 palette; geometry is read-only and unsupported ReGIS requests report an
@@ -475,9 +486,9 @@ accepted. Private/shared color register mode and DPI-aware iTerm cell-size
 queries are supported.
 
 Limits: 1 MiB compressed bitmap, 2 MiB encoded message/data, 2,048 pixels
-per dimension, 2 Mi pixels decoded, bounded Sixel repeat work and per-feed
-translated-output budget. Non-inline file downloads, arbitrary paths,
-links, PDF/SVG/Markdown, animation, and other media are not opened or saved.
+per dimension, 2 Mi pixels decoded per frame, bounded Sixel repeat work and
+per-feed translated-output budget. Non-inline file downloads, arbitrary
+paths, links, PDF/SVG/Markdown and other media are not opened or saved.
 Malformed or oversized controls are discarded until their terminator; valid
 following terminal text continues. Existing Kitty image storage limits also
 apply. This does not imply historical graphics in a tmux text capture or

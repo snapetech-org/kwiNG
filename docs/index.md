@@ -28,6 +28,8 @@ and qualification boundaries is the guide linked for that task.
   workflows, sharing, and settings.
 - [Desktop automation](automation.md): CLI launches and session-bus discovery
   and focus.
+- [IDE and editor integrations](../integrations/): VS Code/VSCodium, Neovim,
+  Emacs, and the native CLI for other IDEs.
 - [Accessibility and discoverability](accessibility.md): in-app navigation and
   accessibility expectations.
 

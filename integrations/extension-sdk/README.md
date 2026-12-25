@@ -241,3 +241,44 @@ python3 exercise.py --package fixture.kwiext --fingerprint "$FINGERPRINT" \
 
 Omit `--state-file` to simulate a write-only grant, or omit `--grant save-state`
 to simulate read-only state access. Neither mode dispatches or persists actions.
+
+### Protocol 6 — isolated package key/value storage
+
+Sign with `--capability explicit-context-actions-v6`. Protocol 6 retains the
+v5 text field and adds an optional `values` object inside the reviewed
+`storage` request:
+
+```json
+{"version":6,"context":"reviewed text","grants":["save-storage"],"target":{"scope":"none"},"storage":{"text":"legacy text state","values":{"theme":"dark","last-view":"summary"}}}
+```
+
+The entire storage field is absent unless the user explicitly reviews and
+includes it. Text state remains bounded to 4,096 UTF-16 units and 8,192 UTF-8
+bytes. The key/value map holds at most 16 nonempty text values; keys are 1–64
+ASCII lowercase letters, digits, dots, underscores or hyphens, and values are
+at most 2,048 UTF-16 units and 4,096 UTF-8 bytes each, with a 16 KiB combined
+key/value UTF-8 limit. Keys and values stay in kwiNG's owner-only local install
+record, scoped to the exact installed package ID and publisher. Same-publisher
+updates and rollback preserve them. There is no guest file access, host path,
+network, synchronization, credential API or automatic run.
+
+The independent `save-storage` grant permits proposals with the key in `label`
+and the replacement value in `value`. An empty value requests removal of that
+key. Each proposal is reviewed separately, and a stale storage revision or
+authorization change refuses the operation. A full-map review is required
+before a run can read storage or receive the write grant; leave the read
+checkbox off for write-only runs. The legacy `save-state` grant remains
+available for v5 text state. Clearing reviewed storage removes both the legacy
+text value and all key/value entries; uninstalling removes the package record.
+Never put passwords, tokens or other secrets in extension storage.
+
+For an offline exercise, `--storage-file` takes a JSON object of key/value
+strings and `--review-state` simulates the user's explicit preview:
+
+```sh
+python3 exercise.py --package example-v6.kwiext --fingerprint APPROVED_FINGERPRINT \
+  --review-state --storage-file reviewed-values.json --grant save-storage
+```
+
+Omit both `--state-file` and `--storage-file` to simulate a write-only grant.
+The exercise tool never persists a proposal or reads the desktop's registry.

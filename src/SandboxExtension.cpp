@@ -139,7 +139,7 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
         capability=obj.value(QStringLiteral("capability")).toString(),key=obj.value(QStringLiteral("publisherKey")).toString(),
         signature=obj.value(QStringLiteral("signature")).toString(),encoded=obj.value(QStringLiteral("module")).toString();
     if(!matches(id,QStringLiteral("^[a-z0-9][a-z0-9.-]{0,63}$"))||!matches(name,QStringLiteral("^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,79}$"))
-        ||!matches(release,QStringLiteral("^[0-9][A-Za-z0-9.+-]{0,47}$"))||abi!=QLatin1String("wasi-preview1")||(capability!=QLatin1String("explicit-context-draft")&&capability!=QLatin1String("explicit-context-actions-v2")&&capability!=QLatin1String("explicit-context-actions-v3")&&capability!=QLatin1String("explicit-context-actions-v4")&&capability!=QLatin1String("explicit-context-actions-v5"))
+        ||!matches(release,QStringLiteral("^[0-9][A-Za-z0-9.+-]{0,47}$"))||abi!=QLatin1String("wasi-preview1")||(capability!=QLatin1String("explicit-context-draft")&&capability!=QLatin1String("explicit-context-actions-v2")&&capability!=QLatin1String("explicit-context-actions-v3")&&capability!=QLatin1String("explicit-context-actions-v4")&&capability!=QLatin1String("explicit-context-actions-v5")&&capability!=QLatin1String("explicit-context-actions-v6"))
         ||!matches(key,QStringLiteral("^[0-9a-f]{64}$"))||!matches(signature,QStringLiteral("^[0-9a-f]{128}$"))
         ||encoded.size()>((MaxModule+2)/3)*4)return {};
     const auto base64=encoded.toLatin1();auto decoded=QByteArray::fromBase64Encoding(base64,QByteArray::AbortOnBase64DecodingErrors);
@@ -156,7 +156,7 @@ SignedPackage verifiedPackage(const QByteArray &bytes){
     EVP_MD_CTX_free(ctx);EVP_PKEY_free(pkey);
     if(!ok)return {};
     return {std::move(module),QString::fromLatin1(QCryptographicHash::hash(publicKey,QCryptographicHash::Sha256).toHex()),
-        name+QStringLiteral(" (")+id+QStringLiteral(" · ")+release+QLatin1Char(')'),id,capability==QLatin1String("explicit-context-actions-v5")?5:capability==QLatin1String("explicit-context-actions-v4")?4:capability==QLatin1String("explicit-context-actions-v3")?3:capability==QLatin1String("explicit-context-actions-v2")?2:1};
+        name+QStringLiteral(" (")+id+QStringLiteral(" · ")+release+QLatin1Char(')'),id,capability==QLatin1String("explicit-context-actions-v6")?6:capability==QLatin1String("explicit-context-actions-v5")?5:capability==QLatin1String("explicit-context-actions-v4")?4:capability==QLatin1String("explicit-context-actions-v3")?3:capability==QLatin1String("explicit-context-actions-v2")?2:1};
 #else
     Q_UNUSED(bytes);return {};
 #endif
@@ -203,7 +203,23 @@ struct InstalledPackage {QByteArray bytes;SignedPackage package;QString revision
 bool validSavedState(const QString &value){
     return value.size()<=4096&&value.isValidUtf16()&&value.toUtf8().size()<=8192&&WorkflowStore::validText(value);
 }
-struct RegistryEntry {InstalledPackage current,previous;QString generation;bool enabled{true};QString state,stateRevision;};
+bool validStorageKey(const QString &key){return matches(key,QStringLiteral("^[a-z0-9][a-z0-9._-]{0,63}$"));}
+bool validStorageValue(const QString &value){
+    return value.size()<=2048&&value.isValidUtf16()&&value.toUtf8().size()<=4096&&WorkflowStore::validText(value);
+}
+bool validSavedStorage(const QJsonObject &storage){
+    if(storage.size()>16)return false;
+    qsizetype total=0;
+    for(auto it=storage.begin();it!=storage.end();++it){
+        if(!validStorageKey(it.key())||!it.value().isString())return false;
+        const auto value=it.value().toString();
+        if(value.isEmpty()||!validStorageValue(value))return false;
+        total+=it.key().toUtf8().size()+value.toUtf8().size();
+        if(total>16384)return false;
+    }
+    return true;
+}
+struct RegistryEntry {InstalledPackage current,previous;QString generation;bool enabled{true};QString state,stateRevision;QJsonObject storage;};
 QString initialStateRevision(const QString &generation){return digest(QByteArray("state:")+generation.toUtf8());}
 InstalledPackage decodeInstalled(const QJsonObject &object,const QString &id){
     if(object.size()!=3||!object.value(QStringLiteral("package")).isString()||
@@ -234,7 +250,7 @@ RegistryEntry readRegistry(const QString &path,const QString &id){
         const auto generation=digest(bytes);
         return {std::move(current),{},generation,true,{},initialStateRevision(generation)};
     }
-    if(!((version==2&&object.size()==5)||(version==3&&object.size()==7))||!object.value(QStringLiteral("enabled")).isBool()||
+    if(!((version==2&&object.size()==5)||(version==3&&object.size()==7)||(version==4&&object.size()==8))||!object.value(QStringLiteral("enabled")).isBool()||
         !object.value(QStringLiteral("current")).isObject()||!object.value(QStringLiteral("generation")).isString())return {};
     const auto generation=object.value(QStringLiteral("generation")).toString();
     if(QUuid(generation).isNull()||QUuid(generation).toString(QUuid::WithoutBraces)!=generation)return {};
@@ -248,21 +264,28 @@ RegistryEntry readRegistry(const QString &path,const QString &id){
         if(previous.bytes.isEmpty()||previous.revision==current.revision||previous.package.fingerprint!=current.package.fingerprint)return {};
     }
     QString state,stateRevision=initialStateRevision(generation);
-    if(version==3){
+    if(version>=3){
         if(!object.value(QStringLiteral("state")).isString()||!object.value(QStringLiteral("stateRevision")).isString())return {};
         state=object.value(QStringLiteral("state")).toString();
         stateRevision=object.value(QStringLiteral("stateRevision")).toString();
         if(!validSavedState(state)||!matches(stateRevision,QStringLiteral("^[0-9a-f]{64}$")))return {};
     }
-    return {std::move(current),std::move(previous),generation,object.value(QStringLiteral("enabled")).toBool(),state,stateRevision};
+    QJsonObject storage;
+    if(version==4){
+        if(!object.value(QStringLiteral("storage")).isObject())return {};
+        storage=object.value(QStringLiteral("storage")).toObject();
+        if(!validSavedStorage(storage))return {};
+    }
+    return {std::move(current),std::move(previous),generation,object.value(QStringLiteral("enabled")).toBool(),state,stateRevision,storage};
 }
 QJsonObject encodeInstalled(const InstalledPackage &entry){
     return {{QStringLiteral("publisher"),entry.package.fingerprint},{QStringLiteral("revision"),entry.revision},
         {QStringLiteral("package"),QString::fromLatin1(entry.bytes.toBase64())}};
 }
 bool writeRegistry(const QString &path,const RegistryEntry &entry){
-    const auto record=QJsonDocument(QJsonObject{{QStringLiteral("version"),3},{QStringLiteral("generation"),entry.generation},
+    const auto record=QJsonDocument(QJsonObject{{QStringLiteral("version"),4},{QStringLiteral("generation"),entry.generation},
         {QStringLiteral("state"),entry.state},{QStringLiteral("stateRevision"),entry.stateRevision.isEmpty()?initialStateRevision(entry.generation):entry.stateRevision},
+        {QStringLiteral("storage"),entry.storage},
         {QStringLiteral("enabled"),entry.enabled},{QStringLiteral("current"),encodeInstalled(entry.current)},
         {QStringLiteral("previous"),entry.previous.bytes.isEmpty()?QJsonValue(QJsonValue::Null):QJsonValue(encodeInstalled(entry.previous))}}).toJson(QJsonDocument::Compact);
     QSaveFile file(path);file.setDirectWriteFallback(false);
@@ -276,10 +299,12 @@ QStringList proposalKinds(int protocol){
     if(protocol>=4)kinds.append(QStringList{QStringLiteral("save-host"),QStringLiteral("save-composed-watch"),
         QStringLiteral("save-serial-profile"),QStringLiteral("open-local-shell"),QStringLiteral("connect-ssh")});
     if(protocol>=5)kinds.append(QStringLiteral("save-state"));
+    if(protocol>=6)kinds.append(QStringLiteral("save-storage"));
     return kinds;
 }
 bool paneProposal(const QString &kind){
-    return kind==QLatin1String("paste-draft")||(kind.startsWith(QLatin1String("save-"))&&kind!=QLatin1String("save-state"))
+    return kind==QLatin1String("paste-draft")||(kind.startsWith(QLatin1String("save-"))
+        &&kind!=QLatin1String("save-state")&&kind!=QLatin1String("save-storage"))
         ||kind==QLatin1String("open-local-shell")||kind==QLatin1String("connect-ssh");
 }
 bool reviewedPane(TabModel *model,const QString &pane){
@@ -434,7 +459,7 @@ void SandboxExtension::rememberRegistry(bool bound)
     if(entry.generation.isEmpty())return;
     m_registryGeneration=entry.generation;
     m_registryInfo.insert(QStringLiteral("enabled"),entry.enabled);
-    m_registryInfo.insert(QStringLiteral("hasSavedState"),!entry.state.isEmpty());
+    m_registryInfo.insert(QStringLiteral("hasSavedState"),!entry.state.isEmpty()||!entry.storage.isEmpty());
     m_registryInfo.insert(QStringLiteral("publisher"),entry.current.package.fingerprint);
     m_registryInfo.insert(QStringLiteral("currentRevision"),entry.current.revision);
     m_registryInfo.insert(QStringLiteral("currentTitle"),entry.current.package.title);
@@ -587,7 +612,7 @@ QVariantMap SandboxExtension::parseResult(const QByteArray &bytes,bool actionPro
 }
 QVariantMap SandboxExtension::parseVersionedResult(const QByteArray &bytes,int protocol)
 {
-    if(protocol<1||protocol>5||bytes.isEmpty()||bytes.size()>MaxOutput)return {};
+    if(protocol<1||protocol>6||bytes.isEmpty()||bytes.size()>MaxOutput)return {};
     QStringDecoder decoder(QStringDecoder::Utf8);
     const QString decoded=decoder(bytes);if(decoded.isEmpty()||decoder.hasError())return {};
     const auto object=strictObject(bytes);
@@ -613,7 +638,7 @@ QVariantMap SandboxExtension::parseVersionedResult(const QByteArray &bytes,int p
         if(object.contains(QStringLiteral("actions"))&&!object.value(QStringLiteral("actions")).isArray())return {};
         const auto actionArray=object.value(QStringLiteral("actions")).toArray();
         if(actionArray.size()>8)return {};
-        QSet<QString> identities;bool stateProposal=false;
+        QSet<QString> identities,storageKeys;bool stateProposal=false;
         for(const auto &item:actionArray){
             const auto row=item.toObject();
             if(row.size()!=4)return {};
@@ -621,15 +646,21 @@ QVariantMap SandboxExtension::parseVersionedResult(const QByteArray &bytes,int p
                 if(!row.value(key).isString())return {};
             const auto id=row.value(QStringLiteral("id")).toString(),kind=row.value(QStringLiteral("kind")).toString(),
                 label=row.value(QStringLiteral("label")).toString(),value=row.value(QStringLiteral("value")).toString();
-            if(!validId(id)||identities.contains(id)||!safeLine(label,100)||value.isEmpty()||value.size()>8192||!WorkflowStore::validText(value))return {};
+            const bool storageProposal=kind==QLatin1String("save-storage");
+            if(!validId(id)||identities.contains(id)||!safeLine(label,100)||(!storageProposal&&value.isEmpty())
+                ||value.size()>8192||!WorkflowStore::validText(value))return {};
             if(kind==QLatin1String("paste-draft")&&!safeLine(value,4096))return {};
             if(kind==QLatin1String("open-https")&&!trustedHttps(value))return {};
             if((kind==QLatin1String("open-folder")||kind==QLatin1String("open-local-shell"))&&(!safeLine(value,4096)||!QDir::isAbsolutePath(value)))return {};
             if(!proposalKinds(protocol).contains(kind))return {};
-            if(kind.startsWith(QLatin1String("save-"))&&!WorkflowStore::validName(label))return {};
+            if(kind.startsWith(QLatin1String("save-"))&&!storageProposal&&!WorkflowStore::validName(label))return {};
             if(kind==QLatin1String("save-state")){
                 if(stateProposal||!validSavedState(value))return {};
                 stateProposal=true;
+            }
+            if(storageProposal){
+                if(!validStorageKey(label)||storageKeys.contains(label)||!validStorageValue(value))return {};
+                storageKeys.insert(label);
             }
             if(kind==QLatin1String("save-snippet")&&value.trimmed().isEmpty())return {};
             if(kind==QLatin1String("save-runbook")&&(strictObject(value.toUtf8()).isEmpty()||!WorkflowStore::validMacroRecipe(value)))return {};
@@ -681,7 +712,8 @@ QVariantMap SandboxExtension::previewSavedState(const QString &revision,bool con
     const auto entry=readRegistry(installedPath(registryPath(),m_packageId),m_packageId);
     if(entry.generation.isEmpty()||entry.generation!=m_registryGeneration||entry.current.revision!=revision
        ||entry.current.package.fingerprint!=m_fingerprint)return {};
-    return {{QStringLiteral("revision"),entry.stateRevision},{QStringLiteral("text"),entry.state}};
+    return {{QStringLiteral("revision"),entry.stateRevision},{QStringLiteral("text"),entry.state},
+        {QStringLiteral("values"),entry.storage.toVariantMap()}};
 }
 bool SandboxExtension::replaceSavedState(const QString &stateRevision,const QString &value,bool requireEnabled)
 {
@@ -693,8 +725,30 @@ bool SandboxExtension::replaceSavedState(const QString &stateRevision,const QStr
     auto entry=readRegistry(path,m_packageId);
     if(entry.generation.isEmpty()||entry.generation!=m_registryGeneration||entry.current.revision!=m_revision
        ||entry.current.package.fingerprint!=m_fingerprint||entry.stateRevision!=stateRevision||(requireEnabled&&!entry.enabled))return false;
-    entry.state=value;entry.stateRevision=initialStateRevision(newGeneration());
+    entry.state=value;
+    if(value.isEmpty())entry.storage={};
+    entry.stateRevision=initialStateRevision(newGeneration());
     // A legacy v1 record used a digest rather than a UUID generation.
+    if(QUuid(entry.generation).isNull())entry.generation=newGeneration();
+    if(!writeRegistry(path,entry))return false;
+    rememberRegistry(true);
+    return true;
+}
+bool SandboxExtension::replaceSavedStorage(const QString &stateRevision,const QString &key,const QString &value,bool requireEnabled)
+{
+    if(m_protocolVersion<6||!m_registryBound||!signedPackage()||!publisherVerified()||stateRevision.isEmpty()
+       ||!validStorageKey(key)||!validStorageValue(value))return false;
+    const auto root=registryPath(),path=installedPath(root,m_packageId);
+    if(path.isEmpty())return false;
+    QLockFile lock(QDir(root).filePath(QStringLiteral(".registry.lock")));
+    if(!lock.tryLock(0))return false;
+    auto entry=readRegistry(path,m_packageId);
+    if(entry.generation.isEmpty()||entry.generation!=m_registryGeneration||entry.current.revision!=m_revision
+       ||entry.current.package.fingerprint!=m_fingerprint||entry.stateRevision!=stateRevision||(requireEnabled&&!entry.enabled))return false;
+    if(value.isEmpty())entry.storage.remove(key);
+    else entry.storage.insert(key,value);
+    if(!validSavedStorage(entry.storage))return false;
+    entry.stateRevision=initialStateRevision(newGeneration());
     if(QUuid(entry.generation).isNull())entry.generation=newGeneration();
     if(!writeRegistry(path,entry))return false;
     rememberRegistry(true);
@@ -731,7 +785,7 @@ bool SandboxExtension::runInternal(const QString &revision,const QString &contex
         selected.insert(grant);
     }
     QVariantMap canonicalState;
-    if(includeState||selected.contains(QStringLiteral("save-state"))){
+    if(includeState||selected.contains(QStringLiteral("save-state"))||selected.contains(QStringLiteral("save-storage"))){
         if(m_protocolVersion>=5)canonicalState=previewSavedState(revision,true);
         if(stateRevision.isEmpty()||canonicalState.isEmpty()||canonicalState.value(QStringLiteral("revision")).toString()!=stateRevision){
             resetResult();m_message=i18n("Review the current installed extension's local state before granting state access.");Q_EMIT changed();return false;
@@ -773,7 +827,11 @@ bool SandboxExtension::runInternal(const QString &revision,const QString &contex
         if(!canonicalMetadata.isEmpty())target.insert(QStringLiteral("metadata"),QJsonObject::fromVariantMap(canonicalMetadata));
         request.insert(QStringLiteral("target"),target);
     }
-    if(includeState)request.insert(QStringLiteral("storage"),QJsonObject{{QStringLiteral("text"),canonicalState.value(QStringLiteral("text")).toString()}});
+    if(includeState){
+        QJsonObject storage{{QStringLiteral("text"),canonicalState.value(QStringLiteral("text")).toString()}};
+        if(m_protocolVersion>=6)storage.insert(QStringLiteral("values"),QJsonObject::fromVariantMap(canonicalState.value(QStringLiteral("values")).toMap()));
+        request.insert(QStringLiteral("storage"),storage);
+    }
     const auto payload=QJsonDocument(request).toJson(QJsonDocument::Compact);
     m_process.write(payload);m_process.closeWriteChannel();m_timeout.start(5000);
     Q_EMIT changed();return true;
@@ -843,6 +901,12 @@ bool SandboxExtension::applyProposal(TabModel *model,const QString &id,const QSt
         }else if(kind==QLatin1String("save-state")&&m_protocolVersion>=5){
             if(!replaceSavedState(m_stateRevision,value,true)){
                 m_message=i18n("Saved state changed or could not be written. Preview it and run the extension again; nothing was overwritten.");Q_EMIT changed();return false;
+            }
+            accepted=true;
+        }else if(kind==QLatin1String("save-storage")&&m_protocolVersion>=6){
+            const auto key=proposal.value(QStringLiteral("label")).toString();
+            if(!replaceSavedStorage(m_stateRevision,key,value,true)){
+                m_message=i18n("Package-local storage changed or could not be written. Review it and run the extension again; nothing was overwritten.");Q_EMIT changed();return false;
             }
             accepted=true;
         }else if(kind.startsWith(QLatin1String("save-"))&&m_protocolVersion>=3){

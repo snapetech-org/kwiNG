@@ -23,11 +23,14 @@ KINDS[3] = KINDS[2] | {"save-snippet", "save-runbook", "save-watch"}
 KINDS[4] = KINDS[3] | {"save-host", "save-composed-watch", "save-serial-profile",
                       "open-local-shell", "connect-ssh"}
 KINDS[5] = KINDS[4] | {"save-state"}
+KINDS[6] = KINDS[5] | {"save-storage"}
 VERSIONS = {
     package.CAPABILITY: 1, package.ACTION_CAPABILITY: 2,
     package.WORKFLOW_CAPABILITY: 3, package.PANE_CAPABILITY: 4, package.STATE_CAPABILITY: 5,
+    package.STORAGE_CAPABILITY: 6,
 }
 ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,63}")
+STORAGE_KEY = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 SSH = re.compile(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}@)?(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*|[a-fA-F0-9:]+)")
 PANE_KINDS = (KINDS[4] - {"copy-text", "open-https", "open-folder"})
 
@@ -37,12 +40,18 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
-def safe_text(value, limit, *, line=False, nonempty=False):
+def utf16_units(value):
     if not isinstance(value, str):
-        return False
+        return None
     try:
-        size = len(value.encode("utf-16-le")) // 2
+        return len(value.encode("utf-16-le")) // 2
     except UnicodeEncodeError:
+        return None
+
+
+def safe_text(value, limit, *, line=False, nonempty=False):
+    size = utf16_units(value)
+    if size is None:
         return False
     if size > limit or (nonempty and not size):
         return False
@@ -56,16 +65,41 @@ def safe_text(value, limit, *, line=False, nonempty=False):
     return True
 
 
-def build_request(version, context="", grants=(), *, pane=False, metadata=None, state=None, review_state=False):
+def valid_storage_text(value, *, nonempty):
+    units = utf16_units(value)
+    return (units is not None and units <= 2048
+            and safe_text(value, 2048, nonempty=nonempty)
+            and len(value.encode("utf-8")) <= 4096)
+
+
+def valid_storage(values):
+    if type(values) is not dict or len(values) > 16:
+        return False
+    total = 0
+    for key, value in values.items():
+        if (not isinstance(key, str) or not STORAGE_KEY.fullmatch(key)
+                or not valid_storage_text(value, nonempty=True)):
+            return False
+        total += len(key.encode("ascii")) + len(value.encode("utf-8"))
+        if total > 16384:
+            return False
+    return True
+
+
+def build_request(version, context="", grants=(), *, pane=False, metadata=None, state=None,
+                  storage_values=None, review_state=False):
     check(type(version) is int and version in KINDS, "Unsupported protocol.")
     check(safe_text(context, 8192), "Invalid context.")
     grants = list(grants)
     check(all(isinstance(x, str) and x in KINDS[version] for x in grants)
           and len(set(grants)) == len(grants), "Invalid or repeated grant.")
     check(version >= 4 or (not pane and metadata is None), "Target metadata requires protocol 4 or later.")
-    check(version >= 5 or (state is None and not review_state), "State requires protocol 5.")
-    check(not ("save-state" in grants or state is not None) or review_state, "State access requires simulated review.")
+    check(version >= 5 or (state is None and storage_values is None and not review_state), "State requires protocol 5.")
+    check(version >= 6 or storage_values is None, "Key/value storage requires protocol 6.")
+    check(not ({"save-state", "save-storage"} & set(grants) or state is not None or storage_values is not None)
+          or review_state, "State access requires simulated review.")
     check(state is None or (safe_text(state, 4096) and len(state.encode("utf-8")) <= 8192), "Invalid state.")
+    check(storage_values is None or valid_storage(storage_values), "Invalid key/value storage.")
     if version >= 4:
         check(pane or (not set(grants) & PANE_KINDS and metadata is None),
               "Pane-targeted proposals require a simulated reviewed pane.")
@@ -81,7 +115,10 @@ def build_request(version, context="", grants=(), *, pane=False, metadata=None, 
                   "Invalid simulated metadata.")
             target["metadata"] = metadata
         request["target"] = target
-    if state is not None:
+    if version >= 6 and (state is not None or storage_values is not None):
+        request["storage"] = {"text": state if state is not None else "",
+                               "values": storage_values if storage_values is not None else {}}
+    elif state is not None:
         request["storage"] = {"text": state}
     raw = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     check(len(raw) <= MAX_REQUEST, "Request exceeds transport limit.")
@@ -117,13 +154,14 @@ def validate_result(raw, version, grants=()):
               and safe_text(fact["value"], 2048), "Invalid fact.")
     seen = set()
     state_proposed = False
+    storage_keys = set()
     for action in actions:
         check(type(action) is dict and set(action) == {"id", "kind", "label", "value"}
               and all(isinstance(v, str) for v in action.values()), "Invalid action shape.")
         ident, kind, label, value = (action[k] for k in ("id", "kind", "label", "value"))
         check(ID.fullmatch(ident) and ident not in seen and kind in KINDS[version]
               and safe_text(label, 100, line=True, nonempty=True)
-              and safe_text(value, 8192, nonempty=True), "Invalid action fields.")
+              and safe_text(value, 8192, nonempty=kind != "save-storage"), "Invalid action fields.")
         seen.add(ident)
         if kind.startswith("save-"):
             check(label.strip() == label, "Saved name cannot have leading/trailing whitespace.")
@@ -146,6 +184,11 @@ def validate_result(raw, version, grants=()):
             check(not state_proposed and safe_text(value, 4096, nonempty=True)
                   and len(value.encode("utf-8")) <= 8192, "Invalid or repeated state proposal.")
             state_proposed = True
+        elif kind == "save-storage":
+            check(STORAGE_KEY.fullmatch(label) and label not in storage_keys
+                  and valid_storage_text(value, nonempty=False),
+                  "Invalid or repeated storage key proposal.")
+            storage_keys.add(label)
         elif kind == "save-snippet":
             check(bool(value.strip()), "Empty snippet.")
         elif kind == "save-composed-watch":
@@ -229,13 +272,15 @@ def bounded_runtime(module, request, runtime):
             return bytes(output)
 
 
-def exercise(path, fingerprint, context="", grants=(), *, pane=False, metadata=None, state=None, review_state=False, runtime="wasmtime"):
+def exercise(path, fingerprint, context="", grants=(), *, pane=False, metadata=None, state=None,
+             storage_values=None, review_state=False, runtime="wasmtime"):
     grants = tuple(grants)
     record = package.load_manifest(path)
     package.verify(record, fingerprint)
     module, _, _ = package.validated_fields(record)
     version = VERSIONS[record["capability"]]
-    request = build_request(version, context, grants, pane=pane, metadata=metadata, state=state, review_state=review_state)
+    request = build_request(version, context, grants, pane=pane, metadata=metadata, state=state,
+                            storage_values=storage_values, review_state=review_state)
     result = validate_result(bounded_runtime(module, request, runtime), version, grants)
     return {"protocol": version, "simulationOnly": True,
             "publisherFingerprint": fingerprint, **result}
@@ -246,19 +291,22 @@ def main():
     parser.add_argument("--package", required=True)
     parser.add_argument("--fingerprint", required=True)
     parser.add_argument("--context-file", help="Optional reviewed UTF-8 context file (not uploaded)")
-    parser.add_argument("--grant", action="append", default=[], choices=sorted(KINDS[5]))
+    parser.add_argument("--grant", action="append", default=[], choices=sorted(KINDS[6]))
     parser.add_argument("--pane", action="store_true", help="Simulate a reviewed non-private pane; does not access the desktop")
     parser.add_argument("--metadata-file", help="Optional synthetic v4 metadata JSON; requires --pane")
     parser.add_argument("--review-state", action="store_true", help="Simulate explicit review of installed state (required for state grants or input)")
-    parser.add_argument("--state-file", help="Optional synthetic v5 UTF-8 state to include; requires --review-state")
+    parser.add_argument("--state-file", help="Optional synthetic v5/v6 UTF-8 text state to include; requires --review-state")
+    parser.add_argument("--storage-file", help="Optional synthetic v6 JSON key/value object to include; requires --review-state")
     parser.add_argument("--runtime", default="wasmtime", help="Trusted Wasmtime executable")
     args = parser.parse_args()
     try:
         context = package.read_bounded(args.context_file, MAX_REQUEST).decode("utf-8") if args.context_file else ""
         metadata = package.decode_manifest(package.read_bounded(args.metadata_file, 4096).decode("utf-8")) if args.metadata_file else None
         state = package.read_bounded(args.state_file, 8192).decode("utf-8") if args.state_file else None
+        storage_values = package.decode_manifest(package.read_bounded(args.storage_file, MAX_REQUEST).decode("utf-8")) if args.storage_file else None
         result = exercise(args.package, args.fingerprint, context, args.grant,
-                          pane=args.pane, metadata=metadata, state=state, review_state=args.review_state, runtime=args.runtime)
+                          pane=args.pane, metadata=metadata, state=state, storage_values=storage_values,
+                          review_state=args.review_state, runtime=args.runtime)
     except (ValueError, OSError, RecursionError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Extension refused: {error}\n")
     print(json.dumps(result, ensure_ascii=True, indent=2))

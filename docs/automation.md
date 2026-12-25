@@ -34,6 +34,21 @@ kwing --split right --target "$KWI_SESSION_ID" --workdir "$PWD"
 arguments individually after `-e` or `--`. Use `--preset` to select a configured
 preset by name.
 
+## Editor integrations
+
+Use the native CLI from editor integrations without a shell:
+
+```sh
+kwing --new-tab --workdir /absolute/project/path
+```
+
+The [VS Code and VSCodium integration](../integrations/vscode/README.md),
+[Neovim plugin](../integrations/neovim/README.md), and
+[Emacs integration](../integrations/emacs/README.md) provide editor commands.
+Other IDEs can configure an external tool with the same executable and
+arguments. Remote editor paths must use kwiNG's reviewed provider-specific
+flows instead of being passed as local working directories.
+
 ## Discover and focus panes
 
 The desktop process exports the `io.github.snapetech_org.kwing.Automation1`

@@ -27,10 +27,11 @@ Controls.Dialog {
     function resetStateReview(): void {
         includeState.checked = false
         grantState.checked = false
+        grantStorage.checked = false
         extensionState = ({})
     }
     function paneAction(kind): bool {
-        return kind === "paste-draft" || (kind.startsWith("save-") && kind !== "save-state") || kind === "open-local-shell" || kind === "connect-ssh"
+        return kind === "paste-draft" || (kind.startsWith("save-") && kind !== "save-state" && kind !== "save-storage") || kind === "open-local-shell" || kind === "connect-ssh"
     }
     function resetExtensionGrants(): void {
         grantCopy.checked = false
@@ -68,6 +69,7 @@ Controls.Dialog {
             if (grantSsh.checked) result.push("connect-ssh")
         }
         if (wasm.protocolVersion >= 5 && grantState.checked) result.push("save-state")
+        if (wasm.protocolVersion >= 6 && grantStorage.checked) result.push("save-storage")
         return result
     }
     modal: true
@@ -244,6 +246,7 @@ Controls.Dialog {
             case "open-https": return KI18n.i18nc("@info","Open an HTTPS address in your browser")
             case "open-folder": return KI18n.i18nc("@info","Open an existing local directory in your file manager")
             case "save-state": return KI18n.i18nc("@info","Replace only this installed extension’s local non-secret state with the exact value below. If it changed since your review, the write will be refused.")
+            case "save-storage": return KI18n.i18nc("@info","Set this exact package-local storage value after review. An empty value removes the key. Changes since review are refused.")
             case "save-snippet": return KI18n.i18nc("@info","Create a new reusable snippet; never paste or replace an existing snippet")
             case "save-runbook": return KI18n.i18nc("@info","Create a new runbook recipe; no steps are executed")
             case "save-watch": return KI18n.i18nc("@info","Create a new output watch recipe; the watch is not armed")
@@ -267,7 +270,7 @@ Controls.Dialog {
             }
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.fillHeight:true
-                Controls.TextArea { readOnly:true; text:proposalReview.proposal?.value ?? ""; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
+                Controls.TextArea { readOnly:true; text:proposalReview.proposal?.value ?? ""; placeholderText:proposalReview.proposal?.kind === "save-storage" ? KI18n.i18nc("@info","Empty value: remove this key") : ""; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
                     Accessible.name:KI18n.i18nc("@info:accessibility","Exact extension action value") }
             }
             Controls.CheckBox { id:approveProposal; text:KI18n.i18nc("@option:check","I reviewed the exact value and destination") }
@@ -656,7 +659,9 @@ Controls.Dialog {
                         enabled:consent.checked&&!wasm.busy
                         onClicked:{wasm.rollbackInstalled(wasm.revision,wasm.registryInfo.previousRevision,true);wasmContext.clear();dialog.resetExtensionGrants();consent.checked=false;}
                     }
-                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=5
+                    Controls.Label { Layout.fillWidth:true; visible:!!wasm.revision; text:wasm.protocolVersion>=6
+                        ? KI18n.i18nc("@info","All earlier actions plus reviewed, bounded local non-secret text and key/value storage for this installed extension. No guest filesystem access.")
+                        : wasm.protocolVersion>=5
                         ? KI18n.i18nc("@info","All earlier actions plus separately reviewed, local non-secret state for this installed extension. No guest filesystem access.")
                         : wasm.protocolVersion>=4
                         ? KI18n.i18nc("@info","Pane-bound actions, optionally reviewed grid metadata, compound watches, serial profiles, saved hosts, and separately approved local or SSH sessions, in addition to earlier capabilities.")
@@ -713,7 +718,7 @@ Controls.Dialog {
                         Layout.fillWidth:true; visible:wasm.installed&&(wasm.protocolVersion>=5||wasm.registryInfo.hasSavedState===true)
                         Controls.Label {
                             Layout.fillWidth:true; wrapMode:Text.WordWrap
-                            text:KI18n.i18nc("@info","Extension state stays on this device, isolated by installed package and publisher. Do not store passwords or tokens. Preview it before authorizing a read or replacement; uninstalling removes it.")
+                            text:KI18n.i18nc("@info","Extension storage stays on this device, isolated by installed package ID and publisher. Do not store passwords or tokens. Preview it before authorizing a read or change; uninstalling removes it. Key/value storage is limited to 16 keys, 64 characters per key, 2,048 UTF-16 units per value and 16 KiB total.")
                         }
                         RowLayout {
                             Layout.fillWidth:true
@@ -735,7 +740,9 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             Layout.fillWidth:true; visible:!!dialog.extensionState.revision
-                            text:KI18n.i18nc("@info","Exact current local state (not sent unless included below):")
+                            text:wasm.protocolVersion>=6
+                                ? KI18n.i18nc("@info","Exact current text state (not sent unless included below):")
+                                : KI18n.i18nc("@info","Exact current local state (not sent unless included below):")
                         }
                         Controls.ScrollView {
                             Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*5
@@ -747,20 +754,46 @@ Controls.Dialog {
                                 Accessible.name:KI18n.i18nc("@info:accessibility","Reviewed current extension state")
                             }
                         }
+                        Controls.Label {
+                            Layout.fillWidth:true; visible:wasm.protocolVersion>=6&&!!dialog.extensionState.revision
+                            text:KI18n.i18nc("@info","Exact current key/value entries (not sent unless included below):")
+                        }
+                        Controls.ScrollView {
+                            Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*5
+                            visible:wasm.protocolVersion>=6&&!!dialog.extensionState.revision
+                            Controls.TextArea {
+                                readOnly:true; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
+                                text:JSON.stringify(dialog.extensionState.values ?? ({}), null, 2)
+                                placeholderText:KI18n.i18nc("@info","No saved key/value entries")
+                                Accessible.name:KI18n.i18nc("@info:accessibility","Reviewed current extension key/value storage")
+                            }
+                        }
                         Controls.CheckBox {
                             id:includeState; visible:wasm.protocolVersion>=5&&!!dialog.extensionState.revision
                             enabled:!wasm.busy&&wasm.reviewedEnabled
-                            text:KI18n.i18nc("@option:check","Include this state in the next run")
+                            text:wasm.protocolVersion>=6
+                                ? KI18n.i18nc("@option:check","Include reviewed storage in the next run")
+                                : KI18n.i18nc("@option:check","Include this state in the next run")
                             onToggled:consent.checked=false
                         }
                         Controls.CheckBox {
                             id:grantState; visible:wasm.protocolVersion>=5&&!!dialog.extensionState.revision
                             enabled:!wasm.busy&&wasm.reviewedEnabled
-                            text:KI18n.i18nc("@option:check","Allow a proposal to replace this state")
+                            text:wasm.protocolVersion>=6
+                                ? KI18n.i18nc("@option:check","Allow a proposal to replace legacy text state")
+                                : KI18n.i18nc("@option:check","Allow a proposal to replace this state")
+                            onToggled:consent.checked=false
+                        }
+                        Controls.CheckBox {
+                            id:grantStorage; visible:wasm.protocolVersion>=6&&!!dialog.extensionState.revision
+                            enabled:!wasm.busy&&wasm.reviewedEnabled
+                            text:KI18n.i18nc("@option:check","Allow proposals to set or remove package-local keys")
                             onToggled:consent.checked=false
                         }
                         Controls.Button {
-                            text:KI18n.i18nc("@action:button","Clear reviewed state")
+                            text:wasm.protocolVersion>=6
+                                ? KI18n.i18nc("@action:button","Clear all reviewed storage")
+                                : KI18n.i18nc("@action:button","Clear reviewed state")
                             visible:!!dialog.extensionState.revision
                             enabled:!wasm.busy&&consent.checked
                             onClicked:{
@@ -797,7 +830,7 @@ Controls.Dialog {
                             const hasMetadata=Object.keys(dialog.extensionMetadata).length>0
                             const needsPane=wasm.protocolVersion>=4&&(hasMetadata||grants.some(kind => dialog.paneAction(kind)))
                             const pane=needsPane?(hasMetadata?dialog.extensionMetadataPane:dialog.sessionModel.currentPaneId()):""
-                            if (wasm.protocolVersion>=5&&(includeState.checked||grantState.checked)) {
+                            if (wasm.protocolVersion>=5&&(includeState.checked||grantState.checked||grantStorage.checked)) {
                                 wasm.runWithState(dialog.sessionModel,wasm.revision,wasmContext.text,grants,pane,dialog.extensionMetadata,dialog.extensionState.revision ?? "",includeState.checked,true)
                             } else if (needsPane) {
                                 wasm.runForPane(dialog.sessionModel,wasm.revision,wasmContext.text,grants,pane,dialog.extensionMetadata,true)
