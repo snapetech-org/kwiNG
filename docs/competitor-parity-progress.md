@@ -1343,8 +1343,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - The paired benchmark workflow now builds both immutable refs on the same
   public Ubuntu-hosted job, primes each workload once, balances before/after
   order, and measures 30 adjacent pairs for each of four workloads. It reports
-  paired median changes and a bootstrap 95% interval. Its metric is process
-  launch to terminal child creation; it is not a first-frame measurement. The
+  paired median changes and a bootstrap 95% interval. It records launcher
+  start to terminal child creation and, in its current revision, the app's
+  trace-enabled process-entry-to-`QQuickWindow::frameSwapped` time. The latter
+  is not compositor presentation or first-prompt time. The
   first 30-pair comparison, `8ca8c15` to `538ff13`, initially stopped before
   either build because Git rejected checkout ownership inside the Arch
   container ([run 51862350036](https://github.com/snapetech-org/kwiNG/actions/runs/51862350036));
@@ -1364,9 +1366,17 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   Sampled peak RSS changed **-0.55%** (95% interval **[-0.87%, -0.05%]**);
   writer throughput changed **+0.74%** (95% interval **[-2.48%, +2.53%]**).
   The small startup and RSS shifts are below the plan's 10% improvement bar.
-  K01 remains open; these measurements stop at child creation, while
-  presented-frame, first-prompt, cold/warm and multi-pane measures are still
-  needed.
+  Commit `6852e2a` adds first-frame capture and rejects missing or duplicate
+  phase traces. Hosted run
+  [51869578921](https://github.com/snapetech-org/kwiNG/actions/runs/51869578921)
+  completed 30 pairs per workload (120 total; all 240 trial records contained
+  a first-frame sample). In this separate run, launch-to-child changed **-1.84%**
+  (95% interval **[-2.52%, -0.92%]**) and trace-enabled first-frame changed
+  **-1.89%** (95% interval **[-2.55%, -0.91%]**). Both are below the 10% bar.
+  Writer throughput changed **+0.46%** (95% interval **[-1.31%, +2.47%]**) and
+  sampled peak RSS **+0.09%** (95% interval **[-0.21%, +0.48%]**); neither is a
+  qualified improvement. K01 remains open; compositor presentation,
+  first-prompt, cold/warm and multi-pane measures are still needed.
 - Commit `a2439fa` adds a GUI-level IME composition check: preedit is not sent
   to the PTY before commit, cursor offsets inside a combining cluster snap to
   its boundary, the cursor advances at a wide grapheme, and committed UTF-8
