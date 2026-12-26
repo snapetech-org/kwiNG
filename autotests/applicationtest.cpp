@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QInputMethodEvent>
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
@@ -84,8 +85,10 @@ public:
 
 private Q_SLOTS:
     void keyboardTabsAndSearch();
+    void inputMethodComposition();
     void keyboardPanes();
     void actionPicker();
+    void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
     void closePaneButton();
@@ -229,6 +232,32 @@ void ApplicationTest::actionPicker()
     auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
     // SearchDialog clears its field and takes focus at the end of the opening transition.
     QTRY_VERIFY(picker->property("opened").toBool());
+    const auto paletteEntry = [picker](const QString &objectName) {
+        for (const auto &value : picker->property("entries").toList()) {
+            const auto entry = value.toMap();
+            const auto action = entry.value(QStringLiteral("action")).value<QObject *>();
+            if (action && action->objectName() == objectName)
+                return entry;
+        }
+        return QVariantMap{};
+    };
+    const auto reverseLastUsed = paletteEntry(QStringLiteral("lastUsedTabReverseAction"));
+    QVERIFY(!reverseLastUsed.isEmpty());
+    QVERIFY(!reverseLastUsed.value(QStringLiteral("available")).toBool());
+    QVERIFY(reverseLastUsed.value(QStringLiteral("description")).toString().contains(QStringLiteral("Requires more than one tab")));
+    const auto scrollDown = paletteEntry(QStringLiteral("scrollLineDownAction"));
+    QVERIFY(!scrollDown.isEmpty());
+    QVERIFY(scrollDown.value(QStringLiteral("available")).toBool());
+    const auto firstNumberedTab = paletteEntry(QStringLiteral("switchToTab1Action"));
+    QVERIFY(!firstNumberedTab.isEmpty());
+    QVERIFY(firstNumberedTab.value(QStringLiteral("available")).toBool());
+    for (int tabNumber = 2; tabNumber <= 9; ++tabNumber) {
+        const auto numberedTab = paletteEntry(QStringLiteral("switchToTab%1Action").arg(tabNumber));
+        QVERIFY2(!numberedTab.isEmpty(), qPrintable(QStringLiteral("Missing numbered tab action %1").arg(tabNumber)));
+        QVERIFY(!numberedTab.value(QStringLiteral("available")).toBool());
+        QVERIFY(numberedTab.value(QStringLiteral("description")).toString().contains(QStringLiteral("Open tab %1 first").arg(tabNumber)));
+    }
+
     typeText(window, "new tab");
     QTRY_COMPARE(picker->property("text").toString(), QStringLiteral("new tab"));
     QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
@@ -239,10 +268,67 @@ void ApplicationTest::actionPicker()
 
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(picker->property("opened").toBool());
+    const auto reverseLastUsedNowAvailable = paletteEntry(QStringLiteral("lastUsedTabReverseAction"));
+    QVERIFY(!reverseLastUsedNowAvailable.isEmpty());
+    QVERIFY(reverseLastUsedNowAvailable.value(QStringLiteral("available")).toBool());
+    const auto secondNumberedTab = paletteEntry(QStringLiteral("switchToTab2Action"));
+    QVERIFY(!secondNumberedTab.isEmpty());
+    QVERIFY(secondNumberedTab.value(QStringLiteral("available")).toBool());
+    typeText(window, "switch to tab 1");
+    QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
+    const auto tabResult = picker->property("currentItem").value<QQuickItem *>();
+    const auto tabEntry = tabResult->property("modelData").toMap();
+    const auto tabAction = tabEntry.value(QStringLiteral("action")).value<QObject *>();
+    QVERIFY(tabAction);
+    QCOMPARE(tabAction->objectName(), QStringLiteral("switchToTab1Action"));
+    QVERIFY(tabEntry.value(QStringLiteral("available")).toBool());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(sessions->currentIndex(), 0);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    typeText(window, "scroll down one page");
+    QTRY_VERIFY(picker->property("currentItem").value<QQuickItem *>());
+    const auto currentResult = picker->property("currentItem").value<QQuickItem *>();
+    const auto currentEntry = currentResult->property("modelData").toMap();
+    const auto currentAction = currentEntry.value(QStringLiteral("action")).value<QObject *>();
+    QVERIFY(currentAction);
+    QCOMPARE(currentAction->objectName(), QStringLiteral("scrollPageDownAction"));
+    QVERIFY(currentEntry.value(QStringLiteral("available")).toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(picker->property("opened").toBool());
     typeText(window, "no such action");
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     QCOMPARE(sessions->count(), 2);
+}
+
+void ApplicationTest::keyToolBarLazyInitialization()
+{
+    ApplicationFixture fixture;
+    fixture.settings.setShowKeyToolBar(false);
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    auto *loader = window->findChild<QObject *>(QStringLiteral("terminalKeyToolBarLoader"));
+    QVERIFY(loader);
+    QVERIFY(!loader->property("active").toBool());
+    QVERIFY(!loader->property("item").value<QObject *>());
+
+    fixture.settings.setShowKeyToolBar(true);
+    QTRY_VERIFY(loader->property("active").toBool());
+    QTRY_VERIFY(loader->property("item").value<QObject *>());
+    QCOMPARE(loader->property("item").value<QObject *>()->objectName(), QStringLiteral("terminalKeyToolBar"));
+
+    fixture.settings.setShowKeyToolBar(false);
+    QTRY_VERIFY(!loader->property("active").toBool());
+    QTRY_VERIFY(!loader->property("item").value<QObject *>());
 }
 
 void ApplicationTest::gettingStartedTour()
@@ -261,7 +347,7 @@ void ApplicationTest::gettingStartedTour()
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
     auto *action = window->findChild<QObject *>(QStringLiteral("gettingStartedAction"));
     QVERIFY(action);
-    QVERIFY(QMetaObject::invokeMethod(action,"trigger"));
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
     auto *dialog = window->findChild<QObject *>(QStringLiteral("gettingStartedDialog"));
     QVERIFY(dialog);
     QTRY_VERIFY(dialog->property("opened").toBool());
@@ -285,6 +371,10 @@ void ApplicationTest::keyboardTabsAndSearch()
     auto *sessions = fixture.windows.sessions(window);
     QVERIFY(sessions);
     QTRY_VERIFY(sessions->currentSession()->isActive());
+    auto *findBarLoader = window->findChild<QObject *>(QStringLiteral("terminalSearchBarLoader"));
+    QVERIFY(findBarLoader);
+    QVERIFY(!findBarLoader->property("active").toBool());
+    QVERIFY(!window->findChild<QObject *>(QStringLiteral("terminalSearchBar")));
     QPointer<TerminalSession> first{sessions->currentSession()};
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     auto *view = qobject_cast<TerminalView *>(window->activeFocusItem());
@@ -296,12 +386,15 @@ void ApplicationTest::keyboardTabsAndSearch()
 
     QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem() != view);
+    QTRY_VERIFY(findBarLoader->property("active").toBool());
+    QVERIFY(window->findChild<QObject *>(QStringLiteral("terminalSearchBar")));
     typeText(window, "KEYBOARD_READY");
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_VERIFY(view->searchMatchCount() > 0);
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->activeFocusItem(), view);
     QCOMPARE(view->searchMatchCount(), -1);
+    QVERIFY(findBarLoader->property("active").toBool());
 
     QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_COMPARE(sessions->count(), 2);
@@ -323,6 +416,58 @@ void ApplicationTest::keyboardTabsAndSearch()
     QTRY_COMPARE(fixture.windows.count(), 0);
     QTRY_VERIFY(window.isNull());
     QTRY_VERIFY(first.isNull());
+}
+
+// IME preedit stays out of the PTY until commit, and cursor offsets snap to grapheme boundaries.
+void ApplicationTest::inputMethodComposition()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    auto *session = sessions->currentSession();
+    QVERIFY(session);
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+    QVERIFY(terminal);
+    QCOMPARE(terminal->session(), session);
+    QVERIFY(terminal->inputMethodQuery(Qt::ImEnabled).toBool());
+
+    const QRectF initialCaret{terminal->inputMethodQuery(Qt::ImCursorRectangle).toRectF()};
+    const QString preedit{QStringLiteral("e\u0301界")};
+    QInputMethodEvent insideCombiningCluster{
+        preedit,
+        {{QInputMethodEvent::Cursor, 1, 1, {}}},
+    };
+    QVERIFY(QCoreApplication::sendEvent(terminal, &insideCombiningCluster));
+    QCOMPARE(terminal->inputMethodQuery(Qt::ImCursorRectangle).toRectF().x(), initialCaret.x());
+    QVERIFY(!session->historyText().contains(preedit));
+
+    QInputMethodEvent atWideGrapheme{
+        preedit,
+        {{QInputMethodEvent::Cursor, 2, 1, {}}},
+    };
+    QVERIFY(QCoreApplication::sendEvent(terminal, &atWideGrapheme));
+    const QRectF wideGraphemeCaret{terminal->inputMethodQuery(Qt::ImCursorRectangle).toRectF()};
+    QVERIFY(wideGraphemeCaret.x() > initialCaret.x());
+
+    QInputMethodEvent cancelPreedit;
+    QVERIFY(QCoreApplication::sendEvent(terminal, &cancelPreedit));
+    QCOMPARE(terminal->inputMethodQuery(Qt::ImCursorRectangle).toRectF().x(), initialCaret.x());
+
+    QInputMethodEvent commit;
+    commit.setCommitString(QStringLiteral("printf '\\nIME_COMMITTED_日本語\\n'\n"));
+    QVERIFY(QCoreApplication::sendEvent(terminal, &commit));
+    QTRY_VERIFY(session->historyText().contains(QStringLiteral("IME_COMMITTED_日本語")));
+
+    sessions->closeAll(true);
+    QTRY_COMPARE(fixture.windows.count(), 0);
 }
 
 // Pane shortcuts route input and search to the focused terminal and don't interfere with other panes.

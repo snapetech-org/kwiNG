@@ -258,7 +258,9 @@ Kirigami.ApplicationWindow {
     }
 
     function search(forward: bool): void {
-        findBar.search(forward);
+        const bar = findBarLoader.item as TerminalSearchBar;
+        if (bar)
+            bar.search(forward);
     }
 
     function showRename(tab: TerminalTab): void {
@@ -323,6 +325,9 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        const tabActionMatch = /^switchToTab([1-9])Action$/.exec(action.objectName);
+        if (tabActionMatch && Number(tabActionMatch[1]) > root.sessionModel.count)
+            return KI18n.i18nc("@info:status", "Open tab %1 first", tabActionMatch[1]);
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
@@ -331,8 +336,16 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Pane is read-only");
         if ((action === pasteAction || action === pasteSelectionAction || action === activityOnceAction || action === silenceOnceAction) && !root.currentSession.active)
             return KI18n.i18nc("@info:status", "Requires a running process");
-        if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === detachTabAction) && root.sessionModel.count < 2)
+        if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === lastUsedTabReverseAction || action === detachTabAction) && root.sessionModel.count < 2)
             return KI18n.i18nc("@info:status", "Requires more than one tab");
+        if ([scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction].includes(action)) {
+            if (root.currentSession.alternateScreen)
+                return KI18n.i18nc("@info:status", "Unavailable while a full-screen terminal program is active");
+            if (root.terminal?.keyboardSelectionMode)
+                return KI18n.i18nc("@info:status", "Exit keyboard selection mode first");
+            if (!root.terminal?.activeFocus)
+                return KI18n.i18nc("@info:status", "Focus the terminal first");
+        }
         if (action === paneActions.focusDivider && root.currentTab?.maximized)
             return KI18n.i18nc("@info:status", "Restore the split layout before focusing a divider");
         if ([paneActions.maximize, paneActions.equalize, paneActions.detach, paneActions.moveToTab,
@@ -434,9 +447,9 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
-                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
+                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
-                autoHideTabBarAction]],
+                autoHideTabBarAction].concat(numberedTabActions.actions)],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
@@ -445,7 +458,8 @@ Kirigami.ApplicationWindow {
                 paneActions.resizeUp, paneActions.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
-                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
+                findPreviousAction, scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction,
+                zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
@@ -507,8 +521,12 @@ Kirigami.ApplicationWindow {
 
     function showFind(): void {
         if (workspace.activeContent) {
+            findBarLoader.active = true;
+            const bar = findBarLoader.item as TerminalSearchBar;
+            if (!bar)
+                return;
             workspace.activeContent.searchVisible = true;
-            findBar.focusSearch();
+            bar.focusSearch();
         }
     }
 
@@ -516,7 +534,9 @@ Kirigami.ApplicationWindow {
         if (workspace.activeContent)
             workspace.activeContent.searchVisible = false;
 
-        findBar.cancelPendingSearch();
+        const bar = findBarLoader.item as TerminalSearchBar;
+        if (bar)
+            bar.cancelPendingSearch();
         if (terminal)
             terminal.clearSearch();
         focusTerminal();
@@ -1445,7 +1465,7 @@ Kirigami.ApplicationWindow {
         objectName: "findNextAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_next"
-        enabled: root.terminalActionsEnabled && root.findVisible && findBar.text.length > 0
+        enabled: root.terminalActionsEnabled && root.findVisible && (findBarLoader.item?.text.length ?? 0) > 0
 
         onTriggered: root.search(true)
     }
@@ -1456,7 +1476,7 @@ Kirigami.ApplicationWindow {
         objectName: "findPreviousAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_prev"
-        enabled: root.terminalActionsEnabled && root.findVisible && findBar.text.length > 0
+        enabled: root.terminalActionsEnabled && root.findVisible && (findBarLoader.item?.text.length ?? 0) > 0
 
         onTriggered: root.search(false)
     }
@@ -2263,14 +2283,17 @@ Kirigami.ApplicationWindow {
     }
 
     Instantiator {
+        id: numberedTabActions
         model: 9
+        readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
 
         delegate: Kirigami.Action {
             required property int index
 
+            objectName: "switchToTab" + (index + 1) + "Action"
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
             AC.ActionCollection.action: "tab_" + (index + 1)
-            enabled: root.terminalActionsEnabled && root.sessionModel.count > 1 && index < root.sessionModel.count
+            enabled: root.terminalActionsEnabled && index < root.sessionModel.count
 
             onTriggered: {
                 root.sessionModel.currentIndex = index;
@@ -2720,26 +2743,36 @@ Kirigami.ApplicationWindow {
                     }]
                 }
 
-                TerminalSearchBar {
-                    id: findBar
+                Loader {
+                    id: findBarLoader
 
-                    visible: root.findVisible
+                    objectName: "terminalSearchBarLoader"
+                    active: false
+                    asynchronous: false
                     Layout.fillWidth: true
-                    terminal: root.terminal
-                    text: workspace.activeContent ? workspace.activeContent.searchText : ""
-                    tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
+                    sourceComponent: Component {
+                        TerminalSearchBar {
+                            objectName: "terminalSearchBar"
 
-                    onQueryEdited: query => {
-                        if (workspace.activeContent)
-                            workspace.activeContent.searchText = query;
+                            visible: root.findVisible
+                            width: parent.width
+                            terminal: root.terminal
+                            text: workspace.activeContent ? workspace.activeContent.searchText : ""
+                            tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
+
+                            onQueryEdited: query => {
+                                if (workspace.activeContent)
+                                    workspace.activeContent.searchText = query;
+                            }
+                            allowWorkspaceSearch: true
+                            onWorkspaceSearchRequested: {
+                                const historyDialog = paneHistoryDialog.load();
+                                historyDialog.initialQuery = text;
+                                historyDialog.open();
+                            }
+                            onCloseRequested: root.hideFind()
+                        }
                     }
-                    allowWorkspaceSearch: true
-                    onWorkspaceSearchRequested: {
-                        const historyDialog = paneHistoryDialog.load();
-                        historyDialog.initialQuery = text;
-                        historyDialog.open();
-                    }
-                    onCloseRequested: root.hideFind()
                 }
 
                 Kirigami.InlineMessage {
@@ -2953,13 +2986,17 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    footer: TerminalKeyToolBar {
-        id: terminalKeyToolBar
+    footer: Loader {
+        id: terminalKeyToolBarLoader
+        objectName: "terminalKeyToolBarLoader"
         anchors.left: parent.left
         anchors.right: parent.right
-        y: -1
-        visible: Kirigami.Settings.isMobile || Kirigami.Settings.tabletMode || root.appSettings.showKeyToolBar
-        terminal: root.terminal
+        active: Kirigami.Settings.isMobile || Kirigami.Settings.tabletMode || root.appSettings.showKeyToolBar
+        sourceComponent: TerminalKeyToolBar {
+            objectName: "terminalKeyToolBar"
+            y: -1
+            terminal: root.terminal
+        }
     }
 
 

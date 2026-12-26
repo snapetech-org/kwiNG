@@ -87,7 +87,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K05 | Input, clipboard and privacy | Reviewed paste, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, clipboard policies, remote consent and platform qualification. |
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
-| K08 | Action discovery | Real action palette, ranking, transient recency, synonyms, contextual disabled reasons | Persistent pins, richer shortcut conflict feedback, complete keyboard/AT qualification. |
+| K08 | Action discovery | Real action palette, ranking, transient recency, persistent pins, synonyms and contextual disabled reasons | Full action-to-surface route inventory, richer shortcut conflict feedback, complete keyboard/AT qualification. |
 | K09 | Keys | Existing configurable key routing | Conflict reports across layers, key chord editor, terminal/application routing help. |
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop. |
@@ -1217,3 +1217,175 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   repository's `index.theme`; the desktop entry and icon files are present.
   CMake updated the user's `.icon-theme.cache` as part of its normal hook; no
   other user icon files were changed by this task.
+
+### December 24 action-palette coverage follow-up
+
+- A route audit found that reverse last-used-tab and the four existing line/page
+  scrollback actions were missing from the action palette. They now use their
+  existing action objects, shortcut bindings, and execution paths. The palette
+  explains why reverse last-used-tab is unavailable with one tab, and reports
+  the alternate-screen, keyboard-selection, or terminal-focus condition for
+  scrollback actions when those conditions disable them.
+- `application-actionPicker` checks the one-tab denial, restoration after a
+  second tab opens, and search plus availability for **Scroll Down One Page**.
+  `windowmanager-applicationMenu` also passed, and the full Release CTest suite
+  passed **49/49** under Xvfb/XCB. `clang-format --dry-run --Werror` and
+  `git diff --check` pass.
+- The staged install archive is
+  `kwing-action-routes-install.tar.gz` (SHA-256
+  `fe8c9d6fd9a2538eec85d8ed53c376eafefe8841a523a209dcb2dc205d25d8ca`). Its
+  installed executable hash is
+  `fdce547ac7578b699601ebfdcbc64aef745f335d0115c4dbd74ddc18b5859586` on both
+  `kspld0` and `kspls0`. Both report `kwing 0.3.81`, resolve shared libraries,
+  contain the desktop entry and terminal QML module, and reach the first frame
+  in isolated Xvfb runs (329.763 ms and 577.701 ms respectively). These are
+  separate smoke runs, not a comparison. Both private D-Bus sessions also
+  reported `/run/user/1000/doc` was already in use by another document-portal
+  instance; the app still reached first frame without QML load errors.
+- The full generated action-ID-to-menu/palette/help/shortcut report remains
+  open. So do native Wayland pointer/keyboard menu interaction, screen-reader
+  runs, platform-specific menu qualification, and end-to-end availability
+  reasons on every menu surface. This closes five palette omissions only.
+
+### December 25 action-route inventory and numbered-tab discovery
+
+- Added a generated 111-row [`action-route-inventory.csv`](action-route-inventory.csv)
+  covering named QML actions, dynamic preset actions and all nine dynamically
+  created numbered-tab actions. It records source, collection and definition,
+  default and alternate shortcut, menu routes, palette/help exposure and
+  platform-owned route notes. The inventory currently finds 88 menu routes,
+  107 palette routes, 27 help routes and 48 default shortcuts. These are source
+  route counts, not claims that each route has passed runtime qualification.
+- Added `action-route-inventory` to CTest. CI now fails if the checked-in CSV
+  drifts from the QML action surface or if a named action has no menu or
+  palette route and no explicit platform/global explanation.
+- The numbered-tab actions now appear in Find an Action. Tab 1 remains usable
+  in a one-tab window; tab numbers beyond the current tab count are disabled
+  with an actionable “Open tab N first” explanation. The GUI regression checks
+  all nine entries, availability changes after creating tab 2, palette search
+  and activation to switch tabs.
+- Runtime route qualification, native menu behavior, actual shortcut
+  invocation, screen-reader access and platform qualification remain open. The
+  kitchen-sink scope and the larger acceptance matrix remain active.
+- A headless install check found that Qt initialized the GUI before processing
+  `--help` and `--version`. These informational options plus `--author` and
+  `--license` now use `QCoreApplication` first, and `clitest` removes display
+  variables to guard the no-display path. The rebuilt application prints these
+  successfully without X11 or Wayland; the full Release CTest suite passed
+  **49/49** again.
+
+### December 25 hosted K01 baseline
+
+- The [comparative workflow](https://github.com/snapetech-org/kwiNG/actions/runs/51851056518)
+  passed all steps on the public Ubuntu-hosted runner in its Arch Linux
+  container at `51b43787fdb7bb7052b451bd10b3b8e76cbd9e09`. It completed 100
+  GUI terminal trials: five each for plain, Unicode, styled and rewrite
+  workloads on kwiNG, Alacritty, Kitty, Konsole and xterm. All 100 produced
+  valid worker results. Versions and evidence are retained in the workflow
+  artifact `linux-headless-comparative-evidence`.
+- Median launch-to-child times across those four workloads were 397.49 ms for
+  kwiNG, 95.53 ms for Alacritty, 198.10 ms for Kitty, 121.66 ms for Konsole
+  and 55.73 ms for xterm. Median peak sampled process-tree RSS was 307.86 MiB
+  for kwiNG, 145.29 MiB for Alacritty, 219.79 MiB for Kitty, 83.51 MiB for
+  Konsole and 11.18 MiB for xterm. This is a hosted software-X11 baseline,
+  not a GPU or presented-frame measurement.
+- Three phase-profiled kwiNG runs sampled about 220–224 MiB before output,
+  about 268–270 MiB median while writing and 227–232 MiB once settled; sampled
+  write peaks were 303–313 MiB. A separate ten-tab run opened nine hidden
+  writers, each emitting 100,000 lines / 5 MB. The first tab was ready in
+  612 ms; later tabs took 121–147 ms each. The process tree peaked at
+  693.06 MiB during writes and settled at 260.52 MiB. The benchmark has no
+  rendered-frame fence, and this is not a before/after optimization claim.
+- An isolated Xvfb trace of the same candidate on `kspls0` reached first frame
+  at 432.14 ms. It attributed 94.66 ms to action-definition setup, 48.94 ms
+  to Main QML loading and 157.58 ms to Main QML object creation. This was one
+  software-display trace, not a comparative timing. Startup tracing remains
+  opt-in through `KWI_STARTUP_TRACE=1`.
+- K01 remains open. Next work is to profile Main QML and action construction
+  at component level, make one measured change that lowers launch cost without
+  moving the stall to first interaction, and rerun this same hosted workflow.
+
+### December 25 parity integration and local regression pass
+
+- Integrated `main` through `633279a` into the action-discovery branch. The
+  merge brings in DEC Sixel reset and viewport behavior, animated inline
+  graphics, updated graphics capability reporting and accessibility, bounded
+  extension protocol v6 local key/value storage, and Emacs and Neovim
+  integrations. The action-route inventory, numbered-tab palette coverage,
+  and headless informational CLI changes remain present.
+- Fixed the missing empty-storage initializer in legacy extension registry
+  decoding; the Release rebuild then completed without that compiler warning.
+- The merged build passed the full local CTest suite: **49/49** under Xvfb
+  with `QT_QPA_PLATFORM=xcb`. This includes the Sixel viewport regression,
+  `application-actionPicker`, `windowmanager-applicationMenu`, and `clitest`.
+  The first Xvfb attempt inherited the desktop's Wayland selection and failed
+  popup-grab tests; the explicit XCB run passed. Native Wayland interaction
+  and the hosted workflow for the merged revision remain separate checks.
+
+### December 25 deferred terminal UI and paired K01 qualification
+
+- `538ff13` keeps the hidden terminal key toolbar unloaded unless the user
+  enables it or a compact device layout needs it. The Qt QML trace has 45
+  toolbar creation ranges before this change and none after it. The focused
+  lazy-initialization test and all **50/50** local CTest cases pass. Hosted
+  Linux qualification passed in run [51857874904](https://github.com/snapetech-org/kwiNG/actions/runs/51857874904).
+- The exact-revision hosted GUI workload runs [51857222755](https://github.com/snapetech-org/kwiNG/actions/runs/51857222755)
+  (`8ca8c15`) and [51858858334](https://github.com/snapetech-org/kwiNG/actions/runs/51858858334)
+  (`538ff13`) both completed 100/100 trials. Their aggregate kwiNG launch-to-child
+  medians were 607.1 ms and 523.7 ms, while median writer rates were 13.25 and
+  18.71 MiB/s. The workflows ran on different hosted VM identities, so this
+  cross-run difference is not an attributable performance result.
+- `6398af3` also defers the hidden Find bar until the first Find action. Its
+  GUI test verifies that the bar is absent at startup, created on first use,
+  and retained after closing so subsequent searches work. The full local CTest
+  suite passed **50/50** and hosted Linux qualification passed in run
+  [51860857488](https://github.com/snapetech-org/kwiNG/actions/runs/51860857488).
+- The paired benchmark workflow now builds both immutable refs on the same
+  public Ubuntu-hosted job, primes each workload once, balances before/after
+  order, and measures 30 adjacent pairs for each of four workloads. It reports
+  paired median changes and a bootstrap 95% interval. It records launcher
+  start to terminal child creation and, in its current revision, the app's
+  trace-enabled process-entry-to-`QQuickWindow::frameSwapped` time. The latter
+  is not compositor presentation or first-prompt time. The
+  first 30-pair comparison, `8ca8c15` to `538ff13`, initially stopped before
+  either build because Git rejected checkout ownership inside the Arch
+  container ([run 51862350036](https://github.com/snapetech-org/kwiNG/actions/runs/51862350036));
+  the revision request and failure log are retained in task evidence. Commit
+  `5edddc1` now trusts only that job's checkout path. The corrected comparison
+  [51863325559](https://github.com/snapetech-org/kwiNG/actions/runs/51863325559)
+  completed 30 pairs per workload (120 total). The aggregate launch-to-child
+  median fell from 377.19 ms to 372.25 ms: a paired change of **-2.07%** with a
+  bootstrap 95% interval of **[-2.73%, -1.21%]**. This is below the plan's 10%
+  improvement bar. Writer throughput changed **+0.11%** (95% interval
+  **[-2.04%, +1.99%]**) and sampled peak RSS changed **-0.05%** (95% interval
+  **[-0.51%, +0.29%]**); neither is a qualified improvement. The next comparison,
+  `538ff13` to `6398af3`, completed in
+  [51865497933](https://github.com/snapetech-org/kwiNG/actions/runs/51865497933),
+  with 30 pairs per workload (120 total). Launch-to-child median changed from
+  487.27 ms to 476.58 ms (**-1.46%**, 95% interval **[-2.11%, -0.87%]**).
+  Sampled peak RSS changed **-0.55%** (95% interval **[-0.87%, -0.05%]**);
+  writer throughput changed **+0.74%** (95% interval **[-2.48%, +2.53%]**).
+  The small startup and RSS shifts are below the plan's 10% improvement bar.
+  Commit `6852e2a` adds first-frame capture and rejects missing or duplicate
+  phase traces. Hosted run
+  [51869578921](https://github.com/snapetech-org/kwiNG/actions/runs/51869578921)
+  completed 30 pairs per workload (120 total; all 240 trial records contained
+  a first-frame sample). In this separate run, launch-to-child changed **-1.84%**
+  (95% interval **[-2.52%, -0.92%]**) and trace-enabled first-frame changed
+  **-1.89%** (95% interval **[-2.55%, -0.91%]**). Both are below the 10% bar.
+  Writer throughput changed **+0.46%** (95% interval **[-1.31%, +2.47%]**) and
+  sampled peak RSS **+0.09%** (95% interval **[-0.21%, +0.48%]**); neither is a
+  qualified improvement. K01 remains open; compositor presentation,
+  first-prompt, cold/warm and multi-pane measures are still needed.
+- Commit `a2439fa` adds a GUI-level IME composition check: preedit is not sent
+  to the PTY before commit, cursor offsets inside a combining cluster snap to
+  its boundary, the cursor advances at a wide grapheme, and committed UTF-8
+  reaches the shell. Its focused test and the full local suite pass **51/51**
+  under Xvfb/XCB. Hosted Linux qualification for this test commit passed in
+  [51865530816](https://github.com/snapetech-org/kwiNG/actions/runs/51865530816);
+  a real desktop IME and native compositor matrix remain open.
+- The `6398af3` version is installed on `kspld0` and `kspls0` as
+  `~/.local/opt/kwing/codex-6398af3`; both installed executables have SHA-256
+  `bb5c4f0b2a97e379c7a82b2dccf6ade8d23d28a317fd70f501992d0235ff8363` and report
+  `kwing 0.3.81`. New launches resolve through the updated user-local launcher;
+  the already-running older process on `kspld0` was left open.
