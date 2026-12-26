@@ -24,6 +24,7 @@ _spec.loader.exec_module(_qualification)
 WORKLOADS = ("plain", "unicode", "styled", "rewrite")
 METRICS = (
     ("startup_to_child_ms", True),
+    ("first_frame_ms", True),
     ("writer_ms", True),
     ("writer_mib_s", False),
     ("peak_sampled_tree_rss_mib", True),
@@ -104,6 +105,7 @@ def run_one(binary: Path, workload: str, lines: int, timeout: int) -> dict[str, 
             lines,
             timeout,
             attributable=True,
+            trace_startup=True,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return {"status": "error", "reason": str(error)}
@@ -180,7 +182,7 @@ def main() -> int:
 
     output = {
         "protocol": "One excluded randomized warmup per build and workload; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats.",
-        "measurement": "Launcher process start to identical child-process start; this is not a first-frame or compositor-present measurement.",
+        "measurement": "Launcher process start to identical child-process start, plus the app-internal process-entry-to-first-frame trace. The first-frame trace follows QQuickWindow::frameSwapped and is not a compositor-present or first-prompt measurement.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
@@ -193,7 +195,7 @@ def main() -> int:
         "warmups": warmups,
         "records": records,
         "summary": summary,
-        "caveat": "The child-start metric covers process launch through PTY child creation. It does not measure first usable prompt or presented frame. CPU/RSS are sampled process-tree observations and can vary with the runner.",
+        "caveat": "The first-frame metric is app-internal and does not measure compositor presentation or first usable prompt. CPU/RSS are sampled process-tree observations and can vary with the runner.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")

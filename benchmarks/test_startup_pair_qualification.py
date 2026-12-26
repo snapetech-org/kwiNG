@@ -29,6 +29,21 @@ class StartupPairQualificationTest(unittest.TestCase):
         result = pair.summarize_metric([10.0] * 30, [11.5] * 30, lower_is_better=False, seed=2)
         self.assertTrue(result["at_least_10_percent_better_with_95_ci"])
 
+    def test_first_frame_startup_trace_is_parsed_once(self):
+        trace = "kwing-startup phase=process-entry elapsed_ms=0.004\n" \
+                "kwing-startup phase=first-frame elapsed_ms=321.456\n"
+        self.assertEqual(pair._qualification.startup_trace_elapsed_ms(trace, "first-frame"), 321.456)
+
+    def test_missing_or_duplicate_startup_trace_is_rejected(self):
+        with self.assertRaises(ValueError):
+            pair._qualification.startup_trace_elapsed_ms("", "first-frame")
+        with self.assertRaises(ValueError):
+            pair._qualification.startup_trace_elapsed_ms(
+                "kwing-startup phase=first-frame elapsed_ms=1.000\n"
+                "kwing-startup phase=first-frame elapsed_ms=2.000\n",
+                "first-frame",
+            )
+
     def test_invalid_pairs_are_rejected(self):
         with self.assertRaises(ValueError):
             pair.summarize_metric([], [], lower_is_better=True, seed=3)
