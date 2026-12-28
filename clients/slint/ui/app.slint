@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+import { ScrollView } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "kwiNG";
+    preferred-width: 1120px;
+    preferred-height: 740px;
+    background: #11151b;
+
+    in-out property <string> terminal-output: "";
+    in-out property <string> status: "";
+    out property <length> viewport-width: self.width;
+    out property <length> viewport-height: self.height;
+    callback send-key(string, bool, bool);
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        spacing: 0px;
+
+        Rectangle {
+            height: 48px;
+            background: #1a2029;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 12px;
+                Text {
+                    text: "kwiNG";
+                    color: #e6edf3;
+                    font-size: 18px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "Cross-platform client · Slint";
+                    color: #8b98a8;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    visible: root.width >= 720px;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "LOCAL";
+                    color: #75d39b;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                width: root.width >= 720px ? 220px : 0px;
+                visible: root.width >= 720px;
+                background: #171c24;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Text {
+                        text: "SESSIONS";
+                        color: #8793a2;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+                    Rectangle {
+                        height: 38px;
+                        border-radius: 6px;
+                        background: #293441;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 9px;
+                            Text { text: "●"; color: #76d39b; vertical-alignment: center; }
+                            Text {
+                                text: "Local shell";
+                                color: #e6edf3;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    Text {
+                        text: "More transports";
+                        color: #9aa6b4;
+                        font-size: 12px;
+                    }
+                    Text {
+                        text: "SSH and browser sessions use a user-managed secure gateway.";
+                        color: #738091;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Rectangle {
+                background: #0d1117;
+                border-color: #29323d;
+                border-width: 1px;
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 38px;
+                        background: #141a22;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            Text {
+                                text: "~";
+                                color: #92a0b1;
+                                font-family: "monospace";
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: "Ctrl+C cancels the foreground process";
+                                color: #738091;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    FocusScope {
+                        focus-on-click: true;
+                        key-pressed(event) => {
+                            if (event.text == Key.Return) {
+                                root.send-key("enter", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.Backspace) {
+                                root.send-key("backspace", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.Tab) {
+                                root.send-key("tab", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.Escape) {
+                                root.send-key("escape", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.UpArrow) {
+                                root.send-key("up", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.DownArrow) {
+                                root.send-key("down", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.LeftArrow) {
+                                root.send-key("left", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.RightArrow) {
+                                root.send-key("right", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.Home) {
+                                root.send-key("home", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.End) {
+                                root.send-key("end", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.PageUp) {
+                                root.send-key("page-up", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.PageDown) {
+                                root.send-key("page-down", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.Delete) {
+                                root.send-key("delete", event.modifiers.control, event.modifiers.alt);
+                            } else if (event.text == Key.Insert) {
+                                root.send-key("insert", event.modifiers.control, event.modifiers.alt);
+                            } else {
+                                root.send-key(event.text, event.modifiers.control, event.modifiers.alt);
+                            }
+                            accept
+                        }
+                        ScrollView {
+                            Text {
+                                text: root.terminal-output;
+                                color: #d8dee8;
+                                font-family: "monospace";
+                                font-size: 14px;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 30px;
+            background: #151b23;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: root.status;
+                    color: #91a0b1;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: "Slint client foundation";
+                    color: #738091;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
