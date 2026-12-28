@@ -307,6 +307,7 @@ Kirigami.ApplicationWindow {
 
         const dialog = quickSelectLoader.load() as QuickSelectDialog;
         dialog.targetSession = root.currentSession;
+        dialog.selectedEntries = [];
         dialog.entries = entries;
         dialog.open();
     }
@@ -385,6 +386,40 @@ Kirigami.ApplicationWindow {
 
         if (root.desktopIntegration.openQuickSelectFile(targetSession, entry.text, dialog.review.path, dialog.editorPicker.currentValue))
             dialog.accept();
+    }
+
+    function copyQuickSelectBatch(dialog): void {
+        const targetSession = dialog.targetSession;
+        const selected = dialog.selectedEntries;
+        if (targetSession !== root.currentSession || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Select the targets again."));
+            return;
+        }
+
+        if (!root.terminal.copyText(dialog.selectedText())) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets are empty or exceed the 1 MiB copy limit."));
+            return;
+        }
+
+        dialog.close();
+        root.showPassiveNotification(KI18n.i18nc("@info", "Selected targets copied to the clipboard."));
+    }
+
+    function insertQuickSelectBatch(dialog): void {
+        const targetSession = dialog.targetSession;
+        const selected = dialog.selectedEntries;
+        if (targetSession !== root.currentSession || targetSession?.readOnly || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed or input is disabled. Select the targets again."));
+            return;
+        }
+
+        const text = dialog.selectedText();
+        if (text.length > 256 * 1024) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets exceed the 1 MiB insert limit."));
+            return;
+        }
+        root.terminal.requestPaste(text);
+        dialog.close();
     }
 
     property var clipboardHistory: []
@@ -563,8 +598,8 @@ Kirigami.ApplicationWindow {
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh, Fish or PowerShell hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
-            [quickSelectAction, KI18n.i18nc("@info", "Find a visible web address, path, file-and-line location, IPv4 address, hexadecimal ID or a match from a configured regular expression. Choose its keyboard label to copy it; Insert into Terminal and Open Link are separate explicit actions."), "workspace-tools.md#output-local-files-and-portability"],
-            [quickSelectWordsAction, KI18n.i18nc("@info", "Choose an individual word or configured regular-expression match from visible terminal output. Filter the list or type its keyboard label to copy it; Insert into Terminal is a separate explicit paste action."), "workspace-tools.md#output-local-files-and-portability"],
+            [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets to copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
@@ -3725,6 +3760,7 @@ Kirigami.ApplicationWindow {
         id: quickSelectDelegate
 
         required property var modelData
+        required property var ownerDialog
 
         width: ListView.view.width
         highlighted: ListView.isCurrentItem
@@ -3765,6 +3801,15 @@ Kirigami.ApplicationWindow {
                 font: quickSelectDelegate.font
                 textFormat: Text.PlainText
                 Layout.fillWidth: true
+            }
+
+            Controls.CheckBox {
+                objectName: "quickSelectTargetCheck_" + quickSelectDelegate.modelData.hint
+                checked: quickSelectDelegate.ownerDialog.isSelected(quickSelectDelegate.modelData)
+                enabled: quickSelectDelegate.ownerDialog.targetSession === root.currentSession
+                Accessible.name: KI18n.i18nc("@action:button", "Select target %1", quickSelectDelegate.modelData.text)
+
+                onClicked: quickSelectDelegate.ownerDialog.toggleSelection(quickSelectDelegate.modelData)
             }
         }
 
@@ -4053,7 +4098,37 @@ Kirigami.ApplicationWindow {
 
         objectName: "quickSelectDialog"
         property var entries: []
+        property var selectedEntries: []
         property var targetSession: null
+
+        function targetKey(entry): string {
+            return [entry.startRow, entry.startColumn, entry.endRow, entry.endColumn, entry.text].join(":");
+        }
+
+        function isSelected(entry): bool {
+            const key = targetKey(entry);
+            return selectedEntries.some(selected => targetKey(selected) === key);
+        }
+
+        function toggleSelection(entry): void {
+            const key = targetKey(entry);
+            if (isSelected(entry)) {
+                selectedEntries = selectedEntries.filter(selected => targetKey(selected) !== key);
+                return;
+            }
+            if (selectedEntries.length >= 64) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Quick Select can batch up to 64 targets."));
+                return;
+            }
+            selectedEntries = [...selectedEntries, entry];
+        }
+
+        function selectedText(): string {
+            return [...selectedEntries]
+                .sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn)
+                .map(entry => entry.text)
+                .join("\n");
+        }
 
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
@@ -4066,9 +4141,39 @@ Kirigami.ApplicationWindow {
         searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint or filter visible text…")
         emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.") : KI18n.i18nc("@info", "No matching targets.")
 
-        delegate: QuickSelectDelegate {}
+        delegate: QuickSelectDelegate {
+            ownerDialog: quickSelectDialog
+        }
 
         footer: Controls.DialogButtonBox {
+            Controls.MenuButton {
+                objectName: "quickSelectBatchMenuButton"
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                visible: quickSelectDialog.selectedEntries.length > 0
+                enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                text: KI18n.i18nc("@action:button", "Selected (%1)", quickSelectDialog.selectedEntries.length)
+                icon.name: "edit-select-all"
+                Accessible.name: KI18n.i18nc("@action:button", "Actions for %1 selected targets", quickSelectDialog.selectedEntries.length)
+
+                menu: Controls.Menu {
+                    Controls.MenuItem {
+                        objectName: "copyQuickSelectTargetsButton"
+                        text: KI18n.i18nc("@action:menu", "Copy Selected")
+                        icon.name: "edit-copy"
+                        onTriggered: root.copyQuickSelectBatch(quickSelectDialog)
+                    }
+
+                    Controls.MenuItem {
+                        objectName: "insertQuickSelectTargetsButton"
+                        text: KI18n.i18nc("@action:menu", "Insert Selected")
+                        icon.name: "go-next"
+                        enabled: !quickSelectDialog.targetSession?.readOnly
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Targets are joined in terminal order and use the normal paste policy.")
+                        onTriggered: root.insertQuickSelectBatch(quickSelectDialog)
+                    }
+                }
+            }
+
             Controls.Button {
                 objectName: "openQuickSelectLinkButton"
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
@@ -4109,6 +4214,7 @@ Kirigami.ApplicationWindow {
 
         onClosed: {
             entries = [];
+            selectedEntries = [];
             targetSession = null;
             text = "";
             root.focusTerminal();

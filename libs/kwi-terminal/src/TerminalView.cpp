@@ -999,6 +999,17 @@ void TerminalView::copy()
     }
 }
 
+bool TerminalView::copyText(const QString &text)
+{
+    if (text.isEmpty() || text.size() > 1024 * 1024 || text.toUtf8().size() > 1024 * 1024) {
+        return false;
+    }
+
+    QGuiApplication::clipboard()->setText(text);
+    Q_EMIT clipboardTextCopied(text);
+    return true;
+}
+
 void TerminalView::openLink()
 {
     if (m_hoveredLink.isValid() && !m_hoveredLink.scheme().isEmpty()) {

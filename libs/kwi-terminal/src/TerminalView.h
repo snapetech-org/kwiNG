@@ -389,6 +389,12 @@ public:
      */
     [[nodiscard]] Q_INVOKABLE QVariantList quickSelectHints(bool includeWords = false, const QString &customPatterns = {}) const;
     /*!
+     * \qmlmethod bool TerminalView::copyText(string text)
+     * Copies an explicit text value to the clipboard and reports it through
+     * clipboardTextCopied(). Empty text and values over 1 MiB are rejected.
+     */
+    Q_INVOKABLE bool copyText(const QString &text);
+    /*!
      * \qmlmethod bool TerminalView::selectTextHint(var hint)
      * Selects a candidate returned by quickSelectHints(). A stale revision or
      * invalid cell range returns false without changing the selection.
