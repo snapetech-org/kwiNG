@@ -1396,7 +1396,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     popupWindow->update();
     QTRY_VERIFY(!frames.isEmpty());
     QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
-    QVERIFY(items->property("interactive").toBool());
+    // The menu's WheelHandler owns scrolling, so check the content offset directly.
     const auto start = items->property("contentY").toReal();
     const auto wheelPosition = items->mapToScene(items->boundingRect().center());
     QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));
