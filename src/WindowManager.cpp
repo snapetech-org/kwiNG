@@ -28,6 +28,7 @@
 #include <QCoreApplication>
 #include <QAbstractItemModel>
 #include <QAction>
+#include <QCursor>
 #include <QKeySequence>
 #include <QSet>
 #include <QDBusConnection>
@@ -1123,7 +1124,15 @@ QQuickWindow *WindowManager::toggleQuickTerminal()
         }
         m_quickWindow.clear();
     }
-    const auto *screen = m_activeWindow ? m_activeWindow->screen() : QGuiApplication::primaryScreen();
+    QScreen *screen{};
+    const auto screenPreference = m_settings->quickTerminalScreen();
+    if (screenPreference == QLatin1String("primary")) {
+        screen = QGuiApplication::primaryScreen();
+    } else if (screenPreference == QLatin1String("pointer")) {
+        screen = QGuiApplication::screenAt(QCursor::pos());
+    }
+    if (!screen) screen = m_activeWindow ? m_activeWindow->screen() : QGuiApplication::primaryScreen();
+    if (!screen) screen = QGuiApplication::primaryScreen();
     const auto area = screen ? screen->availableGeometry() : QRect{};
     LaunchOptions options;
     options.launch.command = QStringList{};
@@ -1134,12 +1143,21 @@ QQuickWindow *WindowManager::toggleQuickTerminal()
     if (!window) return nullptr;
     m_quickWindow = window;
     if (!area.isEmpty()) {
-        window->resize(qMax(window->minimumWidth(), qRound(area.width() * 0.8)),
-                       qMax(window->minimumHeight(), qRound(area.height() * 0.45)));
+        const int widthPercent = qBound(30, m_settings->quickTerminalWidthPercent(), 100);
+        const int heightPercent = qBound(20, m_settings->quickTerminalHeightPercent(), 100);
+        window->resize(qMax(window->minimumWidth(), qRound(area.width() * widthPercent / 100.0)),
+                       qMax(window->minimumHeight(), qRound(area.height() * heightPercent / 100.0)));
         // Wayland compositors own placement; on X11 center at the screen top.
         if (QGuiApplication::platformName() == QLatin1String("xcb"))
             window->setPosition(area.center().x() - window->width() / 2, area.top());
     }
+    connect(window, &QWindow::activeChanged, this, [this, window] {
+        if (window->isActive() || !m_settings->quickTerminalHideOnFocusLoss()) return;
+        const QPointer<QQuickWindow> quickWindow{window};
+        QTimer::singleShot(120, this, [this, quickWindow] {
+            if (quickWindow && m_quickWindow == quickWindow && !quickWindow->isActive()) minimizeQuickTerminal();
+        });
+    });
     window->setProperty("quickTerminalWindow", true);
     return window;
 }

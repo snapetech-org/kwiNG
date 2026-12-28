@@ -136,6 +136,80 @@ SettingsPage {
             visible: root.showWindowSettings
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Open on display:")
+                subtitle: KI18n.i18nc("@info", "Choose the screen used when a new quick terminal window is created. Wayland compositors control final placement.")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "quickTerminalScreenSetting"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    enabled: !root.appSettings.isQuickTerminalScreenImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickTerminalScreenImmutable)
+                    model: [KI18n.i18nc("@item:inlistbox", "Active window's display"), KI18n.i18nc("@item:inlistbox", "Display under pointer"), KI18n.i18nc("@item:inlistbox", "Primary display")]
+                    currentIndex: ["active", "pointer", "primary"].indexOf(root.appSettings.quickTerminalScreen)
+
+                    onActivated: index => {
+                        root.appSettings.quickTerminalScreen = ["active", "pointer", "primary"][index];
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Width (% of display):")
+                contentItem: Controls.SpinBox {
+                    objectName: "quickTerminalWidthPercentSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isQuickTerminalWidthPercentImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickTerminalWidthPercentImmutable)
+                    from: 30
+                    to: 100
+                    value: root.appSettings.quickTerminalWidthPercent
+                    textFromValue: value => KI18n.i18nc("@item", "%1%", value)
+
+                    onValueModified: {
+                        root.appSettings.quickTerminalWidthPercent = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Height (% of display):")
+                contentItem: Controls.SpinBox {
+                    objectName: "quickTerminalHeightPercentSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isQuickTerminalHeightPercentImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickTerminalHeightPercentImmutable)
+                    from: 20
+                    to: 100
+                    value: root.appSettings.quickTerminalHeightPercent
+                    textFromValue: value => KI18n.i18nc("@item", "%1%", value)
+
+                    onValueModified: {
+                        root.appSettings.quickTerminalHeightPercent = value;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "quickTerminalHideOnFocusLossSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Hide when focus leaves the quick terminal")
+                    enabled: !root.appSettings.isQuickTerminalHideOnFocusLossImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickTerminalHideOnFocusLossImmutable)
+                    checked: root.appSettings.quickTerminalHideOnFocusLoss
+
+                    onToggled: {
+                        root.appSettings.quickTerminalHideOnFocusLoss = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label", "Global shortcut")
                 subtitle: root.windowManager.quickTerminalGlobalShortcutSupported
                     ? (root.windowManager.quickTerminalGlobalShortcut.length > 0

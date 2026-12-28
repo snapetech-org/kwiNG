@@ -98,6 +98,10 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::cursorStyleChanged,
                                 &TerminalPreferences::cursorBlinkingChanged,
                                 &TerminalPreferences::openNewInstancesInTabsChanged,
+                                &TerminalPreferences::quickTerminalScreenChanged,
+                                &TerminalPreferences::quickTerminalWidthPercentChanged,
+                                &TerminalPreferences::quickTerminalHeightPercentChanged,
+                                &TerminalPreferences::quickTerminalHideOnFocusLossChanged,
                                 &TerminalPreferences::restoreLastLayoutOnStartupChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmMultilinePasteChanged,
@@ -266,6 +270,12 @@ void TerminalSettings::usrRead()
 
     if (!SettingsConstraints::isValidCursorStyle(TerminalPreferences::cursorStyle())) {
         TerminalPreferences::setCursorStyle(defaultCursorStyleValue());
+    }
+
+    if (TerminalPreferences::quickTerminalScreen() != QLatin1String("active")
+        && TerminalPreferences::quickTerminalScreen() != QLatin1String("pointer")
+        && TerminalPreferences::quickTerminalScreen() != QLatin1String("primary")) {
+        TerminalPreferences::setQuickTerminalScreen(QStringLiteral("active"));
     }
 
     if (TerminalPreferences::scrollbackLines() < -1) {
