@@ -19,7 +19,7 @@ kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities
 - Preset-based Toolbox, Distrobox and Kapsule contexts.
 - Configurable selection colors and padding, visual bell preferences, a touch key bar, automatic scrollbar hiding, a resize hint, wallpaper support and lazy menu creation.
 
-See the [change and provenance notes](docs/changes.md) for upstream patches and version history.
+See the [change and provenance notes](docs/changes.md) for upstream patches and version history, and [what Kwi would need before kwiNG could retire](docs/FORK_RETIREMENT.md).
 
 ## Install or build
 
