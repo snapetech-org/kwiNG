@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Translate the interface into 18 more languages, including Persian, Hebrew, Hindi, Japanese, Korean, Polish and Thai, and fill the untranslated messages in the others. The new translations are machine-drafted.
+
 ## [0.3.81](https://github.com/snapetech-org/kwiNG/releases/tag/v0.3.81) - 2026-12-24
 
 ### Fixed

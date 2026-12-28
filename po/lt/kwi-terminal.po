@@ -6,8 +6,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: kwi\n"
-"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-12-04 15:09+0000\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 15:33-0600\n"
 "PO-Revision-Date: 2026-12-04 15:09+0000\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -15,230 +15,301 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=4; plural=(n==1 ? 0 : n%10>=2 && (n%100<10 || n"
-"%100>=20) ? 1 : n%10==0 || (n%100>10 && n%100<20) ? 2 : 3);\n"
+"Plural-Forms: nplurals=4; plural=(n==1 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : n%10==0 || (n%100>10 && n%100<20) ? 2 : 3);\n"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal: %1"
-msgstr ""
+msgstr "Terminalas: %1"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal"
-msgstr ""
+msgstr "Terminalas"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:89
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal output and command input."
-msgstr ""
+msgstr "Terminalo išvestis ir komandų įvestis."
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:137
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal bell"
-msgstr ""
+msgstr "Terminalo garsinis signalas"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:105
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:138
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "Dydis: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "Pasirinkite įprastą failą, o ne simbolinę nuorodą ar įrenginį."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "Terminalo išvestis buvo netinkamai užkoduota UTF-8 koduote."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
 #, kde-format
 msgid "Could not read terminal output."
-msgstr ""
+msgstr "Nepavyko perskaityti terminalo išvesties."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:132
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
 #, kde-format
 msgid "This terminal is no longer available."
-msgstr ""
+msgstr "Šis terminalas nebepasiekiamas."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:135
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
 #, kde-format
 msgid "The terminal history changed while saving output."
-msgstr ""
+msgstr "Įrašant išvestį pasikeitė terminalo istorija."
 
 #: libs/kwi-terminal/src/process/AttachedProcess.cpp:25
 #, kde-format
 msgid "Could not attach to an invalid terminal descriptor."
-msgstr ""
+msgstr "Nepavyko prisijungti prie terminalo: netinkamas deskriptorius."
 
 #: libs/kwi-terminal/src/process/AttachedProcess.cpp:37
 #: libs/kwi-terminal/src/process/ProcessController.cpp:21
 #, kde-format
 msgid "Could not attach to the terminal: %1"
-msgstr ""
+msgstr "Nepavyko prisijungti prie terminalo: %1"
 
 #: libs/kwi-terminal/src/process/HostProcess.cpp:163
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:121
 #, kde-format
 msgid "Could not create a terminal: %1"
-msgstr ""
+msgstr "Nepavyko sukurti terminalo: %1"
 
 #: libs/kwi-terminal/src/process/HostProcess.cpp:303
 #, kde-format
 msgid "Could not start the host terminal query."
-msgstr ""
+msgstr "Nepavyko paleisti kompiuterio terminalo užklausos."
 
 #: libs/kwi-terminal/src/process/HostProcess.cpp:303
 #, kde-format
 msgid "Could not start a host helper: %1"
-msgstr ""
+msgstr "Nepavyko kompiuteryje paleisti pagalbinės programos: %1"
 
 #: libs/kwi-terminal/src/process/HostProcess.cpp:309
 #, kde-format
 msgid "Could not find the system shell on the host."
-msgstr ""
+msgstr "Kompiuteryje nepavyko rasti sistemos komandų interpretatoriaus."
 
 #: libs/kwi-terminal/src/process/HostProcess.cpp:310
 #, kde-format
 msgid "Could not find the terminal command on the host: %1"
-msgstr ""
+msgstr "Kompiuteryje nepavyko rasti terminalo komandos: %1"
 
 #: libs/kwi-terminal/src/process/HostProcess.cpp:354
 #, kde-format
 msgid "Could not start the host terminal command: %1"
-msgstr ""
+msgstr "Kompiuteryje nepavyko paleisti terminalo komandos: %1"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "Pradinį terminalo katalogą reikia nurodyti absoliučiuoju keliu."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "Komandoje yra nulinis simbolis."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "Terminalo aplinkoje yra netinkama kintamojo priskyrimo išraiška."
 
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
 #, kde-format
 msgid "Could not find executable: %1"
-msgstr ""
+msgstr "Nepavyko rasti vykdomojo failo: %1"
 
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:183
 #, kde-format
 msgid "Could not run the terminal command: %1"
-msgstr ""
+msgstr "Nepavyko vykdyti terminalo komandos: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:68
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
 #, kde-format
 msgid "A terminal process is already running."
-msgstr ""
+msgstr "Terminalo procesas jau veikia."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:169
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
 #, kde-format
-msgid ""
-"The terminal input queue is full. Wait for the running program before "
-"pasting more text."
-msgstr ""
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "Terminalo įvesties eilė pilna. Prieš įklijuodami daugiau teksto palaukite, kol veikianti programa apdoros įvestį."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:200
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
 #, kde-format
 msgid "Could not write to the terminal: %1"
-msgstr ""
+msgstr "Nepavyko rašyti į terminalą: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:281
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
 #, kde-format
 msgid "Could not resize the terminal: %1"
-msgstr ""
+msgstr "Nepavyko pakeisti terminalo dydžio: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:41
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
 #, kde-format
-msgid "A terminal's initial directory must be an absolute path."
-msgstr ""
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "Ši savoji posistemė nepalaiko prisijungimo prie išorinio terminalo valdančiojo galo."
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:47
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
 #, kde-format
-msgid "The command contains a null character."
-msgstr ""
+msgid "Could not start the native terminal: %1"
+msgstr "Nepavyko paleisti savojo terminalo: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:59
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
-#: libs/kwi-terminal/src/Session.cpp:223
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
 #, kde-format
-msgid "The terminal environment contains an invalid assignment."
-msgstr ""
+msgid "Could not resize the native terminal: %1"
+msgstr "Nepavyko pakeisti savojo terminalo dydžio: %1"
 
-#: libs/kwi-terminal/src/Session.cpp:30
+#: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
-msgstr ""
+msgstr "Nepavyko skirti atminties terminalo būsenai."
 
-#: libs/kwi-terminal/src/Session.cpp:32
+#: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format
 msgid "Could not capture terminal render state."
-msgstr ""
+msgstr "Nepavyko užfiksuoti terminalo atvaizdavimo būsenos."
 
-#: libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session.cpp:264
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:146
 #, kde-format
 msgid "Terminal"
-msgstr ""
+msgstr "Terminalas"
 
-#: libs/kwi-terminal/src/Session.cpp:388
+#: libs/kwi-terminal/src/Session.cpp:391
 #, kde-format
 msgid "Program '%1' crashed."
-msgstr ""
+msgstr "Programa „%1“ netikėtai nutrūko."
 
-#: libs/kwi-terminal/src/Session.cpp:671
+#: libs/kwi-terminal/src/Session.cpp:690
 #, kde-format
 msgid "Could not resize the terminal."
-msgstr ""
+msgstr "Nepavyko pakeisti terminalo dydžio."
 
-#: libs/kwi-terminal/src/Session.cpp:694
+#: libs/kwi-terminal/src/Session.cpp:718
 #, kde-format
 msgid "The terminal could not process output."
-msgstr ""
+msgstr "Terminalui nepavyko apdoroti išvesties."
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "Vykdoma"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "Laukiama įvesties"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "Baigta"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "Nepavyko"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
 
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:144
 #, kde-format
 msgid "Terminal: %1"
-msgstr ""
+msgstr "Terminalas: %1"
 
-#: libs/kwi-terminal/src/TerminalAccessible.cpp:156
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
 #, kde-format
 msgid "Terminal output. Use keyboard selection mode to review and copy text."
-msgstr ""
+msgstr "Terminalo išvestis. Norėdami peržiūrėti ir kopijuoti tekstą, naudokite žymėjimo klaviatūra režimą."
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "Įjungti žymėjimo klaviatūra režimą"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:209
 #, kde-format
 msgid "No matches"
-msgstr ""
+msgstr "Atitikmenų nėra"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:211
 #, kde-format
 msgid "%1 of %2"
-msgstr ""
+msgstr "%1 iš %2"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:213
 #, kde-format
 msgid "%1 match"
 msgid_plural "%1 matches"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
+msgstr[0] "%1 atitikmuo"
+msgstr[1] "%1 atitikmenys"
+msgstr[2] "%1 atitikmenų"
+msgstr[3] "%1 atitikmuo"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:232
 #, kde-format
 msgid "Could not search terminal history"
-msgstr ""
+msgstr "Nepavyko atlikti paieškos terminalo istorijoje"
+
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "Matomas %1 įterptas vaizdas. Tekstinių alternatyvų nėra."
+msgstr[1] "Matomi %1 įterpti vaizdai. Tekstinių alternatyvų nėra."
+msgstr[2] "Matoma %1 įterptų vaizdų. Tekstinių alternatyvų nėra."
+msgstr[3] "Matomas %1 įterptas vaizdas. Tekstinių alternatyvų nėra."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:22
 #, kde-format
 msgid "Enter a title format."
-msgstr ""
+msgstr "Įveskite pavadinimo formatą."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:28
 #, kde-format
 msgid "Title formats can contain at most 256 characters."
-msgstr ""
+msgstr "Pavadinimo formatą gali sudaryti ne daugiau kaip 256 simboliai."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:41
 #, kde-format
 msgid "Title formats cannot contain control characters."
-msgstr ""
+msgstr "Pavadinimo formate negali būti valdymo simbolių."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
+msgstr "Kiekvieną vietaženklį užbaikite ženklu }. Jei norite įterpti riestinius skliaustus kaip tekstą, naudokite {{ and }}."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format
 msgid "Unknown title placeholder: {%1}"
-msgstr ""
+msgstr "Neatpažintas pavadinimo vietaženklis: {%1}"
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:101
-#, kde-format
+#, c++-format, kde-format
 msgid "Use }} for a literal closing brace."
-msgstr ""
+msgstr "Jei norite rodyti uždaromąjį riestinį skliaustą, naudokite }}."

@@ -42,23 +42,12 @@ code comparison; we did not build both and test them side by side.
 
 ## Languages
 
-Both include translations for 29 languages, and kwiNG takes all of its from KDE.
-kwiNG has added about 2,200 new messages that nobody has translated, so its interface
-is mostly English in every language.
+Kwi ships 29 languages, taken from KDE. kwiNG ships 47: those 29 plus 18 more,
+and on 2026-12-28 its own new messages were filled in with machine drafts that no
+native speaker has reviewed. Nearly all of the 2,671 messages in each catalog
+now have a translation, Serbian Ijekavian variants excepted.
 
-| December 28, 2026                       | Kwi      | kwiNG    |
-| --------------------------------------- | -------- | -------- |
-| Messages in the source code             | 508      | 2,696    |
-| Arabic, Brazilian Portuguese, Ukrainian | 96%      | 18%      |
-| Spanish, Russian, Simplified Chinese    | 96%      | 18%      |
-| German and French                       | under 1% | under 1% |
-
-We extracted the messages from each app's current source and matched them against
-its translations, for these eight languages. The counts are approximate because we
-used our own extraction commands instead of KDE's.
-
-**On languages, Kwi is well ahead.** kwiNG needs its new messages translated before it
-could claim to match.
+**On languages, kwiNG is ahead in coverage.** KDE's translators review their work; the new kwiNG text is not reviewed yet.
 
 ## Keeping this page current
 

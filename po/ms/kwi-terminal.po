@@ -1,0 +1,305 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+msgid ""
+msgstr ""
+"Project-Id-Version: kwi-terminal\n"
+"Report-Msgid-Bugs-To: https://github.com/snapetech-org/kwiNG/issues\n"
+"PO-Revision-Date: 2026-12-28 00:00+0000\n"
+"Last-Translator: SnapeTech contributors\n"
+"Language-Team: none\n"
+"Language: ms\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal: %1"
+msgstr "Terminal: %1"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal"
+msgstr "Terminal"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal output and command input."
+msgstr "Output terminal dan input perintah."
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal bell"
+msgstr "Loceng terminal"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "Saiz: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "Pilih fail biasa, bukan pautan simbolik atau peranti."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "Output terminal bukan dalam format UTF-8 yang sah."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
+#, kde-format
+msgid "Could not read terminal output."
+msgstr "Tidak dapat membaca output terminal."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
+#, kde-format
+msgid "This terminal is no longer available."
+msgstr "Terminal ini tidak lagi tersedia."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
+#, kde-format
+msgid "The terminal history changed while saving output."
+msgstr "Sejarah terminal berubah semasa output disimpan."
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:25
+#, kde-format
+msgid "Could not attach to an invalid terminal descriptor."
+msgstr "Tidak dapat menyambung kerana deskriptor terminal tidak sah."
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:37
+#: libs/kwi-terminal/src/process/ProcessController.cpp:21
+#, kde-format
+msgid "Could not attach to the terminal: %1"
+msgstr "Tidak dapat menyambung ke terminal: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:163
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:121
+#, kde-format
+msgid "Could not create a terminal: %1"
+msgstr "Tidak dapat mencipta terminal: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start the host terminal query."
+msgstr "Tidak dapat memulakan pertanyaan terminal hos."
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start a host helper: %1"
+msgstr "Tidak dapat memulakan program pembantu hos: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:309
+#, kde-format
+msgid "Could not find the system shell on the host."
+msgstr "Tidak dapat mencari shell sistem pada hos."
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:310
+#, kde-format
+msgid "Could not find the terminal command on the host: %1"
+msgstr "Tidak dapat mencari perintah terminal pada hos: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:354
+#, kde-format
+msgid "Could not start the host terminal command: %1"
+msgstr "Tidak dapat memulakan perintah terminal pada hos: %1"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "Direktori awal terminal mesti menggunakan laluan mutlak."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "Perintah mengandungi aksara nol."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "Persekitaran terminal mengandungi penetapan nilai yang tidak sah."
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
+#, kde-format
+msgid "Could not find executable: %1"
+msgstr "Tidak dapat mencari fail boleh laku: %1"
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:183
+#, kde-format
+msgid "Could not run the terminal command: %1"
+msgstr "Tidak dapat menjalankan perintah terminal: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
+#, kde-format
+msgid "A terminal process is already running."
+msgstr "Proses terminal sedang berjalan."
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
+#, kde-format
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "Baris gilir input terminal penuh. Tunggu program yang sedang berjalan sebelum menampal lebih banyak teks."
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
+#, kde-format
+msgid "Could not write to the terminal: %1"
+msgstr "Tidak dapat menulis ke terminal: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
+#, kde-format
+msgid "Could not resize the terminal: %1"
+msgstr "Tidak dapat mengubah saiz terminal: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
+#, kde-format
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "Bahagian belakang natif ini tidak menyokong penyambungan ke terminal induk luaran."
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
+#, kde-format
+msgid "Could not start the native terminal: %1"
+msgstr "Tidak dapat memulakan terminal natif: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
+#, kde-format
+msgid "Could not resize the native terminal: %1"
+msgstr "Tidak dapat mengubah saiz terminal natif: %1"
+
+#: libs/kwi-terminal/src/Session.cpp:31
+#, kde-format
+msgid "Could not allocate terminal state."
+msgstr "Tidak dapat memperuntukkan memori untuk keadaan terminal."
+
+#: libs/kwi-terminal/src/Session.cpp:33
+#, kde-format
+msgid "Could not capture terminal render state."
+msgstr "Tidak dapat menangkap keadaan paparan terminal."
+
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:146
+#, kde-format
+msgid "Terminal"
+msgstr "Terminal"
+
+#: libs/kwi-terminal/src/Session.cpp:391
+#, kde-format
+msgid "Program '%1' crashed."
+msgstr "Program '%1' terhenti secara tiba-tiba."
+
+#: libs/kwi-terminal/src/Session.cpp:690
+#, kde-format
+msgid "Could not resize the terminal."
+msgstr "Tidak dapat mengubah saiz terminal."
+
+#: libs/kwi-terminal/src/Session.cpp:718
+#, kde-format
+msgid "The terminal could not process output."
+msgstr "Terminal tidak dapat memproses output."
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "Sedang diproses"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "Menunggu input"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "Selesai"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "Gagal"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:144
+#, kde-format
+msgid "Terminal: %1"
+msgstr "Terminal: %1"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
+#, kde-format
+msgid "Terminal output. Use keyboard selection mode to review and copy text."
+msgstr "Output terminal. Gunakan mod pemilihan papan kekunci untuk menyemak dan menyalin teks."
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "Aktifkan mod pemilihan papan kekunci"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:209
+#, kde-format
+msgid "No matches"
+msgstr "Tiada padanan"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:211
+#, kde-format
+msgid "%1 of %2"
+msgstr "%1 daripada %2"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:213
+#, kde-format
+msgid "%1 match"
+msgid_plural "%1 matches"
+msgstr[0] "%1 padanan"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:232
+#, kde-format
+msgid "Could not search terminal history"
+msgstr "Tidak dapat mencari dalam sejarah terminal"
+
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "%1 grafik sebaris dipaparkan. Tiada teks alternatif."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:22
+#, kde-format
+msgid "Enter a title format."
+msgstr "Masukkan format tajuk."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:28
+#, kde-format
+msgid "Title formats can contain at most 256 characters."
+msgstr "Format tajuk boleh mengandungi sehingga 256 aksara."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:41
+#, kde-format
+msgid "Title formats cannot contain control characters."
+msgstr "Format tajuk tidak boleh mengandungi aksara kawalan."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:56
+#, kde-format
+msgid "Close each placeholder with }. Use {{ and }} for literal braces."
+msgstr "Tutup setiap pemegang tempat dengan }. Gunakan {{ and }} untuk memaparkan kurungan keriting sebagai aksara biasa."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:93
+#, kde-format
+msgid "Unknown title placeholder: {%1}"
+msgstr "Pemegang tempat tajuk tidak dikenali: {%1}"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:101
+#, c++-format, kde-format
+msgid "Use }} for a literal closing brace."
+msgstr "Gunakan }} untuk memaparkan kurungan keriting penutup."

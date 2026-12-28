@@ -1,0 +1,305 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+msgid ""
+msgstr ""
+"Project-Id-Version: kwi-terminal\n"
+"Report-Msgid-Bugs-To: https://github.com/snapetech-org/kwiNG/issues\n"
+"PO-Revision-Date: 2026-12-28 00:00+0000\n"
+"Last-Translator: SnapeTech contributors\n"
+"Language-Team: none\n"
+"Language: th\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal: %1"
+msgstr "เทอร์มินัล: %1"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal"
+msgstr "เทอร์มินัล"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal output and command input."
+msgstr "แสดงผลลัพธ์และรับคำสั่งในเทอร์มินัล"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal bell"
+msgstr "เสียงเตือนของเทอร์มินัล"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "ขนาด: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "เลือกไฟล์ปกติ ไม่ใช่ลิงก์สัญลักษณ์หรือไฟล์อุปกรณ์"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "ผลลัพธ์ของเทอร์มินัลไม่ใช่ UTF-8 ที่ถูกต้อง"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
+#, kde-format
+msgid "Could not read terminal output."
+msgstr "อ่านผลลัพธ์ของเทอร์มินัลไม่ได้"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
+#, kde-format
+msgid "This terminal is no longer available."
+msgstr "เทอร์มินัลนี้ใช้งานไม่ได้แล้ว"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
+#, kde-format
+msgid "The terminal history changed while saving output."
+msgstr "ประวัติของเทอร์มินัลเปลี่ยนไประหว่างบันทึกผลลัพธ์"
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:25
+#, kde-format
+msgid "Could not attach to an invalid terminal descriptor."
+msgstr "เชื่อมต่อไม่ได้เนื่องจากตัวระบุเทอร์มินัลไม่ถูกต้อง"
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:37
+#: libs/kwi-terminal/src/process/ProcessController.cpp:21
+#, kde-format
+msgid "Could not attach to the terminal: %1"
+msgstr "เชื่อมต่อกับเทอร์มินัลไม่ได้: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:163
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:121
+#, kde-format
+msgid "Could not create a terminal: %1"
+msgstr "สร้างเทอร์มินัลไม่ได้: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start the host terminal query."
+msgstr "เริ่มสอบถามข้อมูลเทอร์มินัลบนโฮสต์ไม่ได้"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start a host helper: %1"
+msgstr "เริ่มโปรแกรมช่วยบนโฮสต์ไม่ได้: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:309
+#, kde-format
+msgid "Could not find the system shell on the host."
+msgstr "ไม่พบ shell ของระบบบนโฮสต์"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:310
+#, kde-format
+msgid "Could not find the terminal command on the host: %1"
+msgstr "ไม่พบคำสั่งเทอร์มินัลบนโฮสต์: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:354
+#, kde-format
+msgid "Could not start the host terminal command: %1"
+msgstr "เริ่มรันคำสั่งเทอร์มินัลบนโฮสต์ไม่ได้: %1"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "ไดเรกทอรีเริ่มต้นของเทอร์มินัลต้องเป็นพาธสัมบูรณ์"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "คำสั่งมีอักขระนัล"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "สภาพแวดล้อมของเทอร์มินัลมีการกำหนดค่าตัวแปรที่ไม่ถูกต้อง"
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
+#, kde-format
+msgid "Could not find executable: %1"
+msgstr "ไม่พบไฟล์เรียกทำงาน: %1"
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:183
+#, kde-format
+msgid "Could not run the terminal command: %1"
+msgstr "รันคำสั่งเทอร์มินัลไม่ได้: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
+#, kde-format
+msgid "A terminal process is already running."
+msgstr "มีโปรเซสเทอร์มินัลทำงานอยู่แล้ว"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
+#, kde-format
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "คิวอินพุตของเทอร์มินัลเต็ม โปรดรอให้โปรแกรมที่กำลังทำงานประมวลผลก่อนวางข้อความเพิ่ม"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
+#, kde-format
+msgid "Could not write to the terminal: %1"
+msgstr "เขียนข้อมูลไปยังเทอร์มินัลไม่ได้: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
+#, kde-format
+msgid "Could not resize the terminal: %1"
+msgstr "ปรับขนาดเทอร์มินัลไม่ได้: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
+#, kde-format
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "แบ็กเอนด์เนทีฟนี้ไม่รองรับการเชื่อมต่อกับฝั่งมาสเตอร์ของเทอร์มินัลภายนอก"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
+#, kde-format
+msgid "Could not start the native terminal: %1"
+msgstr "ไม่สามารถเริ่มเทอร์มินัลแบบเนทีฟได้: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
+#, kde-format
+msgid "Could not resize the native terminal: %1"
+msgstr "ไม่สามารถปรับขนาดเทอร์มินัลแบบเนทีฟได้: %1"
+
+#: libs/kwi-terminal/src/Session.cpp:31
+#, kde-format
+msgid "Could not allocate terminal state."
+msgstr "ไม่สามารถจัดสรรหน่วยความจำสำหรับสถานะเทอร์มินัลได้"
+
+#: libs/kwi-terminal/src/Session.cpp:33
+#, kde-format
+msgid "Could not capture terminal render state."
+msgstr "ไม่สามารถบันทึกสถานะการแสดงผลของเทอร์มินัลได้"
+
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:146
+#, kde-format
+msgid "Terminal"
+msgstr "เทอร์มินัล"
+
+#: libs/kwi-terminal/src/Session.cpp:391
+#, kde-format
+msgid "Program '%1' crashed."
+msgstr "โปรแกรม '%1' หยุดทำงานกะทันหัน"
+
+#: libs/kwi-terminal/src/Session.cpp:690
+#, kde-format
+msgid "Could not resize the terminal."
+msgstr "ไม่สามารถปรับขนาดเทอร์มินัลได้"
+
+#: libs/kwi-terminal/src/Session.cpp:718
+#, kde-format
+msgid "The terminal could not process output."
+msgstr "เทอร์มินัลไม่สามารถประมวลผลผลลัพธ์ได้"
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "กำลังทำงาน"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "กำลังรอข้อมูลป้อนเข้า"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "เสร็จแล้ว"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "ล้มเหลว"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:144
+#, kde-format
+msgid "Terminal: %1"
+msgstr "เทอร์มินัล: %1"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
+#, kde-format
+msgid "Terminal output. Use keyboard selection mode to review and copy text."
+msgstr "ผลลัพธ์ของเทอร์มินัล ใช้โหมดเลือกข้อความด้วยแป้นพิมพ์เพื่อตรวจสอบและคัดลอกข้อความ"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "เข้าโหมดเลือกข้อความด้วยแป้นพิมพ์"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:209
+#, kde-format
+msgid "No matches"
+msgstr "ไม่พบรายการที่ตรงกัน"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:211
+#, kde-format
+msgid "%1 of %2"
+msgstr "%1 จาก %2"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:213
+#, kde-format
+msgid "%1 match"
+msgid_plural "%1 matches"
+msgstr[0] "พบ %1 รายการที่ตรงกัน"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:232
+#, kde-format
+msgid "Could not search terminal history"
+msgstr "ไม่สามารถค้นหาประวัติเทอร์มินัลได้"
+
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "มีกราฟิกแทรกในข้อความแสดงอยู่ %1 รายการ ไม่มีข้อความทดแทน"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:22
+#, kde-format
+msgid "Enter a title format."
+msgstr "ป้อนรูปแบบชื่อเรื่อง"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:28
+#, kde-format
+msgid "Title formats can contain at most 256 characters."
+msgstr "รูปแบบชื่อเรื่องมีได้ไม่เกิน 256 อักขระ"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:41
+#, kde-format
+msgid "Title formats cannot contain control characters."
+msgstr "รูปแบบชื่อเรื่องต้องไม่มีอักขระควบคุม"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:56
+#, kde-format
+msgid "Close each placeholder with }. Use {{ and }} for literal braces."
+msgstr "ปิดตัวยึดตำแหน่งแต่ละตัวด้วย } ใช้ {{ and }} เมื่อต้องการแสดงวงเล็บปีกกาเป็นอักขระตามตัว"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:93
+#, kde-format
+msgid "Unknown title placeholder: {%1}"
+msgstr "ไม่รู้จักตัวแทนค่าในชื่อเรื่อง: {%1}"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:101
+#, c++-format, kde-format
+msgid "Use }} for a literal closing brace."
+msgstr "ใช้ }} หากต้องการแสดงวงเล็บปีกกาปิด"

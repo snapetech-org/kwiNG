@@ -7,8 +7,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: kwi-terminal\n"
-"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-12-04 15:09+0000\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 15:33-0600\n"
 "PO-Revision-Date: 2026-11-25 18:03+0100\n"
 "Last-Translator: Eloy Cuadra <ecuadra@eloihr.net>\n"
 "Language-Team: Spanish <kde-l10n-es@kde.org>\n"
@@ -19,42 +19,58 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Generator: Lokalize 26.08.3\n"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal: %1"
 msgstr "Terminal: %1"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal"
 msgstr "Terminal"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:89
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal output and command input."
 msgstr "Salida de terminal e introducción de órdenes."
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:137
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal bell"
 msgstr "Timbre del terminal"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:105
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:138
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "Tamaño: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "Elige un archivo normal, no un enlace simbólico ni un dispositivo."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "La salida del terminal no era UTF-8 válido."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
 #, kde-format
 msgid "Could not read terminal output."
 msgstr "No se ha podido leer la salida del terminal."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:132
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
 #, kde-format
 msgid "This terminal is no longer available."
 msgstr "Este terminal ya no está disponible."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:135
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
 #, kde-format
 msgid "The terminal history changed while saving output."
 msgstr "El historial del terminal ha cambiado cuando se guardaba salida."
@@ -101,7 +117,25 @@ msgstr "No se ha podido encontrar la orden del terminal en la máquina: %1"
 msgid "Could not start the host terminal command: %1"
 msgstr "No se ha podido iniciar la orden del terminal de la máquina: %1"
 
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "El directorio inicial de un terminal debe ser una ruta absoluta."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "La orden contiene un carácter nulo."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "El entorno del terminal contiene una asignación no válida."
+
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
 #, kde-format
 msgid "Could not find executable: %1"
 msgstr "No se ha podido encontrar el ejecutable: %1"
@@ -111,89 +145,113 @@ msgstr "No se ha podido encontrar el ejecutable: %1"
 msgid "Could not run the terminal command: %1"
 msgstr "No se ha podido ejecutar la orden del terminal: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:68
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
 #, kde-format
 msgid "A terminal process is already running."
 msgstr "Todavía se está ejecutando un proceso en el terminal."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:169
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
 #, kde-format
-msgid ""
-"The terminal input queue is full. Wait for the running program before "
-"pasting more text."
-msgstr ""
-"La cola de entrada del terminal está llena. Espere a que termine el programa "
-"que se está ejecutando antes de pegar más texto."
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "La cola de entrada del terminal está llena. Espere a que termine el programa que se está ejecutando antes de pegar más texto."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:200
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
 #, kde-format
 msgid "Could not write to the terminal: %1"
 msgstr "No se ha podido escribir en el terminal: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:281
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
 #, kde-format
 msgid "Could not resize the terminal: %1"
 msgstr "No se ha podido cambiar el tamaño del terminal: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:41
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
 #, kde-format
-msgid "A terminal's initial directory must be an absolute path."
-msgstr "El directorio inicial de un terminal debe ser una ruta absoluta."
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "Este motor nativo no admite conectar el extremo maestro de un terminal externo."
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:47
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
 #, kde-format
-msgid "The command contains a null character."
-msgstr "La orden contiene un carácter nulo."
+msgid "Could not start the native terminal: %1"
+msgstr "No se ha podido iniciar el terminal nativo: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:59
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
-#: libs/kwi-terminal/src/Session.cpp:223
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
 #, kde-format
-msgid "The terminal environment contains an invalid assignment."
-msgstr "El entorno del terminal contiene una asignación no válida."
+msgid "Could not resize the native terminal: %1"
+msgstr "No se ha podido cambiar el tamaño del terminal nativo: %1"
 
-#: libs/kwi-terminal/src/Session.cpp:30
+#: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
 msgstr "No se ha podido asignar el estado del terminal."
 
-#: libs/kwi-terminal/src/Session.cpp:32
+#: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format
 msgid "Could not capture terminal render state."
 msgstr "No se ha podido capturar el estado de renderización del terminal."
 
-#: libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session.cpp:264
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:146
 #, kde-format
 msgid "Terminal"
 msgstr "Terminal"
 
-#: libs/kwi-terminal/src/Session.cpp:388
+#: libs/kwi-terminal/src/Session.cpp:391
 #, kde-format
 msgid "Program '%1' crashed."
 msgstr "El programa «%1» se ha cerrado inesperadamente."
 
-#: libs/kwi-terminal/src/Session.cpp:671
+#: libs/kwi-terminal/src/Session.cpp:690
 #, kde-format
 msgid "Could not resize the terminal."
 msgstr "No se ha podido cambiar el tamaño del terminal."
 
-#: libs/kwi-terminal/src/Session.cpp:694
+#: libs/kwi-terminal/src/Session.cpp:718
 #, kde-format
 msgid "The terminal could not process output."
 msgstr "El terminal no ha podido procesar la salida."
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "En curso"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "A la espera de datos de entrada"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "Finalizado"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "Ha fallado"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
 
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:144
 #, kde-format
 msgid "Terminal: %1"
 msgstr "Terminal: %1"
 
-#: libs/kwi-terminal/src/TerminalAccessible.cpp:156
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
 #, kde-format
 msgid "Terminal output. Use keyboard selection mode to review and copy text."
-msgstr ""
-"Salida del terminal. Use el modo de selección del teclado para revisar y "
-"copiar texto."
+msgstr "Salida del terminal. Use el modo de selección del teclado para revisar y copiar texto."
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "Activar el modo de selección con el teclado"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:209
 #, kde-format
@@ -217,6 +275,13 @@ msgstr[1] "%1 coincidencias"
 msgid "Could not search terminal history"
 msgstr "No se ha podido buscar en el historial del terminal"
 
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "Hay %1 elemento gráfico en línea visible. No hay texto alternativo disponible."
+msgstr[1] "Hay %1 gráficos en línea visibles. No hay alternativas de texto disponibles."
+
 #: libs/kwi-terminal/src/TitleFormat.cpp:22
 #, kde-format
 msgid "Enter a title format."
@@ -235,9 +300,7 @@ msgstr "Los formatos de título no pueden contener caracteres de control."
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
-"Cierre cada parámetro de sustitución con }. Use {{ y }} para usar los "
-"caracteres de llaves literalmente."
+msgstr "Cierre cada parámetro de sustitución con }. Use {{ y }} para usar los caracteres de llaves literalmente."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format
@@ -245,6 +308,6 @@ msgid "Unknown title placeholder: {%1}"
 msgstr "Parámetro de sustitución del título desconocido: {%1}"
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:101
-#, kde-format
+#, c++-format, kde-format
 msgid "Use }} for a literal closing brace."
 msgstr "Use }} para una llave de cierre literal."

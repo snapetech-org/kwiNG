@@ -2,8 +2,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: \n"
-"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-12-04 15:09+0000\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 15:33-0600\n"
 "PO-Revision-Date: 2026-12-01 07:24+0100\n"
 "Last-Translator: Matjaž Jeran <matjaz.jeran@amis.net>\n"
 "Language-Team: Slovenian <lugos-slo@lugos.si>\n"
@@ -11,46 +11,61 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=4; plural=(n%100==1 ? 1 : n%100==2 ? 2 : n%100==3 || n"
-"%100==4 ? 3 : 0);\n"
+"Plural-Forms: nplurals=4; plural=(n%100==1 ? 1 : n%100==2 ? 2 : n%100==3 || n%100==4 ? 3 : 0);\n"
 "X-Generator: Poedit 3.10\n"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal: %1"
 msgstr "Terminal: %1"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal"
 msgstr "Terminal"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:89
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal output and command input."
 msgstr "Izpis terminala in vnos ukazov."
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:137
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal bell"
 msgstr "Zvočni signal terminala"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:105
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:138
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "Velikost: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "Izberite navadno datoteko, ne simbolne povezave ali naprave."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "Izpis terminala ni bil veljavno kodiran v UTF-8."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
 #, kde-format
 msgid "Could not read terminal output."
 msgstr "Izpisa terminala ni bilo mogoče prebrati."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:132
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
 #, kde-format
 msgid "This terminal is no longer available."
 msgstr "Ta terminal ni več na voljo."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:135
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
 #, kde-format
 msgid "The terminal history changed while saving output."
 msgstr "Zgodovina terminala se je med shranjevanjem izpisa spremenila."
@@ -97,7 +112,25 @@ msgstr "Ukaza terminala na gostitelju ni bilo mogoče najti: %1"
 msgid "Could not start the host terminal command: %1"
 msgstr "Zagona ukaza terminala na gostitelju ni mogoč: %1"
 
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "Začetni imenik terminala mora biti podan kot absolutna pot."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "Ukaz vsebuje znak z vrednostjo nič (null)."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "Okolje terminala vsebuje neveljavno dodelitev."
+
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
 #, kde-format
 msgid "Could not find executable: %1"
 msgstr "Izvedljive datoteke ni bilo mogoče najti: %1"
@@ -107,89 +140,113 @@ msgstr "Izvedljive datoteke ni bilo mogoče najti: %1"
 msgid "Could not run the terminal command: %1"
 msgstr "Izvedba ukaza terminala ni mogoča: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:68
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
 #, kde-format
 msgid "A terminal process is already running."
 msgstr "Proces terminala že teče."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:169
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
 #, kde-format
-msgid ""
-"The terminal input queue is full. Wait for the running program before "
-"pasting more text."
-msgstr ""
-"Vhodna čakalna vrsta terminala je polna. Preden prilepite dodatno besedilo, "
-"počakajte, da se trenutni program zaključi."
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "Vhodna čakalna vrsta terminala je polna. Preden prilepite dodatno besedilo, počakajte, da se trenutni program zaključi."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:200
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
 #, kde-format
 msgid "Could not write to the terminal: %1"
 msgstr "Zapisovanje v terminal ni mogoče: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:281
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
 #, kde-format
 msgid "Could not resize the terminal: %1"
 msgstr "Sprememba velikosti terminala ni mogoča: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:41
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
 #, kde-format
-msgid "A terminal's initial directory must be an absolute path."
-msgstr "Začetni imenik terminala mora biti podan kot absolutna pot."
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "Izvorno zaledje ne podpira priklopa zunanjega glavnega vmesnika terminala."
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:47
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
 #, kde-format
-msgid "The command contains a null character."
-msgstr "Ukaz vsebuje znak z vrednostjo nič (null)."
+msgid "Could not start the native terminal: %1"
+msgstr "Izvornega terminala ni bilo mogoče zagnati: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:59
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
-#: libs/kwi-terminal/src/Session.cpp:223
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
 #, kde-format
-msgid "The terminal environment contains an invalid assignment."
-msgstr "Okolje terminala vsebuje neveljavno dodelitev."
+msgid "Could not resize the native terminal: %1"
+msgstr "Velikosti izvornega terminala ni bilo mogoče spremeniti: %1"
 
-#: libs/kwi-terminal/src/Session.cpp:30
+#: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
 msgstr "Dodelitev stanja terminala ni mogoča."
 
-#: libs/kwi-terminal/src/Session.cpp:32
+#: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format
 msgid "Could not capture terminal render state."
 msgstr "Zajemanje stanja izrisa terminala ni mogoče."
 
-#: libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session.cpp:264
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:146
 #, kde-format
 msgid "Terminal"
 msgstr "Terminal"
 
-#: libs/kwi-terminal/src/Session.cpp:388
+#: libs/kwi-terminal/src/Session.cpp:391
 #, kde-format
 msgid "Program '%1' crashed."
 msgstr "Program '%1' se je sesul."
 
-#: libs/kwi-terminal/src/Session.cpp:671
+#: libs/kwi-terminal/src/Session.cpp:690
 #, kde-format
 msgid "Could not resize the terminal."
 msgstr "Sprememba velikosti terminala ni mogoča."
 
-#: libs/kwi-terminal/src/Session.cpp:694
+#: libs/kwi-terminal/src/Session.cpp:718
 #, kde-format
 msgid "The terminal could not process output."
 msgstr "Terminal ni mogel obdelati izpisa."
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "V teku"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "Čaka na vnos"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "Končano"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "Ni uspelo"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
 
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:144
 #, kde-format
 msgid "Terminal: %1"
 msgstr "Terminal: %1"
 
-#: libs/kwi-terminal/src/TerminalAccessible.cpp:156
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
 #, kde-format
 msgid "Terminal output. Use keyboard selection mode to review and copy text."
-msgstr ""
-"Izpis terminala. Za pregledovanje in kopiranje besedila uporabite način "
-"izbiranja s tipkovnico."
+msgstr "Izpis terminala. Za pregledovanje in kopiranje besedila uporabite način izbiranja s tipkovnico."
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "Vklopi način izbiranja s tipkovnico"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:209
 #, kde-format
@@ -215,6 +272,15 @@ msgstr[3] "%1 ujemanj"
 msgid "Could not search terminal history"
 msgstr "Iskanje po zgodovini terminala ni mogoče"
 
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "Vidnih je %1 vdelanih slik. Nadomestna besedila niso na voljo."
+msgstr[1] "Vidna je %1 vdelana slika. Nadomestno besedilo ni na voljo."
+msgstr[2] "Vidni sta %1 vdelani sliki. Nadomestna besedila niso na voljo."
+msgstr[3] "Vidne so %1 vdelane slike. Nadomestna besedila niso na voljo."
+
 #: libs/kwi-terminal/src/TitleFormat.cpp:22
 #, kde-format
 msgid "Enter a title format."
@@ -233,9 +299,7 @@ msgstr "Oblike naslovov ne smejo vsebovati nadzornih znakov."
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
-"Vsak rezerviran prostor (rezervirano mesto) zaključite z znakom }. Za zapis "
-"dobesednega znaka »zaviti oklepaj« uporabite {{ in }}."
+msgstr "Vsak rezerviran prostor (rezervirano mesto) zaključite z znakom }. Za zapis dobesednega znaka »zaviti oklepaj« uporabite {{ in }}."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format
@@ -243,13 +307,11 @@ msgid "Unknown title placeholder: {%1}"
 msgstr "Neznan rezerviran prostor v naslovu: {%1}"
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:101
-#, kde-format
+#, c++-format, kde-format
 msgid "Use }} for a literal closing brace."
 msgstr "Za zapis dobesednega zaključnega zavitaga oklepaja uporabite }}."
 
-#~ msgctxt ""
-#~ "libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session."
-#~ "cpp:264 libs/kwi-terminal/src/TerminalAccessible.cpp:146"
+#~ msgctxt "libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session.cpp:264 libs/kwi-terminal/src/TerminalAccessible.cpp:146"
 #~ msgid "Terminal"
 #~ msgstr "Terminal"
 
