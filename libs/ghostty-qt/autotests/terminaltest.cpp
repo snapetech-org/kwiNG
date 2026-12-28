@@ -889,6 +889,22 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    // DECRQSS SGR status replies remain correct when DCS arrives one byte at a time.
+    void decrqssSgrQuerySupportsFragmentedDcs()
+    {
+        Terminal terminal{30,12};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray request="\x1bP$qm\x1b\\";
+
+        for(qsizetype index=0;index<request.size();++index){
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+            if(index<request.size()-2)QVERIFY(replies.isEmpty());
+        }
+
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {

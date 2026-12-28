@@ -1435,3 +1435,13 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   native OS transport results do not qualify full desktop UI, native Wayland,
   IME, or screen-reader behavior. The app's provider/platform matrix remains
   open.
+
+### December 28 fragmented DECRQSS fixture
+
+- `libs/ghostty-qt/autotests/terminaltest.cpp` now feeds the DECRQSS SGR status
+  request one byte at a time and checks the exact `DCS 1$r0m ST` reply. The
+  focused case and the complete Release `terminaltest` binary pass; the binary
+  reports **52/52** cases.
+- This covers one protocol fixture and packet-splitting path. K03 still needs
+  its broader DECRQSS and OSC behavior inventory, malformed and oversized
+  stream recovery, resize and long-running PTY coverage, and platform matrix.
