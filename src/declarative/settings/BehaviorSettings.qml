@@ -12,7 +12,9 @@ SettingsPage {
     id: root
 
     required property AppSettings appSettings
+    required property WindowManager windowManager
     property bool showWindowSettings: true
+    property bool shortcutSettingsUnavailable: false
 
     objectName: "behaviorSettings"
     title: KI18n.i18nc("@title:window", "Behavior")
@@ -126,6 +128,32 @@ SettingsPage {
                         root.appSettings.save();
                     }
                 }
+            }
+        }
+
+        Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Quick terminal")
+            visible: root.showWindowSettings
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Global shortcut")
+                subtitle: root.windowManager.quickTerminalGlobalShortcutSupported
+                    ? (root.windowManager.quickTerminalGlobalShortcut.length > 0
+                        ? KI18n.i18nc("@info", "Current shortcut: %1. It works while kwiNG is running; use kwing --summon in a desktop shortcut to launch it when closed.", root.windowManager.quickTerminalGlobalShortcut)
+                        : KI18n.i18nc("@info", "No shortcut is assigned. Configure one in KDE System Settings, or use kwing --summon in a desktop shortcut to launch kwiNG when closed."))
+                    : KI18n.i18nc("@info", "Assign kwing --summon in your desktop's global keyboard shortcut settings.")
+
+                contentItem: Controls.Button {
+                    objectName: "configureQuickTerminalGlobalShortcutButton"
+                    visible: root.windowManager.quickTerminalGlobalShortcutSupported
+                    text: KI18n.i18nc("@action:button", "Configure shortcut…")
+                    onClicked: root.shortcutSettingsUnavailable = !root.windowManager.configureQuickTerminalGlobalShortcut()
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.shortcutSettingsUnavailable
+                subtitle: KI18n.i18nc("@info", "Open System Settings → Keyboard → Shortcuts and search for kwiNG. You can also assign kwing --summon as a desktop shortcut.")
             }
         }
 

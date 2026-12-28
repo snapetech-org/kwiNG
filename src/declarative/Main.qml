@@ -519,7 +519,7 @@ Kirigami.ApplicationWindow {
     function showWorkflowHelp(): void {
         const docsBase = "https://github.com/snapetech-org/kwiNG/blob/main/docs/";
         const topics = [
-            [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [quickTerminalAction, KI18n.i18nc("@info", "On KDE Plasma, F12 summons or hides the dedicated quick terminal while kwiNG is running and its shortcut can be changed in System Settings. To launch kwiNG when closed, or on another desktop, assign kwing --summon through the desktop's global shortcut settings. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [paneActions.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
             [duplicateTabAction, KI18n.i18nc("@info", "Open a fresh tab using the current launch preset, working-directory context and container. The running process and its modified environment are not cloned. Private panes cannot be duplicated into a regular tab."), "workspace-tools.md#tabs-and-quick-terminal"],
@@ -2568,7 +2568,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Behavior")
                 icon.name: "preferences-system"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "BehaviorSettings")
-                initialProperties: () => ({ appSettings: root.appSettings })
+                initialProperties: () => ({ appSettings: root.appSettings, windowManager: root.windowManager })
             },
 
             Settings.ConfigurationModule {

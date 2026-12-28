@@ -19,6 +19,7 @@
 #include <optional>
 
 class QAbstractItemModel;
+class QAction;
 class QQuickWindow;
 class QQuickItem;
 class QQmlApplicationEngine;
@@ -64,6 +65,8 @@ class WindowManager final : public QObject
     QML_UNCREATABLE("Window managers are provided by the application.")
     Q_PROPERTY(Kwi::TerminalTab *draggedTab READ draggedTab NOTIFY dragChanged)
     Q_PROPERTY(Kwi::PaneNode *draggedPane READ draggedPane NOTIFY dragChanged)
+    Q_PROPERTY(QString quickTerminalGlobalShortcut READ quickTerminalGlobalShortcut NOTIFY quickTerminalShortcutChanged)
+    Q_PROPERTY(bool quickTerminalGlobalShortcutSupported READ quickTerminalGlobalShortcutSupported NOTIFY quickTerminalShortcutChanged)
 
 public:
     WindowManager(TerminalSettings *settings, TerminalPresets *presets, TerminalPaletteModel *palettes, QObject *parent = nullptr);
@@ -76,6 +79,9 @@ public:
     Q_INVOKABLE PresetEditor *presetEditorFor(Kwi::TabModel *sessions);
     Q_INVOKABLE bool summonQuickTerminal();
     Q_INVOKABLE bool minimizeQuickTerminal();
+    [[nodiscard]] QString quickTerminalGlobalShortcut() const;
+    [[nodiscard]] bool quickTerminalGlobalShortcutSupported() const;
+    Q_INVOKABLE bool configureQuickTerminalGlobalShortcut();
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] bool focusSession(const QUuid &id);
     [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
@@ -103,6 +109,7 @@ public:
 Q_SIGNALS:
     void dragChanged();
     void presetActionsChanged();
+    void quickTerminalShortcutChanged();
 
 private:
     class WindowContext;
@@ -135,6 +142,7 @@ private:
     QList<WindowContext *> m_windows{};
     QPointer<QQuickWindow> m_activeWindow{};
     QPointer<QQuickWindow> m_quickWindow{};
+    QAction *m_quickTerminalShortcutAction{};
     QVariantMap m_lastProgress{};
 
     QString m_dragToken{};

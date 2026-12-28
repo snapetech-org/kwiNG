@@ -48,6 +48,10 @@ target_link_libraries(kwi-core
     PUBLIC Qt6::Core Qt6::Gui Qt6::QmlIntegration KF6::ConfigCore KF6::ConfigGui
         KF6::I18n kwi-terminal
     PRIVATE Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::PrintSupport KF6::CoreAddons KF6::KIOCore KF6::KIOGui KF6::Notifications KF6::WindowSystem)
+if(TARGET KF6::GlobalAccel)
+    target_link_libraries(kwi-core PRIVATE KF6::GlobalAccel)
+    target_compile_definitions(kwi-core PRIVATE KWI_HAVE_GLOBAL_ACCEL)
+endif()
 if(TARGET kwing-envelope)
     target_link_libraries(kwi-core PRIVATE kwing-envelope)
     target_compile_definitions(kwi-core PRIVATE KWI_HAVE_ENVELOPE)
