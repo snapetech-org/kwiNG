@@ -87,14 +87,24 @@ Controls.Dialog {
                     visible: filter.text.length === 0 || (tab.title + " " + tab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())
                     highlighted: dialog.targetTab === tab
                     Accessible.selected: highlighted
+                    Accessible.description: bell.description
                     text: (tab.pinned ? KI18n.i18nc("@info:status", "Pinned: %1", tab.title) : tab.title)
                           + (tab.group.length ? " · " + tab.group : "")
-                    icon.name: tab.pinned ? "pin" : "utilities-terminal"
-                    contentItem: Controls.Label {
-                        text: row.text
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: Kirigami.Theme.textColor
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        BellIndicator {
+                            id: bell
+                            objectName: "organizerBell"
+                            pending: row.tab?.bellPending ?? false
+                            selected: row.highlighted || row.down
+                        }
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: row.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: row.highlighted || row.down ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        }
                     }
                     onClicked: dialog.selectTab(tab)
                 }

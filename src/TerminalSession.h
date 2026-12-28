@@ -35,6 +35,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString currentPresetName READ currentPresetName WRITE setCurrentPreset NOTIFY currentPresetChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
+    Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
     Q_PROPERTY(bool privatePane READ privatePane WRITE setPrivatePane NOTIFY privatePaneChanged)
     Q_PROPERTY(bool activityOnce READ activityOnce WRITE setActivityOnce NOTIFY onceChanged)
@@ -113,6 +114,8 @@ public:
     void setLaunchContainerId(const QString &id);
     [[nodiscard]] bool attention() const;
     void setAttention(bool newAttention);
+    [[nodiscard]] bool bellPending() const;
+    void markBellPending();
     [[nodiscard]] bool hasUnreadOutput() const;
     void setUnreadOutput(bool unread);
     [[nodiscard]] bool holdOpen() const;
@@ -159,7 +162,8 @@ private:
     QString m_customTitle;
     std::optional<QString> m_pendingTitle;
     QString m_launchContainerId;
-    bool m_attention{false};
+    enum class Attention { Idle, General, Bell };
+    Attention m_attention{Attention::Idle};
     bool m_unreadOutput{false};
     bool m_holdOpen{false};
     bool m_privatePane{false};

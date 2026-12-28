@@ -3367,16 +3367,26 @@ Kirigami.ApplicationWindow {
 
         width: ListView.view.width
         text: modelData.label
-        Accessible.description: chooserDelegate.choosingLinks ? (modelData.url?.toString() ?? "") : ""
+        Accessible.description: chooserDelegate.choosingLinks ? (modelData.url?.toString() ?? "") : bell.description
         highlighted: ListView.isCurrentItem
         Accessible.selected: highlighted
 
-        contentItem: KirigamiDelegates.TitleSubtitle {
-            title: chooserDelegate.text
-            subtitle: chooserDelegate.choosingLinks ? (chooserDelegate.modelData.url?.toString() ?? "") : ""
-            selected: chooserDelegate.highlighted || chooserDelegate.down
-            font: chooserDelegate.font
-            textFormat: Text.PlainText
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+            BellIndicator {
+                id: bell
+                objectName: "searchTabBell"
+                pending: !chooserDelegate.choosingLinks && (chooserDelegate.modelData.tab?.bellPending ?? false)
+                selected: chooserDelegate.highlighted || chooserDelegate.down
+            }
+            KirigamiDelegates.TitleSubtitle {
+                Layout.fillWidth: true
+                title: chooserDelegate.text
+                subtitle: chooserDelegate.choosingLinks ? (chooserDelegate.modelData.url?.toString() ?? "") : ""
+                selected: chooserDelegate.highlighted || chooserDelegate.down
+                font: chooserDelegate.font
+                textFormat: Text.PlainText
+            }
         }
 
         onClicked: root.chooseEntry(modelData)
@@ -3510,14 +3520,24 @@ Kirigami.ApplicationWindow {
             required property var modelData
             width: ListView.view.width
             text: modelData.label
-            Accessible.description: modelData.context
+            Accessible.description: [bell.description, modelData.context].filter(text => text.length > 0).join("\n")
             highlighted: ListView.isCurrentItem
             Accessible.selected: highlighted
-            contentItem: KirigamiDelegates.TitleSubtitle {
-                title: paneResult.text
-                subtitle: paneResult.modelData.context
-                selected: paneResult.highlighted || paneResult.down
-                textFormat: Text.PlainText
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                BellIndicator {
+                    id: bell
+                    objectName: "searchPaneBell"
+                    pending: paneResult.modelData.session?.bellPending ?? false
+                    selected: paneResult.highlighted || paneResult.down
+                }
+                KirigamiDelegates.TitleSubtitle {
+                    Layout.fillWidth: true
+                    title: paneResult.text
+                    subtitle: paneResult.modelData.context
+                    selected: paneResult.highlighted || paneResult.down
+                    textFormat: Text.PlainText
+                }
             }
             onClicked: picker.choose(modelData)
         }

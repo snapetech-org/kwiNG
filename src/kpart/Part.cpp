@@ -466,7 +466,11 @@ void Part::updateTabAppearance(TerminalSession *session)
 
     const QString name{session->iconName()};
 
-    if (m_settings->showTabStatusIcons() && !name.isEmpty()) {
+    if (session->bellPending()) {
+        accessibleName = i18ndc("kwi", "@info:accessibility", "%1, terminal bell", accessibleName);
+        statusHints.prepend(i18ndc("kwi", "@info:tooltip", "Terminal bell"));
+        icon = QIcon::fromTheme(QStringLiteral("notification-active"), QIcon::fromTheme(name));
+    } else if (m_settings->showTabStatusIcons() && !name.isEmpty()) {
         if (color.isValid()) {
             KIconColors colors;
             colors.setText(color);

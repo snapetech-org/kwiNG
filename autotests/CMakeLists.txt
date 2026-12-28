@@ -68,7 +68,7 @@ if(BUILD_APP)
     add_test(NAME windowmanager-workflowDialogs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry bellIndicators)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible)
 

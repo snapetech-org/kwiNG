@@ -34,6 +34,7 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(bool pinned READ pinned NOTIFY organizationChanged)
     Q_PROPERTY(QString group READ group NOTIFY organizationChanged)
     Q_PROPERTY(bool attention READ attention NOTIFY attentionChanged)
+    Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
 
 public:
@@ -62,6 +63,7 @@ public:
     void setPinned(bool pinned) { if (m_pinned != pinned) { m_pinned = pinned; Q_EMIT organizationChanged(); } }
     void setGroup(const QString &group) { if (m_group != group) { m_group = group; Q_EMIT organizationChanged(); } }
     [[nodiscard]] bool attention() const;
+    [[nodiscard]] bool bellPending() const;
     [[nodiscard]] bool hasUnreadOutput() const;
 
     [[nodiscard]] QList<TerminalSession *> sessions() const;

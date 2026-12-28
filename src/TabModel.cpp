@@ -536,6 +536,11 @@ void TabModel::setCurrentIndex(int index)
     finishHistoryTraversal();
 
     if (m_currentIndex == index) {
+        // Explicitly selecting the already-current tab after returning to its
+        // window does not otherwise produce a currentSessionChanged signal.
+        if (auto *session = currentSession(); session && session->bellPending()) {
+            session->setAttention(false);
+        }
         return;
     }
 
@@ -608,11 +613,12 @@ QVariantList TabModel::paneEntries() const
 {
     QVariantList result;
     for (const auto *tab : m_tabs) {
-        for (const auto *session : tab->sessions()) {
+        for (auto *session : tab->sessions()) {
             const auto host = session->hasSshInfo() ? session->sshHostName() : session->localHostName();
             const QString label = tab->title() + QStringLiteral(" / ") + session->title();
             const QString context = host + QStringLiteral(" · ") + session->workingDirectory();
             result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
+                                      {QStringLiteral("session"), QVariant::fromValue(session)},
                                       {QStringLiteral("label"), label},
                                       {QStringLiteral("context"), context}});
         }

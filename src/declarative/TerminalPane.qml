@@ -18,6 +18,24 @@ TerminalComponents.Terminal {
     showScrollBar: settings ? settings.showScrollBar : true
     autoHideScrollBar: settings ? settings.autoHideScrollBar : true
     visualBell: settings ? settings.visualBell : true
+    // A bell that rang while this window was inactive is still pending on
+    // return. Observe input without consuming it or treating shortcuts such
+    // as Ctrl+Shift+O (Search Tabs) as an acknowledgement.
+    view.Keys.enabled: applicationSession?.bellPending ?? false
+    view.Keys.onPressed: event => {
+        event.accepted = false;
+        if (![Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr].includes(event.key))
+            root.applicationSession.attention = false;
+    }
+    TapHandler {
+        parent: root.view
+        enabled: root.applicationSession?.bellPending ?? false
+        onPressedChanged: {
+            if (pressed)
+                root.applicationSession.attention = false;
+        }
+    }
+
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
     view.Accessible.description: [
         applicationSession ? (activePane ? KI18n.i18nc("@info:accessibility", "Active pane") : KI18n.i18nc("@info:accessibility", "Inactive pane")) : "",

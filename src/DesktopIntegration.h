@@ -68,7 +68,7 @@ private:
     void notifyBell(TerminalSession *session);
     void notify(TerminalSession *session, const QString &event, const QString &title, const QString &text);
     void dismissNotification(TerminalSession *session);
-    void dismissCurrentNotification();
+    void dismissCurrentNotification(bool acknowledgeBell = true);
     void activateSession(TerminalSession *session, const QString &activationToken);
     void watchSession(TerminalSession *session);
     void setError(const QString &error);

@@ -212,6 +212,11 @@ bool TerminalTab::attention() const
     return anySession(m_root, &TerminalSession::attention);
 }
 
+bool TerminalTab::bellPending() const
+{
+    return anySession(m_root, &TerminalSession::bellPending);
+}
+
 bool TerminalTab::hasUnreadOutput() const
 {
     return anySession(m_root, &TerminalSession::hasUnreadOutput);

@@ -32,7 +32,7 @@ Controls.ToolBar {
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
     Accessible.name: session ? session.title : ""
-    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", progress.description].filter(text => text.length > 0).join("\n")
+    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", bell.description, progress.description].filter(text => text.length > 0).join("\n")
 
     background: Rectangle {
         color: Kirigami.Theme.backgroundColor
@@ -55,8 +55,14 @@ Controls.ToolBar {
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
 
+                BellIndicator {
+                    id: bell
+                    objectName: "paneHeaderBell"
+                    pending: root.session?.bellPending ?? false
+                }
+
                 Kirigami.Icon {
-                    visible: root.session && root.session.iconName.length > 0
+                    visible: !bell.pending && root.session && root.session.iconName.length > 0
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     source: root.session ? root.session.iconName : ""
@@ -92,8 +98,8 @@ Controls.ToolBar {
                 cursorShape: Qt.OpenHandCursor
             }
 
-            Controls.ToolTip.text: TextFormatting.plainTextToHtml(root.session ? root.session.title : "")
-            Controls.ToolTip.visible: titleHover.hovered && titleLabel.truncated
+            Controls.ToolTip.text: TextFormatting.plainTextToHtml([titleLabel.text, bell.description].filter(text => text.length > 0).join("\n"))
+            Controls.ToolTip.visible: titleHover.hovered && (titleLabel.truncated || bell.pending)
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
             TapHandler {

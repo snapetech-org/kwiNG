@@ -133,6 +133,7 @@ if(BUILD_APP)
         declarative/WallpaperBackground.qml
         declarative/TabCloseButton.qml
         declarative/AccentedTabButton.qml
+        declarative/BellIndicator.qml
         declarative/TerminalTabButton.qml
         declarative/TerminalTabs.qml
         declarative/+org.kde.desktop/TabCloseButton.qml

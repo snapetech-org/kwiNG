@@ -77,7 +77,9 @@ DesktopIntegration::DesktopIntegration(TabModel *sessions, Mode mode, QObject *p
         disconnect(session, nullptr, this, nullptr);
     });
 
-    connect(sessions, &TabModel::currentSessionChanged, this, &DesktopIntegration::dismissCurrentNotification);
+    connect(sessions, &TabModel::currentSessionChanged, this, [this] {
+        dismissCurrentNotification();
+    });
 }
 
 void DesktopIntegration::watchSession(TerminalSession *session)
@@ -119,7 +121,10 @@ void DesktopIntegration::setWindow(QWindow *newWindow)
 
     if (newWindow) {
         newWindow->installEventFilter(this);
-        connect(newWindow, &QWindow::activeChanged, this, &DesktopIntegration::dismissCurrentNotification);
+        connect(newWindow, &QWindow::activeChanged, this, [this] {
+            // Returning to the window alone does not identify the ringing tab.
+            dismissCurrentNotification(false);
+        });
     }
 }
 
@@ -408,7 +413,12 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
         return;
     }
 
-    session->setAttention(true);
+    // Desktop popups may be coalesced or expire. Keep each pane's bell until focus.
+    if (event == QStringLiteral("bell")) {
+        session->markBellPending();
+    } else {
+        session->setAttention(true);
+    }
     const bool monitoring{event == QStringLiteral("activity") || event == QStringLiteral("silence")};
 
     if (auto previous = m_notifications.value(session)) {
@@ -449,14 +459,15 @@ void DesktopIntegration::dismissNotification(TerminalSession *session)
     }
 }
 
-void DesktopIntegration::dismissCurrentNotification()
+void DesktopIntegration::dismissCurrentNotification(bool acknowledgeBell)
 {
     if (m_sessionFocused && m_window && m_window->isActive()) {
         if (auto *session = m_sessions->currentSession()) {
-            session->setAttention(false);
+            if (acknowledgeBell || !session->bellPending()) {
+                session->setAttention(false);
+            }
+            dismissNotification(session);
         }
-
-        dismissNotification(m_sessions->currentSession());
     }
 }
 
@@ -469,6 +480,7 @@ void DesktopIntegration::activateSession(TerminalSession *session, const QString
     }
 
     m_sessions->activateSession(session);
+    session->setAttention(false);
     m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
     m_window->setVisible(true);
 

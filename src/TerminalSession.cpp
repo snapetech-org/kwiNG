@@ -706,7 +706,7 @@ void TerminalSession::finishPendingTitle()
 
 QString TerminalSession::iconName() const
 {
-    if (m_attention) {
+    if (attention()) {
         return QStringLiteral("notifications");
     }
 
@@ -780,17 +780,33 @@ void TerminalSession::setLaunchContainerId(const QString &id)
 
 bool TerminalSession::attention() const
 {
-    return m_attention;
+    return m_attention != Attention::Idle;
 }
 
 void TerminalSession::setAttention(bool newAttention)
 {
-    if (m_attention == newAttention) {
+    // General alerts must not downgrade a bell that has not been acknowledged.
+    if (attention() == newAttention) {
         return;
     }
 
-    m_attention = newAttention;
+    m_attention = newAttention ? Attention::General : Attention::Idle;
 
+    Q_EMIT attentionChanged();
+}
+
+bool TerminalSession::bellPending() const
+{
+    return m_attention == Attention::Bell;
+}
+
+void TerminalSession::markBellPending()
+{
+    if (bellPending()) {
+        return;
+    }
+
+    m_attention = Attention::Bell;
     Q_EMIT attentionChanged();
 }
 

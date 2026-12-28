@@ -209,7 +209,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Bell")
 
             Forms.FormEntry {
-                subtitle: KI18n.i18nc("@info", "A bell in an unfocused terminal also sends a desktop notification, which System Settings controls.")
+                subtitle: KI18n.i18nc("@info", "A bell in an unfocused terminal marks its tab until you focus the ringing pane. System Settings controls desktop notifications.")
 
                 contentItem: Controls.CheckBox {
                     objectName: "visualBellSetting"

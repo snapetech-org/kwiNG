@@ -178,6 +178,7 @@ public:
 private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
+    void bellIndicators();
     void workflowDialogs();
     void privatePaneAutomation();
     void fullWorkspaceHistorySearch();
@@ -264,6 +265,125 @@ void WindowManagerTest::compactTabGeometry()
     QCOMPARE(tab(0)->height(), tab(1)->height());
     QTRY_VERIFY(firstMarker->isVisible() && firstMarker->width() > firstMarker->height());
     QVERIFY(firstMarker->y() > tab(0)->height() / 2);
+}
+
+void WindowManagerTest::bellIndicators()
+{
+    Windows fixture;
+    fixture.settings.setVisualBell(false);
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *model = fixture.manager.sessions(window);
+    auto *first = model->currentSession();
+    first->feed("\a");
+    QVERIFY(!first->bellPending());
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("Second")));
+    auto *second = model->currentSession();
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("Third")));
+    auto *third = model->currentSession();
+    const auto item = [window](const QString &name) {
+        return findVisualItem(window->contentItem(), name);
+    };
+    QTRY_VERIFY(item(QStringLiteral("terminalTabBell0")) && item(QStringLiteral("terminalTabBell1")));
+    auto *bell = item(QStringLiteral("terminalTabBell0"));
+    auto *other = item(QStringLiteral("terminalTabBell1"));
+    auto *status = item(QStringLiteral("terminalTabIcon0"));
+    auto *button = item(QStringLiteral("terminalTab0"));
+    QVERIFY(button && status);
+    auto *tip = button->findChild<QObject *>(QStringLiteral("terminalTabToolTip0"));
+    auto *surface = findVisualItem(button, QStringLiteral("terminalTabSurface"));
+    QVERIFY(tip && surface);
+    const auto restingColor = surface->property("color").value<QColor>();
+    QVERIFY(!bell->isVisible());
+
+    // A program badge and the desktop notification cooldown must not mask a bell.
+    first->feed("\033]7501;state=blocked:kind=permission:app=terraform:msg=QXBwbHk/\033\\");
+    QVERIFY(!first->programStatusIcon().isEmpty());
+    first->feed("\a\a");
+    second->feed("\a");
+    QTRY_VERIFY(bell->isVisible() && other->isVisible() && !status->isVisible());
+    QTRY_VERIFY(surface->property("color").value<QColor>() != restingColor);
+    QVERIFY(KColorUtils::contrastRatio(bell->property("color").value<QColor>(), surface->property("color").value<QColor>()) >= 3.0);
+    QVERIFY(tip->property("text").toString().contains(QStringLiteral("Terminal bell")));
+    QCOMPARE(model->currentSession(), third);
+    fixture.settings.setShowTabStatusIcons(false);
+    for (auto position : {TerminalSettings::Top, TerminalSettings::Bottom, TerminalSettings::Left}) {
+        fixture.settings.setTabBarPosition(position);
+        QTRY_VERIFY(bell->isVisible() && other->isVisible() && bell->width() > 0);
+    }
+
+    // The current tab may itself ring while the user is in another window.
+    QQuickWindow away;
+    away.show();
+    away.requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(&away));
+    third->feed("\a");
+    QVERIFY(third->bellPending());
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QVERIFY(third->bellPending());
+
+    // Inspecting a list must not acknowledge anything.
+    const auto checkList = [&](const QString &actionName, const QString &dialogName, const QString &marker) {
+        auto *action = window->findChild<QObject *>(actionName);
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        if (actionName == QStringLiteral("searchTabsAction")) {
+            QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier | Qt::ShiftModifier);
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        }
+        auto *dialog = window->findChild<QObject *>(dialogName);
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(item(marker) && item(marker)->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    };
+    checkList(QStringLiteral("searchTabsAction"), QStringLiteral("chooserDialog"), QStringLiteral("searchTabBell"));
+    checkList(QStringLiteral("organizeTabsAction"), QStringLiteral("tabOrganizer"), QStringLiteral("organizerBell"));
+    checkList(QStringLiteral("searchPanesAction"), QStringLiteral("panePicker"), QStringLiteral("searchPaneBell"));
+    QVERIFY(first->bellPending() && second->bellPending() && third->bellPending());
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QSignalSpy output(third, &Session::outputChunkReceived);
+    QTest::keyClick(window, Qt::Key_X);
+    QTRY_VERIFY(!third->bellPending());
+    QTRY_VERIFY(!output.isEmpty());
+    const auto click = [window](QQuickItem *target) {
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, target->mapToScene(target->boundingRect().center()).toPoint());
+    };
+    auto *selectedTab = item(QStringLiteral("terminalTab2"));
+    auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+    QVERIFY(selectedTab && terminal);
+    third->markBellPending();
+    click(terminal);
+    QTRY_VERIFY(!third->bellPending());
+    third->markBellPending();
+    click(selectedTab);
+    QTRY_VERIFY(!third->bellPending());
+    QVERIFY(first->bellPending() && second->bellPending());
+    click(button);
+    QTRY_VERIFY(!bell->isVisible() && other->isVisible());
+    fixture.settings.setShowTabStatusIcons(true);
+    QTRY_VERIFY(status->isVisible());
+    QVERIFY(!first->programStatusIcon().isEmpty());
+
+    // An alert in a sibling pane remains visible on the selected tab.
+    QVERIFY(model->splitPane(Qt::RightEdge));
+    first->feed("\a");
+    QTRY_VERIFY(bell->isVisible());
+    auto *content = fixture.manager.paneContent(model->currentTab()->paneForSession(first));
+    QVERIFY(content);
+    auto *headerBell = findVisualItem(content, QStringLiteral("paneHeaderBell"));
+    QVERIFY(headerBell);
+    QTRY_VERIFY(headerBell->isVisible());
+    model->activateSession(first);
+    QTRY_VERIFY(!bell->isVisible() && !headerBell->isVisible() && other->isVisible());
+    model->activateSession(second);
+    QTRY_VERIFY(!other->isVisible());
 }
 
 void WindowManagerTest::workflowDialogs()
