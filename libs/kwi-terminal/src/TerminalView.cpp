@@ -995,6 +995,7 @@ void TerminalView::copy()
 
     if (!text.isEmpty()) {
         QGuiApplication::clipboard()->setText(text);
+        Q_EMIT clipboardTextCopied(text);
     }
 }
 
@@ -1008,7 +1009,9 @@ void TerminalView::openLink()
 void TerminalView::copyLink(const QUrl &url)
 {
     if (url.isValid() && !url.scheme().isEmpty()) {
-        QGuiApplication::clipboard()->setText(url.toString(QUrl::FullyEncoded));
+        const QString text{url.toString(QUrl::FullyEncoded)};
+        QGuiApplication::clipboard()->setText(text);
+        Q_EMIT clipboardTextCopied(text);
     }
 }
 
@@ -1438,7 +1441,9 @@ void TerminalView::requestPaste(const QString &text)
     if (m_confirmMultilinePaste && (text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r')))) {
         Q_EMIT multilinePasteRequested(m_session, text);
     } else {
-        m_session->pasteApprovedText(text);
+        if (m_session->pasteApprovedText(text)) {
+            Q_EMIT pasteAccepted(text);
+        }
         refresh();
         forceActiveFocus();
 
@@ -1471,8 +1476,16 @@ bool TerminalView::copyCommandOutput()
     }
 
     QGuiApplication::clipboard()->setText(output);
+    Q_EMIT clipboardTextCopied(output);
 
     return true;
+}
+
+void TerminalView::reportPasteAccepted(const QString &text, Kwi::Session *origin)
+{
+    if (origin && origin == m_session && !origin->isReadOnly()) {
+        Q_EMIT pasteAccepted(text);
+    }
 }
 
 void TerminalView::selectAll()
@@ -2222,6 +2235,7 @@ void TerminalView::mouseReleaseEvent(QMouseEvent *event)
 
                 if (m_copyOnSelect) {
                     clipboard->setText(text);
+                    Q_EMIT clipboardTextCopied(text);
                 }
             }
         }

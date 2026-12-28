@@ -72,7 +72,7 @@ the current documentation snapshot and does not pin a tested product build.
 - Alacritty: [features](https://github.com/alacritty/alacritty/blob/master/docs/features.md) and [official site](https://alacritty.org/) (site showed 0.17.0 on access date).
 - foot: [maintainer repository](https://codeberg.org/dnkl/foot) (project server/client mode and keyboard URL hints are documented in its README).
 - Ghostty: [features](https://ghostty.org/docs/features), [shell integration](https://ghostty.org/docs/features/shell-integration), and [1.4.0 release notes](https://ghostty.org/docs/install/release-notes/1-4-0).
-- iTerm2: [one-page documentation](https://iterm2.com/documentation-one-page.html), [shell integration](https://iterm2.com/documentation-shell-integration.html), and [profile advanced settings](https://iterm2.com/documentation-preferences-profiles-advanced.html).
+- iTerm2: [one-page documentation](https://iterm2.com/documentation-one-page.html), [shell integration](https://iterm2.com/documentation-shell-integration.html), [profile advanced settings](https://iterm2.com/documentation-preferences-profiles-advanced.html), and [copy/paste history preferences](https://iterm2.com/3.7/documentation-preferences-general.html).
 - Windows Terminal: [actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup), and [tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks).
 - Konsole: [KDE app page](https://apps.kde.org/konsole/) (listed 26.08.3 on access date) and [user manual](https://docs.kde.org/stable_kf6/en/konsole/konsole/konsole.pdf).
 - GNOME Terminal: [profile management](https://help.gnome.org/gnome-terminal/pref-profiles.html) and [user guide](https://help.gnome.org/gnome-terminal/index.html).
@@ -80,7 +80,7 @@ the current documentation snapshot and does not pin a tested product build.
 - Tilix: [maintainer README](https://github.com/gnunn1/tilix/blob/master/README.md) and [quake mode manual](https://gnunn1.github.io/tilix-web/manual/quake/).
 - Rio: [feature guide](https://rioterm.com/ja/docs/features) and [changelog](https://rioterm.com/ja/changelog).
 - tmux: [control mode](https://github.com/tmux/tmux/wiki/Control-Mode) and [manual](https://libtmux.org/tmux/latest/manual/full/).
-- Zellij: [features](https://zellij.dev/features/), [session manager](https://zellij.dev/documentation/session-manager-alias.html), and [FAQ](https://zellij.dev/faq/).
+- Zellij: [features](https://zellij.dev/features/), [session manager](https://zellij.dev/documentation/session-manager-alias.html), [session resurrection](https://zellij.dev/documentation/session-resurrection.html), and [FAQ](https://zellij.dev/faq/).
 - Wave: [getting started](https://docs.waveterm.dev/gettingstarted), [workspaces](https://docs.waveterm.dev/workspaces), and [connections](https://docs.waveterm.dev/connections).
 - Warp: [product overview](https://docs.warp.dev/), [command search](https://docs.warp.dev/terminal/entry/), and [agents](https://docs.warp.dev/agents/).
 - VS Code: [shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [terminal basics](https://code.visualstudio.com/docs/terminal/basics), and [advanced terminal sessions](https://code.visualstudio.com/docs/terminal/advanced).
@@ -94,7 +94,7 @@ the current documentation snapshot and does not pin a tested product build.
 - Apple Terminal: [macOS Terminal profile guide](https://support.apple.com/en-mide/guide/terminal/trml107/mac).
 - Atuin: [official manual](https://man.atuin.sh/).
 
-## First implementation slice: keyboard quick selection
+## Implementation slice: keyboard quick selection
 
 The evidence above identifies a concrete missing behavior across WezTerm, kitty,
 Alacritty, foot, and Rio. kwiNG's existing link chooser covers URLs, while K23
@@ -106,6 +106,15 @@ existing paste policy, while **Open Link** sends only a deliberately chosen URL
 through the desktop link handler. Candidate matching is local to the current
 viewport and transient; neither copy nor insertion sends Enter, and no
 destination launches without an explicit action.
+
+## Implementation slice: clipboard history
+
+iTerm2 documents an opt-in disk-backed list of recent copied and pasted text.
+kwiNG's first version is opt-in and per-window but stays in memory: it captures
+only explicit terminal copy and accepted-paste operations, retains at most 20
+entries capped at 32,768 characters each, and never polls the system clipboard.
+Opening a private pane clears the list and turns capture off. Selecting an entry
+uses kwiNG's existing read-only and multiline-paste policy.
 
 ## Remaining research queue
 

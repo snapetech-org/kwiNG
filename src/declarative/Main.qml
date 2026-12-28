@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -345,11 +345,71 @@ Kirigami.ApplicationWindow {
         root.desktopIntegration.openUrl(entry.url);
     }
 
+    property var clipboardHistory: []
+    property bool clipboardHistoryEnabled: false
+
+    function rememberClipboardHistory(text: string): void {
+        if (!clipboardHistoryEnabled || root.currentSession?.privatePane || text.length === 0 || text.length > 32768)
+            return;
+
+        const entries = root.clipboardHistory.filter(entry => entry !== text);
+        entries.unshift(text);
+        while (entries.length > 20)
+            entries.pop();
+        root.clipboardHistory = entries;
+    }
+
+    function clearClipboardHistory(stopRemembering: bool): void {
+        root.clipboardHistory = [];
+        if (stopRemembering)
+            root.clipboardHistoryEnabled = false;
+        const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+        if (dialog?.visible)
+            dialog.reject();
+    }
+
+    function showClipboardHistory(): void {
+        if (!root.currentSession || root.currentSession.privatePane) {
+            root.clearClipboardHistory(true);
+            return;
+        }
+
+        const dialog = clipboardHistoryLoader.load() as ClipboardHistoryDialog;
+        dialog.targetSession = root.currentSession;
+        dialog.entries = root.clipboardHistory.slice();
+        dialog.open();
+    }
+
+    function matchesSubsequence(value: string, query: string): bool {
+        let queryPosition = 0;
+        const candidate = value.toLocaleLowerCase();
+        const needle = query.toLocaleLowerCase();
+        for (let index = 0; index < candidate.length && queryPosition < needle.length; ++index) {
+            if (candidate[index] === needle[queryPosition])
+                ++queryPosition;
+        }
+        return queryPosition === needle.length;
+    }
+
+    function pasteClipboardHistoryEntry(text: string): void {
+        const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+        const targetSession = dialog.targetSession;
+        dialog.close();
+
+        if (targetSession !== root.currentSession || targetSession?.privatePane || targetSession?.readOnly) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "The target pane changed or cannot accept paste."));
+            return;
+        }
+
+        root.terminal.requestPaste(text);
+    }
+
     // Recency is deliberately per-window and transient. No command or query is recorded.
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint word path file line URL address IP hash commit copy visible output");
+        if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
@@ -384,6 +444,8 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        if (action === pasteHistoryAction && root.currentSession.privatePane)
+            return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
@@ -451,6 +513,7 @@ Kirigami.ApplicationWindow {
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
             [quickSelectAction, KI18n.i18nc("@info", "Find a visible web address, path, file-and-line location, IPv4 address or hexadecimal ID. Choose its keyboard label to copy it; Insert into Terminal and Open Link are separate explicit actions."), "workspace-tools.md#output-local-files-and-portability"],
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose an individual word from visible terminal output. Filter the list or type its keyboard label to copy it; Insert into Terminal is a separate explicit paste action."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
@@ -506,7 +569,7 @@ Kirigami.ApplicationWindow {
                 paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
                 paneActions.focusDivider, paneActions.resizeLeft, paneActions.resizeRight,
                 paneActions.resizeUp, paneActions.resizeDown]],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
@@ -608,6 +671,8 @@ Kirigami.ApplicationWindow {
         }
 
         function onCurrentSessionChanged(): void {
+            if (root.sessionModel.currentSession?.privatePane)
+                root.clearClipboardHistory(true);
             const pasteDialog = pasteLoader.dialog as PasteDialog;
             if (pasteDialog?.visible && pasteDialog.targetSession !== root.sessionModel.currentSession) {
                 pasteDialog.reject();
@@ -615,6 +680,10 @@ Kirigami.ApplicationWindow {
             const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
             if (quickSelectDialog?.visible && quickSelectDialog.targetSession !== root.sessionModel.currentSession) {
                 quickSelectDialog.reject();
+            }
+            const historyDialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
+            if (historyDialog?.visible && historyDialog.targetSession !== root.sessionModel.currentSession) {
+                historyDialog.reject();
             }
         }
 
@@ -637,6 +706,27 @@ Kirigami.ApplicationWindow {
                 closeDialog.requestId = 0;
                 closeDialog.close();
             }
+        }
+    }
+
+    Connections {
+        target: root.currentSession
+
+        function onPrivatePaneChanged(): void {
+            if (root.currentSession?.privatePane)
+                root.clearClipboardHistory(true);
+        }
+    }
+
+    Connections {
+        target: root.terminal
+
+        function onClipboardTextCopied(text: string): void {
+            root.rememberClipboardHistory(text);
+        }
+
+        function onPasteAccepted(text: string): void {
+            root.rememberClipboardHistory(text);
         }
     }
 
@@ -1011,8 +1101,10 @@ Kirigami.ApplicationWindow {
         checked: root.currentSession?.privatePane ?? false
         onTriggered: {
             root.currentSession.privatePane = !root.currentSession.privatePane;
-            if (root.currentSession.privatePane)
+            if (root.currentSession.privatePane) {
+                root.clearClipboardHistory(true);
                 root.showPassiveNotification(KI18n.i18nc("@info", "This pane is excluded from workspace output search and layout saves."));
+            }
         }
     }
 
@@ -1398,6 +1490,17 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly
 
         onTriggered: root.terminal.pasteSelection()
+    }
+
+    Kirigami.Action {
+        id: pasteHistoryAction
+
+        objectName: "pasteHistoryAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "paste_history"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
+
+        onTriggered: root.showClipboardHistory()
     }
 
     Kirigami.Action {
@@ -2032,6 +2135,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: copyAction }
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSelectionAction }
+        Controls.MenuItem { action: pasteHistoryAction }
         Controls.MenuItem { action: draftAction }
         Controls.MenuItem { action: runMacrosAction }
         Controls.MenuSeparator {}
@@ -2266,7 +2370,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, pasteSelectionAction, draftAction, runMacrosAction, menuSeparator,
+                actions: [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
                           findAction, findNextAction, findPreviousAction, paneHistoryAction]
             }
@@ -3142,6 +3246,11 @@ Kirigami.ApplicationWindow {
         sourceComponent: PasteDialog {}
     }
 
+    DialogLoader {
+        id: clipboardHistoryLoader
+        sourceComponent: ClipboardHistoryDialog {}
+    }
+
     component PasteDialog: Kirigami.PromptDialog {
         id: pasteDialog
 
@@ -3224,7 +3333,8 @@ Kirigami.ApplicationWindow {
                     root.appSettings.save();
                 }
 
-                targetSession.pasteApprovedText(pasteContent);
+                if (targetSession.pasteApprovedText(pasteContent))
+                    root.terminal.reportPasteAccepted(pasteContent, targetSession);
             }
 
             pasteContent = "";
@@ -3234,6 +3344,85 @@ Kirigami.ApplicationWindow {
         onRejected: {
             pasteContent = "";
             targetSession = null;
+        }
+    }
+
+    component ClipboardHistoryDelegate: Controls.ItemDelegate {
+        id: clipboardHistoryDelegate
+
+        required property string modelData
+
+        width: ListView.view.width
+        highlighted: ListView.isCurrentItem
+        Accessible.selected: highlighted
+        Accessible.name: TextFormatting.escapeBidiControls(modelData)
+
+        contentItem: Controls.Label {
+            text: TextFormatting.escapeBidiControls(clipboardHistoryDelegate.modelData)
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            elide: Text.ElideRight
+        }
+
+        onClicked: root.pasteClipboardHistoryEntry(modelData)
+    }
+
+    component ClipboardHistoryDialog: KirigamiDialogs.SearchDialog {
+        id: clipboardHistoryDialog
+
+        objectName: "clipboardHistoryDialog"
+        property var entries: []
+        property var targetSession: null
+
+        parent: Controls.Overlay.overlay
+        height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
+        model: {
+            const query = text.toLocaleLowerCase();
+            if (query.length === 0)
+                return entries;
+            return entries.filter(entry => root.matchesSubsequence(entry, query));
+        }
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Search copied and pasted text…")
+        emptyText: root.clipboardHistoryEnabled
+            ? KI18n.i18nc("@info", "No matching history. Copy or paste text in a non-private pane to add it.")
+            : KI18n.i18nc("@info", "History is off. Enable remembering to collect new copies and pastes.")
+
+        delegate: ClipboardHistoryDelegate {}
+
+        footer: RowLayout {
+            Controls.CheckBox {
+                objectName: "rememberClipboardHistoryCheckBox"
+                text: KI18n.i18nc("@option:check", "Remember in this window")
+                checked: root.clipboardHistoryEnabled
+                onToggled: root.clipboardHistoryEnabled = checked
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Controls.Button {
+                objectName: "clearClipboardHistoryButton"
+                text: KI18n.i18nc("@action:button", "Clear History")
+                icon.name: "edit-clear-history"
+                enabled: clipboardHistoryDialog.entries.length > 0
+                onClicked: {
+                    root.clipboardHistory = [];
+                    clipboardHistoryDialog.entries = [];
+                    clipboardHistoryDialog.text = "";
+                }
+            }
+        }
+
+        onAccepted: {
+            if (currentItem)
+                root.pasteClipboardHistoryEntry((currentItem as ClipboardHistoryDelegate).modelData);
+        }
+
+        onClosed: {
+            entries = [];
+            targetSession = null;
+            text = "";
+            root.focusTerminal();
         }
     }
 

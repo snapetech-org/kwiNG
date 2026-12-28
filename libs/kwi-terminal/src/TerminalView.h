@@ -413,6 +413,12 @@ public:
      */
     Q_INVOKABLE bool copyCommandOutput();
     /*!
+     * \qmlmethod void TerminalView::reportPasteAccepted(string text, Session origin)
+     * Reports an already-approved paste for app-owned transient history. The
+     * signal is emitted only while \a origin is still this view's session.
+     */
+    Q_INVOKABLE void reportPasteAccepted(const QString &text, Kwi::Session *origin);
+    /*!
      * \qmlmethod void TerminalView::paste()
      * Pastes the clipboard text through requestPaste().
      */
@@ -522,6 +528,10 @@ Q_SIGNALS:
     void copyOnSelectChanged();
     void requireCtrlForLinksChanged();
     void selectionChanged();
+    /*! Emitted when this view copies text to the system clipboard. */
+    void clipboardTextCopied(const QString &text);
+    /*! Emitted after this view's session accepts the requested paste. */
+    void pasteAccepted(const QString &text);
     void searchStatusChanged();
     void inlineGraphicsDescriptionChanged();
     void scrollChanged();
