@@ -1389,3 +1389,31 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `bb5c4f0b2a97e379c7a82b2dccf6ade8d23d28a317fd70f501992d0235ff8363` and report
   `kwing 0.3.81`. New launches resolve through the updated user-local launcher;
   the already-running older process on `kspld0` was left open.
+
+### December 28 lazy desktop error message and paired K01 follow-up (`7047596`)
+
+- `Main.qml` now creates the desktop integration error message only while an
+  error string is present. The window-manager test checks that the Loader's
+  item is absent at startup, appears when an export error is set, and is
+  destroyed when the error clears. The full local CTest suite passed **51/51**.
+- An isolated Qt QML-profiler trace has no initial desktop error-message
+  object. That trace is structural evidence; its instrumented startup timings
+  are not comparable to the Release paired benchmark.
+- Hosted Linux qualification passed in
+  [run 52331827873](https://github.com/snapetech-org/kwiNG/actions/runs/52331827873).
+  The hosted paired comparison
+  [run 52333961601](https://github.com/snapetech-org/kwiNG/actions/runs/52333961601)
+  compared `6398af3` with `7047596` in 30 randomized adjacent pairs for each
+  of four workloads (120 pairs total). All 240 trial records contained a
+  trace-enabled first-frame sample. Launch-to-child median changed **-0.54%**
+  (95% interval **[-1.28%, +0.08%]**); trace-enabled first-frame changed
+  **-0.82%** (95% interval **[-1.59%, -0.24%]**). The launch interval includes
+  zero, and both shifts are below the 10% improvement bar. Writer throughput
+  changed **-0.09%** (95% interval **[-2.41%, +1.76%]**) and sampled peak RSS
+  **-0.21%** (95% interval **[-0.60%, +0.18%]**); neither is a qualified
+  improvement. The first-frame measure follows the app's
+  `QQuickWindow::frameSwapped` signal, not compositor presentation or first
+  prompt time.
+- K01 remains open. Continue component-level profiling and test changes against
+  first interaction as well as process startup; compositor presentation,
+  first-prompt, cold/warm, and multi-pane measures remain outstanding.
