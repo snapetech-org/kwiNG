@@ -773,16 +773,21 @@ public:
             const int y{rowIndex++};
             GhosttyRenderStateRowId rowIdentity{};
             ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &rowIdentity);
-            frame.rowIdentities[y] = {rowIdentity.bits[0], rowIdentity.bits[1]};
+            const std::array<quint64, 2> identity{rowIdentity.bits[0], rowIdentity.bits[1]};
+            const bool rowIdentityChanged{frame.rowIdentities[y] != identity};
+            frame.rowIdentities[y] = identity;
 
-            if (!full && !rowDirty)
+            // A line insertion/deletion can move a different row into this viewport
+            // position without setting Ghostty's row-dirty bit. Do not retain
+            // the cells that belonged to the old row identity here.
+            if (!full && !rowDirty && !rowIdentityChanged)
                 continue;
 
             GhosttyRenderStateRowSelection selected{GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection)};
             const bool hasRowSelection{ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS};
             const auto &previous = frame.rows.at(y);
 
-            if (reuseCells) {
+            if (reuseCells && !rowIdentityChanged) {
                 // Avoid detaching shared rows whose selection bits have not changed.
                 qsizetype first{0};
 

@@ -259,6 +259,89 @@ private Q_SLOTS:
         QVERIFY(terminal.historyText().contains(QStringLiteral("A界é")));
     }
 
+    // Newly visible rows track their cell content after scrolling on either screen.
+    void snapshotTracksRowsAfterScrolling()
+    {
+        for (const bool alternateScreen : {false, true}) {
+            Terminal terminal{12, 3};
+            if (alternateScreen)
+                QVERIFY(terminal.feed("\x1b[?1049h"));
+
+            QVERIFY(terminal.feed("one\r\ntwo\r\nthree"));
+            Frame frame;
+            QVERIFY(terminal.snapshot(frame));
+
+            QVERIFY(terminal.feed("\r\nfour"));
+            QVERIFY(terminal.snapshot(frame));
+
+            const auto rowText = [](const QVector<Cell> &row) {
+                QString text;
+                for (const auto &cell : row)
+                    text += cell.text;
+                return text.trimmed();
+            };
+            QCOMPARE(rowText(frame.rows[0]), QStringLiteral("two"));
+            QCOMPARE(rowText(frame.rows[1]), QStringLiteral("three"));
+            QCOMPARE(rowText(frame.rows[2]), QStringLiteral("four"));
+        }
+    }
+
+    // Render snapshots stay aligned with the terminal grid through line edits near scrollback page boundaries.
+    void snapshotTracksLineEditsInLargeScrollback()
+    {
+        Terminal terminal{20, 5};
+        QByteArray output;
+        for (int line = 0; line < 512; ++line)
+            output += "line-" + QByteArray::number(line) + "\r\n";
+        QVERIFY(terminal.feed(output));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        const auto matchesHistory = [&] {
+            for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+                const auto history = terminal.historyGridRow(int(frame.scrollOffset) + int(y));
+                if (!history)
+                    return false;
+                QString text;
+                for (const auto &cell : frame.rows[y])
+                    text += cell.text;
+                while (text.endsWith(QLatin1Char(' ')))
+                    text.chop(1);
+                if (text != history->text)
+                    return false;
+            }
+            return true;
+        };
+        QVERIFY(matchesHistory());
+
+        for (int line = 0; line < 128; ++line) {
+            auto rowIdentities = frame.rowIdentities;
+            QVERIFY(terminal.feed("\x1b[2;1H\x1b[L"));
+            QVERIFY(terminal.snapshot(frame));
+            QVERIFY(matchesHistory());
+            for (qsizetype y = 0; y < frame.rowIdentities.size(); ++y) {
+                if (frame.rowIdentities[y] != rowIdentities[y])
+                    QCOMPARE(frame.rowVersions[y], frame.generation);
+            }
+
+            rowIdentities = frame.rowIdentities;
+            QVERIFY(terminal.feed("\x1b[2;1H\x1b[M"));
+            QVERIFY(terminal.snapshot(frame));
+            QVERIFY(matchesHistory());
+            for (qsizetype y = 0; y < frame.rowIdentities.size(); ++y) {
+                if (frame.rowIdentities[y] != rowIdentities[y])
+                    QCOMPARE(frame.rowVersions[y], frame.generation);
+            }
+
+            QByteArray nextLine{"line-"};
+            nextLine += QByteArray::number(512 + line);
+            nextLine += "\r\n";
+            QVERIFY(terminal.feed(nextLine));
+            QVERIFY(terminal.snapshot(frame));
+            QVERIFY(matchesHistory());
+        }
+    }
+
     // Application color overrides survive palette updates until their reset sequences restore the configured colors.
     void colorsAndDecorations()
     {
