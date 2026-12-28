@@ -308,6 +308,7 @@ Kirigami.ApplicationWindow {
         const dialog = quickSelectLoader.load() as QuickSelectDialog;
         dialog.targetSession = root.currentSession;
         dialog.selectedEntries = [];
+        dialog.selectedJoiner = "newline";
         dialog.entries = entries;
         dialog.open();
     }
@@ -598,7 +599,7 @@ Kirigami.ApplicationWindow {
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh, Fish or PowerShell hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
-            [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets to copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
@@ -4100,6 +4101,7 @@ Kirigami.ApplicationWindow {
         property var entries: []
         property var selectedEntries: []
         property var targetSession: null
+        property string selectedJoiner: "newline"
 
         function targetKey(entry): string {
             return [entry.startRow, entry.startColumn, entry.endRow, entry.endColumn, entry.text].join(":");
@@ -4124,10 +4126,13 @@ Kirigami.ApplicationWindow {
         }
 
         function selectedText(): string {
-            return [...selectedEntries]
+            const values = [...selectedEntries]
                 .sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn)
-                .map(entry => entry.text)
-                .join("\n");
+                .map(entry => entry.text);
+            if (selectedJoiner === "json")
+                return JSON.stringify(values);
+            const separator = selectedJoiner === "space" ? " " : selectedJoiner === "comma" ? ", " : "\n";
+            return values.join(separator);
         }
 
         parent: Controls.Overlay.overlay
@@ -4146,6 +4151,24 @@ Kirigami.ApplicationWindow {
         }
 
         footer: Controls.DialogButtonBox {
+            Controls.ComboBox {
+                objectName: "quickSelectBatchJoiner"
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                visible: quickSelectDialog.selectedEntries.length > 1
+                model: [
+                    { label: KI18n.i18nc("@item:inlistbox", "Line breaks"), value: "newline" },
+                    { label: KI18n.i18nc("@item:inlistbox", "Spaces"), value: "space" },
+                    { label: KI18n.i18nc("@item:inlistbox", "Comma + space"), value: "comma" },
+                    { label: KI18n.i18nc("@item:inlistbox", "JSON list"), value: "json" },
+                ]
+                textRole: "label"
+                valueRole: "value"
+                currentIndex: model.findIndex(option => option.value === quickSelectDialog.selectedJoiner)
+                Accessible.name: KI18n.i18nc("@label", "Join selected targets with")
+
+                onActivated: quickSelectDialog.selectedJoiner = currentValue
+            }
+
             Controls.MenuButton {
                 objectName: "quickSelectBatchMenuButton"
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
@@ -4215,6 +4238,7 @@ Kirigami.ApplicationWindow {
         onClosed: {
             entries = [];
             selectedEntries = [];
+            selectedJoiner = "newline";
             targetSession = null;
             text = "";
             root.focusTerminal();
