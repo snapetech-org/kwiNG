@@ -1417,3 +1417,19 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - K01 remains open. Continue component-level profiling and test changes against
   first interaction as well as process startup; compositor presentation,
   first-prompt, cold/warm, and multi-pane measures remain outstanding.
+
+### December 28 hosted package and native PTY qualification (`6bded42`)
+
+- Hosted [Flatpak run 52341110389](https://github.com/snapetech-org/kwiNG/actions/runs/52341110389)
+  passed on `ubuntu-24.04` x86_64 and `ubuntu-24.04-arm` aarch64. It produced
+  nightly bundle artifacts for both architectures.
+- Hosted [Fedora Rawhide RPM run 52341115659](https://github.com/snapetech-org/kwiNG/actions/runs/52341115659)
+  passed on the same x86_64 and aarch64 runner classes. Each job built and
+  installed the RPM and passed the `kwing --version` smoke check; the x86_64
+  job also produced a source RPM.
+- The hosted [native PTY run 52339558399](https://github.com/snapetech-org/kwiNG/actions/runs/52339558399)
+  passed its Ubuntu and Windows jobs, including native PTY, credential
+  lifecycle, and OS PTY benchmark steps. Its macOS job was still queued when
+  recorded, so there is no macOS result in this entry. These are native OS
+  transport results, not full desktop UI, native Wayland, IME, or screen-reader
+  qualification. The app's provider/platform matrix remains open.
