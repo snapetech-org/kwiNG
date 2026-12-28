@@ -446,6 +446,8 @@ Kirigami.ApplicationWindow {
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if (action === pasteHistoryAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
+        if (action === paneActions.duplicate && root.currentSession.privatePane)
+            return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a non-private pane");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
@@ -507,6 +509,7 @@ Kirigami.ApplicationWindow {
         const topics = [
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
+            [paneActions.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
@@ -564,7 +567,7 @@ Kirigami.ApplicationWindow {
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
-                paneActions.splitAutomatically, paneActions.close, paneActions.maximize, paneActions.equalize,
+                paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
                 paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
                 paneActions.focusDivider, paneActions.resizeLeft, paneActions.resizeRight,
@@ -2185,6 +2188,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
         Controls.MenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
         Controls.MenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
+        Controls.MenuItem { action: paneActions.duplicate; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.duplicate) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
         Controls.MenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
@@ -2396,6 +2400,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
                 NativeMenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
                 NativeMenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
+                NativeMenuItem { action: paneActions.duplicate; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.duplicate) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
                 NativeMenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
@@ -3004,6 +3009,7 @@ Kirigami.ApplicationWindow {
                         Controls.MenuItem { action: paneActions.splitRight }
                         Controls.MenuItem { action: paneActions.splitBelow }
                         Controls.MenuItem { action: paneActions.splitAutomatically }
+                        Controls.MenuItem { action: paneActions.duplicate; Accessible.description: root.actionUnavailableReason(paneActions.duplicate) }
                         Controls.MenuSeparator {}
                         Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: root.actionUnavailableReason(paneActions.resizeLeft) }
                         Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: root.actionUnavailableReason(paneActions.resizeRight) }

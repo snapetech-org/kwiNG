@@ -70,6 +70,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "split_right"; text: KI18n.i18nc("@action", "Split Right"); icon.name: "view-split-left-right"; defaultShortcut: "Ctrl+(" }
         AC.ActionData { name: "split_below"; text: KI18n.i18nc("@action", "Split Below"); icon.name: "view-split-top-bottom"; defaultShortcut: "Ctrl+)" }
         AC.ActionData { name: "split_automatically"; text: KI18n.i18nc("@action", "Split Automatically"); defaultShortcut: "Ctrl+*" }
+        AC.ActionData { name: "duplicate_pane"; text: KI18n.i18nc("@action", "Duplicate Pane"); icon.name: "tab-duplicate" }
         AC.ActionData { name: "close_pane"; text: KI18n.i18nc("@action", "Close Pane"); icon.name: "tab-close-other"; defaultShortcut: "Ctrl+Shift+W" }
         AC.ActionData { name: "maximize_pane"; text: KI18n.i18nc("@action", "Maximize Pane"); icon.name: "view-fullscreen"; defaultShortcut: "Ctrl+Shift+E" }
         AC.ActionData { name: "equalize_panes"; text: KI18n.i18nc("@action", "Equalize Panes"); icon.name: "view-grid"; defaultShortcut: "Ctrl+Shift+\\" }

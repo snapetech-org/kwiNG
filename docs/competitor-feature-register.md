@@ -24,7 +24,7 @@ are the parent areas, not proof of feature completion.
 | **foot** | Client/server mode shares one process and glyph cache; URL jump mode assigns keyboard labels; working directory can propagate to newly opened terminals. | K11, K12, K24, K29 | Compare server lifetime, reconnect behavior, cross-window working-directory rules, and label input. |
 | **Ghostty** | Shell integration exposes prompt and command navigation, output selection, working-directory propagation, and command-finished notices; command palette, quick terminal, rich copy, and undo/redo extend window workflows. | K08, K17, K20, K23, K29 | Separate platform/version availability from core behavior; compare shell-integration failure and command lifecycle. |
 | **iTerm2** | Regex triggers, smart selection, paste and command history, instant replay, command marks, output selection, automatic profile switching, and Python automation. Disk-backed copy/paste history is opt-in, keeps the last 20 values, and disabling the feature erases saved entries. | K08, K17, K20, K23, K40 | Compare retention bounds, preview/redaction, remote shell integration, trigger ordering, replay fidelity, and scripting permissions. [History behavior](https://iterm2.com/3.7/documentation-preferences-general.html) |
-| **Windows Terminal** | Searchable action palette, extensive split/focus/resize/duplicate actions, read-only panes, focus and quake modes, dynamic shell profiles, and startup layout actions. Persisted layouts restore geometry, tab/pane/profile structure and reported working directories, but not pane contents; startup actions can build tabs and panes. | K08, K11, K12, K29, K39 | Check default discoverability, global shortcut conflicts, profile detection, layout restore, and read-only guarantees. [Startup settings](https://learn.microsoft.com/windows/terminal/customize-settings/startup), [actions](https://learn.microsoft.com/windows/terminal/customize-settings/actions) |
+| **Windows Terminal** | Searchable action palette, extensive split/focus/resize/duplicate actions, read-only panes, focus and quake modes, dynamic shell profiles, and startup layout actions. `splitMode: duplicate` launches a new pane with the focused pane's profile. Persisted layouts restore geometry, tab/pane/profile structure and reported working directories, but not pane contents. | K08, K11, K12, K29, K39 | Check default discoverability, global shortcut conflicts, profile detection, layout restore, and read-only guarantees. [Startup settings](https://learn.microsoft.com/windows/terminal/customize-settings/startup), [actions](https://learn.microsoft.com/windows/terminal/customize-settings/actions) |
 | **Konsole** | Profiles, tab and split workflows, output saving, bookmarks, search, and activity/silence monitoring. | K11, K12, K17, K20, K28 | Compare profile migration, monitoring semantics, saved output fidelity, and screen-reader operation. |
 | **GNOME Terminal** | Per-profile custom commands/shells, SSH or GNU Screen launch profiles, profile cloning, search, and disable-input controls. | K14, K22, K33, K39 | Compare command exit policy, keyboard lock affordance, profile defaults, and remote-shell scope. |
 | **Terminator** | Saved layouts and profiles, arbitrary splits, grouped simultaneous input, scrollback search, and configurable URL handlers. | K12, K22, K24, K39 | Compare group membership visibility, destructive-input safeguards, layout fidelity, and handler trust. |
@@ -115,6 +115,15 @@ only explicit terminal copy and accepted-paste operations, retains at most 20
 entries capped at 32,768 characters each, and never polls the system clipboard.
 Opening a private pane clears the list and turns capture off. Selecting an entry
 uses kwiNG's existing read-only and multiline-paste policy.
+
+## Implementation slice: duplicate pane
+
+Windows Terminal exposes a pane split mode that uses the focused pane's profile
+for the new pane. kwiNG now adds **Duplicate Pane** as a searchable and
+menu-accessible action. It opens a fresh shell from the active launch preset and
+working-directory context, focuses it, and does not clone the process or its
+modified environment. The action is disabled for private panes because the new
+shell would otherwise be non-private.
 
 ## Remaining research queue
 

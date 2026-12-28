@@ -42,7 +42,7 @@ For a guide to keyboard use and assistive technology, see
 | Edit | Copy, paste, draft commands, select text, toggle read-only mode, or search history. |
 | View | Change zoom, full screen, or tab bar visibility, and inspect session or local system details. |
 | Tabs | Find, organize, move, or detach tabs. |
-| Panes | Split, find, resize, or detach panes, group input, or turn on private mode. |
+| Panes | Split or duplicate, find, resize, or detach panes, group input, or turn on private mode. |
 | Output | Review recordings, prompts, marks, and watches, monitor activity, clear history, or reset the terminal. |
 | Tools | Connect over SSH, manage tunnels, inspect remote files and systems, or use console, project, sharing, and workflow tools. |
 | Settings | Configure the terminal, notifications, SSH key agent, or credential vault. |
@@ -51,6 +51,7 @@ For a guide to keyboard use and assistive technology, see
 ## Search and pane privacy
 
 - **Find a Pane** searches titles, hosts and directories in the current window.
+- **Duplicate Pane** opens a fresh pane using the current launch preset and working-directory context, then focuses it. It does not copy the running process or shell-modified environment. The action is unavailable in a private pane so a private pane is not silently turned into a regular pane.
 - **Session Details** shows the current process, profile, reported directory, grid and local SSH-client metadata. That does not verify the remote server's identity.
 - **Find Across Panes** defaults to all windows and full retained history. Choose this window, or the smaller recent-output snapshot. Full history supports literal and regular-expression queries, Unicode case and whole-word filters, soft-wrapped logical lines, and preview with exact numbered matches. Select a marked command output range (1 for latest, 2 for previous, up to 100 independently per pane) if shell integration supplied the required marks; unmarked leading history is never substituted. Private and alternate-screen panes are excluded; geometry and incoming output invalidate stale matches. Size, regex and range limits are reported. No query or match is saved or transmitted.
 - **Private Workspace Pane** excludes the marked pane from workspace output searches, saved layouts, group paste and the desktop automation interface. It also stops active recordings and removes this pane’s in-memory bookmarks, output rules, and command timeline. Previously saved recordings remain until deleted. The marker is not a general privacy guarantee: direct user actions, the running shell, clipboard and terminal process retain their normal behavior.

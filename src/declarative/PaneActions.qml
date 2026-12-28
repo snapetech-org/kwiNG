@@ -58,6 +58,19 @@ QtObject {
         }
     }
 
+    readonly property Kirigami.Action duplicate: Kirigami.Action {
+        objectName: "duplicatePaneAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "duplicate_pane"
+        enabled: root.enabled && root.currentTab && root.currentSession && root.currentPane && !root.currentSession.privatePane
+
+        onTriggered: {
+            const edge = root.currentPane.width > root.currentPane.height ? Qt.RightEdge : Qt.BottomEdge;
+            if (root.sessionModel.splitPane(edge))
+                root.focusRequested();
+        }
+    }
+
     readonly property Kirigami.Action close: Kirigami.Action {
         objectName: "closePaneAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
