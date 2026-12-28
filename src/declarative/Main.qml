@@ -2775,24 +2775,32 @@ Kirigami.ApplicationWindow {
                     }
                 }
 
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    position: Kirigami.InlineMessage.Position.Header
-                    visible: false
-                    type: Kirigami.MessageType.Error
-                    text: TextFormatting.plainTextToHtml(root.desktopIntegration.errorString)
-                    Accessible.role: Accessible.StatusBar
-                    Accessible.name: root.desktopIntegration.errorString
-                    showCloseButton: true
+                Loader {
+                    id: desktopErrorMessageLoader
+                    objectName: "desktopErrorMessageLoader"
 
-                    onTextChanged: {
-                        visible = text.length > 0;
-                        if (visible && root.desktopIntegration.errorString.length > 0)
-                            Accessible.announce(root.desktopIntegration.errorString, Accessible.Polite);
-                    }
-                    onVisibleChanged: {
-                        if (!visible && text.length > 0) {
-                            root.desktopIntegration.clearError();
+                    Layout.fillWidth: true
+                    active: root.desktopIntegration.errorString.length > 0
+                    sourceComponent: Component {
+                        Kirigami.InlineMessage {
+                            objectName: "desktopErrorMessage"
+                            position: Kirigami.InlineMessage.Position.Header
+                            type: Kirigami.MessageType.Error
+                            text: TextFormatting.plainTextToHtml(root.desktopIntegration.errorString)
+                            Accessible.role: Accessible.StatusBar
+                            Accessible.name: root.desktopIntegration.errorString
+                            showCloseButton: true
+
+                            onTextChanged: {
+                                visible = text.length > 0;
+                                if (visible && root.desktopIntegration.errorString.length > 0)
+                                    Accessible.announce(root.desktopIntegration.errorString, Accessible.Polite);
+                            }
+                            onVisibleChanged: {
+                                if (!visible && text.length > 0) {
+                                    root.desktopIntegration.clearError();
+                                }
+                            }
                         }
                     }
                 }

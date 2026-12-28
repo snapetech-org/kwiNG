@@ -514,6 +514,9 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     // Export exactly this selection and refuse a stale review token.
     auto *desktop=qobject_cast<DesktopIntegration *>(firstWindow->property("desktopIntegration").value<QObject *>());
     QVERIFY(desktop);
+    auto *errorMessageLoader = firstWindow->findChild<QObject *>(QStringLiteral("desktopErrorMessageLoader"));
+    QVERIFY(errorMessageLoader);
+    QVERIFY(!errorMessageLoader->property("item").value<QObject *>());
     QTemporaryDir exportDir;
     QVERIFY(exportDir.isValid());
     const auto revision=desktop->selectionExportRevision(a);
@@ -528,7 +531,12 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
     QVERIFY(!QFile::exists(stalePath));
     QVERIFY(!desktop->errorString().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(errorMessageLoader->property("item").value<QObject *>(), 5000);
+    auto *errorMessage = errorMessageLoader->property("item").value<QObject *>();
+    QCOMPARE(errorMessage->objectName(), QStringLiteral("desktopErrorMessage"));
+    QVERIFY(errorMessage->property("visible").toBool());
     desktop->clearError();
+    QTRY_VERIFY_WITH_TIMEOUT(!errorMessageLoader->property("item").value<QObject *>(), 5000);
     desktop->printSelectedText(a,QStringLiteral("stale-review"));
     QVERIFY(!desktop->errorString().isEmpty());
     desktop->clearError();
