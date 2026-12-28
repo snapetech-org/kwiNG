@@ -1,0 +1,77 @@
+# Competitor Feature Register
+
+First sourced pass: 2026-12-28. This is a working inventory, not a claim that
+every edition, platform, plugin, or historical behavior has been compared.
+Product documentation can describe optional or version-limited capabilities;
+each row below is a research lead until its exact workflow, defaults, limits,
+failure behavior, and kwiNG counterpart are checked against an identified
+release.
+
+The durable comparison method and evidence fields are in
+[`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).
+Existing kwiNG coverage and its known qualifications are recorded in
+[`capability-backlog.md`](capability-backlog.md) and
+[`competitor-parity-progress.md`](competitor-parity-progress.md). K IDs below
+are the parent areas, not proof of feature completion.
+
+## Verified feature leads
+
+| Product | Behavior found in primary documentation | kwiNG area | Next comparison question |
+| --- | --- | --- | --- |
+| **WezTerm** | Quick Select labels URLs, paths, hashes, IP addresses, and configured regex matches for keyboard selection; workspaces group tabs/windows; local and SSH multiplexing domains support reconnecting to remote mux sessions. | K12, K23, K24, K33 | Compare candidate matching, wrapped text, label reachability, SSH reconnect/recovery, and workspace restore across releases. |
+| **kitty** | Hints select visible URLs, paths, file-and-line locations, words, and custom regex matches; selected values can be copied, inserted, or sent to configured actions. Kittens also provide a command palette, Unicode picker, diff, and themes. | K08, K23, K24, K40, K44 | Check built-in action safety, customization, accessibility, multi-select, and exact editor/path behavior. |
+| **Alacritty** | Vi-style scrollback navigation, search, multiple windows, and regex hints for matching terminal text. | K11, K22, K23, K24 | Record the installed release and compare selection state, hint targets, and multi-window lifecycle. |
+| **foot** | Client/server mode shares one process and glyph cache; URL jump mode assigns keyboard labels; working directory can propagate to newly opened terminals. | K11, K12, K24, K29 | Compare server lifetime, reconnect behavior, cross-window working-directory rules, and label input. |
+| **Ghostty** | Shell integration exposes prompt and command navigation, output selection, working-directory propagation, and command-finished notices; command palette, quick terminal, rich copy, and undo/redo extend window workflows. | K08, K17, K20, K23, K29 | Separate platform/version availability from core behavior; compare shell-integration failure and command lifecycle. |
+| **iTerm2** | Regex triggers, smart selection, paste and command history, instant replay, command marks, output selection, automatic profile switching, and Python automation. | K08, K17, K20, K23, K40 | Compare opt-in persistence and retention, remote shell integration, trigger ordering, replay fidelity, and scripting permissions. |
+| **Windows Terminal** | Searchable action palette, extensive split/focus/resize/duplicate actions, read-only panes, focus and quake modes, dynamic shell profiles, and startup layout actions. | K08, K11, K12, K29, K39 | Check default discoverability, global shortcut conflicts, profile detection, layout restore, and read-only guarantees. |
+| **Konsole** | Profiles, tab and split workflows, output saving, bookmarks, search, and activity/silence monitoring. | K11, K12, K17, K20, K28 | Compare profile migration, monitoring semantics, saved output fidelity, and screen-reader operation. |
+| **Rio** | Vi mode, keyboard hints, hyperlinks, shell integration, split panels, and multiple windows; its standalone terminal core exposes scrollback, selection, search, PTY, and graphics facilities. | K12, K22, K23, K24, K33 | Verify release/platform availability and compare hints, shell metadata, and core/frontend boundaries. |
+| **tmux** | Detachable sessions, windows and panes, copy mode, layouts, pane history capture, and a control protocol for external clients. | K12, K20, K23, K33, K40 | Compare nested operation, server/session lifecycle, protocol recovery, and exact history/graphics fidelity. |
+| **Zellij** | Layouts, persistent and resurrectable sessions, session manager with previews, floating panes, notifications, command status, plugins, and web client. | K12, K17, K29, K33, K44, K46 | Compare persistence guarantees, crash/reboot recovery, plugin trust, web authorization, and session preview privacy. |
+| **Wave** | Workspaces combine terminal, browser, file preview, and widgets; saved workspaces restore layout and terminal/AI histories; SSH/WSL connections can expose remote widgets. | K12, K29, K43, K47, K48 | Compare state completeness, unsaved-change recovery, remote widget boundaries, and local-first alternatives. |
+| **Warp** | Block-oriented output, editable command input, command search across history/workflows/notebooks, reusable YAML workflows, and local/background/cloud agents with permission and review controls. | K17, K20, K22, K28, K40, K48 | Compare shell portability, block boundaries, history privacy, workflow interchange, agent permissions, and offline operation. |
+| **VS Code integrated terminal** | Shell integration adds command boundaries/status, navigation, output selection, sticky scroll and contextual fixes; terminal profiles, tasks, editor embedding, and persistent terminal sessions support project workflows. | K17, K20, K22, K29, K43, K48 | Compare shell coverage, editor/path resolution, cross-window session restore, task lifecycle, and workspace trust. |
+| **Tabby** | SSH and serial sessions, SFTP and ZModem, remembered tab/split layouts, global summon, encrypted SSH secrets, and a JavaScript plugin ecosystem. | K11, K12, K29, K33, K44, K46 | Compare secret-store guarantees, serial parity, transfer interruption, plugin isolation, and restored connection state. |
+| **Termius** | SSH/local terminal, SFTP, forwarding, saved host groups, host/config imports, and end-to-end encrypted synchronization of host and connection data. | K28, K33, K45, K46 | Verify import fidelity, key custody/recovery, team boundaries, and offline behavior by plan and platform. |
+| **MobaXterm** | Saved SSH/Telnet/RDP/VNC/XDMCP/FTP/serial sessions, SFTP browser, X11 server, multi-execution, and SSH gateway/jump support. | K33, K39, K43, X01 | Compare protocol coverage, trust boundaries for broadcast input, tunnel failures, and native platform limits. |
+| **SecureCRT** | Multi-protocol saved sessions, command window for multiple sessions, button bar, SFTP tabs, and scripting. | K28, K33, K39, K40 | Compare session import, multi-session command review and cancellation, script permissions, and logging. |
+| **Remmina** | RDP/VNC/SSH profiles with SFTP, SSH tunnels, shared folders, clipboard/sound redirection, and view-only controls where supported by the protocol/plugin. | K33, K43, X01 | Test each plugin separately; compare negotiated capabilities, reconnect, and per-session permission visibility. |
+| **PuTTY** | SSH/Telnet/serial clients, saved sessions, port forwarding, proxy and jump-host configuration, and terminal behavior tuned for remote systems. | K28, K33, X01 | Record Windows/Unix client edition and compare import/export, proxy chain errors, and serial setup. |
+| **Atuin** | Searchable shell history with sync, host/directory/session context, and shared command workflows. | K22, K28, K45 | Compare shell hook coverage, redaction, conflict handling, import, and encrypted sync recovery. |
+
+## Cross-product feature families
+
+The concrete leads above should be decomposed into one record per independently
+observable behavior before marking a category matched.
+
+| Family | Behaviors to enumerate | kwiNG parent areas | Initial evidence |
+| --- | --- | --- | --- |
+| Quick selection and command context | Regex hints; URL/path/hash/IP and file:line targets; keyboard labels; copy/insert/open actions; prompt and command boundaries; command status navigation. | K17, K20, K22, K23, K24 | [WezTerm Quick Select](https://wezterm.org/quickselect.html), [kitty hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [Alacritty features](https://github.com/alacritty/alacritty/blob/master/docs/features.md), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration) |
+| Search, history, and replay | Current viewport vs full history; literal/regex; search scope; command/output grouping; persistent history; paste history; replay formats; redaction and retention. | K20, K22, K23, K45 | [iTerm2 documentation](https://iterm2.com/documentation-one-page.html), [Warp command search](https://docs.warp.dev/terminal/entry/), [Atuin manual](https://man.atuin.sh/) |
+| Workspaces and persistence | Templates; cross-window grouping; startup commands; saved layouts; session persistence; crash/reboot resurrection; live preview; partial/failed restore. | K11, K12, K29, K33 | [WezTerm workspaces](https://wezterm.org/recipes/workspaces.html), [Zellij features](https://zellij.dev/features/), [VS Code persistent sessions](https://code.visualstudio.com/docs/terminal/advanced), [Wave workspaces](https://docs.waveterm.dev/workspaces), [Windows Terminal startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup) |
+| Remote connections and file work | SSH config and jump hosts; multiplexing; RDP/VNC/X11/serial; SFTP; forwarding; host key and identity review; reconnect; transfer queues and conflicts. | K33, K43, X01 | [MobaXterm](https://mobaxterm.mobatek.net/features.html), [Termius](https://termius.com/), [Tabby](https://tabby.sh/), [Remmina](https://remmina.org/remmina-features/), [SecureCRT](https://www.vandyke.com/products/securecrt/key_features.html) |
+| Extensibility and automation | Action APIs; scripting; plugins; custom matchers; web clients; extension trust, permissions, compatibility, and revocation. | K40, K44, K46 | [kitty kittens](https://sw.kovidgoyal.net/kitty/kittens_intro/), [Zellij features](https://zellij.dev/features/), [iTerm2 Python API](https://iterm2.com/python-api/), [Warp agents](https://docs.warp.dev/agents/) |
+| Multi-target and team operation | Broadcast input; session sharing; synchronized configuration; encrypted vaults; collaborator permissions; audit and recovery. | K39, K45, K46 | [kitty kittens](https://sw.kovidgoyal.net/kitty/kittens_intro/), [Termius](https://termius.com/), [Zellij FAQ](https://zellij.dev/faq/), [Warp agents](https://docs.warp.dev/agents/) |
+| Graphical and IDE workflows | Inline graphics; file previews; web panes; project/file/line resolution; remote editor support; browser/cloud console context. | K24, K43, K47, X01 | [Wave getting started](https://docs.waveterm.dev/gettingstarted), [Warp SSH support](https://docs.warp.dev/code/ssh-feature-support/), [MobaXterm](https://mobaxterm.mobatek.net/features.html), [Rio features](https://rioterm.com/docs/features) |
+
+## First implementation slice: keyboard quick selection
+
+The evidence above identifies a concrete missing behavior across WezTerm, kitty,
+Alacritty, foot, and Rio. kwiNG's existing link chooser covers URLs, while K23
+and K24 still call out richer selection and path handling. The first slice adds
+visible-text candidate discovery and one-action selection/copy for common URLs,
+paths, file-and-line references, IP addresses, and commit hashes. Candidate
+matching is local to the current viewport and transient. It must not persist
+terminal text, paste a candidate into the running process, or launch an inferred
+destination without a separate explicit action.
+
+## Remaining research queue
+
+This first pass is not the 141-profile inventory. Continue with exact releases,
+platform editions, plugins and official docs for Terminal.app, xterm, Hyper,
+Terminator, Tilix, GNOME Console, PowerShell/Windows shell workflows, OpenSSH
+clients, serial consoles, additional IDE terminals, and mobile clients. Recover
+the prior profile matrix if available; otherwise reconcile identities, add each
+behavior with a unique requirement ID, and publish verified/missing/blocked
+counts by platform as required by the full-scope plan.

@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -285,10 +285,45 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    function showQuickSelect(): void {
+        const matches = root.terminal.quickSelectHints();
+        if (matches.length === 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "No quick-select targets are visible."));
+            return;
+        }
+
+        const alphabet = "ASDFGHJKLQWERTYUIOPZXCVBNM";
+        const usePairs = matches.length > alphabet.length;
+        const entries = matches.map((match, index) => {
+            const hint = usePairs ? alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length] : alphabet[index];
+            return ({ ...match, hint });
+        });
+
+        const dialog = quickSelectLoader.load() as QuickSelectDialog;
+        dialog.targetSession = root.currentSession;
+        dialog.entries = entries;
+        dialog.open();
+    }
+
+    function chooseQuickSelectHint(entry): void {
+        const dialog = quickSelectLoader.dialog as QuickSelectDialog;
+        const targetSession = dialog.targetSession;
+        dialog.close();
+
+        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+
+        root.terminal.copy();
+        root.showPassiveNotification(KI18n.i18nc("@info", "Selected text copied to the clipboard."));
+    }
+
     // Recency is deliberately per-window and transient. No command or query is recorded.
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
+        if (action === quickSelectAction) return KI18n.i18nc("@info:keywords", "quick select hint path file line URL address IP hash commit copy visible output");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
@@ -388,6 +423,7 @@ Kirigami.ApplicationWindow {
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
+            [quickSelectAction, KI18n.i18nc("@info", "Find a visible web address, path, file-and-line location, IPv4 address or hexadecimal ID. Choose its keyboard label to select and copy it; Quick Select does not paste into the shell or open inferred destinations."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
@@ -447,7 +483,7 @@ Kirigami.ApplicationWindow {
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
-                copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
+                copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, quickSelectAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
@@ -549,12 +585,17 @@ Kirigami.ApplicationWindow {
             if (pasteDialog?.visible && pasteDialog.targetSession !== root.sessionModel.currentSession) {
                 pasteDialog.reject();
             }
+            const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
+            if (quickSelectDialog?.visible && quickSelectDialog.targetSession !== root.sessionModel.currentSession) {
+                quickSelectDialog.reject();
+            }
         }
 
         function onCloseConfirmationRequested(requestId: double, scope: int, title: string): void {
             pasteLoader.reject();
             renameLoader.reject();
             chooserLoader.reject();
+            quickSelectLoader.reject();
 
             const closeDialog = closeLoader.load() as CloseDialog;
             closeDialog.requestId = requestId;
@@ -1564,6 +1605,17 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: quickSelectAction
+
+        objectName: "quickSelectAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "quick_select_text"
+        enabled: root.terminalActionsEnabled
+
+        onTriggered: root.showQuickSelect()
+    }
+
+    Kirigami.Action {
         id: readOnlyAction
 
         objectName: "readOnlyAction"
@@ -2022,6 +2074,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: nextPromptAction }
         Controls.MenuItem { action: copyCommandOutputAction }
         Controls.MenuItem { action: openLinkChooserAction }
+        Controls.MenuItem { action: quickSelectAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: monitorActivityAction }
         Controls.MenuItem { action: monitorSilenceAction }
@@ -2222,7 +2275,7 @@ Kirigami.ApplicationWindow {
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Output")
                 actions: [recordingsAction, commandTimelineAction, paneMarksAction, outputWatchesAction, menuSeparator,
-                          previousPromptAction, nextPromptAction, copyCommandOutputAction, openLinkChooserAction, menuSeparator,
+                          previousPromptAction, nextPromptAction, copyCommandOutputAction, openLinkChooserAction, quickSelectAction, menuSeparator,
                           monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, menuSeparator,
                           clearHistoryAction, resetTerminalAction]
             }
@@ -3529,6 +3582,88 @@ Kirigami.ApplicationWindow {
     DialogLoader {
         id: chooserLoader
         sourceComponent: ChooserDialog {}
+    }
+
+    DialogLoader {
+        id: quickSelectLoader
+        sourceComponent: QuickSelectDialog {}
+    }
+
+    component QuickSelectDialog: KirigamiDialogs.SearchDialog {
+        id: quickSelectDialog
+
+        objectName: "quickSelectDialog"
+        property var entries: []
+        property var targetSession: null
+
+        parent: Controls.Overlay.overlay
+        height: Math.min(Kirigami.Units.gridUnit * 20, parent.height - topMargin - bottomMargin)
+        model: {
+            const query = text.toLocaleLowerCase();
+            if (query.length === 0) return entries;
+            const hintMatches = entries.filter(entry => entry.hint.toLocaleLowerCase().startsWith(query));
+            return hintMatches.length > 0 ? hintMatches : entries.filter(entry => entry.text.toLocaleLowerCase().includes(query));
+        }
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint or filter visible text…")
+        emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.") : KI18n.i18nc("@info", "No matching targets.")
+
+        delegate: Controls.ItemDelegate {
+            id: quickSelectDelegate
+
+            required property var modelData
+
+            width: ListView.view.width
+            highlighted: ListView.isCurrentItem
+            Accessible.selected: highlighted
+            Accessible.description: quickSelectDelegate.modelData.kind
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    text: quickSelectDelegate.modelData.hint
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 1.5
+                    leftPadding: Kirigami.Units.smallSpacing
+                    rightPadding: Kirigami.Units.smallSpacing
+                    background: Rectangle {
+                        radius: Kirigami.Units.smallSpacing
+                        color: quickSelectDelegate.highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.alternateBackgroundColor
+                    }
+                    color: quickSelectDelegate.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                }
+
+                KirigamiDelegates.TitleSubtitle {
+                    title: quickSelectDelegate.modelData.text
+                    subtitle: quickSelectDelegate.modelData.kind === "path-line" ? KI18n.i18nc("@info", "File and line")
+                        : quickSelectDelegate.modelData.kind === "ip" ? KI18n.i18nc("@info", "IP address")
+                        : quickSelectDelegate.modelData.kind === "hash" ? KI18n.i18nc("@info", "Commit or hexadecimal ID")
+                        : quickSelectDelegate.modelData.kind === "url" ? KI18n.i18nc("@info", "Web address")
+                        : KI18n.i18nc("@info", "Path")
+                    selected: quickSelectDelegate.highlighted || quickSelectDelegate.down
+                    font: quickSelectDelegate.font
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                }
+            }
+
+            onClicked: root.chooseQuickSelectHint(modelData)
+        }
+
+        onAccepted: {
+            if (currentItem)
+                root.chooseQuickSelectHint((currentItem as Item).modelData);
+        }
+
+        onClosed: {
+            entries = [];
+            targetSession = null;
+            text = "";
+            root.focusTerminal();
+        }
     }
 
     component ChooserDialog: KirigamiDialogs.SearchDialog {

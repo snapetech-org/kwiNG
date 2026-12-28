@@ -102,8 +102,8 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer | Full visual replay (colors/images), redaction, optional rotation policies, portable recordings and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
-| K23 | Selection/copy | Existing keyboard and mouse selection | More copy formats, column selection fidelity and accessible selection QA. |
-| K24 | Links | Existing link chooser and URL actions | Rich detected file/path links, remote/local previews and trust cues. |
+| K23 | Selection/copy | Existing keyboard and mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs, selected target copied without shell input | Build/runtime validation, wrapped-cell fidelity, stale-frame handling, accessibility review and more copy formats. |
+| K24 | Links | Existing link chooser and URL actions; local transient recognition and selection of paths and file:line text | Remote/local resolution, previews, destination disclosure and trust cues. |
 | K25 | Output export | Existing save output | Structured/selection export, timestamped logs, print and format options. |
 | K26 | Media | Existing Kitty graphics handling | Sixel/iTerm protocol audit, resource bounds, image error UI, accessibility. |
 | K27 | Compose | Reviewed typed template parameters, POSIX argument quoting, secret/raw controls, exact preview | Shell-specific parsing/transformations, richer syntax assistance and command-specific preflight. |

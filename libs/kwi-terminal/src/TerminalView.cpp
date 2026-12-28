@@ -41,6 +41,7 @@
 #include <QVector>
 #include <QWheelEvent>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <optional>
@@ -1194,6 +1195,162 @@ QVariantList TerminalView::links() const
     }
 
     return links;
+}
+
+QVariantList TerminalView::quickSelectHints() const
+{
+    QVariantList hints;
+
+    if (!m_session || !m_session->terminal() || m_frame.rows.isEmpty()) {
+        return hints;
+    }
+
+    struct Match {
+        qsizetype start{0};
+        qsizetype length{0};
+        QString kind;
+        QString text;
+    };
+
+    static const QRegularExpression urlPattern{
+        QStringLiteral(R"(\b(?:https?|ftp|file)://[^\s<>"']+|\bwww\.[^\s<>"']+)"), QRegularExpression::CaseInsensitiveOption};
+    static const QRegularExpression pathLinePattern{
+        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+):\d+(?::\d+)?)")};
+    static const QRegularExpression pathPattern{
+        QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+)")};
+    static const QRegularExpression ipPattern{
+        QStringLiteral(R"((?<![\p{L}\p{N}_])(?:\d{1,3}\.){3}\d{1,3}(?![\p{L}\p{N}_]))")};
+    static const QRegularExpression hashPattern{
+        QStringLiteral(R"((?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f]))")};
+    const std::array<std::pair<QString, const QRegularExpression *>, 5> patterns{{
+        {QStringLiteral("url"), &urlPattern},
+        {QStringLiteral("path-line"), &pathLinePattern},
+        {QStringLiteral("path"), &pathPattern},
+        {QStringLiteral("ip"), &ipPattern},
+        {QStringLiteral("hash"), &hashPattern},
+    }};
+
+    QString line;
+    QVector<QPoint> characterCells;
+    bool skipFirstLine{m_frame.firstRowContinuation};
+    constexpr qsizetype maxHints{512};
+    const auto finishLine = [&] {
+        if (line.isEmpty()) {
+            return;
+        }
+
+        if (skipFirstLine) {
+            skipFirstLine = false;
+            line.clear();
+            characterCells.clear();
+            return;
+        }
+
+        QVector<Match> matches;
+
+        for (const auto &[kind, pattern] : patterns) {
+            auto iterator = pattern->globalMatch(line);
+
+            while (iterator.hasNext()) {
+                const auto match = iterator.next();
+                const QString text{trimLinkPunctuation(match.captured())};
+                const qsizetype start{match.capturedStart()};
+                const qsizetype length{text.size()};
+
+                if (length < 3 || start < 0 || start + length > characterCells.size()) {
+                    continue;
+                }
+
+                const bool overlaps = std::any_of(matches.cbegin(), matches.cend(), [start, length](const Match &other) {
+                    return start < other.start + other.length && other.start < start + length;
+                });
+
+                if (!overlaps) {
+                    matches.append({start, length, kind, text});
+                }
+            }
+        }
+
+        std::stable_sort(matches.begin(), matches.end(), [](const Match &left, const Match &right) {
+            return left.start < right.start;
+        });
+
+        for (const auto &match : std::as_const(matches)) {
+            if (hints.size() >= maxHints) {
+                break;
+            }
+
+            const QPoint first{characterCells.at(match.start)};
+            const QPoint last{characterCells.at(match.start + match.length - 1)};
+            hints.append(QVariantMap{
+                {QStringLiteral("text"), match.text},
+                {QStringLiteral("kind"), match.kind},
+                {QStringLiteral("startColumn"), first.x()},
+                {QStringLiteral("startRow"), first.y()},
+                {QStringLiteral("endColumn"), last.x()},
+                {QStringLiteral("endRow"), last.y()},
+                {QStringLiteral("revision"), QString::number(m_frameRevision)},
+            });
+        }
+
+        line.clear();
+        characterCells.clear();
+    };
+
+    for (qsizetype y{0}; y < m_frame.rows.size() && hints.size() < maxHints; ++y) {
+        const auto &row = m_frame.rows.at(y);
+
+        for (qsizetype x{0}; x < row.size(); ++x) {
+            const auto &cell = row.at(x);
+
+            if (cell.width == 0) {
+                continue;
+            }
+
+            const QString text{cell.text.isEmpty() ? QStringLiteral(" ") : cell.text};
+            line += text;
+
+            for (qsizetype i{0}; i < text.size(); ++i) {
+                characterCells.append(QPoint(x, y));
+            }
+        }
+
+        if (y >= m_frame.rowWrapped.size() || !m_frame.rowWrapped.at(y)) {
+            finishLine();
+        }
+    }
+
+    if (!line.isEmpty() && hints.size() < maxHints) {
+        finishLine();
+    }
+
+    return hints;
+}
+
+bool TerminalView::selectTextHint(const QVariantMap &hint)
+{
+    if (!m_session || !m_session->terminal()) {
+        return false;
+    }
+
+    bool revisionValid{false};
+    const quint64 revision{hint.value(QStringLiteral("revision")).toULongLong(&revisionValid)};
+    const QPoint first{hint.value(QStringLiteral("startColumn")).toInt(), hint.value(QStringLiteral("startRow")).toInt()};
+    const QPoint last{hint.value(QStringLiteral("endColumn")).toInt(), hint.value(QStringLiteral("endRow")).toInt()};
+
+    if (!revisionValid || revision != m_frameRevision || first.x() < 0 || first.y() < 0 || last.y() < first.y()
+        || first.x() >= m_frame.columns || last.x() < 0 || last.x() >= m_frame.columns || last.y() >= m_frame.rows.size()) {
+        return false;
+    }
+
+    setKeyboardSelectionMode(false);
+    const bool selected{m_session->terminal()->select(first, last)};
+
+    if (selected) {
+        refresh();
+    }
+
+    return selected;
 }
 
 void TerminalView::updateHoveredLink(std::optional<QPointF> position, Qt::KeyboardModifiers modifiers)

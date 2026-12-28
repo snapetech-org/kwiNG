@@ -378,6 +378,19 @@ public:
      */
     [[nodiscard]] Q_INVOKABLE QVariantList links() const;
     /*!
+     * \qmlmethod list<var> TerminalView::quickSelectHints()
+     * Returns transient candidates from the visible viewport: URLs, paths,
+     * file-and-line references, IPv4 addresses, and hexadecimal identifiers.
+     * Each entry contains text, kind, cell bounds, and a frame revision token.
+     */
+    [[nodiscard]] Q_INVOKABLE QVariantList quickSelectHints() const;
+    /*!
+     * \qmlmethod bool TerminalView::selectTextHint(var hint)
+     * Selects a candidate returned by quickSelectHints(). A stale revision or
+     * invalid cell range returns false without changing the selection.
+     */
+    Q_INVOKABLE bool selectTextHint(const QVariantMap &hint);
+    /*!
      * \qmlmethod void TerminalView::copyLink(url url)
      * Copies \a url to the clipboard as a fully encoded URL. An invalid URL
      * or one without a scheme leaves the clipboard unchanged.
