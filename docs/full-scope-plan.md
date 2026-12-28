@@ -46,6 +46,7 @@
 - A Qt accessibility regression now traverses the application popup’s accessibility tree and checks named menu items in both the top-level menu and its File submenu. The focused `windowPopups` and `applicationMenuStaysVisible` tests pass locally. This verifies Qt’s exported tree; it does not replace the still-open Orca observation.
 - A local `Popup.Item` experiment kept the hamburger menu visible in isolated KWin Wayland, but the AT-SPI tree still omitted every hamburger row. The experiment was reverted; keep the window popup and retain the explicit Orca check as open work. The expanded XCB regression checks all 11 top-level menu item names and roles.
 - Five local Release ten-tab runs on `kspld0` measured a median 142.09 MiB idle RSS and 154.14 MiB after nine background writers settled. Writer times varied from 0.98 to 5.56 seconds, so this is a process/RSS baseline only, not a throughput or presentation result. K01 remains open.
+- The hosted native PTY run on `902f205` passed Ubuntu and Windows. Its macOS job stayed queued and was canceled after 15m57 without starting a step, so no macOS result was collected; native macOS remains open.
 - The public v0.3.81 release predates this work. Track source, built, installed, and publicly downloadable capability separately. Native screen-reader and display qualification, real provider/platform matrices, signing, and release installation still need their own evidence.
 
 ### First three changes

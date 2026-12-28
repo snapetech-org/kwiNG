@@ -1427,6 +1427,11 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   passed on the same x86_64 and aarch64 runner classes. Each job built and
   installed the RPM and passed the `kwing --version` smoke check; the x86_64
   job also produced a source RPM.
+- The hosted native PTY requalification on `902f205` passed Ubuntu and Windows
+  in [run 52377102282](https://github.com/snapetech-org/kwiNG/actions/runs/52377102282).
+  The `macos-latest` job remained queued and was canceled after 15m57 without
+  starting any step. No macOS result was collected; no further retry was
+  started after this second queued cancellation.
 - The hosted [native PTY run 52339558399](https://github.com/snapetech-org/kwiNG/actions/runs/52339558399)
   passed its Ubuntu and Windows jobs, including native PTY, credential
   lifecycle, and OS PTY benchmark steps. GitHub canceled its macOS job after
