@@ -3,7 +3,12 @@
 
 include(ECMAddTests)
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
+
+add_test(NAME action-route-inventory
+    COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/action-route-audit.py --check)
+set_tests_properties(action-route-inventory PROPERTIES LABELS "static;application")
 
 function(kwi_add_test_program name)
     add_executable(${name} ${name}.cpp)
@@ -41,7 +46,7 @@ if(BUILD_APP)
     target_link_libraries(applicationtest PRIVATE Qt6::Test kwi-ui Qt6::Widgets KirigamiApp)
     target_compile_definitions(applicationtest PRIVATE QT_FORCE_ASSERTS)
     ecm_mark_as_test(applicationtest)
-    foreach(workflow IN ITEMS keyboardTabsAndSearch actionPicker keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback desktopWallpaperPreferences desktopWallpaperReuse)
+    foreach(workflow IN ITEMS keyboardTabsAndSearch inputMethodComposition actionPicker keyToolBarLazyInitialization keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}
             COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${private_bus_config} -- $<TARGET_FILE:applicationtest> ${workflow})
         set_tests_properties(application-${workflow} PROPERTIES

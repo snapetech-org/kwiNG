@@ -18,6 +18,7 @@
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
 #include <QAbstractItemModelTester>
+#include <QAccessible>
 #include <QAction>
 #include <QStandardItemModel>
 #include <QKeySequence>
@@ -64,6 +65,43 @@ QQuickItem *findVisualItem(QQuickItem *item, const QString &name)
 
     for (auto *child : item->childItems()) {
         if (auto *match = findVisualItem(child, name)) {
+            return match;
+        }
+    }
+
+    return nullptr;
+}
+
+class AccessibleActivation
+{
+public:
+    AccessibleActivation()
+        : m_wasActive(QAccessible::isActive())
+    {
+        QAccessible::setActive(true);
+    }
+
+    ~AccessibleActivation()
+    {
+        QAccessible::setActive(m_wasActive);
+    }
+
+private:
+    bool m_wasActive;
+};
+
+QAccessibleInterface *findAccessibleDescendant(QAccessibleInterface *parent, const QString &name, QAccessible::Role role)
+{
+    if (!parent) {
+        return nullptr;
+    }
+
+    if (parent->text(QAccessible::Name) == name && parent->role() == role) {
+        return parent;
+    }
+
+    for (int index = 0; index < parent->childCount(); ++index) {
+        if (auto *match = findAccessibleDescendant(parent->child(index), name, role)) {
             return match;
         }
     }
@@ -514,6 +552,9 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     // Export exactly this selection and refuse a stale review token.
     auto *desktop=qobject_cast<DesktopIntegration *>(firstWindow->property("desktopIntegration").value<QObject *>());
     QVERIFY(desktop);
+    auto *errorMessageLoader = firstWindow->findChild<QObject *>(QStringLiteral("desktopErrorMessageLoader"));
+    QVERIFY(errorMessageLoader);
+    QVERIFY(!errorMessageLoader->property("item").value<QObject *>());
     QTemporaryDir exportDir;
     QVERIFY(exportDir.isValid());
     const auto revision=desktop->selectionExportRevision(a);
@@ -528,7 +569,12 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
     QVERIFY(!QFile::exists(stalePath));
     QVERIFY(!desktop->errorString().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(errorMessageLoader->property("item").value<QObject *>(), 5000);
+    auto *errorMessage = errorMessageLoader->property("item").value<QObject *>();
+    QCOMPARE(errorMessage->objectName(), QStringLiteral("desktopErrorMessage"));
+    QVERIFY(errorMessage->property("visible").toBool());
     desktop->clearError();
+    QTRY_VERIFY_WITH_TIMEOUT(!errorMessageLoader->property("item").value<QObject *>(), 5000);
     desktop->printSelectedText(a,QStringLiteral("stale-review"));
     QVERIFY(!desktop->errorString().isEmpty());
     desktop->clearError();
@@ -1142,8 +1188,39 @@ void WindowManagerTest::windowPopups()
     auto *menu = find(QStringLiteral("applicationMenu"));
     QVERIFY(menu);
     QTRY_VERIFY(menu->property("opened").toBool());
-    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    auto *menuItems = menu->property("contentItem").value<QQuickItem *>();
+    QVERIFY(menuItems);
+    auto *menuWindow = menuItems->window();
+    QVERIFY(menuWindow);
+    QCOMPARE(menuWindow, window);
+    {
+        AccessibleActivation accessibility;
+        auto *popupAccessible = QAccessible::queryAccessibleInterface(menuWindow);
+        QVERIFY(popupAccessible);
+        auto *accessibleMenu = findAccessibleDescendant(popupAccessible, QStringLiteral("Application Menu"), QAccessible::PopupMenu);
+        QVERIFY(accessibleMenu);
+        const QStringList accessibleNames{
+            QStringLiteral("Find an Action…"),
+            QStringLiteral("File"),
+            QStringLiteral("Edit"),
+            QStringLiteral("View"),
+            QStringLiteral("Tabs"),
+            QStringLiteral("Panes"),
+            QStringLiteral("Output"),
+            QStringLiteral("Tools"),
+            QStringLiteral("Settings"),
+            QStringLiteral("Help"),
+            QStringLiteral("Quit"),
+        };
+        for (const auto &name : accessibleNames) {
+            auto *item = findAccessibleDescendant(popupAccessible, name, QAccessible::MenuItem);
+            QVERIFY2(item, qPrintable(QStringLiteral("Missing accessible menu item: %1").arg(name)));
+            QCOMPARE(item->role(), QAccessible::MenuItem);
+        }
+    }
+    QTest::keyClick(menuWindow, Qt::Key_Escape);
     QTRY_VERIFY(!menu->property("visible").toBool());
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
     auto *button = find(QStringLiteral("applicationMenuButton"));
     QVERIFY(button);
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
@@ -1204,11 +1281,11 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(items);
     auto *popupWindow = items->window();
     QVERIFY(popupWindow);
-    QVERIFY(popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
-    // The grouped application menu is intentionally shorter than the old
-    // flat list. A natural-size popup may now fit the terminal; test the
-    // independent popup and screen bounds, not an obsolete minimum height.
+    // The grouped application menu is shorter than the old flat list. A
+    // natural-size popup may now fit the terminal; test independent popup and
+    // screen bounds, not an obsolete minimum height.
     QTRY_VERIFY(popupWindow->height() > 0 && items->height() > 0);
     QVERIFY(popupWindow->screen());
     QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
@@ -1276,7 +1353,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());
     popupWindow = items->window();
-    QVERIFY(popupWindow && popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
 
     // Dispatch File > New Tab through the popup, including the nested menu.
@@ -1287,6 +1364,14 @@ void WindowManagerTest::applicationMenuStaysVisible()
     auto *newTab = itemAt(fileMenu, 0);
     QVERIFY(newTab && newTab->isEnabled() && newTab->window());
     QVERIFY(QTest::qWaitForWindowExposed(newTab->window()));
+    {
+        AccessibleActivation accessibility;
+        auto *submenuAccessible = QAccessible::queryAccessibleInterface(newTab->window());
+        QVERIFY(submenuAccessible);
+        auto *accessibleNewTab = findAccessibleDescendant(submenuAccessible, QStringLiteral("New Tab"), QAccessible::MenuItem);
+        QVERIFY(accessibleNewTab);
+        QCOMPARE(accessibleNewTab->role(), QAccessible::MenuItem);
+    }
     QTest::mouseClick(newTab->window(), Qt::LeftButton, Qt::NoModifier, newTab->mapToScene(newTab->boundingRect().center()).toPoint());
     QTRY_COMPARE(fixture.manager.sessions(window)->count(), 2);
     QTRY_VERIFY(!menu->property("visible").toBool());
@@ -1294,7 +1379,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());
     popupWindow = items->window();
-    QVERIFY(popupWindow && popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
 
     // Exercise the actual screen-limited viewport. Only constrain menus that
@@ -1311,7 +1396,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     popupWindow->update();
     QTRY_VERIFY(!frames.isEmpty());
     QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
-    QVERIFY(items->property("interactive").toBool());
+    // The menu's WheelHandler owns scrolling, so check the content offset directly.
     const auto start = items->property("contentY").toReal();
     const auto wheelPosition = items->mapToScene(items->boundingRect().center());
     QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));

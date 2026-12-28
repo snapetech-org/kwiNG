@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #ifdef KWI_EMBEDDED_CLOUD_WEB
 #include <QtWebEngineQuick>
@@ -199,10 +200,100 @@ void addInstalledQmlImportPath()
 
     return options;
 }
+
+[[nodiscard]] KAboutData applicationAboutData()
+{
+    KAboutData about{QStringLiteral(KWI_EXECUTABLE),
+                     QStringLiteral(KWI_DISPLAY_NAME),
+                     QStringLiteral(KWI_VERSION_STRING),
+                     i18n("SnapeTech’s terminal for desktop workflows"),
+                     KAboutLicense::GPL_V2,
+                     i18n("© 2026 Kwi contributors and SnapeTech contributors")};
+    about.addLicense(KAboutLicense::GPL_V3);
+    about.addLicenseTextFile(QStringLiteral(":/kwi/licenses/LicenseRef-KDE-Accepted-GPL.txt"));
+    about.addComponent(i18n("Ghostty"), {}, QStringLiteral(KWI_GHOSTTY_VERSION), QStringLiteral("https://ghostty.org"), KAboutLicense::MIT);
+    about.setTranslator(i18nc("NAME OF TRANSLATORS", "Your names"), i18nc("EMAIL OF TRANSLATORS", "Your emails"));
+    about.setOrganizationDomain(QByteArrayLiteral(KWI_ORGANIZATION_DOMAIN));
+    about.setDesktopFileName(QStringLiteral(KWI_APP_ID));
+    const QString projectUrl{QStringLiteral("https://github.com/snapetech-org/kwiNG")};
+    about.setHomepage(projectUrl);
+    about.setBugAddress((projectUrl + QStringLiteral("/issues")).toUtf8());
+    about.setUrl(KAboutData::VCSBrowser, projectUrl);
+    about.setUrl(KAboutData::Contribute, projectUrl + QStringLiteral("#contributing"));
+    about.addCredit(i18n("SnapeTech contributors"), i18n("kwiNG development and maintenance"), {}, projectUrl);
+    return about;
+}
+
+void setupCommandLineParser(KAboutData &about, QCommandLineParser &parser)
+{
+    about.setupCommandLine(&parser);
+    parser.setApplicationDescription(about.shortDescription());
+    parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
+    parser.addOption({QStringLiteral("workdir"), i18n("Start in this directory."), i18nc("@info:shell command-line argument", "directory")});
+    parser.addOption(
+        {QStringLiteral("ssh-project"), i18n("Open an explicitly selected SSH project using the installed OpenSSH client."), QStringLiteral("destination")});
+    parser.addOption({QStringLiteral("wsl-project"), i18n("Open a reviewed WSL distribution project (Windows only)."), QStringLiteral("distribution")});
+    parser.addOption({QStringLiteral("container-project"), i18n("Open a reviewed running container by exact hexadecimal ID."), QStringLiteral("id")});
+    parser.addOption({QStringLiteral("container-runtime"), i18n("Explicit container runtime: docker or podman."), QStringLiteral("runtime")});
+    parser.addOption({QStringLiteral("container-context"),
+                      i18n("Explicit Docker context or Podman connection (local on Linux for local Podman)."),
+                      QStringLiteral("context")});
+    parser.addOption(
+        {QStringLiteral("remote-workdir"), i18n("Absolute POSIX directory for a reviewed SSH, WSL or container project."), QStringLiteral("directory")});
+    parser.addOption({QStringLiteral("preset"), i18n("Start with this terminal preset."), i18nc("@info:shell command-line argument", "name")});
+    parser.addOption({{QStringLiteral("hold"), QStringLiteral("noclose")}, i18n("Keep the terminal open after its command exits.")});
+    parser.addOption({QStringLiteral("new-tab"), i18n("Open a tab in the most recently active window.")});
+    parser.addOption({QStringLiteral("summon"), i18n("Show or minimize a dedicated quick terminal window without restarting its sessions.")});
+    parser.addOption({QStringLiteral("fullscreen"), i18n("Open the window in full screen.")});
+    parser.addOption({QStringLiteral("split"),
+                      i18n("Split the target pane (%1).", QStringLiteral("right, below, left, above")),
+                      i18nc("@info:shell command-line argument", "direction")});
+    parser.addOption({QStringLiteral("target"),
+                      i18n("Target the pane identified by %1.", QStringLiteral("KWI_SESSION_ID")),
+                      i18nc("@info:shell command-line argument", "id")});
+    parser.addOption(
+        {{QStringLiteral("T"), QStringLiteral("tab-title")}, i18n("Set the initial tab title."), i18nc("@info:shell command-line argument", "title")});
+    parser.addOption({{QStringLiteral("e"), QStringLiteral("execute")}, i18n("Run the specified program.")});
+    parser.addPositionalArgument(i18nc("@info:shell command-line argument", "program"),
+                                 i18n("Optional program and its arguments."),
+                                 i18nc("@info:shell command-line syntax", "[program [arguments…]]"));
+}
+
+[[nodiscard]] bool isHeadlessInformationRequest(int argc, char **argv)
+{
+    if (argc != 2) {
+        return false;
+    }
+
+    const QString argument{QString::fromLocal8Bit(argv[1])};
+    return argument == QLatin1String("--help") || argument == QLatin1String("--help-all") || argument == QLatin1String("-h")
+        || argument == QLatin1String("--version") || argument == QLatin1String("-v") || argument == QLatin1String("--author")
+        || argument == QLatin1String("--license");
+}
+
+int runHeadlessInformationRequest(int argc, char **argv)
+{
+    QCoreApplication app{argc, argv};
+    QCoreApplication::setApplicationName(QStringLiteral(KWI_EXECUTABLE));
+    QCoreApplication::setOrganizationDomain(QStringLiteral(KWI_ORGANIZATION_DOMAIN));
+    KLocalizedString::setApplicationDomain("kwi");
+
+    KAboutData about{applicationAboutData()};
+    KAboutData::setApplicationData(about);
+    QCommandLineParser parser{};
+    setupCommandLineParser(about, parser);
+    parser.process(app);
+    about.processCommandLine(&parser);
+    return 0;
+}
 }
 
 int main(int argc, char **argv)
 {
+    if (isHeadlessInformationRequest(argc, argv)) {
+        return runHeadlessInformationRequest(argc, argv);
+    }
+
     QElapsedTimer startupTimer;
     startupTimer.start();
     const bool startupTracing{Kwi::StartupTrace::enabled()};
@@ -243,54 +334,11 @@ int main(int argc, char **argv)
     Kwi::DesktopIntegration::initializeApplicationIcon();
     KLocalizedString::setApplicationDomain("kwi");
 
-    KAboutData about{QStringLiteral(KWI_EXECUTABLE),
-                     QStringLiteral(KWI_DISPLAY_NAME),
-                     QStringLiteral(KWI_VERSION_STRING),
-                     i18n("SnapeTech’s terminal for desktop workflows"),
-                     KAboutLicense::GPL_V2,
-                     i18n("© 2026 Kwi contributors and SnapeTech contributors")};
-    about.addLicense(KAboutLicense::GPL_V3);
-    about.addLicenseTextFile(QStringLiteral(":/kwi/licenses/LicenseRef-KDE-Accepted-GPL.txt"));
-    about.addComponent(i18n("Ghostty"), {}, QStringLiteral(KWI_GHOSTTY_VERSION), QStringLiteral("https://ghostty.org"), KAboutLicense::MIT);
-    about.setTranslator(i18nc("NAME OF TRANSLATORS", "Your names"), i18nc("EMAIL OF TRANSLATORS", "Your emails"));
-    about.setOrganizationDomain(QByteArrayLiteral(KWI_ORGANIZATION_DOMAIN));
-    about.setDesktopFileName(QStringLiteral(KWI_APP_ID));
-    const QString projectUrl{QStringLiteral("https://github.com/snapetech-org/kwiNG")};
-    about.setHomepage(projectUrl);
-    about.setBugAddress((projectUrl + QStringLiteral("/issues")).toUtf8());
-    about.setUrl(KAboutData::VCSBrowser, projectUrl);
-    about.setUrl(KAboutData::Contribute, projectUrl + QStringLiteral("#contributing"));
-    about.addCredit(i18n("SnapeTech contributors"), i18n("kwiNG development and maintenance"), {}, projectUrl);
+    KAboutData about{applicationAboutData()};
     KAboutData::setApplicationData(about);
 
     QCommandLineParser parser{};
-    about.setupCommandLine(&parser);
-    parser.setApplicationDescription(about.shortDescription());
-    parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsPositionalArguments);
-    parser.addOption({QStringLiteral("workdir"), i18n("Start in this directory."), i18nc("@info:shell command-line argument", "directory")});
-    parser.addOption({QStringLiteral("ssh-project"),i18n("Open an explicitly selected SSH project using the installed OpenSSH client."),QStringLiteral("destination")});
-    parser.addOption({QStringLiteral("wsl-project"),i18n("Open a reviewed WSL distribution project (Windows only)."),QStringLiteral("distribution")});
-    parser.addOption({QStringLiteral("container-project"),i18n("Open a reviewed running container by exact hexadecimal ID."),QStringLiteral("id")});
-    parser.addOption({QStringLiteral("container-runtime"),i18n("Explicit container runtime: docker or podman."),QStringLiteral("runtime")});
-    parser.addOption({QStringLiteral("container-context"),i18n("Explicit Docker context or Podman connection (local on Linux for local Podman)."),QStringLiteral("context")});
-    parser.addOption({QStringLiteral("remote-workdir"),i18n("Absolute POSIX directory for a reviewed SSH, WSL or container project."),QStringLiteral("directory")});
-    parser.addOption({QStringLiteral("preset"), i18n("Start with this terminal preset."), i18nc("@info:shell command-line argument", "name")});
-    parser.addOption({{QStringLiteral("hold"), QStringLiteral("noclose")}, i18n("Keep the terminal open after its command exits.")});
-    parser.addOption({QStringLiteral("new-tab"), i18n("Open a tab in the most recently active window.")});
-    parser.addOption({QStringLiteral("summon"), i18n("Show or minimize a dedicated quick terminal window without restarting its sessions.")});
-    parser.addOption({QStringLiteral("fullscreen"), i18n("Open the window in full screen.")});
-    parser.addOption({QStringLiteral("split"),
-                      i18n("Split the target pane (%1).", QStringLiteral("right, below, left, above")),
-                      i18nc("@info:shell command-line argument", "direction")});
-    parser.addOption({QStringLiteral("target"),
-                      i18n("Target the pane identified by %1.", QStringLiteral("KWI_SESSION_ID")),
-                      i18nc("@info:shell command-line argument", "id")});
-    parser.addOption(
-        {{QStringLiteral("T"), QStringLiteral("tab-title")}, i18n("Set the initial tab title."), i18nc("@info:shell command-line argument", "title")});
-    parser.addOption({{QStringLiteral("e"), QStringLiteral("execute")}, i18n("Run the specified program.")});
-    parser.addPositionalArgument(i18nc("@info:shell command-line argument", "program"),
-                                 i18n("Optional program and its arguments."),
-                                 i18nc("@info:shell command-line syntax", "[program [arguments…]]"));
+    setupCommandLineParser(about, parser);
 
     // Handle help/version before forwarding to a running instance.
     parser.process(app);

@@ -17,10 +17,20 @@ on:
       - 'libs/**'
       - '.github/workflows/comparative-benchmark.yml'
   workflow_dispatch:
+    inputs:
+      before_ref:
+        description: Optional baseline commit or branch for a paired kwiNG startup comparison
+        required: false
+        type: string
+      after_ref:
+        description: Optional candidate commit or branch for a paired kwiNG startup comparison
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
   linux-headless:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.before_ref == '' || inputs.after_ref == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container: archlinux:base-devel
@@ -68,5 +78,78 @@ jobs:
         if: always()
         with:
           name: linux-headless-comparative-evidence
+          path: evidence/
+          if-no-files-found: error
+
+  linux-paired-startup:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.before_ref != '' && inputs.after_ref != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container: archlinux:base-devel
+    env:
+      BEFORE_REF: ${{ inputs.before_ref }}
+      AFTER_REF: ${{ inputs.after_ref }}
+    steps:
+      - name: Install native build and comparative GUI applications
+        run: |
+          pacman -Syu --needed --noconfirm git cmake python python-psutil extra-cmake-modules \
+            qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
+            kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
+            kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
+            qqc2-desktop-style appstream desktop-file-utils openssh kio-extras openssl \
+            xorg-server-xvfb xorg-xauth mesa ttf-dejavu kitty alacritty konsole xterm
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve immutable comparison revisions
+        run: |
+          set -euo pipefail
+          # The Arch container runs as root while checkout files are owned by
+          # the hosted runner. Trust only this job's checked-out repository.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p evidence
+          printf 'requested before_ref=%s\nrequested after_ref=%s\n' "$BEFORE_REF" "$AFTER_REF" > evidence/revisions.txt
+          BEFORE_SHA="$(git rev-parse --verify "${BEFORE_REF}^{commit}")"
+          AFTER_SHA="$(git rev-parse --verify "${AFTER_REF}^{commit}")"
+          if [[ "$BEFORE_SHA" == "$AFTER_SHA" ]]; then
+            echo "before_ref and after_ref resolve to the same commit" >&2
+            exit 2
+          fi
+          printf 'before=%s\nafter=%s\n' "$BEFORE_SHA" "$AFTER_SHA" > "$RUNNER_TEMP/revisions.env"
+          printf 'BEFORE_SHA=%s\nAFTER_SHA=%s\n' "$BEFORE_SHA" "$AFTER_SHA" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/revisions.env" >> evidence/revisions.txt
+          uname -a >> evidence/revisions.txt
+      - name: Build and install the baseline in an isolated prefix
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/kwing-before-src" "$BEFORE_SHA"
+          cmake -S "$RUNNER_TEMP/kwing-before-src" -B "$RUNNER_TEMP/kwing-before-build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_KPART=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kwing-before"
+          cmake --build "$RUNNER_TEMP/kwing-before-build" --parallel 4
+          cmake --install "$RUNNER_TEMP/kwing-before-build"
+      - name: Build and install the candidate in an isolated prefix
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/kwing-after-src" "$AFTER_SHA"
+          cmake -S "$RUNNER_TEMP/kwing-after-src" -B "$RUNNER_TEMP/kwing-after-build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DBUILD_KPART=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kwing-after"
+          cmake --build "$RUNNER_TEMP/kwing-after-build" --parallel 4
+          cmake --install "$RUNNER_TEMP/kwing-after-build"
+      - name: Test paired-analysis calculations
+        run: python -m unittest discover -s benchmarks -v
+      - name: Run 30 randomized adjacent trials per workload
+        run: |
+          mkdir -m 700 /tmp/kwing-paired-runtime
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-paired-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+            python benchmarks/startup-pair-qualification.py \
+              --before "$RUNNER_TEMP/kwing-before/bin/kwing" \
+              --after "$RUNNER_TEMP/kwing-after/bin/kwing" \
+              --before-revision "$BEFORE_SHA" --after-revision "$AFTER_SHA" \
+              --repeats 30 --out evidence/paired-startup.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-startup-evidence
           path: evidence/
           if-no-files-found: error

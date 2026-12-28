@@ -248,7 +248,7 @@ RegistryEntry readRegistry(const QString &path,const QString &id){
         auto current=decodeInstalled(object,id);
         if(current.bytes.isEmpty())return {};
         const auto generation=digest(bytes);
-        return {std::move(current),{},generation,true,{},initialStateRevision(generation)};
+        return {std::move(current),{},generation,true,{},initialStateRevision(generation),{}};
     }
     if(!((version==2&&object.size()==5)||(version==3&&object.size()==7)||(version==4&&object.size()==8))||!object.value(QStringLiteral("enabled")).isBool()||
         !object.value(QStringLiteral("current")).isObject()||!object.value(QStringLiteral("generation")).isString())return {};

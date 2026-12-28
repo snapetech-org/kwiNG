@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -82,7 +83,19 @@ def workload_process(command, child):
             and canonical(command[1]) == canonical(child[1])
             and command[2:] == child[2:])
 
-def run(adapter, template, workload, count, timeout, attributable, profile=False):
+
+def startup_trace_elapsed_ms(output, phase):
+    pattern = re.compile(
+        rf"^kwing-startup phase={re.escape(phase)} elapsed_ms=([0-9]+(?:\.[0-9]+)?)$",
+        re.MULTILINE,
+    )
+    matches = pattern.findall(output)
+    if len(matches) != 1:
+        raise ValueError(f"expected one startup trace for {phase}, found {len(matches)}")
+    return float(matches[0])
+
+
+def run(adapter, template, workload, count, timeout, attributable, profile=False, trace_startup=False):
     try:
         import psutil
     except ImportError:
@@ -96,7 +109,19 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
         child=[sys.executable,str(Path(__file__).resolve()),"--worker",directory,workload,str(count)]
         args=expand(template, child)
         before=time.monotonic_ns()
-        proc=subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        environment = None
+        trace_file = tempfile.TemporaryFile(mode="w+t", encoding="utf-8") if trace_startup else None
+        if trace_startup:
+            environment = os.environ.copy()
+            environment["KWI_STARTUP_TRACE"] = "1"
+        try:
+            proc=subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=trace_file if trace_file is not None else subprocess.DEVNULL,
+                                  env=environment)
+        except OSError:
+            if trace_file is not None:
+                trace_file.close()
+            raise
         maximum_rss=0; cpu_by_pid={}; touched=set(); start=None; completion=None; result=None
         phases = {"pre_output": [], "writing": [], "settled": []}
         deadline=time.monotonic()+timeout
@@ -156,6 +181,8 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
                     proc.terminate()
                     try: proc.wait(timeout=3)
                     except subprocess.TimeoutExpired: proc.kill();proc.wait()
+            if trace_file is not None:
+                trace_file.flush()
         if result is None or start is None: return {"status":"timeout","reason":"no terminal workload completion"}
         if result["writer_ns"]<=0: return {"status":"invalid","reason":"invalid monotonic interval"}
         row = {"status":"ok","startup_to_child_ms":(start-before)/1e6,"writer_ms":result["writer_ns"]/1e6,
@@ -163,6 +190,14 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
                 "bytes":result["bytes"],"peak_sampled_tree_rss_mib":maximum_rss/1048576 if touched else None,
                 "sampled_tree_cpu_s":sum(cpu_by_pid.values()) if touched else None,
                 "attribution":"launcher tree sampled excluding exact benchmark worker and descendants; not a GPU/frame metric" if touched else "not attributable or psutil unavailable"}
+        if trace_file is not None:
+            trace_file.seek(0)
+            trace_output = trace_file.read()
+            trace_file.close()
+            try:
+                row["first_frame_ms"] = startup_trace_elapsed_ms(trace_output, "first-frame")
+            except ValueError as error:
+                return {"status":"invalid","reason":str(error)}
         if profile:
             for phase, samples in phases.items():
                 row[phase+"_samples"] = len(samples)

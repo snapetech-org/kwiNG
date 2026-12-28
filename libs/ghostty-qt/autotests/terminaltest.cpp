@@ -889,6 +889,163 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    // Fragmented DECRQSS requests report default and changed SGR, cursor and scroll-region state.
+    void decrqssStateQueriesSupportFragmentedDcs()
+    {
+        Terminal terminal{30,12};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray request="\x1bP$qm\x1b\\";
+
+        for(qsizetype index=0;index<request.size();++index){
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+            if(index<request.size()-2)QVERIFY(replies.isEmpty());
+        }
+
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+
+        QVERIFY(terminal.feed("\x1b[1;31m"));
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0;1;31m\x1b\\"));
+
+        QVERIFY(terminal.feed("\x1b[5 q"));
+        const QByteArray cursorRequest="\x1bP$q q\x1b\\";
+        for(qsizetype index=0;index<cursorRequest.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(cursorRequest.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r5 q\x1b\\"));
+
+        QVERIFY(terminal.feed("\x1b[2;8r"));
+        const QByteArray scrollRegionRequest="\x1bP$qr\x1b\\";
+        for(qsizetype index=0;index<scrollRegionRequest.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(scrollRegionRequest.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r2;8r\x1b\\"));
+    }
+
+    // CAN and SUB cancellation return a probed DCS parser to ground.
+    void cancelledDcsRecoversForNextDecrqss()
+    {
+        Terminal terminal{30,12};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray request="\x1bP$qm\x1b\\";
+        for(const char cancellation:{'\x18','\x1a'}){
+            QVERIFY(terminal.feed("\x1bP1"));
+            QVERIFY(terminal.feed(QByteArray(1,cancellation)));
+            QVERIFY(replies.isEmpty());
+
+            for(qsizetype index=0;index<request.size();++index)
+                QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+
+            QCOMPARE(replies.size(),1);
+            QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+        }
+    }
+
+    // Repeated grid and cell-size changes leave terminal status replies usable.
+    void resizeStormPreservesTerminalReplies()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        for(int index=0;index<256;++index){
+            const int columns=20+index%60;
+            const int rows=8+index%17;
+            const QSize cellSize{8+index%7,16+index%9};
+            QVERIFY(terminal.resize(columns,rows,cellSize));
+        }
+
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // A large unknown OSC split across feeds closes cleanly and leaves DSR usable.
+    void largeUnknownOscRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1b]999;"));
+
+        const QByteArray payload(256*1024,'x');
+        constexpr qsizetype chunkSize=4096;
+        for(qsizetype offset=0;offset<payload.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,payload.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(payload.constData()+offset,length)));
+        }
+
+        QVERIFY(terminal.feed("\x1b"));
+        QVERIFY(replies.isEmpty());
+        QVERIFY(terminal.feed("\\"));
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // The bounded private-CSI probe releases its state after malformed input.
+    void overlongPrivateCsiRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray malformed="\x1b[?"+QByteArray(512,'9')+'S';
+        constexpr qsizetype chunkSize=31;
+        for(qsizetype offset=0;offset<malformed.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,malformed.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(malformed.constData()+offset,length)));
+        }
+
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // CAN/SUB abort and BEL terminates an unknown OSC without trapping later input.
+    void cancelledOscRecoversForNextQuery()
+    {
+        for(const char terminator:{'\x18','\x1a','\x07'}){
+            Terminal terminal{80,24};
+            QSignalSpy replies(&terminal,&Terminal::writeRequested);
+            QVERIFY(terminal.feed("\x1b]999;partial"));
+            QVERIFY(terminal.feed(QByteArray(1,terminator)));
+
+            const QByteArray request="\x1b[6n";
+            for(qsizetype index=0;index<request.size();++index)
+                QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+            QCOMPARE(replies.size(),1);
+            QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+        }
+    }
+
+    // An overlong unknown DCS exits the bounded probe and leaves the parser usable.
+    void overlongDcsRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1bP"));
+        const QByteArray payload(512,'9');
+        constexpr qsizetype chunkSize=29;
+        for(qsizetype offset=0;offset<payload.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,payload.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(payload.constData()+offset,length)));
+        }
+        QVERIFY(terminal.feed("\x1b"));
+        QVERIFY(replies.isEmpty());
+        QVERIFY(terminal.feed("\\"));
+
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {
