@@ -9,6 +9,7 @@ namespace Kwi
 {
 namespace {
 constexpr qsizetype MaxTmuxGraphicPacket=1024*1024;
+constexpr qint64 ControlPaneHistoryLines=4096;
 const QByteArray TmuxPrefix("\x1bPtmux;");
 
 // Accept only one standalone legacy media control. No nested escapes,
@@ -75,7 +76,7 @@ QByteArray directGraphic(const QByteArray &payload)
 }
 
 ReplayBuffer::ReplayBuffer(int columns, int rows, size_t maxImageBytes)
-    : m_terminal(std::make_unique<GhosttyQt::Terminal>(columns, rows, 256))
+    : m_terminal(std::make_unique<GhosttyQt::Terminal>(columns, rows, ControlPaneHistoryLines))
 {
     // No clipboard write handler, PTY, notification forwarding or links.
     if(maxImageBytes&&m_terminal->isValid())m_terminal->setImageStorageLimit(maxImageBytes);
@@ -137,6 +138,15 @@ bool ReplayBuffer::feedTmux(QByteArrayView bytes,bool allowGraphics)
     return output.isEmpty()||m_terminal->feed(output);
 }
 bool ReplayBuffer::resize(int columns, int rows) { return m_terminal->resize(columns, rows); }
+bool ReplayBuffer::scrollFromBottom(quint64 rows)
+{
+    GhosttyQt::Frame frame;
+    if (!m_terminal->snapshot(frame)) return false;
+    const quint64 bottom=frame.scrollTotal>quint64(frame.rows.size())?frame.scrollTotal-quint64(frame.rows.size()):0;
+    m_terminal->scrollTo(bottom>rows?bottom-rows:0);
+    return true;
+}
+void ReplayBuffer::scrollBottom() { m_terminal->scrollBottom(); }
 void ReplayBuffer::reset() { m_tmuxCandidate.clear();m_tmuxPayload.clear();m_tmuxWrapped=m_tmuxEscaped=m_tmuxInvalid=false;m_terminal->reset(); }
 QString ReplayBuffer::historyText() const { return m_terminal->historyText(); }
 bool ReplayBuffer::snapshot(GhosttyQt::Frame &frame) { return m_terminal->snapshot(frame); }

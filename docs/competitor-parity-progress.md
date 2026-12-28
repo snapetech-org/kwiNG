@@ -990,12 +990,15 @@ Scope: legacy bitmaps are not complete DEC Sixel emulation. Animated GIF and
 WebP inline payloads now use validated full-canvas Kitty animation frames,
 delays, and source loop counts, with a 32-frame, 8 MiB decoded, 11 MiB encoded
 budget and first-frame fallback on malformed or over-budget input. DECSDM
-mode 80 defaults to reset: reset draws from home and restores cursor
-coordinates; set draws from the active cursor and scrolls down the same column.
-The fixed-position path cannot restore a pre-existing pending-wrap bit through
-the bundled read-only Ghostty cursor
-API. Historical tmux graphics
-reconstruction remains a gap. No full-Sixel DA capability claim is made. The signed SDK remains a bounded, reviewed request/response
+mode 80 set draws from home without scrolling; reset is the default and scrolls
+from the active cursor through terminal margins. Fixed-position Sixel restores
+a pre-existing pending-wrap state using the libghostty-vt formatter. The
+VT340 16-color default map is used, with extended registers black until
+defined. tmux copy-mode reconstructs graphics from matching replayed output
+within 4,096 physical lines received since control attach. Pre-attach output,
+paused-stream gaps, evicted graphics and mismatching text remain text-only
+because tmux captures contain no image payload. No full-Sixel DA capability
+claim is made. The signed SDK remains a bounded, reviewed request/response
 system, not unrestricted background plug-ins or a remote marketplace. Physical
 reader tests, native hardware qualification and signed distribution remain
 separate gates. Track the linked runs rather than treating newly authored

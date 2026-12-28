@@ -246,14 +246,14 @@ void TmuxControl::reply(bool success, QByteArray result)
             // Older providers may not support mode-screen capture. Keep copy
             // mode navigation/cancel available without presenting a false grid.
             auto &pane=m_panes[m_capturePane];
-            pane.valid=false;pane.image={};pane.text.clear();pane.replay.reset();pane.capture.clear();
+            pane.valid=false;pane.image={};pane.text.clear();pane.replay.reset();pane.capture.clear();pane.historyReplayAvailable=false;
             Q_EMIT changed();
             nextCapture();
             return;
         }
         if (command == Command::Capture || command == Command::Input || command == Command::ConditionalInput) {
             if (command == Command::Capture && m_panes.contains(m_capturePane)) {
-                auto &pane = m_panes[m_capturePane]; pane.valid = false; pane.image = {}; pane.text.clear(); pane.replay.reset(); pane.capture.clear();
+                auto &pane = m_panes[m_capturePane]; pane.valid = false; pane.image = {}; pane.text.clear(); pane.replay.reset(); pane.capture.clear(); pane.historyReplayAvailable=false;
             }
             // A closed pane or denied input is normal during a topology change.
             m_inputReady = false;
@@ -280,7 +280,7 @@ void TmuxControl::reply(bool success, QByteArray result)
     case Command::CaptureHistory:
         if (!applyCapture(result)) {
             if (m_panes.contains(m_capturePane)) {
-                auto &pane = m_panes[m_capturePane]; pane.valid = false; pane.image = {}; pane.text.clear(); pane.replay.reset(); pane.capture.clear();
+                auto &pane = m_panes[m_capturePane]; pane.valid = false; pane.image = {}; pane.text.clear(); pane.replay.reset(); pane.capture.clear(); pane.historyReplayAvailable=false;
             }
         }
         nextCapture();
@@ -421,7 +421,7 @@ bool TmuxControl::applyLayout(const QByteArray &data)
         if(previous!=m_panes.cend() && itemId(previous->info,"window")==window &&
             field(previous->info,"width")==field(info,"width") && field(previous->info,"height")==field(info,"height")) {
             pane.image=previous->image; pane.text=previous->text; pane.valid=previous->valid;
-            pane.replay=previous->replay; pane.capture=previous->capture; pane.imageCount=previous->imageCount; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture; pane.historyFallback=previous->historyFallback; pane.reconcileDeferred=previous->reconcileDeferred;
+            pane.replay=previous->replay; pane.capture=previous->capture; pane.imageCount=previous->imageCount; pane.streamDirty=previous->streamDirty; pane.streamSinceCapture=previous->streamSinceCapture; pane.historyFallback=previous->historyFallback; pane.reconcileDeferred=previous->reconcileDeferred; pane.historyReplayAvailable=previous->historyReplayAvailable;
         }
         next.insert(id,std::move(pane));
         if(flag(info,"windowActive")) currentWindow=window;
@@ -508,10 +508,27 @@ bool TmuxControl::applyCapture(const QByteArray &data)
         nativeCursor?copyY:field(info,"cursorY"),copy?nativeCursor:flag(info,"cursorVisible"));
     if(bytes.isEmpty())return false;
     const auto signature=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
-    if(it->valid && it->capture==signature && it->replay && !it->streamSinceCapture) return true;
     auto terminal=std::make_shared<ReplayBuffer>(columns,rows,ControlPaneImageBudget);
     GhosttyQt::Frame frame, live;
     if(!terminal->isValid()||!terminal->feed(bytes)||!terminal->snapshot(frame))return false;
+    const auto capturedText=terminal->historyText();
+    if(copy&&it->historyReplayAvailable&&it->replay){
+        GhosttyQt::Frame history;
+        const int scroll=field(info,"copyScroll");
+        const bool matches=scroll>=0&&it->replay->scrollFromBottom(quint64(scroll))
+            &&it->replay->snapshot(history)&&sameCaptureCells(frame,history);
+        if(matches)frame.images=history.images;
+        const bool rendered=renderPane(*it,&frame);
+        it->text=capturedText;
+        it->capture=signature;
+        it->streamSinceCapture=false;
+        it->reconcileDeferred=false;
+        it->historyFallback=!matches;
+        if(rendered)Q_EMIT changed();
+        return rendered;
+    }
+    if(!copy&&it->replay)it->replay->scrollBottom();
+    if(it->valid && it->capture==signature && it->replay && !it->streamSinceCapture) return true;
     // Layout cursor metadata and capture-pane are distinct provider queries.
     // They can describe different instants while an application is writing.
     // A live image cannot be recovered from a text capture, so do not erase
@@ -520,7 +537,8 @@ bool TmuxControl::applyCapture(const QByteArray &data)
     const bool hasLive=it->replay&&!flag(info,"inMode")&&it->replay->snapshot(live);
     const bool graphicState=hasLive&&(!live.images.isEmpty()||it->replay->pendingTmuxGraphic());
     const bool cellsMatch=hasLive&&sameCaptureCells(frame,live);
-    const bool keepStream=cellsMatch&&(graphicState||(frame.cursor==live.cursor&&frame.cursorVisible==live.cursorVisible));
+    const bool keepStream=it->historyReplayAvailable&&cellsMatch
+        &&(graphicState||(frame.cursor==live.cursor&&frame.cursorVisible==live.cursorVisible));
     // A capture can also race a fragmented passthrough packet or fresh output.
     // Defer at most one reconciliation cycle, then recover from a persistent
     // mismatch. Never invent image pixels or carry them onto a changed grid.
@@ -532,7 +550,7 @@ bool TmuxControl::applyCapture(const QByteArray &data)
         return rendered;
     }
     it->reconcileDeferred=false;
-    if(!keepStream)it->replay=std::move(terminal);
+    if(!keepStream){it->replay=std::move(terminal);it->historyReplayAvailable=!copy&&!flag(info,"inMode");}
     it->capture=signature;
     it->streamSinceCapture=false;
     // Reuse the inspected frame; snapshot() itself traverses the viewport.
@@ -596,7 +614,7 @@ void TmuxControl::invalidateStream(const QString &id)
     auto it=m_panes.find(id);
     if(it!=m_panes.end()){
         it->valid=false;it->image={};it->text.clear();it->replay.reset();it->capture.clear();
-        it->streamDirty=false;it->streamSinceCapture=false;it->reconcileDeferred=false;
+        it->streamDirty=false;it->streamSinceCapture=false;it->reconcileDeferred=false;it->historyReplayAvailable=false;
     }
     m_layoutDirty=true;m_inputReady=false;disarmDirect();
     m_status=i18n("Recovering a paused tmux stream. Input is disabled until a fresh capture.");
@@ -615,11 +633,11 @@ void TmuxControl::streamOutput(const QByteArray &data)
     const auto id=QString::fromLatin1(data.left(space));
     if(!validId(id,u'%'))return;
     auto it=m_panes.find(id);
-    if(it==m_panes.end() || itemId(it->info,"window")!=m_selectedWindow || !it->replay || !it->valid || flag(it->info,"inMode"))return;
+    if(it==m_panes.end() || itemId(it->info,"window")!=m_selectedWindow || !it->replay || !it->valid)return;
     bool ok=false;
     const auto bytes=decodeOutput(data.mid(space+1),&ok);
     if(!ok || !it->replay->feedTmux(bytes,flag(it->info,"graphicsPassthrough"))){
-        it->replay.reset();it->capture.clear();it->valid=false;it->image={};it->text.clear();
+        it->replay.reset();it->capture.clear();it->valid=false;it->image={};it->text.clear();it->historyReplayAvailable=false;
         disarmDirect();
         Q_EMIT changed();
         return;
@@ -632,8 +650,9 @@ void TmuxControl::repaintStreams()
     bool repainted=false;
     for(auto &pane:m_panes){
         if(!pane.streamDirty)continue;
+        if(flag(pane.info,"inMode"))continue;
         repainted=true;
-        if(!renderPane(pane)){pane.valid=false;pane.replay.reset();pane.capture.clear();pane.image={};pane.text.clear();pane.streamDirty=false;}
+        if(!renderPane(pane)){pane.valid=false;pane.replay.reset();pane.capture.clear();pane.image={};pane.text.clear();pane.streamDirty=false;pane.historyReplayAvailable=false;}
     }
     // Each view reads the pane image on changed(); coalesce notifications
     // across the selected window rather than re-running every binding per pane.
@@ -696,7 +715,7 @@ bool TmuxControl::selectWindow(const QString &id)
         if(m_selectedWindow==id)return true;
         disarmDirect();
         m_selectedWindow=id;m_selectedPane.clear();m_inputReady=false;
-        for(auto &pane:m_panes){pane.image={};pane.text.clear();pane.valid=false;pane.replay.reset();pane.capture.clear();}
+        for(auto &pane:m_panes){pane.image={};pane.text.clear();pane.valid=false;pane.replay.reset();pane.capture.clear();pane.historyReplayAvailable=false;}
         for(const auto &pane:m_order)if(itemId(m_panes.value(pane).info,"window")==id){
             if(m_selectedPane.isEmpty()||flag(m_panes.value(pane).info,"active"))m_selectedPane=pane;
         }

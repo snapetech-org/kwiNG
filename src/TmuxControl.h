@@ -105,7 +105,7 @@ private:
         QString text;
         QByteArray capture;
         std::shared_ptr<ReplayBuffer> replay;
-        bool streamDirty{}, streamSinceCapture{}, historyFallback{}, reconcileDeferred{};
+        bool streamDirty{}, streamSinceCapture{}, historyFallback{}, reconcileDeferred{}, historyReplayAvailable{};
         bool valid{};
         int imageCount{};
     };

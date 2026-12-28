@@ -303,6 +303,37 @@ QString formattedText(GhosttyTerminal terminal, const GhosttySelection *selectio
     return result;
 }
 
+QByteArray formattedCursorRestore(GhosttyTerminal terminal, QPoint cursor)
+{
+    Handle<GhosttyFormatter, ghostty_formatter_free> formatter;
+    if (ghostty_formatter_terminal_new(nullptr, formatter.out(), terminal) != GHOSTTY_SUCCESS)
+        return {};
+
+    GhosttySelection selection{};
+    const auto cell = point(cursor, GHOSTTY_POINT_TAG_ACTIVE);
+    if (ghostty_terminal_grid_ref(terminal, cell, &selection.start) != GHOSTTY_SUCCESS
+        || ghostty_terminal_grid_ref(terminal, cell, &selection.end) != GHOSTTY_SUCCESS)
+        return {};
+
+    const auto format = GHOSTTY_FORMATTER_FORMAT_VT;
+    const bool trim = false;
+    constexpr GhosttyFormatterExtras extras = GHOSTTY_FORMATTER_EXTRA_CURSOR | GHOSTTY_FORMATTER_EXTRA_STYLE
+        | GHOSTTY_FORMATTER_EXTRA_HYPERLINK | GHOSTTY_FORMATTER_EXTRA_PROTECTION | GHOSTTY_FORMATTER_EXTRA_CHARSETS;
+    if (ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &format) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) != GHOSTTY_SUCCESS
+        || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras) != GHOSTTY_SUCCESS)
+        return {};
+
+    uint8_t *bytes{};
+    size_t length{};
+    if (ghostty_formatter_format_alloc(formatter, nullptr, &bytes, &length) != GHOSTTY_SUCCESS)
+        return {};
+    const QByteArray result(reinterpret_cast<const char *>(bytes), qsizetype(length));
+    ghostty_free(nullptr, bytes, length);
+    return result;
+}
+
 }
 
 class Terminal::Private
@@ -1385,34 +1416,49 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                 uint16_t x{},y{};
                 if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&x)==GHOSTTY_SUCCESS
                     &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&y)==GHOSTTY_SUCCESS){
-                    // DECSDM reset paints from home without changing the text
-                    // cursor. Capture at the packet's stream offset, since
-                    // earlier bytes in this same feed may have moved it.
+                    bool pendingWrap{};
+                    const bool pendingWrapKnown=ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP,&pendingWrap)==GHOSTTY_SUCCESS;
+                    const auto pendingRestore=pendingWrap?formattedCursorRestore(d->terminal,{int(x),int(y)}):QByteArray{};
+                    // DECSDM set paints from home. Capture state at the packet's
+                    // stream offset, since earlier bytes in this feed may move it.
+                    // If the native formatter cannot restore delayed wrap, keep
+                    // the cursor untouched and place this image at the cursor.
+                    if(!pendingWrapKnown||(pendingWrap&&pendingRestore.isEmpty())){
+                        write(reply.bytes);
+                        wroteTerminalInput=true;
+                        continue;
+                    }
                     const bool originMode=d->mode(GHOSTTY_MODE_ORIGIN);
                     if(originMode)write("\x1b[?6l");
                     write("\x1b[1;1H");
                     write(reply.bytes);
                     if(originMode){
-                        // Re-entering DECOM homes to the active margins. Read
-                        // that origin and restore the captured position with
-                        // relative movement, which also works with non-default
-                        // scroll and horizontal margins.
                         write("\x1b[?6h");
-                        uint16_t originX{},originY{};
-                        if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&originX)==GHOSTTY_SUCCESS
-                            &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&originY)==GHOSTTY_SUCCESS){
-                            if(y>=originY&&y>originY){
-                                const QByteArray restoreRow=QByteArray("\x1b[")+QByteArray::number(y-originY)+'B';
-                                write(restoreRow);
-                            }
-                            if(x>=originX&&x>originX){
-                                const QByteArray restoreColumn=QByteArray("\x1b[")+QByteArray::number(x-originX)+'C';
-                                write(restoreColumn);
+                        if(pendingWrap){
+                            write(pendingRestore);
+                        }else{
+                            // Re-entering DECOM homes to the active margins.
+                            // Restore relative to those margins, including when
+                            // horizontal margins are active.
+                            uint16_t originX{},originY{};
+                            if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&originX)==GHOSTTY_SUCCESS
+                                &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&originY)==GHOSTTY_SUCCESS){
+                                if(y>=originY&&y>originY){
+                                    const QByteArray restoreRow=QByteArray("\x1b[")+QByteArray::number(y-originY)+'B';
+                                    write(restoreRow);
+                                }
+                                if(x>=originX&&x>originX){
+                                    const QByteArray restoreColumn=QByteArray("\x1b[")+QByteArray::number(x-originX)+'C';
+                                    write(restoreColumn);
+                                }
                             }
                         }
                     }else{
-                        const QByteArray restoreCursor=QByteArray("\x1b[")+QByteArray::number(y+1)+';'+QByteArray::number(x+1)+'H';
-                        write(restoreCursor);
+                        if(pendingWrap)write(pendingRestore);
+                        else{
+                            const QByteArray restoreCursor=QByteArray("\x1b[")+QByteArray::number(y+1)+';'+QByteArray::number(x+1)+'H';
+                            write(restoreCursor);
+                        }
                     }
                     wroteTerminalInput=true;
                 }

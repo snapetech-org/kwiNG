@@ -23,6 +23,8 @@ public:
     [[nodiscard]] bool feedTmux(QByteArrayView bytes,bool allowGraphics=true);
     [[nodiscard]] bool pendingTmuxGraphic() const { return m_tmuxWrapped || !m_tmuxCandidate.isEmpty(); }
     [[nodiscard]] bool resize(int columns, int rows);
+    [[nodiscard]] bool scrollFromBottom(quint64 rows);
+    void scrollBottom();
     void reset();
     [[nodiscard]] QString historyText() const;
     bool snapshot(GhosttyQt::Frame &frame);
