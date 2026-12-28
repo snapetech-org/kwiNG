@@ -267,6 +267,17 @@ SettingsPage {
                             objectName: "colorSchemeActionsMenu"
 
                             Controls.MenuItem {
+                                text: KI18n.i18nc("@action:inmenu", "Browse and Preview…")
+                                icon.name: "view-preview"
+                                enabled: root.appSettings.canApplyColorSchemePreview
+                                Accessible.description: enabled ? "" : root.lockedSettingDescription(true)
+
+                                onTriggered: root.browseSchemes()
+                            }
+
+                            Controls.MenuSeparator {}
+
+                            Controls.MenuItem {
                                 text: KI18n.i18nc("@action:inmenu", "Duplicate…")
                                 icon.name: "edit-copy"
 
@@ -741,6 +752,25 @@ SettingsPage {
     function editScheme(createCopy: bool): void {
         schemeEditorLoader.active = true;
         (schemeEditorLoader.item as ColorSchemeEditor).edit(root.appSettings.colorScheme, createCopy);
+    }
+
+    function browseSchemes(): void {
+        if (!root.appSettings.canApplyColorSchemePreview) return;
+        schemeBrowserLoader.active = true;
+        (schemeBrowserLoader.item as ColorSchemeBrowser).open();
+    }
+
+    Loader {
+        id: schemeBrowserLoader
+
+        active: false
+
+        sourceComponent: ColorSchemeBrowser {
+            appSettings: root.appSettings
+            terminalPalettes: root.terminalPalettes
+
+            onClosed: schemeBrowserLoader.active = false
+        }
     }
 
     Loader {

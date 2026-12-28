@@ -29,6 +29,9 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QString lightColorScheme READ lightColorScheme WRITE setLightColorScheme NOTIFY lightColorSchemeChanged)
     Q_PROPERTY(QString darkColorScheme READ darkColorScheme WRITE setDarkColorScheme NOTIFY darkColorSchemeChanged)
     Q_PROPERTY(QString activeColorScheme READ activeColorScheme NOTIFY activeColorSchemeChanged)
+    Q_PROPERTY(QString previewColorScheme READ previewColorScheme WRITE setPreviewColorScheme NOTIFY activeColorSchemeChanged)
+    Q_PROPERTY(bool canApplyColorSchemePreview READ canApplyColorSchemePreview NOTIFY activeColorSchemeChanged)
+    Q_PROPERTY(QStringList recentColorSchemes READ recentColorSchemes NOTIFY recentColorSchemesChanged)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
     Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
     Q_PROPERTY(QString titleFormat READ titleFormat WRITE setTitleFormat NOTIFY titleFormatChanged)
@@ -47,6 +50,9 @@ public:
     [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] QFont terminalFont() const;
     [[nodiscard]] QString activeColorScheme() const;
+    [[nodiscard]] QString previewColorScheme() const { return m_previewColorScheme; }
+    [[nodiscard]] bool canApplyColorSchemePreview() const;
+    [[nodiscard]] QStringList recentColorSchemes() const { return m_recentColorSchemes; }
     [[nodiscard]] Q_INVOKABLE QString resolveColorScheme(const QString &light, const QString &dark, const QString &fallback) const;
     [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] int scrollbackLines() const;
@@ -64,6 +70,7 @@ public:
     void setColorScheme(const QString &value);
     void setLightColorScheme(const QString &value);
     void setDarkColorScheme(const QString &value);
+    void setPreviewColorScheme(const QString &value);
     void setBackgroundOpacity(qreal value);
     void setTitleFormat(const QString &value);
     void setRemoteTitleFormat(const QString &value);
@@ -77,6 +84,8 @@ public:
     [[nodiscard]] QStringList palettePins() const { return m_palettePins; }
     Q_INVOKABLE bool setPalettePinned(const QString &actionId, bool pinned);
     Q_INVOKABLE bool clearPalettePins();
+    Q_INVOKABLE bool applyColorSchemePreview();
+    Q_INVOKABLE bool rememberColorScheme(const QString &id);
 
     [[nodiscard]] Q_INVOKABLE QString titleFormatError(const QString &value) const;
     [[nodiscard]] Q_INVOKABLE bool validFontOptions(const QString &options) const;
@@ -89,6 +98,7 @@ Q_SIGNALS:
     void fixedWidthFontsChanged();
     void defaultsStateChanged();
     void palettePinsChanged();
+    void recentColorSchemesChanged();
 
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
@@ -97,11 +107,14 @@ protected:
 private:
     void invalidateFixedWidthFonts();
     void readPalettePins();
+    void readRecentColorSchemes();
     bool writePalettePins(const QStringList &pins);
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
 
     QStringList m_palettePins;
+    QStringList m_recentColorSchemes;
+    QString m_previewColorScheme;
     KConfigWatcher::Ptr m_watcher{};
     mutable QStringList m_fixedWidthFonts{};
 };

@@ -70,7 +70,7 @@ maintainer repositories on 2026-12-28. Unless a release is named, the source is
 the current documentation snapshot and does not pin a tested product build.
 
 - WezTerm: [Quick Select](https://wezterm.org/quickselect.html), [workspaces](https://wezterm.org/recipes/workspaces.html), [multiplexing](https://wezterm.org/multiplexing.html).
-- kitty: [hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [kittens](https://sw.kovidgoyal.net/kitty/kittens_intro/), [remote control](https://sw.kovidgoyal.net/kitty/remote-control/).
+- kitty: [hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [kittens](https://sw.kovidgoyal.net/kitty/kittens_intro/), [theme picker](https://sw.kovidgoyal.net/kitty/kittens/themes/), [remote control](https://sw.kovidgoyal.net/kitty/remote-control/).
 - Alacritty: [features](https://github.com/alacritty/alacritty/blob/master/docs/features.md) and [official site](https://alacritty.org/) (site showed 0.17.0 on access date).
 - foot: [maintainer repository](https://codeberg.org/dnkl/foot) (project server/client mode and keyboard URL hints are documented in its README).
 - Ghostty: [features](https://ghostty.org/docs/features), [shell integration](https://ghostty.org/docs/features/shell-integration), and [1.4.0 release notes](https://ghostty.org/docs/install/release-notes/1-4-0).
@@ -136,6 +136,21 @@ starts a new tab. kwiNG now exposes the same fresh-context workflow through its
 existing tab launch path, which carries the current preset, working-directory
 context and container. It does not copy the running process or its modified
 environment, and it is disabled when the source pane is private.
+
+## Implementation slice: searchable live theme browser
+
+kitty documents a searchable theme picker with recent and user themes, and
+Ghostty documents a broad theme catalog plus light/dark scheme pairing.
+kwiNG's Appearance settings now browse every installed or imported scheme by
+name and show both a compact palette preview and the actual terminal windows
+under a temporary preview. **Apply Scheme** commits the choice for the current
+system appearance (or the ordinary fallback when the platform appearance is
+unknown); **Cancel** clears the temporary override without saving. The eight
+most recently applied schemes are kept locally and sorted first. Search text
+and preview content are transient; no terminal output or command text is
+recorded. The catalog remains limited to schemes installed locally or imported
+by the user, so remote catalog discovery and bulk theme-source import remain
+open comparisons.
 
 ## Remaining research queue
 

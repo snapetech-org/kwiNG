@@ -72,6 +72,7 @@ set(kwi_qml_files
     declarative/components/WebShortcutMenu.qml
     declarative/settings/AppearanceSettings.qml
     declarative/settings/BehaviorSettings.qml
+    declarative/settings/ColorSchemeBrowser.qml
     declarative/settings/ColorSchemeEditor.qml
     declarative/settings/PresetsSettings.qml
     declarative/settings/SettingsMenuButton.qml

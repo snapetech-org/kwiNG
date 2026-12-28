@@ -123,16 +123,19 @@ TerminalSettings::TerminalSettings(QObject *parent)
 
     read();
     readPalettePins();
+    readRecentColorSchemes();
     m_watcher = KConfigWatcher::create(sharedConfig());
     connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this] {
         read();
         readPalettePins();
+        readRecentColorSchemes();
         Q_EMIT defaultsStateChanged();
     });
 }
 
 namespace {
 constexpr qsizetype MaxPalettePins = 32;
+constexpr qsizetype MaxRecentColorSchemes = 8;
 bool validPaletteId(const QString &id)
 {
     // Persist identities only: built-in action object names and stable
@@ -153,6 +156,59 @@ void TerminalSettings::readPalettePins()
     if (pins == m_palettePins) return;
     m_palettePins = pins;
     Q_EMIT palettePinsChanged();
+}
+
+void TerminalSettings::readRecentColorSchemes()
+{
+    const KConfigGroup group(sharedConfig(), QStringLiteral("Appearance"));
+    QStringList recent;
+    for (const auto &id : group.readEntry("RecentColorSchemes", QStringList{})) {
+        if (recent.size() >= MaxRecentColorSchemes) break;
+        if (isValidTerminalPalette(id) && !recent.contains(id)) recent.append(id);
+    }
+    if (recent == m_recentColorSchemes) return;
+    m_recentColorSchemes = recent;
+    Q_EMIT recentColorSchemesChanged();
+}
+
+bool TerminalSettings::rememberColorScheme(const QString &id)
+{
+    if (!isValidTerminalPalette(id)) return false;
+
+    auto recent = m_recentColorSchemes;
+    recent.removeAll(id);
+    recent.prepend(id);
+    while (recent.size() > MaxRecentColorSchemes) recent.removeLast();
+    if (recent == m_recentColorSchemes) return true;
+
+    KConfigGroup group(sharedConfig(), QStringLiteral("Appearance"));
+    if (group.isEntryImmutable(QStringLiteral("RecentColorSchemes"))) return false;
+    const auto previous = m_recentColorSchemes;
+    group.writeEntry("RecentColorSchemes", recent, KConfig::Persistent | KConfig::Notify);
+    if (!syncConfig(*sharedConfig())) {
+        group.writeEntry("RecentColorSchemes", previous, KConfig::Persistent);
+        return false;
+    }
+
+    m_recentColorSchemes = recent;
+    Q_EMIT recentColorSchemesChanged();
+    return true;
+}
+
+bool TerminalSettings::applyColorSchemePreview()
+{
+    if (m_previewColorScheme.isEmpty() || !canApplyColorSchemePreview()) return false;
+
+    const auto appearance = qGuiApp->styleHints()->colorScheme();
+    if (appearance == Qt::ColorScheme::Light) {
+        setLightColorScheme(m_previewColorScheme);
+    } else if (appearance == Qt::ColorScheme::Dark) {
+        setDarkColorScheme(m_previewColorScheme);
+    } else {
+        setColorScheme(m_previewColorScheme);
+    }
+    setPreviewColorScheme({});
+    return true;
 }
 
 bool TerminalSettings::writePalettePins(const QStringList &pins)
@@ -443,8 +499,19 @@ QString TerminalSettings::activeColorScheme() const
     return resolveColorScheme(lightColorScheme(), darkColorScheme(), colorScheme());
 }
 
+bool TerminalSettings::canApplyColorSchemePreview() const
+{
+    if (isColorSchemeImmutable()) return false;
+
+    const auto appearance = qGuiApp->styleHints()->colorScheme();
+    if (appearance == Qt::ColorScheme::Light) return !isLightColorSchemeImmutable();
+    if (appearance == Qt::ColorScheme::Dark) return !isDarkColorSchemeImmutable();
+    return true;
+}
+
 QString TerminalSettings::resolveColorScheme(const QString &light, const QString &dark, const QString &fallback) const
 {
+    if (!m_previewColorScheme.isEmpty()) return m_previewColorScheme;
     const auto systemScheme = qGuiApp->styleHints()->colorScheme();
     if (systemScheme == Qt::ColorScheme::Light && !light.isEmpty()) return light;
     if (systemScheme == Qt::ColorScheme::Dark && !dark.isEmpty()) return dark;
@@ -463,6 +530,13 @@ void TerminalSettings::setDarkColorScheme(const QString &value)
     if ((value.isEmpty() || isValidTerminalPalette(value)) && !isColorSchemeImmutable() && !isDarkColorSchemeImmutable()) {
         TerminalPreferences::setDarkColorScheme(value);
     }
+}
+
+void TerminalSettings::setPreviewColorScheme(const QString &value)
+{
+    if ((!value.isEmpty() && !isValidTerminalPalette(value)) || m_previewColorScheme == value) return;
+    m_previewColorScheme = value;
+    Q_EMIT activeColorSchemeChanged();
 }
 
 void TerminalSettings::setScrollbackLines(int value)
