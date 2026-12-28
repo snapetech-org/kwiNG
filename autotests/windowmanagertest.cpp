@@ -1150,8 +1150,14 @@ void WindowManagerTest::windowPopups()
     auto *menu = find(QStringLiteral("applicationMenu"));
     QVERIFY(menu);
     QTRY_VERIFY(menu->property("opened").toBool());
-    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    auto *menuItems = menu->property("contentItem").value<QQuickItem *>();
+    QVERIFY(menuItems);
+    auto *menuWindow = menuItems->window();
+    QVERIFY(menuWindow);
+    QVERIFY(menuWindow != window);
+    QTest::keyClick(menuWindow, Qt::Key_Escape);
     QTRY_VERIFY(!menu->property("visible").toBool());
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
     auto *button = find(QStringLiteral("applicationMenuButton"));
     QVERIFY(button);
     QVERIFY(QMetaObject::invokeMethod(button, "click"));

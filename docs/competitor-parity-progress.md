@@ -81,9 +81,9 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | ID | Area | Status in this series | Outstanding work |
 |---|---|---|---|
 | K01 | Rendering and process cost | Existing renderer | Reproducible cold-start, idle and throughput benchmarks; profiling and budgets; hardware matrix. |
-| K02 | Text, fonts and input methods | Existing font controls | IME, grapheme, ligature, bidi, font fallback and keyboard-layout qualification. |
+| K02 | Text, fonts and input methods | Existing font controls; automated preedit/commit coverage | Real IME composition, grapheme, ligature, bidi, font fallback and keyboard-layout qualification. |
 | K03 | Terminal compatibility and recovery | Existing libghostty-vt | Protocol fixtures, DECRQSS/OSC compatibility, malformed/large stream recovery and long-running PTY tests. |
-| K04 | Accessibility | Accessible labels and standard controls in new dialogs | Full keyboard navigation and screen reader/AT-SPI qualification, contrast and focus audits. |
+| K04 | Accessibility | Accessible labels and standard controls in new dialogs; isolated KWin Wayland menu, action-picker, menu-item role/name, and Escape focus-return checks | Human NVDA/VoiceOver/Orca runs, hamburger-popup row announcements, scaling/high-contrast, and broader focus audits. |
 | K05 | Input, clipboard and privacy | Reviewed paste, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, clipboard policies, remote consent and platform qualification. |
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
@@ -1488,3 +1488,28 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - K03 remains open for the broader VT/DEC/OSC/DCS inventory, malformed and
   oversized-stream recovery beyond the existing graphics cases, prolonged
   PTY behavior, and native platform coverage.
+
+### December 28 isolated KWin Wayland menu and accessibility probe
+
+- The installed `6398af3` build (`kwing 0.3.81`, executable SHA-256
+  `bb5c4f0b2a97e379c7a82b2dccf6ade8d23d28a317fd70f501992d0235ff8363`) ran
+  in an isolated KWin Wayland session on `kspld0` with
+  `QT_QPA_PLATFORM=wayland`, software rendering, and KWin EIS input.
+- KWin EIS pointer input opened the hamburger application menu and its Tabs
+  submenu. `Shift+F10` exposed the traditional menu bar; AT-SPI returned named
+  `New Tab` and `Quit` menu items with actions. Clicking `Find an Action`
+  opened the action picker, whose Search control and `New Window` result were
+  present in the AT-SPI tree. Escape restored terminal focus after the menu,
+  picker, and traditional-menu paths.
+- While the hamburger popup was visibly open, the KWin MCP AT-SPI probe did
+  not enumerate its `Find an Action` or `Quit` rows. This does not establish
+  whether a screen reader announces them; an Orca observation remains needed.
+  Orca and speech-dispatcher are not installed on `kspld0`, and `ibus` is not
+  installed there. This session did not qualify human screen-reader use or
+  real IME composition. The K02/K04 physical and human qualification gates
+  remain open.
+- `windowmanagertest::windowPopups` now sends Escape to the menu's popup window
+  and verifies that focus returns to the original terminal. The full local
+  window-manager suite passed **33/33** under Xvfb/XCB.
+- Screenshots and exact command/session observations were retained in task
+  scratch, not committed with the repository ledger.
