@@ -37,6 +37,13 @@ The launcher is `kwing`. Set **kwiNG** as your terminal in Plasma’s Default Ap
 
 Scripts and agent harnesses can open or split panes with `kwing`, and discover or select them on the desktop session bus. [Desktop automation guide](docs/automation.md)
 
+The in-progress Flutter client lives in [`clients/flutter`](clients/flutter/README.md).
+It adds a shared terminal workspace, local PTYs on supported desktop and
+Android targets, and password-based SSH with host-key verification. Web SSH
+uses a user-managed WSS gateway. Terminal parity with the existing
+libghostty-vt renderer, full SSH key and agent support, and vendor TV targets
+remain active work; see its platform matrix before relying on a target.
+
 Use **Find an Action** (Ctrl+Shift+P) to access command drafts, snippets, workspaces, connection and console tools, cross-pane search and group input. See the [workspace tools guide](docs/workspace-tools.md) and [competitor parity tracker](docs/competitor-parity-progress.md).
 
 ## Documentation
