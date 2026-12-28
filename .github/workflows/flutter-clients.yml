@@ -46,6 +46,8 @@ jobs:
       - name: Analyze Dart client
         if: runner.os == 'Linux'
         run: flutter analyze
+      - name: Test terminal accessibility and recovery
+        run: flutter test --no-pub
       - name: Build Linux desktop
         if: runner.os == 'Linux'
         run: flutter build linux --release
