@@ -1442,7 +1442,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   request one byte at a time and checks the exact `DCS 1$r0m ST` reply. A second
   fixture cancels a partial DCS before sending the same fragmented request to
   check parser recovery. Both focused cases pass, and the complete Release
-  `terminaltest` binary reports **53/53** cases.
+  `terminaltest` binary reports **53/53** cases. Hosted Linux qualification on
+  `ab8ed69` passed in
+  [run 52349449964](https://github.com/snapetech-org/kwiNG/actions/runs/52349449964),
+  including the terminal protocol, input, accessibility and history checks.
 - This covers one protocol fixture and packet-splitting path. K03 still needs
   its broader DECRQSS and OSC behavior inventory, malformed and oversized
   stream recovery, resize and long-running PTY coverage, and platform matrix.
