@@ -1472,11 +1472,18 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   recovery. Hosted Linux passed this recovery set on `59b1483` in
   [run 52357338502](https://github.com/snapetech-org/kwiNG/actions/runs/52357338502).
 - Unknown OSC recovery with CAN, SUB, and BEL now passes locally too. The
-  Release `terminaltest` and `sessiontest` binaries pass **57/57** and **18/18**
-  cases. Hosted qualification for the OSC cancellation fixture is pending.
+  Release `terminaltest` suite passes **57/57** locally, and hosted Linux
+  passed the OSC termination cases in `7f7a8f6` at
+  [run 52358974258](https://github.com/snapetech-org/kwiNG/actions/runs/52358974258).
+- The overlong unknown DCS probe is split across feeds and followed by ST and
+  DSR. The Release `terminaltest` and `sessiontest` binaries pass **58/58** and
+  **18/18** cases locally; hosted qualification for this latest fixture is
+  pending.
 - Native PTY qualification on `59b1483` passed Ubuntu and Windows in
   [run 52357373846](https://github.com/snapetech-org/kwiNG/actions/runs/52357373846);
-  its macOS job remains queued for a compatible hosted runner.
+  its macOS job was canceled while queued after 15 minutes, before any step
+  ran. The earlier [run 52339558399](https://github.com/snapetech-org/kwiNG/actions/runs/52339558399)
+  also completed Ubuntu and Windows but did not acquire a macOS runner.
 - K03 remains open for the broader VT/DEC/OSC/DCS inventory, malformed and
   oversized-stream recovery beyond the existing graphics cases, prolonged
   PTY behavior, and native platform coverage.
