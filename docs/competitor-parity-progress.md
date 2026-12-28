@@ -1429,7 +1429,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   job also produced a source RPM.
 - The hosted [native PTY run 52339558399](https://github.com/snapetech-org/kwiNG/actions/runs/52339558399)
   passed its Ubuntu and Windows jobs, including native PTY, credential
-  lifecycle, and OS PTY benchmark steps. Its macOS job was still queued when
-  recorded, so there is no macOS result in this entry. These are native OS
-  transport results, not full desktop UI, native Wayland, IME, or screen-reader
-  qualification. The app's provider/platform matrix remains open.
+  lifecycle, and OS PTY benchmark steps. GitHub canceled its macOS job after
+  24m55s without acquiring a hosted arm64 runner, citing capacity constraints.
+  This is an environment failure, and no macOS result was collected. These
+  native OS transport results do not qualify full desktop UI, native Wayland,
+  IME, or screen-reader behavior. The app's provider/platform matrix remains
+  open.
