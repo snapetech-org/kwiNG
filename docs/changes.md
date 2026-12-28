@@ -17,6 +17,8 @@ The GitHub project preserves the history of [KDE’s GitHub mirror](https://gith
 | Texture atlas, wallpaper and lazy menus | [!40](https://invent.kde.org/utilities/kwi/-/merge_requests/40), [!26](https://invent.kde.org/utilities/kwi/-/merge_requests/26), [!34](https://invent.kde.org/utilities/kwi/-/merge_requests/34) |
 | Optional xterm-kwi terminfo | [!17](https://invent.kde.org/utilities/kwi/-/merge_requests/17) |
 
+KDE merged !36 (selection colors) and !41 (visual bell) on December 27, 2026, and Kwi now supports OSC 7501 itself. !37 is open and the other merge requests above were closed. [What Kwi needs before kwiNG can disappear](FORK_RETIREMENT.md) tracks what is left.
+
 Layout restore opens fresh shells using the saved directory, preset and split layout. Screen can pass OSC 7501 through with explicit DCS wrapping. Programs and multiplexers determine what status sequences reach the terminal.
 
 The app ID is `io.github.snapetech_org.kwing`. Use `kwingrc` for the window scheme and `kwingterminalrc` for terminal preferences. Independent settings let you use Chocula or choose your own colors without changing Plasma’s global palette.

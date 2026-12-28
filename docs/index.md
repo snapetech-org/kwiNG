@@ -55,6 +55,8 @@ and qualification boundaries is the guide linked for that task.
 
 ## Project history
 
+- [What Kwi needs before kwiNG can disappear](FORK_RETIREMENT.md): checked
+  conditions for retiring the fork, and a language comparison.
 - [Changes from KDE Kwi](changes.md): provenance and change history.
 - [Competitor parity progress](competitor-parity-progress.md): dated
   implementation and qualification notes.
