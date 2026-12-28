@@ -21,6 +21,11 @@ SettingsPage {
     required property PresetEditor editor
 
     readonly property var presetColorSchemes: [{id: "", name: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(root.terminalPalettes.entries)
+
+    function presetColorSchemeName(id: string): string {
+        const entry = root.presetColorSchemes.find(item => item.id === id);
+        return entry ? entry.name : id;
+    }
     readonly property var presetFontFamilies: [{family: "", label: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(
         root.appSettings.fixedWidthFonts.map(family => ({family: family, label: family})))
 
@@ -354,6 +359,40 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Light appearance scheme:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetLightColorScheme"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.presetColorSchemes
+                    currentIndex: {
+                        const index = root.presetColorSchemes.findIndex(entry => entry.id === root.editor.lightColorScheme);
+                        return index >= 0 ? index : 0;
+                    }
+                    onActivated: index => root.editor.lightColorScheme = model[index].id
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Dark appearance scheme:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetDarkColorScheme"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.presetColorSchemes
+                    currentIndex: {
+                        const index = root.presetColorSchemes.findIndex(entry => entry.id === root.editor.darkColorScheme);
+                        return index >= 0 ? index : 0;
+                    }
+                    onActivated: index => root.editor.darkColorScheme = model[index].id
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Terminal font:")
 
                 contentItem: Controls.ComboBox {
@@ -424,7 +463,7 @@ SettingsPage {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave color scheme, font and background opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave color scheme, light and dark appearance schemes, font and background opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -884,6 +923,12 @@ SettingsPage {
                     Layout.fillWidth: true
                     visible: transferReview.review.hasAppearance
                     text: [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
+                           transferReview.review.lightColorScheme
+                               ? KI18n.i18nc("@info", "Light: %1", root.presetColorSchemeName(transferReview.review.lightColorScheme))
+                               : KI18n.i18nc("@info", "Application light scheme"),
+                           transferReview.review.darkColorScheme
+                               ? KI18n.i18nc("@info", "Dark: %1", root.presetColorSchemeName(transferReview.review.darkColorScheme))
+                               : KI18n.i18nc("@info", "Application dark scheme"),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")

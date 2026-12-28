@@ -29,6 +29,9 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     });
     connect(settings, &TerminalSettings::titleFormatChanged, this, &TerminalSession::updateTitleFormat);
     connect(settings, &TerminalSettings::remoteTitleFormatChanged, this, &TerminalSession::updateTitleFormat);
+    connect(settings, &TerminalSettings::activeColorSchemeChanged, this, [this] {
+        if (!m_preset.lightColorScheme.isEmpty() || !m_preset.darkColorScheme.isEmpty()) Q_EMIT currentPresetChanged();
+    });
     const auto updateScreenTitleMode = [this] {
         using Mode = SessionTitleFormatter::ScreenTitleMode;
         switch (m_settings->screenTitleMode()) {
@@ -639,6 +642,16 @@ QString TerminalSession::presetColorScheme() const
     return m_preset.colorScheme;
 }
 
+QString TerminalSession::presetLightColorScheme() const
+{
+    return m_preset.lightColorScheme;
+}
+
+QString TerminalSession::presetDarkColorScheme() const
+{
+    return m_preset.darkColorScheme;
+}
+
 QString TerminalSession::presetFontFamily() const
 {
     return m_preset.fontFamily;
@@ -711,7 +724,9 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
-    const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme || m_preset.fontFamily != preset.fontFamily
+    const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme
+                       || m_preset.lightColorScheme != preset.lightColorScheme || m_preset.darkColorScheme != preset.darkColorScheme
+                       || m_preset.fontFamily != preset.fontFamily
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)};
     m_preset = std::move(preset);

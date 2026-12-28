@@ -34,6 +34,8 @@ class TerminalSession final : public Session
     Q_PROPERTY(Kwi::TerminalSettings *settings READ settings CONSTANT)
     Q_PROPERTY(QString currentPresetName READ currentPresetName WRITE setCurrentPreset NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetColorScheme READ presetColorScheme NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetLightColorScheme READ presetLightColorScheme NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetDarkColorScheme READ presetDarkColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
@@ -107,6 +109,8 @@ public:
     [[nodiscard]] TerminalSettings *settings() const;
     [[nodiscard]] QString currentPresetName() const;
     [[nodiscard]] QString presetColorScheme() const;
+    [[nodiscard]] QString presetLightColorScheme() const;
+    [[nodiscard]] QString presetDarkColorScheme() const;
     [[nodiscard]] QString presetFontFamily() const;
     [[nodiscard]] qreal presetFontPointSize() const;
     [[nodiscard]] qreal presetBackgroundOpacity() const;

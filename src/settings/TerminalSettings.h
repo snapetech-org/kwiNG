@@ -47,6 +47,7 @@ public:
     [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] QFont terminalFont() const;
     [[nodiscard]] QString activeColorScheme() const;
+    [[nodiscard]] Q_INVOKABLE QString resolveColorScheme(const QString &light, const QString &dark, const QString &fallback) const;
     [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] int scrollbackLines() const;
     [[nodiscard]] QString titleFormat() const;

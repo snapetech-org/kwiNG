@@ -440,14 +440,15 @@ void TerminalSettings::setColorScheme(const QString &value)
 
 QString TerminalSettings::activeColorScheme() const
 {
+    return resolveColorScheme(lightColorScheme(), darkColorScheme(), colorScheme());
+}
+
+QString TerminalSettings::resolveColorScheme(const QString &light, const QString &dark, const QString &fallback) const
+{
     const auto systemScheme = qGuiApp->styleHints()->colorScheme();
-    if (systemScheme == Qt::ColorScheme::Light && !lightColorScheme().isEmpty()) {
-        return lightColorScheme();
-    }
-    if (systemScheme == Qt::ColorScheme::Dark && !darkColorScheme().isEmpty()) {
-        return darkColorScheme();
-    }
-    return colorScheme();
+    if (systemScheme == Qt::ColorScheme::Light && !light.isEmpty()) return light;
+    if (systemScheme == Qt::ColorScheme::Dark && !dark.isEmpty()) return dark;
+    return fallback;
 }
 
 void TerminalSettings::setLightColorScheme(const QString &value)

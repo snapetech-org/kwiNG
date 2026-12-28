@@ -29,6 +29,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int directoryMode READ directoryMode WRITE setDirectoryMode NOTIFY changed)
     Q_PROPERTY(QString directory READ directory WRITE setDirectory NOTIFY changed)
     Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY changed)
+    Q_PROPERTY(QString lightColorScheme READ lightColorScheme WRITE setLightColorScheme NOTIFY changed)
+    Q_PROPERTY(QString darkColorScheme READ darkColorScheme WRITE setDarkColorScheme NOTIFY changed)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY changed)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY changed)
@@ -48,6 +50,8 @@ public:
     [[nodiscard]] int directoryMode() const;
     [[nodiscard]] QString directory() const;
     [[nodiscard]] QString colorScheme() const;
+    [[nodiscard]] QString lightColorScheme() const;
+    [[nodiscard]] QString darkColorScheme() const;
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] qreal backgroundOpacity() const;
@@ -63,6 +67,8 @@ public:
     void setDirectoryMode(int mode);
     void setDirectory(const QString &newDirectory);
     void setColorScheme(const QString &newColorScheme);
+    void setLightColorScheme(const QString &newColorScheme);
+    void setDarkColorScheme(const QString &newColorScheme);
     void setFontFamily(const QString &newFontFamily);
     void setFontPointSize(qreal newFontPointSize);
     void setBackgroundOpacity(qreal newBackgroundOpacity);
@@ -107,6 +113,10 @@ private:
     QString m_savedDirectory{};
     QString m_colorScheme{};
     QString m_savedColorScheme{};
+    QString m_lightColorScheme{};
+    QString m_savedLightColorScheme{};
+    QString m_darkColorScheme{};
+    QString m_savedDarkColorScheme{};
     QString m_fontFamily{};
     QString m_savedFontFamily{};
     qreal m_fontPointSize{};
