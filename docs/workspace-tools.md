@@ -41,7 +41,7 @@ For a guide to keyboard use and assistive technology, see
 | File | Open tabs and windows, choose presets, manage workspaces and layouts, browse local files, save output, or close a tab. |
 | Edit | Copy, paste, draft commands, select text, toggle read-only mode, or search history. |
 | View | Change zoom, full screen, or tab bar visibility, and inspect session or local system details. |
-| Tabs | Find, organize, move, or detach tabs. |
+| Tabs | Duplicate, find, organize, move, or detach tabs. |
 | Panes | Split or duplicate, find, resize, or detach panes, group input, or turn on private mode. |
 | Output | Review recordings, prompts, marks, and watches, monitor activity, clear history, or reset the terminal. |
 | Tools | Connect over SSH, manage tunnels, inspect remote files and systems, or use console, project, sharing, and workflow tools. |
@@ -176,6 +176,7 @@ for screen-reader testing status.
 
 ## Tabs and quick terminal
 
+- **Duplicate Tab** opens a fresh tab using the active launch preset, working-directory context and container. It does not clone the current process or its shell-modified environment. The action is unavailable in a private pane.
 - **Organize Tabs** shows the current window's tabs by stable identity. Pin or unpin a selected tab, assign a group, explicitly sort by title/group or move focus to the tab. Pinned tabs are protected from individual closure; unpin to close. Pins do not make a window or its processes immortal. The arrangement and groups are stored with saved workspaces.
 - **Recently closed** in Organize Tabs holds up to 16 explicitly closed local-shell layouts in this window. Review the directories before reopening with fresh system shells. No prior command, profile environment, remote/container transport or terminal history is replayed. Private panes are excluded; closing the window clears this list.
 - **Summon Quick Terminal** creates one compact dedicated terminal window, or activates/minimizes the existing one without replacing its sessions. Assign the standalone `kwing --summon` command to your desktop shortcut. It cannot be combined with other launch arguments. Closing the window still follows normal terminal-close behavior. X11 places the window at the top on initial creation; Wayland placement and focus are compositor decisions.

@@ -446,6 +446,8 @@ Kirigami.ApplicationWindow {
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if (action === pasteHistoryAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
+        if (action === duplicateTabAction && root.currentSession.privatePane)
+            return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a regular tab");
         if (action === paneActions.duplicate && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a non-private pane");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
@@ -510,6 +512,7 @@ Kirigami.ApplicationWindow {
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [paneActions.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
+            [duplicateTabAction, KI18n.i18nc("@info", "Open a fresh tab using the current launch preset, working-directory context and container. The running process and its modified environment are not cloned. Private panes cannot be duplicated into a regular tab."), "workspace-tools.md#tabs-and-quick-terminal"],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
@@ -562,7 +565,7 @@ Kirigami.ApplicationWindow {
     function showActionPicker(): void {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
-            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
+            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction]],
@@ -751,6 +754,20 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "new_tab"
         enabled: root.terminalActionsEnabled
+
+        onTriggered: {
+            root.sessionModel.newTab();
+            root.focusTerminal();
+        }
+    }
+
+    Kirigami.Action {
+        id: duplicateTabAction
+
+        objectName: "duplicateTabAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "duplicate_tab"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
 
         onTriggered: {
             root.sessionModel.newTab();
@@ -2169,6 +2186,8 @@ Kirigami.ApplicationWindow {
     component TabsCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Tabs")
 
+        Controls.MenuItem { action: duplicateTabAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(duplicateTabAction) }
+        Controls.MenuSeparator {}
         Controls.MenuItem { action: renameTabAction }
         Controls.MenuItem { action: organizeTabsAction }
         Controls.MenuItem { action: searchTabsAction }
@@ -2388,7 +2407,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Tabs")
-                actions: [renameTabAction, organizeTabsAction, searchTabsAction, menuSeparator,
+                actions: [duplicateTabAction, menuSeparator, renameTabAction, organizeTabsAction, searchTabsAction, menuSeparator,
                           nextTabAction, previousTabAction, lastUsedTabAction, menuSeparator,
                           moveTabLeftAction, moveTabRightAction, detachTabAction]
             }
