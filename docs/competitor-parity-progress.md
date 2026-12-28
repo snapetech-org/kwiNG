@@ -1480,6 +1480,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   **18/18** cases locally. Hosted Linux passed the full expanded K03 fixture
   set on `5b1b0a8` in
   [run 52360506032](https://github.com/snapetech-org/kwiNG/actions/runs/52360506032).
+- The shell PTY burst fixture now sends 30,000 output lines, checks the first
+  and last markers, and completes an input/response handshake afterward. The
+  local `sessiontest` suite passes **18/18**; hosted Linux qualification for
+  this longer burst is pending.
 - Native PTY qualification on `59b1483` passed Ubuntu and Windows in
   [run 52357373846](https://github.com/snapetech-org/kwiNG/actions/runs/52357373846);
   its macOS job was canceled while queued after 15 minutes, before any step
