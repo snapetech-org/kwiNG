@@ -124,6 +124,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "open_directory"; text: KI18n.i18nc("@action", "Open Current Directory"); icon.name: "folder-open" }
         AC.ActionData { name: "open_link_chooser"; text: KI18n.i18nc("@action", "Open Link…"); icon.name: "insert-link" }
         AC.ActionData { name: "quick_select_text"; text: KI18n.i18nc("@action", "Quick Select Visible Text…"); icon.name: "edit-select-all"; defaultShortcut: "Ctrl+Shift+Space" }
+        AC.ActionData { name: "quick_select_words"; text: KI18n.i18nc("@action", "Quick Select a Word…"); icon.name: "edit-select-all" }
         AC.ActionData { name: "pane_history_search"; text: KI18n.i18nc("@action", "Find Across Panes…"); icon.name: "edit-find" }
         AC.ActionData { name: "private_pane"; text: KI18n.i18nc("@action", "Private Workspace Pane"); icon.name: "security-high" }
         AC.ActionData { name: "activity_once"; text: KI18n.i18nc("@action", "Monitor Next Activity"); icon.name: "notifications" }

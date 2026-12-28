@@ -1197,7 +1197,7 @@ QVariantList TerminalView::links() const
     return links;
 }
 
-QVariantList TerminalView::quickSelectHints() const
+QVariantList TerminalView::quickSelectHints(bool includeWords) const
 {
     QVariantList hints;
 
@@ -1215,19 +1215,22 @@ QVariantList TerminalView::quickSelectHints() const
     static const QRegularExpression urlPattern{
         QStringLiteral(R"(\b(?:https?|ftp|file)://[^\s<>"']+|\bwww\.[^\s<>"']+)"), QRegularExpression::CaseInsensitiveOption};
     static const QRegularExpression pathLinePattern{
-        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+):\d+(?::\d+)?)")};
+        QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\d+(?::\d+)?)")};
     static const QRegularExpression pathPattern{
-        QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+)")};
+        QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16})")};
     static const QRegularExpression ipPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])(?:\d{1,3}\.){3}\d{1,3}(?![\p{L}\p{N}_]))")};
     static const QRegularExpression hashPattern{
         QStringLiteral(R"((?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f]))")};
-    const std::array<std::pair<QString, const QRegularExpression *>, 5> patterns{{
+    static const QRegularExpression wordPattern{
+        QStringLiteral(R"((?<![\p{L}\p{N}_])[\p{L}\p{N}_]+(?:[-'][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_]))")};
+    const std::array<std::pair<QString, const QRegularExpression *>, 6> patterns{{
         {QStringLiteral("url"), &urlPattern},
         {QStringLiteral("path-line"), &pathLinePattern},
         {QStringLiteral("path"), &pathPattern},
         {QStringLiteral("ip"), &ipPattern},
         {QStringLiteral("hash"), &hashPattern},
+        {QStringLiteral("word"), &wordPattern},
     }};
 
     QString line;
@@ -1249,6 +1252,10 @@ QVariantList TerminalView::quickSelectHints() const
         QVector<Match> matches;
 
         for (const auto &[kind, pattern] : patterns) {
+            if (kind == QLatin1String("word") && !includeWords) {
+                continue;
+            }
+
             auto iterator = pattern->globalMatch(line);
 
             while (iterator.hasNext()) {
@@ -1257,7 +1264,7 @@ QVariantList TerminalView::quickSelectHints() const
                 const qsizetype start{match.capturedStart()};
                 const qsizetype length{text.size()};
 
-                if (length < 3 || start < 0 || start + length > characterCells.size()) {
+                if (length < (kind == QLatin1String("word") ? 2 : 3) || start < 0 || start + length > characterCells.size()) {
                     continue;
                 }
 
@@ -1282,7 +1289,7 @@ QVariantList TerminalView::quickSelectHints() const
 
             const QPoint first{characterCells.at(match.start)};
             const QPoint last{characterCells.at(match.start + match.length - 1)};
-            hints.append(QVariantMap{
+            QVariantMap hint{
                 {QStringLiteral("text"), match.text},
                 {QStringLiteral("kind"), match.kind},
                 {QStringLiteral("startColumn"), first.x()},
@@ -1290,7 +1297,19 @@ QVariantList TerminalView::quickSelectHints() const
                 {QStringLiteral("endColumn"), last.x()},
                 {QStringLiteral("endRow"), last.y()},
                 {QStringLiteral("revision"), QString::number(m_frameRevision)},
-            });
+            };
+
+            if (match.kind == QLatin1String("url")) {
+                const QString urlText{match.text.startsWith(QLatin1String("www."), Qt::CaseInsensitive) ? QStringLiteral("https://") + match.text : match.text};
+                const QUrl url{urlText, QUrl::StrictMode};
+
+                if (url.isValid() && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https")
+                                      || url.scheme() == QLatin1String("ftp") || url.scheme() == QLatin1String("file"))) {
+                    hint.insert(QStringLiteral("url"), url);
+                }
+            }
+
+            hints.append(hint);
         }
 
         line.clear();
