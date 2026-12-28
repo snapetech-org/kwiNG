@@ -28,6 +28,9 @@ class PresetEditor final : public QObject
     Q_PROPERTY(bool inheritContainerContext READ inheritContainerContext WRITE setInheritContainerContext NOTIFY changed)
     Q_PROPERTY(int directoryMode READ directoryMode WRITE setDirectoryMode NOTIFY changed)
     Q_PROPERTY(QString directory READ directory WRITE setDirectory NOTIFY changed)
+    Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY changed)
+    Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
+    Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -43,6 +46,9 @@ public:
     [[nodiscard]] bool inheritContainerContext() const;
     [[nodiscard]] int directoryMode() const;
     [[nodiscard]] QString directory() const;
+    [[nodiscard]] QString colorScheme() const;
+    [[nodiscard]] QString fontFamily() const;
+    [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -54,6 +60,9 @@ public:
     void setInheritContainerContext(bool inherit);
     void setDirectoryMode(int mode);
     void setDirectory(const QString &newDirectory);
+    void setColorScheme(const QString &newColorScheme);
+    void setFontFamily(const QString &newFontFamily);
+    void setFontPointSize(qreal newFontPointSize);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -93,6 +102,12 @@ private:
     int m_savedDirectoryMode{int(LaunchSettings::DirectoryMode::Current)};
     QString m_directory{};
     QString m_savedDirectory{};
+    QString m_colorScheme{};
+    QString m_savedColorScheme{};
+    QString m_fontFamily{};
+    QString m_savedFontFamily{};
+    qreal m_fontPointSize{};
+    qreal m_savedFontPointSize{};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

@@ -634,6 +634,21 @@ QString TerminalSession::currentPresetName() const
     return m_preset.name;
 }
 
+QString TerminalSession::presetColorScheme() const
+{
+    return m_preset.colorScheme;
+}
+
+QString TerminalSession::presetFontFamily() const
+{
+    return m_preset.fontFamily;
+}
+
+qreal TerminalSession::presetFontPointSize() const
+{
+    return m_preset.fontPointSize;
+}
+
 QString TerminalSession::presetPath() const
 {
     return m_preset.path;
@@ -671,10 +686,11 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
-    const bool nameChanged{m_preset.name != preset.name};
+    const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme || m_preset.fontFamily != preset.fontFamily
+                       || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)};
     m_preset = std::move(preset);
 
-    if (nameChanged) {
+    if (changed) {
         Q_EMIT currentPresetChanged();
     }
 }

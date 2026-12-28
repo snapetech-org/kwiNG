@@ -74,6 +74,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, TerminalSettings *settings, Term
                             QStringLiteral("view-list-details"),
                             {{QStringLiteral("appSettings"), QVariant::fromValue(m_settings)},
                              {QStringLiteral("terminalPresets"), QVariant::fromValue(m_presets)},
+                             {QStringLiteral("terminalPalettes"), QVariant::fromValue(m_palettes)},
                              {QStringLiteral("editor"), QVariant::fromValue(m_presetEditor)}});
 }
 

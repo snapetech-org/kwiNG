@@ -45,8 +45,15 @@ Controls.Dialog {
     }
     function resetReview(): void {
         transfer.clear(); consent.checked = false; replace.checked = false;
-        command.checked = false; directory.checked = false; container.checked = false;
+        command.checked = false; directory.checked = false; container.checked = false; appearance.checked = false;
         password.clear(); message = "";
+    }
+    function refreshPreparedExport(): void {
+        consent.checked = false;
+        if (!dialog.importing && transfer.preview.length > 0)
+            dialog.message = transfer.prepare(dialog.sessionModel, dialog.itemKind, names.currentText,
+                command.checked, directory.checked, container.checked, appearance.checked)
+                ? "" : KI18n.i18nc("@info", "Cannot review this item.");
     }
     modal: true
     anchors.centerIn: parent
@@ -138,14 +145,15 @@ Controls.Dialog {
                         ? KI18n.i18nc("@info", "Wait for the current transfer to finish.")
                         : names.currentText.length === 0
                             ? KI18n.i18nc("@info", "Choose a local item to share first.") : ""
-                onClicked: { dialog.sourceFile = ""; consent.checked = false; dialog.message = transfer.prepare(dialog.sessionModel,dialog.itemKind,names.currentText,command.checked,directory.checked,container.checked) ? "" : KI18n.i18nc("@info","Cannot review this item."); }
+                onClicked: { dialog.sourceFile = ""; consent.checked = false; dialog.message = transfer.prepare(dialog.sessionModel,dialog.itemKind,names.currentText,command.checked,directory.checked,container.checked,appearance.checked) ? "" : KI18n.i18nc("@info","Cannot review this item."); }
             }
         }
         RowLayout {
             visible: dialog.importing ? transfer.kind === "preset" : dialog.itemKind === "preset"
-            Controls.CheckBox { id: command; text: KI18n.i18nc("@option:check","Command"); onToggled: consent.checked = false }
-            Controls.CheckBox { id: directory; text: KI18n.i18nc("@option:check","Directory"); onToggled: consent.checked = false }
-            Controls.CheckBox { id: container; text: KI18n.i18nc("@option:check","Container"); onToggled: consent.checked = false }
+            Controls.CheckBox { id: command; text: KI18n.i18nc("@option:check","Command"); onToggled: dialog.refreshPreparedExport() }
+            Controls.CheckBox { id: directory; text: KI18n.i18nc("@option:check","Directory"); onToggled: dialog.refreshPreparedExport() }
+            Controls.CheckBox { id: container; text: KI18n.i18nc("@option:check","Container"); onToggled: dialog.refreshPreparedExport() }
+            Controls.CheckBox { id: appearance; text: KI18n.i18nc("@option:check","Appearance"); onToggled: dialog.refreshPreparedExport() }
         }
         Controls.ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -180,7 +188,7 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button","Apply reviewed item")
                 enabled: !transfer.busy && dialog.importing && transfer.preview.length > 0 && consent.checked && (!transfer.conflict || replace.checked)
                 Accessible.description: enabled ? "" : dialog.applyReason()
-                onClicked: { transfer.apply(replace.checked,command.checked,directory.checked,container.checked,consent.checked); consent.checked = false; }
+                onClicked: { transfer.apply(replace.checked,command.checked,directory.checked,container.checked,appearance.checked,consent.checked); consent.checked = false; }
             }
             Controls.BusyIndicator { visible: transfer.busy; running: visible; Accessible.name: KI18n.i18nc("@info:accessibility", "Encrypted workflow operation in progress") }
         }

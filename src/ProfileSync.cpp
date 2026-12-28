@@ -48,13 +48,27 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
     return placed.size()==graph.size();
 }
 bool documentShape(const QJsonObject &obj,const QString &name){
-    if(obj.size()!=4||obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||obj.value(QStringLiteral("version")).toInt()!=1||obj.value(QStringLiteral("name")).toString()!=name
+    const int version=obj.value(QStringLiteral("version")).toInt();
+    if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
+        ||(version!=1&&version!=2)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
+    if((version==1&&obj.size()!=4)||(version==2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
-    return launch.size()==5&&launch.value(QStringLiteral("command")).isArray()&&launch.value(QStringLiteral("directoryMode")).isDouble()
-        &&launch.value(QStringLiteral("directory")).isString()&&launch.value(QStringLiteral("container")).isString()
-        &&launch.value(QStringLiteral("inheritContainerContext")).isBool()&&bytes(obj).size()<=MaxPlain;
+    if(launch.size()!=5||!launch.value(QStringLiteral("command")).isArray()||!launch.value(QStringLiteral("directoryMode")).isDouble()
+        ||!launch.value(QStringLiteral("directory")).isString()||!launch.value(QStringLiteral("container")).isString()
+        ||!launch.value(QStringLiteral("inheritContainerContext")).isBool())return false;
+    if(version==1)return bytes(obj).size()<=MaxPlain;
+    const auto appearance=obj.value(QStringLiteral("appearance")).toObject();
+    return appearance.size()==3&&appearance.value(QStringLiteral("colorScheme")).isString()
+        &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
+        &&bytes(obj).size()<=MaxPlain;
+}
+QJsonObject normalizeDocument(QJsonObject obj){
+    if(obj.value(QStringLiteral("version")).toInt()!=1)return obj;
+    obj.insert(QStringLiteral("version"),2);
+    obj.insert(QStringLiteral("appearance"),QJsonObject{{QStringLiteral("colorScheme"),QString{}},
+        {QStringLiteral("fontFamily"),QString{}},{QStringLiteral("fontPointSize"),0.0}});
+    return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
 }
@@ -78,25 +92,36 @@ bool ProfileSync::available() const {
     return false;
 #endif
 }
-ProfileSync::Merge ProfileSync::merge(const QJsonObject &base,const QList<QJsonObject> &versions){
-    Merge result;const auto name=base.value(QStringLiteral("name")).toString();
+ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<QJsonObject> &sourceVersions){
+    Merge result;
+    const auto base=normalizeDocument(sourceBase);
+    QList<QJsonObject> versions;
+    for(const auto &version:sourceVersions)versions.append(normalizeDocument(version));
+    const auto name=base.value(QStringLiteral("name")).toString();
     if(name.isEmpty()||!documentShape(base,name)||versions.isEmpty())return result;
-    const QList<QStringList> groups{{QStringLiteral("command")},{QStringLiteral("directoryMode"),QStringLiteral("directory")},
-        {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
-    const auto original=base.value(QStringLiteral("launch")).toObject();auto merged=original;
     for(const auto &version:versions)if(!documentShape(version,name))return result;
-    for(const auto &keys:groups){
-        const auto start=subset(original,keys);QJsonObject chosen=start;bool changed=false,conflict=false;
-        for(const auto &version:versions){
-            const auto candidate=subset(version.value(QStringLiteral("launch")).toObject(),keys);
-            if(candidate==start)continue;
-            if(changed&&candidate!=chosen){conflict=true;break;}
-            chosen=candidate;changed=true;
+    const QList<QStringList> launchGroups{{QStringLiteral("command")},{QStringLiteral("directoryMode"),QStringLiteral("directory")},
+        {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
+    const QList<QStringList> appearanceGroups{{QStringLiteral("colorScheme")},{QStringLiteral("fontFamily"),QStringLiteral("fontPointSize")}};
+    const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
+        auto merged=original;
+        for(const auto &keys:groups){
+            const auto start=subset(original,keys);QJsonObject chosen=start;bool changed=false,conflict=false;
+            for(const auto &version:versions){
+                const auto candidate=subset(version.value(section).toObject(),keys);
+                if(candidate==start)continue;
+                if(changed&&candidate!=chosen){conflict=true;break;}
+                chosen=candidate;changed=true;
+            }
+            if(conflict)result.conflicts.append(section+QLatin1Char('/')+keys.join(QLatin1Char('/')));
+            else for(auto it=chosen.begin();it!=chosen.end();++it)merged.insert(it.key(),it.value());
         }
-        if(conflict)result.conflicts.append(keys.join(QLatin1Char('/')));
-        else for(auto it=chosen.begin();it!=chosen.end();++it)merged.insert(it.key(),it.value());
-    }
-    result.document=base;result.document.insert(QStringLiteral("launch"),merged);result.ok=result.conflicts.isEmpty();return result;
+        return merged;
+    };
+    const auto mergedLaunch=mergeFields(base.value(QStringLiteral("launch")).toObject(),QStringLiteral("launch"),launchGroups);
+    const auto mergedAppearance=mergeFields(base.value(QStringLiteral("appearance")).toObject(),QStringLiteral("appearance"),appearanceGroups);
+    result.document=base;result.document.insert(QStringLiteral("launch"),mergedLaunch);
+    result.document.insert(QStringLiteral("appearance"),mergedAppearance);result.ok=result.conflicts.isEmpty();return result;
 }
 QStringList ProfileSync::heads(const QMap<QString,Node> &graph){
     QSet<QString> parents;for(const auto &node:graph)for(const auto &p:node.parents)parents.insert(p);
@@ -183,7 +208,7 @@ bool ProfileSync::start(TabModel *model,const QUrl &folder,const QString &channe
     if(!confirmed||m_active||busy()||!available()||!model||!folder.isLocalFile()||!folder.host().isEmpty()
         ||!validChannel(channel)||!model->syncableProfiles().contains(name)||!WorkflowStore::validName(name)||pass.size()<12||pass.size()>1024)return false;
     const QFileInfo info(folder.toLocalFile());
-    if(!info.isDir()||info.isSymLink()||info.canonicalFilePath().isEmpty()||model->teamDocument(QStringLiteral("preset"),name,true,true,true).isEmpty())return false;
+    if(!info.isDir()||info.isSymLink()||info.canonicalFilePath().isEmpty()||model->teamDocument(QStringLiteral("preset"),name,true,true,true,true).isEmpty())return false;
     m_directory=info.canonicalFilePath();m_channel=channel;m_name=name;m_model=model;m_pass=pass;m_graph.clear();
     m_base=QSettings().value(markerKey()).toString();m_active=true;m_conflict.clear();m_timer.start();poll();return true;
 }
@@ -212,7 +237,7 @@ void ProfileSync::reviewGraph(Scan scan){
         m_message=i18n("An authenticated revision contains an invalid launch profile.");return;
     }
     m_graph=std::move(scan.nodes);
-    const auto current=m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true);
+    const auto current=m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true,true);
     const auto local=QJsonDocument::fromJson(current).object();
     if(!documentShape(local,m_name)){m_message=i18n("The local profile is missing or invalid; synchronization paused.");return;}
     const auto branches=heads(m_graph);
@@ -248,7 +273,7 @@ void ProfileSync::publish(const QJsonObject &document,const QStringList &parents
     m_write.setFuture(QtConcurrent::run([directory,channel,name,node,pass]{return writeNode(directory,channel,name,node,pass);}));
 }
 void ProfileSync::commitLocal(const QJsonObject &document,const QByteArray &expected,const QString &id){
-    if(!m_model||m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true)!=expected){
+    if(!m_model||m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true,true)!=expected){
         m_message=i18n("Local profile changed during synchronization. The immutable revision remains available; retrying next cycle.");return;
     }
     if(QJsonDocument::fromJson(expected).object()!=document&&!m_model->applySyncedPreset(m_name,expected,bytes(document))){
@@ -265,7 +290,7 @@ QVariantList ProfileSync::choices() const{
 }
 bool ProfileSync::resolve(const QString &choice,bool confirmed){
     if(!confirmed||!m_active||busy()||!m_model||m_conflict.isEmpty()||
-        m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true)!=m_conflictLocal)return false;
+        m_model->teamDocument(QStringLiteral("preset"),m_name,true,true,true,true)!=m_conflictLocal)return false;
     QJsonObject doc;
     if(choice==QLatin1String("local"))doc=QJsonDocument::fromJson(m_conflictLocal).object();
     else if(m_heads.contains(choice))doc=m_graph.value(choice).document;

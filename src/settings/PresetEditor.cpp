@@ -7,6 +7,7 @@
 #include <KLocalizedString>
 #include <KShell>
 #include <QVariantMap>
+#include <cmath>
 
 namespace Kwi
 {
@@ -60,6 +61,21 @@ QString PresetEditor::directory() const
     return m_directory;
 }
 
+QString PresetEditor::colorScheme() const
+{
+    return m_colorScheme;
+}
+
+QString PresetEditor::fontFamily() const
+{
+    return m_fontFamily;
+}
+
+qreal PresetEditor::fontPointSize() const
+{
+    return m_fontPointSize;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -93,7 +109,8 @@ bool PresetEditor::isDirty() const
 {
     return m_selectedId.isEmpty() || m_name != m_selectedName || m_command != m_savedCommand || m_container != m_savedContainer
         || m_inheritContainerContext != m_savedInheritContainerContext || m_directoryMode != m_savedDirectoryMode || m_directory != m_savedDirectory
-        || m_environment != m_savedEnvironment;
+        || m_environment != m_savedEnvironment || m_colorScheme != m_savedColorScheme || m_fontFamily != m_savedFontFamily
+        || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1);
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -157,6 +174,33 @@ void PresetEditor::setDirectory(const QString &newDirectory)
     if (m_directory != newDirectory) {
         m_directory = newDirectory;
 
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setColorScheme(const QString &newColorScheme)
+{
+    if (m_colorScheme != newColorScheme) {
+        m_colorScheme = newColorScheme;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setFontFamily(const QString &newFontFamily)
+{
+    if (m_fontFamily != newFontFamily) {
+        m_fontFamily = newFontFamily;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setFontPointSize(qreal newFontPointSize)
+{
+    if (!std::isfinite(newFontPointSize) || (newFontPointSize != 0 && (newFontPointSize < 6 || newFontPointSize > 48))) {
+        return;
+    }
+    if (!qFuzzyCompare(m_fontPointSize + 1, newFontPointSize + 1)) {
+        m_fontPointSize = newFontPointSize;
         Q_EMIT changed();
     }
 }
@@ -265,6 +309,12 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedDirectory = m_directory;
     m_environment = preset->launch.environment;
     m_savedEnvironment = m_environment;
+    m_colorScheme = preset->colorScheme;
+    m_savedColorScheme = m_colorScheme;
+    m_fontFamily = preset->fontFamily;
+    m_savedFontFamily = m_fontFamily;
+    m_fontPointSize = preset->fontPointSize;
+    m_savedFontPointSize = m_fontPointSize;
     setError({});
 
     Q_EMIT changed();
@@ -358,7 +408,8 @@ bool PresetEditor::save()
 
     const bool makeDefault{detach && m_presets->defaultPresetName() == current->name};
     m_saving = true;
-    const bool result{current && !detach ? m_presets->updatePreset(current->name, m_name, launch) : m_presets->savePreset(m_name, launch)};
+    const bool result{current && !detach ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize)
+                                         : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

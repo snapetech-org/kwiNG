@@ -25,6 +25,7 @@
 
 #include <QVariantMap>
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <utility>
 
@@ -44,6 +45,29 @@ bool validName(const QString &name)
     });
 }
 
+bool validAppearance(const QString &colorScheme, const QString &fontFamily, qreal fontPointSize)
+{
+    const auto hasUnsafeCharacter = [](const QString &value) {
+        return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
+            return character.category() == QChar::Other_Control || character.isNull() || character.isNonCharacter();
+        });
+    };
+    if (colorScheme.size() > 512 || fontFamily.size() > 256 || colorScheme != colorScheme.trimmed()
+        || fontFamily != fontFamily.trimmed() || hasUnsafeCharacter(colorScheme) || hasUnsafeCharacter(fontFamily)
+        || !std::isfinite(fontPointSize) || (fontPointSize != 0 && (fontPointSize < 6 || fontPointSize > 48))) {
+        return false;
+    }
+    if (colorScheme.isEmpty() || colorScheme == QLatin1String("system") || colorScheme == QLatin1String("dark")
+        || colorScheme == QLatin1String("light")) return true;
+    const qsizetype separator{colorScheme.indexOf(QLatin1Char(':'))};
+    if (separator < 0 || colorScheme.indexOf(QLatin1Char(':'), separator + 1) >= 0) return false;
+    const auto prefix = colorScheme.first(separator);
+    const auto fileName = colorScheme.sliced(separator + 1);
+    return (prefix == QLatin1String("konsole") || prefix == QLatin1String("imported") || prefix == QLatin1String("user"))
+        && !fileName.isEmpty() && !fileName.contains(QLatin1Char('/')) && !fileName.contains(QLatin1Char('\\'))
+        && fileName.endsWith(QLatin1String(".colorscheme"));
+}
+
 std::optional<TerminalPreset> readPreset(const QString &path)
 {
     const QFileInfo info{path};
@@ -58,7 +82,8 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfig config{path, KConfig::SimpleConfig};
     const KConfigGroup general{&config, QStringLiteral("General")};
 
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || general.readEntry("Version", 0) != 1) {
+    const int version{general.readEntry("Version", 0)};
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version != 1 && version != 2)) {
         return {};
     }
 
@@ -78,6 +103,13 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     preset.launch.environment = launch.readEntry("Environment", QStringList{});
     preset.launch.container = launch.readEntry("Container", QString{});
     preset.launch.inheritContainerContext = launch.readEntry("InheritContainerContext", false);
+    if (version >= 2) {
+        const KConfigGroup appearance{&config, QStringLiteral("Appearance")};
+        preset.colorScheme = appearance.readEntry("ColorScheme", QString{});
+        preset.fontFamily = appearance.readEntry("FontFamily", QString{});
+        preset.fontPointSize = appearance.readEntry("FontPointSize", 0.0);
+        if (!validAppearance(preset.colorScheme, preset.fontFamily, preset.fontPointSize)) return {};
+    }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
 
     if (mode == QLatin1String("Current")) {
@@ -93,9 +125,11 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     return validateLaunchSettings(preset.launch) ? std::optional<TerminalPreset>(preset) : std::nullopt;
 }
 
-bool writePreset(const QString &path, const QString &name, const LaunchSettings &launch)
+bool writePreset(const QString &path, const QString &name, const LaunchSettings &launch,
+                 const QString &colorScheme, const QString &fontFamily, qreal fontPointSize)
 {
-    if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())) return false;
+    if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
+        || !validAppearance(colorScheme, fontFamily, fontPointSize)) return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return false;
     const auto scratchPath = scratch.fileName();
@@ -103,7 +137,7 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 1);
+    general.writeEntry("Version", 2);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -115,6 +149,10 @@ bool writePreset(const QString &path, const QString &name, const LaunchSettings 
     values.writeEntry("Environment", launch.environment);
     values.writeEntry("Container", launch.container);
     values.writeEntry("InheritContainerContext", launch.inheritContainerContext);
+    KConfigGroup appearance{&config, QStringLiteral("Appearance")};
+    appearance.writeEntry("ColorScheme", colorScheme);
+    appearance.writeEntry("FontFamily", fontFamily);
+    appearance.writeEntry("FontPointSize", fontPointSize);
 
     if (!syncConfig(config)) return false;
     QFile source(scratchPath);
@@ -144,6 +182,9 @@ QByteArray readImport(const QUrl &url)
 struct Import {
     QString name;
     LaunchSettings launch;
+    QString colorScheme;
+    QString fontFamily;
+    qreal fontPointSize{};
     int environmentCount{};
 };
 std::optional<Import> decodeImport(const QByteArray &bytes)
@@ -151,7 +192,8 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     if (bytes.isEmpty()) return std::nullopt;
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
-        if (object.value(QStringLiteral("version")).toInt() != 1) return std::nullopt;
+        const int version{object.value(QStringLiteral("version")).toInt()};
+        if (version != 1 && version != 2) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -168,6 +210,20 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
         result.launch.directory = launch.value(QStringLiteral("directory")).toString();
         result.launch.container = launch.value(QStringLiteral("container")).toString();
         result.launch.inheritContainerContext = launch.value(QStringLiteral("inheritContainerContext")).toBool();
+        if (version >= 2) {
+            const auto appearanceValue = object.value(QStringLiteral("appearance"));
+            if (!appearanceValue.isUndefined() && !appearanceValue.isObject()) return std::nullopt;
+            const auto appearance = appearanceValue.toObject();
+            const auto schemeValue = appearance.value(QStringLiteral("colorScheme"));
+            const auto familyValue = appearance.value(QStringLiteral("fontFamily"));
+            const auto sizeValue = appearance.value(QStringLiteral("fontPointSize"));
+            if ((!schemeValue.isUndefined() && !schemeValue.isString()) || (!familyValue.isUndefined() && !familyValue.isString())
+                || (!sizeValue.isUndefined() && !sizeValue.isDouble())) return std::nullopt;
+            result.colorScheme = schemeValue.toString();
+            result.fontFamily = familyValue.toString();
+            result.fontPointSize = sizeValue.toDouble();
+            if (!validAppearance(result.colorScheme, result.fontFamily, result.fontPointSize)) return std::nullopt;
+        }
         // Portable documents never accept environment data, even when an untrusted source includes it.
         result.environmentCount = launch.value(QStringLiteral("environment")).toArray().size();
         return validateLaunchSettings(result.launch) ? std::optional<Import>{result} : std::nullopt;
@@ -179,7 +235,8 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     snapshot.close();
     const auto preset = readPreset(path);
     if (!preset || !WorkflowStore::validName(preset->name)) return std::nullopt;
-    Import result{preset->name, preset->launch, static_cast<int>(preset->launch.environment.size())};
+    Import result{preset->name, preset->launch, preset->colorScheme, preset->fontFamily, preset->fontPointSize,
+                  static_cast<int>(preset->launch.environment.size())};
     result.launch.environment.clear();
     return result;
 }
@@ -197,20 +254,39 @@ LaunchSettings selectedLaunch(const LaunchSettings &source, bool command, bool d
     }
     return result;
 }
-QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignoredEnvironment)
+QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignoredEnvironment,
+                    const QString &colorScheme = {}, const QString &fontFamily = {}, qreal fontPointSize = 0)
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name}, {QStringLiteral("command"), launch.command},
         {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)}, {QStringLiteral("directory"), launch.directory},
         {QStringLiteral("container"), launch.container}, {QStringLiteral("inheritContainer"), launch.inheritContainerContext},
+        {QStringLiteral("colorScheme"), colorScheme}, {QStringLiteral("fontFamily"), fontFamily}, {QStringLiteral("fontPointSize"), fontPointSize},
+        {QStringLiteral("hasAppearance"), !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0},
         {QStringLiteral("omittedEnvironment"), ignoredEnvironment}};
 }
-QByteArray portable(const QString &name, const LaunchSettings &launch)
+
+struct AppearanceSettings {
+    QString colorScheme;
+    QString fontFamily;
+    qreal fontPointSize{};
+};
+AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include)
 {
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 1},
-        {QStringLiteral("name"), name}, {QStringLiteral("launch"), QJsonObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
+    return include ? AppearanceSettings{source.colorScheme, source.fontFamily, source.fontPointSize} : AppearanceSettings{};
+}
+QByteArray portable(const QString &name, const LaunchSettings &launch, const QString &colorScheme,
+                    const QString &fontFamily, qreal fontPointSize)
+{
+    const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
             {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)}, {QStringLiteral("directory"), launch.directory},
-            {QStringLiteral("container"), launch.container}, {QStringLiteral("inheritContainerContext"), launch.inheritContainerContext}}}}).toJson(QJsonDocument::Indented);
+            {QStringLiteral("container"), launch.container}, {QStringLiteral("inheritContainerContext"), launch.inheritContainerContext}};
+    const QJsonObject appearanceObject{{QStringLiteral("colorScheme"), colorScheme}, {QStringLiteral("fontFamily"), fontFamily},
+                                       {QStringLiteral("fontPointSize"), fontPointSize}};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 2},
+                                     {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
+                                     {QStringLiteral("appearance"), appearanceObject}})
+        .toJson(QJsonDocument::Indented);
 }
 }
 
@@ -333,7 +409,7 @@ bool TerminalPresets::setError(const QString &error)
 
 void TerminalPresets::refresh()
 {
-    QList<TerminalPreset> presets{{m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, false}};
+    QList<TerminalPreset> presets{{m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, {}, {}, 0, false}};
     const QStringList directories{
         QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("kwi/presets"), QStandardPaths::LocateDirectory)};
 
@@ -367,7 +443,8 @@ void TerminalPresets::refresh()
     }
 }
 
-bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting)
+bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting,
+                                 const QString &colorScheme, const QString &fontFamily, qreal fontPointSize)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -376,7 +453,8 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
 
     QString error{};
 
-    if (!validateLaunchSettings(launch, &error)) {
+    if (!validateLaunchSettings(launch, &error) || !validAppearance(colorScheme, fontFamily, fontPointSize)) {
+        if (error.isEmpty()) error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
     }
 
@@ -394,7 +472,7 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
     const QString path{current ? current->path
                                : userDirectory() + QLatin1Char('/') + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".preset")};
 
-    if (!writePreset(path, name, launch)) {
+    if (!writePreset(path, name, launch, colorScheme, fontFamily, fontPointSize)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -404,7 +482,8 @@ bool TerminalPresets::savePreset(const QString &name, const LaunchSettings &laun
     return true;
 }
 
-bool TerminalPresets::updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch)
+bool TerminalPresets::updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch,
+                                   const QString &colorScheme, const QString &fontFamily, qreal fontPointSize)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0)) return setError(i18n("Another preset change is in progress. Try again."));
@@ -417,11 +496,12 @@ bool TerminalPresets::updatePreset(const QString &name, const QString &newName, 
 
     QString error{};
 
-    if (!validateLaunchSettings(launch, &error)) {
+    if (!validateLaunchSettings(launch, &error) || !validAppearance(colorScheme, fontFamily, fontPointSize)) {
+        if (error.isEmpty()) error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
     }
 
-    if (!writePreset(current->path, newName, launch)) {
+    if (!writePreset(current->path, newName, launch, colorScheme, fontFamily, fontPointSize)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -462,12 +542,14 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
     const auto bytes = readImport(url);
     const auto incoming = decodeImport(bytes);
     if (!incoming) return {{QStringLiteral("valid"), false}};
-    auto review = summary(incoming->name, incoming->launch, incoming->environmentCount);
+    auto review = summary(incoming->name, incoming->launch, incoming->environmentCount,
+                          incoming->colorScheme, incoming->fontFamily, incoming->fontPointSize);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
 }
-bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revision, const QString &name, bool command, bool directory, bool container)
+bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
+                                           bool command, bool directory, bool container, bool appearance)
 {
     const auto bytes = readImport(url);
     const auto imported = decodeImport(bytes);
@@ -475,21 +557,27 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revis
     if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName()) return setError(i18n("Choose a valid new preset name."));
     refresh();
     if (preset(name)) return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
-    return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false);
+    const AppearanceSettings visual{appearance ? imported->colorScheme : QString{}, appearance ? imported->fontFamily : QString{},
+                                    appearance ? imported->fontPointSize : 0};
+    return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
+                      visual.colorScheme, visual.fontFamily, visual.fontPointSize);
 }
-QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container) const
+QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
     const auto entry = preset(name);
     if (!entry || name == builtinPresetName()) return {{QStringLiteral("valid"), false}};
     const auto launch = selectedLaunch(entry->launch, command, directory, container);
-    auto review = summary(name, launch, static_cast<int>(entry->launch.environment.size()));
-    review.insert(QStringLiteral("revision"), hash(portable(name, launch)));
+    const auto visual = selectedAppearance(*entry, appearance);
+    auto review = summary(name, launch, static_cast<int>(entry->launch.environment.size()), visual.colorScheme, visual.fontFamily, visual.fontPointSize);
+    review.insert(QStringLiteral("revision"), hash(portable(name, launch, visual.colorScheme, visual.fontFamily, visual.fontPointSize)));
     return review;
 }
-QByteArray TerminalPresets::portablePreset(const QString &name,bool command,bool directory,bool container) const
+QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
     const auto entry=preset(name);
-    return entry&&name!=builtinPresetName()?portable(name,selectedLaunch(entry->launch,command,directory,container)):QByteArray{};
+    if (!entry || name == builtinPresetName()) return {};
+    const auto visual = selectedAppearance(*entry, appearance);
+    return portable(name, selectedLaunch(entry->launch, command, directory, container), visual.colorScheme, visual.fontFamily, visual.fontPointSize);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -499,19 +587,25 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
         return {{QStringLiteral("valid"),false}};
     const auto incoming=decodeImport(bytes);
     if(!incoming)return {{QStringLiteral("valid"),false}};
-    auto review=summary(incoming->name,incoming->launch,incoming->environmentCount);
+    auto review=summary(incoming->name,incoming->launch,incoming->environmentCount,
+                        incoming->colorScheme,incoming->fontFamily,incoming->fontPointSize);
     review.insert(QStringLiteral("revision"),hash(bytes));
     review.insert(QStringLiteral("conflict"),preset(incoming->name).has_value());
     return review;
 }
-bool TerminalPresets::importPortablePreset(const QByteArray &bytes,const QString &revision,const QString &name,bool command,bool directory,bool container)
+bool TerminalPresets::importPortablePreset(const QByteArray &bytes, const QString &revision, const QString &name,
+                                           bool command, bool directory, bool container, bool appearance)
 {
     const auto review=reviewPortablePreset(bytes);
     if(!review.value(QStringLiteral("valid")).toBool()||revision.isEmpty()||hash(bytes)!=revision
         ||!validName(name)||!WorkflowStore::validName(name)||name==builtinPresetName()) return false;
     const auto imported=decodeImport(bytes);
     refresh();
-    return imported&&!preset(name)&&savePreset(name,selectedLaunch(imported->launch,command,directory,container),false);
+    if (!imported || preset(name)) return false;
+    const AppearanceSettings visual{appearance ? imported->colorScheme : QString{}, appearance ? imported->fontFamily : QString{},
+                                    appearance ? imported->fontPointSize : 0};
+    return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
+                      visual.colorScheme, visual.fontFamily, visual.fontPointSize);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming)
@@ -523,21 +617,25 @@ bool TerminalPresets::applySyncedPreset(const QString &name,const QByteArray &ex
     if(!lock.tryLock(0))return false;
     refresh();
     const auto current=preset(name);
-    if(!current||!current->editable||portablePreset(name,true,true,true)!=expected)return false;
+    if(!current||!current->editable||portablePreset(name,true,true,true,true)!=expected)return false;
     auto launch=decoded->launch;
     // The existing local environment is intentionally never transferred or erased.
     launch.environment=current->launch.environment;
-    if(!validateLaunchSettings(launch)||!writePreset(current->path,name,launch))return false;
+    if(!validateLaunchSettings(launch)||!validAppearance(decoded->colorScheme,decoded->fontFamily,decoded->fontPointSize)
+        ||!writePreset(current->path,name,launch,decoded->colorScheme,decoded->fontFamily,decoded->fontPointSize))return false;
     refresh();
     return true;
 }
 
-bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container)
+bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const QString &revision,
+                                   bool command, bool directory, bool container, bool appearance)
 {
     refresh();
     const auto entry = preset(name);
     if (!entry || name == builtinPresetName()) return setError(i18n("Choose an existing custom preset."));
-    const auto bytes = portable(name, selectedLaunch(entry->launch, command, directory, container));
+    const auto visual = selectedAppearance(*entry, appearance);
+    const auto bytes = portable(name, selectedLaunch(entry->launch, command, directory, container),
+                                visual.colorScheme, visual.fontFamily, visual.fontPointSize);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()
@@ -557,6 +655,7 @@ bool TerminalPresets::importPreset(const QUrl &url)
 {
     // Legacy entry point remains safe; executable and contextual fields need an explicit review.
     const auto review = reviewPresetImport(url);
-    return importReviewedPreset(url, review.value(QStringLiteral("revision")).toString(), review.value(QStringLiteral("name")).toString(), false, false, false);
+    return importReviewedPreset(url, review.value(QStringLiteral("revision")).toString(), review.value(QStringLiteral("name")).toString(),
+                                false, false, false, false);
 }
 }

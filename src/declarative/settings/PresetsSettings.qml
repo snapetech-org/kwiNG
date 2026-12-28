@@ -17,7 +17,12 @@ SettingsPage {
 
     required property AppSettings appSettings
     required property PresetCatalog terminalPresets
+    required property ColorSchemeModel terminalPalettes
     required property PresetEditor editor
+
+    readonly property var presetColorSchemes: [{id: "", name: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(root.terminalPalettes.entries)
+    readonly property var presetFontFamilies: [{family: "", label: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(
+        root.appSettings.fixedWidthFonts.map(family => ({family: family, label: family})))
 
     objectName: "presetsSettings"
     title: KI18n.i18nc("@title:window", "Presets")
@@ -332,6 +337,65 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Terminal color scheme:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetColorScheme"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.presetColorSchemes
+                    currentIndex: {
+                        const index = root.presetColorSchemes.findIndex(entry => entry.id === root.editor.colorScheme);
+                        return index;
+                    }
+                    onActivated: index => root.editor.colorScheme = model[index].id
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Terminal font:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetFontFamily"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "family"
+                    model: root.presetFontFamilies
+                    currentIndex: root.presetFontFamilies.findIndex(entry => entry.family === root.editor.fontFamily)
+                    onActivated: index => root.editor.fontFamily = model[index].family
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Terminal font size (pt):")
+                contentItem: Controls.SpinBox {
+                    id: presetFontSize
+                    objectName: "presetFontPointSize"
+                    Layout.fillWidth: true
+                    editable: true
+                    from: 0
+                    to: 480
+                    stepSize: 5
+                    value: Math.round(root.editor.fontPointSize * 10)
+                    textFromValue: (value, locale) => value === 0 ? KI18n.i18nc("@item", "Application default") : Number(value / 10).toLocaleString(locale, "f", 1)
+                    valueFromText: (text, locale) => text === KI18n.i18nc("@item", "Application default") ? 0 : Math.round(Number.fromLocaleString(locale, text) * 10)
+                    validator: DoubleValidator { bottom: 0; top: 48; decimals: 1; notation: DoubleValidator.StandardNotation; locale: presetFontSize.locale.name }
+                    onValueModified: {
+                        if (value > 0 && value < 60)
+                            value = 60;
+                        root.editor.fontPointSize = value / 10;
+                    }
+                }
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Leave the color scheme and font at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                wrapMode: Text.WordWrap
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label", "Environment:")
 
                 contentItem: ColumnLayout {
@@ -598,13 +662,13 @@ SettingsPage {
 
     Dialogs.FileDialog {
         id: exportDialog
-        title: KI18n.i18nc("@title:window", "Export Reviewed Launch Preset")
+        title: KI18n.i18nc("@title:window", "Export Reviewed Terminal Preset")
         fileMode: Dialogs.FileDialog.SaveFile
         defaultSuffix: "kwipreset.json"
         nameFilters: [KI18n.i18nc("@item:inlistbox", "Portable kwiNG Preset (*.kwipreset.json)")]
         onAccepted: {
             if (root.terminalPresets.exportPreset(transferReview.sourceName, selectedFile, transferReview.exportRevision,
-                                                 includeCommand.checked, includeDirectory.checked, includeContainer.checked))
+                                                 includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked))
                 transferReview.close();
             else transferReview.message = root.terminalPresets.errorString;
         }
@@ -631,6 +695,7 @@ SettingsPage {
             includeCommand.checked = false;
             includeDirectory.checked = false;
             includeContainer.checked = false;
+            includeAppearance.checked = false;
             message = "";
         }
         function openImport(file: url): void {
@@ -644,7 +709,7 @@ SettingsPage {
         function openExport(name: string): void {
             importing = false;
             sourceName = name;
-            review = root.terminalPresets.reviewPresetExport(name, true, true, true);
+            review = root.terminalPresets.reviewPresetExport(name, true, true, true, true);
             resetChoices();
             nameField.text = name;
             open();
@@ -653,14 +718,15 @@ SettingsPage {
             if (!review.valid) return;
             if (importing) {
                 if (root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
-                    includeCommand.checked, includeDirectory.checked, includeContainer.checked)) {
+                    includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked)) {
                     root.editor.load(nameField.text.trim());
                     close();
                 } else message = root.terminalPresets.errorString;
             } else {
-                const plan = root.terminalPresets.reviewPresetExport(sourceName, includeCommand.checked, includeDirectory.checked, includeContainer.checked);
+                const plan = root.terminalPresets.reviewPresetExport(sourceName, includeCommand.checked, includeDirectory.checked,
+                    includeContainer.checked, includeAppearance.checked);
                 if (!plan.valid) { message = KI18n.i18nc("@info", "The preset is no longer available."); return; }
-                const current = root.terminalPresets.reviewPresetExport(sourceName, true, true, true);
+                const current = root.terminalPresets.reviewPresetExport(sourceName, true, true, true, true);
                 if (current.revision !== review.revision) {
                     review = current;
                     resetChoices();
@@ -693,7 +759,7 @@ SettingsPage {
                 Controls.Label {
                     Layout.fillWidth: true
                     text: transferReview.importing
-                        ? KI18n.i18nc("@info", "Import creates a new preset, never launches it or changes the default. By default only its name is kept. Include executable and context fields only after reviewing them.")
+                        ? KI18n.i18nc("@info", "Import creates a new preset, never launches it or changes the default. By default only its name is kept. Include executable, context, or appearance fields only after reviewing them.")
                         : KI18n.i18nc("@info", "Export a portable copy. By default only the name is included. Commands and paths can contain secrets; share them only deliberately.")
                     wrapMode: Text.WordWrap
                 }
@@ -768,6 +834,25 @@ SettingsPage {
                 Controls.Label {
                     Layout.fillWidth: true
                     text: (transferReview.review.container || KI18n.i18nc("@info", "Host")) + (transferReview.review.inheritContainer ? KI18n.i18nc("@info", " · Inherit active container") : "")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
+                Controls.CheckBox {
+                    id: includeAppearance
+                    text: KI18n.i18nc("@option:check", "Include terminal appearance overrides")
+                    enabled: transferReview.review.valid && transferReview.review.hasAppearance
+                    Accessible.description: !transferReview.review.valid
+                        ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
+                        : !enabled
+                            ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and has no overrides to include.")
+                            : KI18n.i18nc("@info:accessibility", "Review the color scheme and font settings before including them.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.review.hasAppearance
+                    text: [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
+                           transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
+                           transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

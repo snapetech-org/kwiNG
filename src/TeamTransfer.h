@@ -37,10 +37,10 @@ public:
     QString folder() const {return m_folder;}
     QVariantList packages() const;
     Q_INVOKABLE bool watchFolder(const QUrl &folder);
-    Q_INVOKABLE bool prepare(TabModel *model,const QString &kind,const QString &name,bool command,bool directory,bool container);
+    Q_INVOKABLE bool prepare(TabModel *model,const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance);
     Q_INVOKABLE bool exportEncrypted(const QUrl &file,const QString &passphrase,bool confirmed);
     Q_INVOKABLE bool openEncrypted(TabModel *model,const QUrl &file,const QString &passphrase);
-    Q_INVOKABLE bool apply(bool replace,bool command,bool directory,bool container,bool confirmed);
+    Q_INVOKABLE bool apply(bool replace,bool command,bool directory,bool container,bool appearance,bool confirmed);
     Q_INVOKABLE void clear();
 Q_SIGNALS: void changed();
 private:

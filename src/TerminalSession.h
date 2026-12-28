@@ -33,6 +33,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString iconName READ iconName NOTIFY iconNameChanged)
     Q_PROPERTY(Kwi::TerminalSettings *settings READ settings CONSTANT)
     Q_PROPERTY(QString currentPresetName READ currentPresetName WRITE setCurrentPreset NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetColorScheme READ presetColorScheme NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
+    Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
@@ -101,6 +104,9 @@ public:
     [[nodiscard]] QUuid id() const;
     [[nodiscard]] TerminalSettings *settings() const;
     [[nodiscard]] QString currentPresetName() const;
+    [[nodiscard]] QString presetColorScheme() const;
+    [[nodiscard]] QString presetFontFamily() const;
+    [[nodiscard]] qreal presetFontPointSize() const;
     [[nodiscard]] QString presetPath() const;
     [[nodiscard]] LaunchSettings launchSettings() const;
     bool setCurrentPreset(const QString &name);

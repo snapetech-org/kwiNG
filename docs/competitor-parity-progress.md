@@ -1245,3 +1245,10 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   keep this extensibility bounded; copying, inserting and opening remain
   separate explicit actions. This change is in the source tree and was not
   built or runtime-qualified here.
+- Launch presets can now carry optional terminal color scheme, font family and
+  font size overrides while preserving application-level defaults when left
+  empty. Portable preset format v2 includes independently reviewed appearance
+  fields and continues to read v1 files. Encrypted team transfer and profile
+  synchronization carry those fields, with color scheme and font settings
+  treated as separate merge groups. This change is in the source tree and was
+  not built or runtime-qualified here.

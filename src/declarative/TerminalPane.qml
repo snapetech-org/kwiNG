@@ -26,10 +26,12 @@ TerminalComponents.Terminal {
         !applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal output and command input.") : "",
         view.inlineGraphicsDescription
     ].filter(text => text.length > 0).join(" ")
-    view.fontFamily: settings && !settings.useSystemFont ? settings.fontFamily : ""
-    view.fontPointSize: settings && !settings.useSystemFont ? settings.fontPointSize : 0
+    view.fontFamily: applicationSession?.presetFontFamily.length ? applicationSession.presetFontFamily
+        : settings && !settings.useSystemFont ? settings.fontFamily : ""
+    view.fontPointSize: applicationSession?.presetFontPointSize > 0 ? applicationSession.presetFontPointSize
+        : settings && !settings.useSystemFont ? settings.fontPointSize : 0
     view.fontFeatures: settings ? settings.terminalFont.features : ({})
-    view.colorScheme: settings ? settings.colorScheme : "system"
+    view.colorScheme: applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings ? settings.colorScheme : "system"
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
     view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
     view.backgroundOpacity: settings ? settings.backgroundOpacity : 1

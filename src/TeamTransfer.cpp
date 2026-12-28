@@ -68,10 +68,10 @@ bool TeamTransfer::watchFolder(const QUrl &url){
     if(!m_watch.addPath(path))return false;
     m_folder=path;Q_EMIT changed();return true;
 }
-bool TeamTransfer::prepare(TabModel *model,const QString &kind,const QString &name,bool command,bool directory,bool container){
+bool TeamTransfer::prepare(TabModel *model,const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance){
     if(busy()||!available()||!model)return false;
     clear();
-    const auto document=model->teamDocument(kind,name,command,directory,container);
+    const auto document=model->teamDocument(kind,name,command,directory,container,appearance);
     const auto json=QJsonDocument::fromJson(document);
     if(document.isEmpty()||!json.isObject())return false;
     m_review=model->teamReview(kind,name,document);
@@ -115,9 +115,9 @@ void TeamTransfer::unpack(QByteArray bytes){
         {QStringLiteral("destinationReview"),QJsonObject::fromVariantMap(review)}}).toJson(QJsonDocument::Indented));
     m_message=i18n("Authenticated package. Review the item and local conflicts. No action runs until you apply it.");
 }
-bool TeamTransfer::apply(bool replace,bool command,bool directory,bool container,bool confirmed){
+bool TeamTransfer::apply(bool replace,bool command,bool directory,bool container,bool appearance,bool confirmed){
     if(busy()||!m_incoming||!m_model||!confirmed||m_document.isEmpty()||!m_review.value(QStringLiteral("valid")).toBool())return false;
-    if(!m_model->teamImport(m_kind,m_name,m_document,m_review.value(QStringLiteral("revision")).toString(),replace,command,directory,container)){
+    if(!m_model->teamImport(m_kind,m_name,m_document,m_review.value(QStringLiteral("revision")).toString(),replace,command,directory,container,appearance)){
         m_message=i18n("Import refused: the destination changed, conflicts, or is unreadable. Reopen the package to review again.");Q_EMIT changed();return false;
     }
     clear();m_message=i18n("Item imported locally. Nothing was launched.");Q_EMIT changed();return true;

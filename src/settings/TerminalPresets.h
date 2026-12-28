@@ -24,6 +24,9 @@ struct TerminalPreset {
     QString name{};
     QString path{};
     LaunchSettings launch{};
+    QString colorScheme{};
+    QString fontFamily{};
+    qreal fontPointSize{};
     bool editable{false};
 };
 
@@ -50,18 +53,21 @@ public:
     [[nodiscard]] std::optional<TerminalPreset> presetById(const QString &id) const;
     [[nodiscard]] QString errorString() const;
 
-    bool savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting = true);
-    bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch);
+    bool savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting = true, const QString &colorScheme = {},
+                    const QString &fontFamily = {}, qreal fontPointSize = 0);
+    bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
+                      const QString &fontFamily = {}, qreal fontPointSize = 0);
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
     Q_INVOKABLE bool importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
-                                         bool command, bool directory, bool container);
-    [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container) const;
-    Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container);
-    [[nodiscard]] QByteArray portablePreset(const QString &name,bool command,bool directory,bool container) const;
+                                         bool command, bool directory, bool container, bool appearance);
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const;
+    Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container, bool appearance);
+    [[nodiscard]] QByteArray portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance = true) const;
     [[nodiscard]] QVariantMap reviewPortablePreset(const QByteArray &bytes) const;
-    bool importPortablePreset(const QByteArray &bytes,const QString &revision,const QString &name,bool command,bool directory,bool container);
+    bool importPortablePreset(const QByteArray &bytes, const QString &revision, const QString &name,
+                              bool command, bool directory, bool container, bool appearance);
     bool applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming);
     void refresh();
 

@@ -502,7 +502,7 @@ bool AccountProfileSync::choose(const QString &name,const QString &revision,bool
     const auto raw=QJsonDocument(graph.value(revision).document).toJson(QJsonDocument::Indented);
     const auto review=m_model->teamReview(QStringLiteral("preset"),name,raw);
     if(!review.value(QStringLiteral("valid")).toBool()||review.value(QStringLiteral("conflict")).toBool()
-        ||!m_model->teamImport(QStringLiteral("preset"),name,raw,review.value(QStringLiteral("revision")).toString(),false,true,true,true)){
+        ||!m_model->teamImport(QStringLiteral("preset"),name,raw,review.value(QStringLiteral("revision")).toString(),false,true,true,true,true)){
         failed(i18n("Recovery failed; an existing or invalid device profile was not replaced."));return false;
     }
     poll();return true;
