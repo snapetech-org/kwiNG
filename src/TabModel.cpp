@@ -615,7 +615,9 @@ QVariantList TabModel::paneEntries() const
     for (const auto *tab : m_tabs) {
         for (auto *session : tab->sessions()) {
             const auto host = session->hasSshInfo() ? session->sshHostName() : session->localHostName();
-            const QString label = tab->title() + QStringLiteral(" / ") + session->title();
+            const QString tabTitle = tab->title();
+            const QString paneTitle = session->title();
+            const QString label = tabTitle == paneTitle ? tabTitle : tabTitle + QStringLiteral(" / ") + paneTitle;
             const QString context = host + QStringLiteral(" · ") + session->workingDirectory();
             result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                       {QStringLiteral("session"), QVariant::fromValue(session)},
@@ -2006,7 +2008,11 @@ void TabModel::eraseTab(TerminalTab *tab)
 
     Q_EMIT countChanged();
     Q_EMIT currentIndexChanged();
-    Q_EMIT currentSessionChanged();
+    // Removing a background tab can shift the current index without changing
+    // focus. Do not acknowledge a pending bell on the still-selected session.
+    if (current == tab) {
+        Q_EMIT currentSessionChanged();
+    }
 }
 
 void TabModel::removeTab(TerminalTab *tab, bool remember)

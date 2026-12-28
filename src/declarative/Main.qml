@@ -501,9 +501,9 @@ Kirigami.ApplicationWindow {
         dialog.open();
     }
 
-    function showPanePicker(): void {
+    function showPanePicker(bellsOnly: bool): void {
         const dialog = panePickerLoader.load() as PanePicker;
-        dialog.entries = root.sessionModel.paneEntries();
+        dialog.bellsOnly = bellsOnly;
         dialog.open();
     }
 
@@ -795,7 +795,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "search_panes"
         enabled: root.terminalActionsEnabled
-        onTriggered: root.showPanePicker()
+        onTriggered: root.showPanePicker(false)
     }
 
     Kirigami.Action {
@@ -2496,6 +2496,38 @@ Kirigami.ApplicationWindow {
                         implicitHeight: root.tabsOnLeft || !root.tabBarVisible ? 0 : sessionTabs.implicitHeight
                     }
 
+                    // Keep the total outside the scrolling tab strip. Count each
+                    // tab once, even when several of its panes have rung.
+                    Controls.ToolButton {
+                        id: pendingBells
+                        objectName: "pendingBellsButton"
+                        readonly property int ringingTabCount: {
+                            let total = 0;
+                            for (let i = 0; i < root.sessionModel.count; ++i) {
+                                if (root.sessionModel.tabAt(i)?.bellPending)
+                                    ++total;
+                            }
+                            return total;
+                        }
+                        visible: ringingTabCount > 0
+                        enabled: root.terminalActionsEnabled
+                        Kirigami.MnemonicData.enabled: false
+                        implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)
+                        Accessible.name: KI18n.i18ncp("@action:button", "Show pending bells in %1 tab", "Show pending bells in %1 tabs", ringingTabCount)
+                        contentItem: RowLayout {
+                            spacing: Kirigami.Units.smallSpacing
+                            BellIndicator { pending: pendingBells.ringingTabCount > 0 }
+                            Controls.Label {
+                                text: String(pendingBells.ringingTabCount)
+                                font: pendingBells.font
+                            }
+                        }
+                        Controls.ToolTip.text: Accessible.name
+                        Controls.ToolTip.visible: hovered || activeFocus
+                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                        onClicked: root.showPanePicker(true)
+                    }
+
                     MenuButton {
                         id: menuButton
 
@@ -3502,12 +3534,15 @@ Kirigami.ApplicationWindow {
     component PanePicker: KirigamiDialogs.SearchDialog {
         id: picker
         objectName: "panePicker"
+        property bool bellsOnly: false
         property var entries: []
         parent: Controls.Overlay.overlay
-        height: Math.min(Kirigami.Units.gridUnit * 22, parent.height - topMargin - bottomMargin)
-        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find a pane by title, host or directory…")
-        emptyText: KI18n.i18nc("@info", "No matching panes.")
-        model: entries.filter(entry => text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
+        height: Math.min(Kirigami.Units.gridUnit * (bellsOnly ? 34 : 22), parent.height - topMargin - bottomMargin)
+        searchFieldPlaceholderText: bellsOnly ? KI18n.i18nc("@info:placeholder", "Filter terminals with pending bells…")
+                                             : KI18n.i18nc("@info:placeholder", "Find a pane by title, host or directory…")
+        emptyText: bellsOnly ? KI18n.i18nc("@info", "No matching terminals with pending bells.") : KI18n.i18nc("@info", "No matching panes.")
+        onAboutToShow: entries = root.sessionModel.paneEntries()
+        model: entries.filter(entry => (!bellsOnly || entry.session?.bellPending) && text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
             (entry.label + " " + entry.context).toLocaleLowerCase().includes(word)))
 
         function choose(entry): void {

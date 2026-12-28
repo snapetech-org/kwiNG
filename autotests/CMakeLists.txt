@@ -56,7 +56,7 @@ if(BUILD_APP)
             TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
     endforeach()
 
-    kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons)
+    kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons KF6::Notifications)
     if(KWI_GHOSTTY_PROGRAM_STATUS_AVAILABLE)
         target_compile_definitions(windowmanagertest PRIVATE KWI_TEST_PROGRAM_STATUS)
     endif()
@@ -71,7 +71,7 @@ if(BUILD_APP)
     add_test(NAME windowmanager-workflowDialogs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry bellIndicators)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry bellIndicators bellBurst)
     add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalTabIcons missingTabIconTheme)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

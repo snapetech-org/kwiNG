@@ -18,6 +18,7 @@
 
 #include <KColorUtils>
 #include <KLocalizedString>
+#include <KNotification>
 #include <KirigamiAppDefaults>
 #include <QAbstractItemModelTester>
 #include <QAccessible>
@@ -182,6 +183,8 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
     void bellIndicators();
+    void bellBurst_data();
+    void bellBurst();
     void terminalTabIcons();
     void missingTabIconTheme();
     void workflowDialogs();
@@ -378,6 +381,7 @@ void WindowManagerTest::bellIndicators()
 
     // An alert in a sibling pane remains visible on the selected tab.
     QVERIFY(model->splitPane(Qt::RightEdge));
+    auto *sibling = model->currentSession();
     first->feed("\a");
     QTRY_VERIFY(bell->isVisible());
     auto *content = fixture.manager.paneContent(model->currentTab()->paneForSession(first));
@@ -389,6 +393,101 @@ void WindowManagerTest::bellIndicators()
     QTRY_VERIFY(!bell->isVisible() && !headerBell->isVisible() && other->isVisible());
     model->activateSession(second);
     QTRY_VERIFY(!other->isVisible());
+
+    // Two ringing panes in the same tab have one badge and two destinations.
+    auto *counter = item(QStringLiteral("pendingBellsButton"));
+    QVERIFY(counter && !counter->isVisible());
+    first->feed("\a");
+    sibling->feed("\a");
+    QTRY_COMPARE(counter->property("ringingTabCount").toInt(), 1);
+    QTRY_VERIFY(counter->isVisible() && counter->width() > 0);
+    click(counter);
+    auto *picker = window->findChild<QObject *>(QStringLiteral("panePicker"));
+    QVERIFY(picker);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    QTRY_COMPARE(picker->property("count").toInt(), 2);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(model->currentSession(), first);
+    QVERIFY(!first->bellPending() && sibling->bellPending());
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 1);
+    model->activateSession(sibling);
+    QTRY_VERIFY(!counter->isVisible());
+}
+
+void WindowManagerTest::bellBurst_data()
+{
+    QTest::addColumn<bool>("clickPopup");
+    QTest::newRow("ignore-all") << false;
+    QTest::newRow("open-one") << true;
+}
+
+void WindowManagerTest::bellBurst()
+{
+    QFETCH(bool, clickPopup);
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Top);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->resize(520, 720);
+    auto *model = fixture.manager.sessions(window);
+    auto *desktop = window->property("desktopIntegration").value<DesktopIntegration *>();
+    QVERIFY(desktop);
+    for (int i = 1; i < 10; ++i) {
+        QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("Job %1").arg(i + 1)));
+    }
+    auto *button = findVisualItem(window->contentItem(), QStringLiteral("pendingBellsButton"));
+    QVERIFY(button && !button->isVisible());
+    auto *tabs = findVisualItem(window->contentItem(), QStringLiteral("terminalTabs"));
+    QVERIFY(tabs);
+    QTRY_VERIFY(tabs->property("overflowing").toBool());
+
+    QQuickWindow away;
+    away.show();
+    away.requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(&away));
+    for (int i = 0; i < 10; ++i) {
+        model->tabAt(i)->currentSession()->feed("\a\a");
+    }
+    QCOMPARE(button->property("ringingTabCount").toInt(), 10);
+    auto *notification = desktop->findChild<KNotification *>();
+    QVERIFY(notification && notification->defaultAction());
+    if (clickPopup) {
+        // Exercise the same action the desktop invokes, without a notification server.
+        QVERIFY(QMetaObject::invokeMethod(notification->defaultAction(), "activated"));
+    } else {
+        notification->close();
+    }
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    const int remaining = clickPopup ? 9 : 10;
+    QTRY_COMPARE(button->property("ringingTabCount").toInt(), remaining);
+    QCOMPARE(model->currentIndex(), clickPopup ? 0 : 9);
+    for (int i = 0; i < 10; ++i) {
+        auto *bell = findVisualItem(window->contentItem(), QStringLiteral("terminalTabBell%1").arg(i));
+        QVERIFY(bell);
+        QCOMPARE(bell->isVisible(), !clickPopup || i != 0);
+    }
+
+    QTRY_VERIFY(button->isVisible() && button->width() > 0);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, button->mapToScene(button->boundingRect().center()).toPoint());
+    auto *picker = window->findChild<QObject *>(QStringLiteral("panePicker"));
+    QVERIFY(picker);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    QTRY_COMPARE(picker->property("count").toInt(), remaining);
+    QCOMPARE(button->property("ringingTabCount").toInt(), remaining);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(model->currentIndex(), clickPopup ? 1 : 0);
+    QTRY_COMPARE(button->property("ringingTabCount").toInt(), remaining - 1);
+    for (int i = 0; i < 10; ++i) {
+        QCOMPARE(model->tabAt(i)->bellPending(), i > model->currentIndex());
+    }
+    auto *selected = model->currentSession();
+    selected->markBellPending();
+    model->closeTab(9);
+    QTRY_COMPARE(model->count(), 9);
+    QCOMPARE(model->currentSession(), selected);
+    QVERIFY(selected->bellPending());
+    QCOMPARE(button->property("ringingTabCount").toInt(), remaining - 1);
 }
 
 void WindowManagerTest::terminalTabIcons()
