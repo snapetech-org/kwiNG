@@ -111,7 +111,7 @@ Controls.Dialog {
         }
         Controls.Button {
             text: KI18n.i18nc("@action:button", "Close")
-            Accessible.description: KI18n.i18nc("@info", "Keep the Getting Started hint for later.")
+            Accessible.description: KI18n.i18nc("@info", "Hide the startup hint. Reopen Getting Started from Help.")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
         }
         Controls.Button {

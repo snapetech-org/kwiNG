@@ -62,7 +62,7 @@ installed build that was observed.
 | A13 | Disconnect network and attach multiplexer; invalid provider | Clear status and recovery action; errors announced without focus trap |
 | A14 | Change system scaling, contrast, reduce motion and keyboard layout | Focus indicators, content size, text contrast and input remain usable |
 | A15 | Exit with foreground task; cancel then confirm | Dialog focus starts on safe choice, Esc cancels, restored focus valid |
-| A16 | Open the tour at narrow width, use Back and Next, close and reopen, then Finish | All steps reachable, only Finish records completion |
+| A16 | Open the tour at narrow width, use Back and Next, close and reopen, then Finish | Next and Back keep the tour open. Close and Finish hide the startup hint. Help reopens the tour. |
 | A17 | Filter Help to one and zero matches, open F1 from a remote edit, close with Esc | Current topic matches the query, no stale launch, original draft and focus retained |
 | A18 | Move through two local files, edit, discard and filter out the selection | Names and type spoken, original row focused after discard, hidden file cannot be targeted |
 | A19 | Pick only the second shell, then test 17 eligible recipients and a busy shell | Count and exclusion reasons available, no paste on navigation or to a hidden target |

@@ -3736,8 +3736,8 @@ msgstr ""
 
 #: src/declarative/GettingStartedDialog.qml
 msgctxt "@info"
-msgid "Keep the Getting Started hint for later."
-msgstr "Сачувај савјет за прве кораке за касније."
+msgid "Hide the startup hint. Reopen Getting Started from Help."
+msgstr "Сакријте почетни савјет. Прве кораке поново отворите из помоћи."
 
 #: src/declarative/GettingStartedDialog.qml
 msgctxt "@info"

@@ -22,8 +22,8 @@ limits, and consequences.
 - The first standard workspace launch offers a dismissible **Getting Started** hint
   without taking focus from the terminal. Open the guide when ready or reopen it
   any time from **Help → Getting Started** or search for it with
-  **Ctrl+Shift+P**. Next and Back keep the guide open. Finish marks it
-  complete. Close keeps the hint available, and Dismiss hides it.
+  **Ctrl+Shift+P**. Next and Back keep the guide open. Close, Escape and
+  Finish hide the startup hint. Dismiss hides it without opening the guide.
 - The shortcuts in this guide are defaults. **Settings → Keyboard** shows
   your current bindings. Press **Ctrl+Shift+P** to search actions by name,
   primary or alternate shortcut, group, or synonym.
