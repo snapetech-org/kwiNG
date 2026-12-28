@@ -13,6 +13,7 @@ class TmuxPaneView : public QQuickPaintedItem {
     Q_PROPERTY(TmuxControl *control READ control WRITE setControl NOTIFY controlChanged)
     Q_PROPERTY(QString paneId READ paneId WRITE setPaneId NOTIFY paneIdChanged)
     Q_PROPERTY(bool hasImage READ hasImage NOTIFY imageChanged)
+    Q_PROPERTY(bool releaseWithF12 MEMBER m_releaseWithF12 NOTIFY releaseShortcutChanged)
 public:
     explicit TmuxPaneView(QQuickItem *parent=nullptr);
     TmuxControl *control() const{return m_control;}
@@ -25,6 +26,8 @@ Q_SIGNALS:
     void controlChanged();
     void paneIdChanged();
     void imageChanged();
+    void releaseShortcutChanged();
+    void inputReleased();
 protected:
     bool event(QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -44,6 +47,7 @@ private:
     mutable QMutex m_lock;
     QImage m_image;
     bool m_mouseSent{};
+    bool m_releaseWithF12{};
     QPoint m_wheelRemainder;
 };
 }

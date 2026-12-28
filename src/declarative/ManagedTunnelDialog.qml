@@ -161,7 +161,7 @@ Controls.Dialog {
                     text: dialog.manager.error
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: text
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
                 }
             }
             Kirigami.Separator { Layout.fillWidth: true }
@@ -205,7 +205,7 @@ Controls.Dialog {
                                 text: item.modelData.state + (item.modelData.reason.length ? " · " + item.modelData.reason : "")
                                 Accessible.role: Accessible.StatusBar
                                 Accessible.name: item.modelData.destination + " · " + item.modelData.port + " · " + text
-                                onTextChanged: if (visible && text.length > 0) Accessible.announce(Accessible.name, Accessible.Polite)
+                                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(Accessible.name, Accessible.Polite)
                             }
                             Controls.Label {
                                 Layout.fillWidth: true
@@ -236,7 +236,7 @@ Controls.Dialog {
                         text: dialog.diagnosticsId === item.modelData.id ? KI18n.i18nc("@action:button", "Hide diagnostics") : KI18n.i18nc("@action:button", "Show diagnostics")
                         onClicked: dialog.diagnosticsId = dialog.diagnosticsId === item.modelData.id ? "" : item.modelData.id
                     }
-                    Controls.TextArea {
+                    WorkspaceTextArea {
                         Layout.fillWidth: true
                         visible: dialog.diagnosticsId === item.modelData.id
                         text: item.modelData.diagnostic

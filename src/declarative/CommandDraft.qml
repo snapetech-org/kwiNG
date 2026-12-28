@@ -144,7 +144,7 @@ Controls.Dialog {
             }
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*6
-                Controls.TextArea {
+                WorkspaceTextArea {
                     id:excerpt; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
                     placeholderText:KI18n.i18nc("@info:placeholder","Paste or preview up to 8,192 characters of error output")
                     Accessible.name:placeholderText
@@ -194,7 +194,7 @@ Controls.Dialog {
                 textFormat: Text.PlainText
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }
@@ -455,7 +455,7 @@ Controls.Dialog {
                         visible: stepKind.currentIndex === 3
                         Layout.fillWidth: true; Layout.preferredHeight: Kirigami.Units.gridUnit * 7
                         contentWidth: availableWidth
-                        Controls.TextArea {
+                        WorkspaceTextArea {
                             id: rollbackText
                             placeholderText: KI18n.i18nc("@info:placeholder","Optional compensating shell command")
                             Accessible.name: placeholderText
@@ -569,7 +569,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
-                Controls.TextArea {
+                WorkspaceTextArea {
                     id: stepText
                     textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                     placeholderText: stepKind.currentIndex === 4 ? KI18n.i18nc("@info:placeholder","Whole seconds (1–3600)") : stepKind.currentIndex === 3 ? KI18n.i18nc("@info:placeholder","Exact local shell script (no parameter expansion)") : KI18n.i18nc("@info:placeholder","Reviewed step text (up to 4,096 characters)")
@@ -614,7 +614,7 @@ Controls.Dialog {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }
@@ -688,7 +688,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            Controls.TextArea {
+            WorkspaceTextArea {
                 id: editor
                 objectName: "draftEditor"
                 placeholderText: KI18n.i18nc("@info:placeholder", "Write or review text before pasting")
@@ -795,7 +795,7 @@ Controls.Dialog {
                     text: dialog.reviewed ? KI18n.i18nc("@label", "Review exact text to paste (no Enter appended)")
                         : KI18n.i18nc("@info", "Complete all fields with valid values and acknowledge any raw or secret values.")
                 }
-                Controls.TextArea {
+                WorkspaceTextArea {
                     Layout.fillWidth: true
                     visible: dialog.reviewed
                     readOnly: true
@@ -857,7 +857,7 @@ Controls.Dialog {
             textFormat: Text.PlainText
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 

@@ -39,6 +39,7 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(bool attention READ attention NOTIFY attentionChanged)
     Q_PROPERTY(bool bellPending READ bellPending NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
+    Q_PROPERTY(QString paneStatus READ paneStatus NOTIFY paneStatusChanged)
 
 public:
     enum Roles {
@@ -76,6 +77,7 @@ public:
     [[nodiscard]] bool attention() const;
     [[nodiscard]] bool bellPending() const;
     [[nodiscard]] bool hasUnreadOutput() const;
+    [[nodiscard]] QString paneStatus() const;
 
     [[nodiscard]] QList<TerminalSession *> sessions() const;
     [[nodiscard]] Q_INVOKABLE Kwi::TerminalSession *sessionAt(int index) const;
@@ -104,6 +106,7 @@ Q_SIGNALS:
     void organizationChanged();
     void attentionChanged();
     void unreadOutputChanged();
+    void paneStatusChanged();
 
 private:
     void connectSession(TerminalSession *session);

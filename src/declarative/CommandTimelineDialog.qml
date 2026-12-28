@@ -96,7 +96,7 @@ Controls.Dialog {
             Controls.ScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 7
-                Controls.TextArea {
+                WorkspaceTextArea {
                     text: dialog.shellHook; readOnly: true; textFormat: TextEdit.PlainText; selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Temporary shell integration hook to review and copy")
@@ -178,7 +178,8 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
-                ListView {
+                WorkspaceList {
+                    listName: KI18n.i18nc("@region", "Command history")
                     clip: true
                     model: dialog.results.filter(row => filter.currentIndex === 0 || (filter.currentIndex === 1 && !row.running && row.status > 0)
                         || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0))
@@ -255,7 +256,7 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: dialog.preview !== null
-                    Controls.TextArea {
+                    WorkspaceTextArea {
                         text: dialog.preview?.text ?? ""
                         textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                         selectByMouse: true; readOnly: true
@@ -277,7 +278,7 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

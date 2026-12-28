@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -136,8 +136,14 @@ Kirigami.ApplicationWindow {
 
         property var initialProperties: ({})
         property var beforeOpen: null
+        property Item invoker: null
+        property TerminalSession sourceSession: null
 
         function load(): var {
+            if (!item?.visible) {
+                invoker = root.activeFocusItem;
+                sourceSession = root.currentSession;
+            }
             if (!active) {
                 if (source.toString().length > 0)
                     setSource(source, initialProperties);
@@ -158,6 +164,16 @@ Kirigami.ApplicationWindow {
         readonly property bool showing: dialog?.visible ?? false
         property bool returnFocusOnClose: false
 
+        function restoreInvoker(): void {
+            const previous = invoker;
+            invoker = null;
+            if (sourceSession === root.currentSession && previous?.visible && previous.enabled
+                    && previous.Window.window === root && (root.terminalActionsEnabled || loader === workflowHelpDialog))
+                previous.forceActiveFocus(Qt.PopupFocusReason);
+            else
+                root.focusTerminal();
+        }
+
         function reject(): void {
             if (showing)
                 dialog.reject();
@@ -168,7 +184,7 @@ Kirigami.ApplicationWindow {
             ignoreUnknownSignals: true
 
             function onClosed(): void {
-                root.focusTerminal();
+                loader.restoreInvoker();
             }
         }
     }
@@ -253,7 +269,7 @@ Kirigami.ApplicationWindow {
             text: KI18n.i18nc("@action:inmenu", "Manage Presets…")
             icon.name: "configure"
 
-            onTriggered: settingsView.open("presets")
+            onTriggered: root.openSettings("presets")
         }
     }
 
@@ -334,6 +350,14 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        if ((action === closeTabAction || (action === paneActions.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
+            return KI18n.i18nc("@info", "Unpin this tab before closing it.");
+        if (action === moveTabLeftAction || action === moveTabRightAction)
+            return KI18n.i18nc("@info", "Tabs can only move within their pinned or unpinned group.");
+        if (action === runMacrosAction && (root.currentSession.privatePane || root.currentSession.alternateScreen))
+            return KI18n.i18nc("@info", "Run macros in a non-private pane outside a full-screen program.");
+        if (action === focusTabBarAction && !root.tabBarVisible)
+            return KI18n.i18nc("@info", "Show the tab bar or open another tab first.");
         const tabActionMatch = /^switchToTab([1-9])Action$/.exec(action.objectName);
         if (tabActionMatch && Number(tabActionMatch[1]) > root.sessionModel.count)
             return KI18n.i18nc("@info:status", "Open tab %1 first", tabActionMatch[1]);
@@ -383,7 +407,7 @@ Kirigami.ApplicationWindow {
             let score = (entry.available ? 4 : 0) + (recent >= 0 ? 9 - recent : 0);
             if (pin >= 0) score += needle.length ? 3 : 100 + (32 - pin);
             if (needle.length) {
-                if (label === needle || entry.shortcut.toLocaleLowerCase() === needle) score += 100;
+                if (label === needle || entry.shortcuts?.some(key => key.toLocaleLowerCase() === needle)) score += 100;
                 else if (label.startsWith(needle)) score += 50;
                 else if (label.includes(needle)) score += 25;
                 for (const word of words) {
@@ -401,9 +425,47 @@ Kirigami.ApplicationWindow {
         recentPaletteActions = [action].concat(recentPaletteActions.filter(previous => !!previous && previous !== action)).slice(0, 8);
     }
 
+    readonly property var helpContext: {
+        if (panePickerLoader.showing && panePickerLoader.item?.bellsOnly) return focusToolbarAction;
+        if (findBarLoader.item?.activeFocus && root.terminalActionsEnabled) return selectionModeAction;
+        if (localSystemDialog.showing) return localSystemAction;
+        if (workflowTransferDialog.showing) return workflowTransferAction;
+        if (outputWatchesDialog.showing) return outputWatchesAction;
+        if (localFilesDialog.showing) return localFilesAction;
+        if (marksDialog.showing) return paneMarksAction;
+        if (recordingDialog.showing) return recordingsAction;
+        if (groupInputDialog.showing) return groupInputAction;
+        if (paneHistoryDialog.showing) return paneHistoryAction;
+        if (workspacesDialog.showing) return workspacesAction;
+        if (consoleToolsDialog.showing) return consoleToolsAction;
+        if (commandTimelineDialog.showing) return commandTimelineAction;
+        if (remoteSystemDialog.showing) return remoteSystemAction;
+        if (remoteFilesDialog.showing) return remoteFilesAction;
+        if (sshAgentDialog.showing) return sshAgentAction;
+        if (credentialVaultDialog.showing) return credentialVaultAction;
+        if (teamTransferDialog.showing) return teamTransferAction;
+        if (projectToolsDialog.showing) return projectToolsAction;
+        if (sessionShareDialog.showing) return sessionShareAction;
+        if (managedTunnelDialog.showing) return managedTunnelAction;
+        if (draftDialog.showing) return draftAction;
+        if (sshDialog.showing) return sshAction;
+        if (tabOrganizer.showing) return organizeTabsAction;
+        if (settingsView.configViewItem) return settingsAction;
+        return null;
+    }
+
+    Shortcut {
+        sequence: "F1"
+        enabled: !!root.helpContext && !workflowHelpDialog.showing && !root.desktopIntegration.windowBlocked
+        onActivated: root.showWorkflowHelp()
+    }
+
     function showWorkflowHelp(): void {
-        const docsBase = "https://github.com/snapetech-org/kwiNG/blob/main/docs/";
+        if (workflowHelpDialog.showing) return;
+        const docsBase = root.windowManager.guideBase();
         const topics = [
+            [selectionModeAction, KI18n.i18nc("@info", "In keyboard selection mode use the arrows to select, Enter to copy or Escape to cancel. The shell does not receive these keys."), "workspace-tools.md#keyboard-and-accessibility"],
+            [focusTabBarAction, KI18n.i18nc("@info", "Use Focus Tab Bar and the arrow keys to choose a tab. Shift+F10 opens its options. Escape returns to the terminal. Focus Toolbar reaches preset, alert and menu controls. Press F1 inside a workspace tool for its help."), "workspace-tools.md#tabs-and-quick-terminal"],
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [renameTabAction, KI18n.i18nc("@info", "Right-click a tab or double-click its label to rename it. Choose Use Automatic Title to follow the current pane’s title. Right-click empty tab bar space for new tabs and recently closed layouts."), "workspace-tools.md#tabs-and-quick-terminal"],
@@ -416,7 +478,7 @@ Kirigami.ApplicationWindow {
             [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
             [outputWatchesAction, KI18n.i18nc("@info", "Watch up to four literal case-sensitive phrases in new stream bytes with any, all or ordered matching. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output."), "workspace-tools.md#output-local-files-and-portability"],
             [sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
-            [projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-extensions"],
+            [projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
             [teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
             [credentialVaultAction, KI18n.i18nc("@info", "Store a credential in the system keychain, or retrieve it for a reviewed private pane. No clipboard or plaintext fallback."), "workspace-tools.md#native-credentials-and-team-workflows"],
             [sshAgentAction, KI18n.i18nc("@info", "Inspect the existing SSH agent's public fingerprints, then explicitly add/remove a key or lock/unlock the shared agent in a private terminal. kwiNG does not store passphrases or key material."), "workspace-tools.md#native-credentials-and-team-workflows"],
@@ -430,15 +492,26 @@ Kirigami.ApplicationWindow {
             [workflowTransferAction, KI18n.i18nc("@info", "Export snippets, SSH bookmarks, serial profiles, watches or runbooks as local JSON. Review and select exact additions or replacements. Import does not run commands or arm rules."), "workspace-tools.md#portable-reviewed-workflows"],
             [paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
             [groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
-            [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. The marker does not clear shell history, clipboard or already-saved recordings."), "workspace-tools.md#search-and-pane-privacy"],
-            [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
+            [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. Enabling privacy discards marks, captured output and the timeline and revokes sharing. It leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
+            [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actions and configured shortcuts with Find an Action, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
         ];
         const helpDialog = workflowHelpDialog.load();
+        helpDialog.guideBase = docsBase;
+        helpDialog.initialTopic = root.helpContext === projectToolsAction ? projectToolsDialog.item.helpTopic
+            : root.helpContext === remoteFilesAction ? remoteFilesDialog.item.helpTopic
+            : root.helpContext === focusToolbarAction ? "bells"
+            : root.helpContext === credentialVaultAction ? "vault-paste"
+            : root.helpContext === selectionModeAction ? "review"
+            : root.helpContext?.objectName ?? "";
+        helpDialog.referenceOnly = !!root.helpContext;
         helpDialog.topics = topics.map(item => ({
+            id: item[0].objectName,
+            label: item[0] === privatePaneAction ? KI18n.i18nc("@action", "Review Privacy…")
+                : item[0] === quickTerminalAction || item[0] === selectionModeAction || item[0] === focusTabBarAction || item[0] === paneActions.focusDivider ? item[0].text : "",
             title: item[0].text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             details: item[1], action: item[0], keywords: root.actionKeywords(item[0]), available: item[0].enabled,
             reason: root.actionUnavailableReason(item[0]), documentationUrl: docsBase + item[2]
-        }));
+        })).concat(helpDialog.guides);
         helpDialog.open();
     }
 
@@ -450,13 +523,21 @@ Kirigami.ApplicationWindow {
     }
 
     function showGettingStarted(): void {
-        (gettingStartedDialog.load()).open();
+        const tour = gettingStartedDialog.load();
+        tour.guideBase = root.windowManager.guideBase();
+        tour.bindings = {
+            newTab: String(newTabAction.shortcut || ""), tabs: String(searchTabsAction.shortcut || ""),
+            splitRight: String(paneActions.splitRight.shortcut || ""), splitBelow: String(paneActions.splitBelow.shortcut || ""),
+            palette: String(actionPickerAction.shortcut || "")
+        };
+        tour.open();
     }
 
     function showActionPicker(): void {
         const dialog = actionPickerLoader.load() as ActionPicker;
+        const bindings = root.windowManager.appliedShortcutNames();
         const groups = [
-            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
+            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction, focusTabBarAction, focusToolbarAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction].concat(numberedTabActions.actions)],
@@ -482,15 +563,18 @@ Kirigami.ApplicationWindow {
             for (const action of group[1]) {
                 if (!action.visible)
                     continue;
+                const bindingId = action.AC.ActionCollection.collection + "/" + action.AC.ActionCollection.action;
+                const shortcuts = Array.from(bindings[bindingId] ?? []);
+                if (action.shortcut && !shortcuts.includes(String(action.shortcut))) shortcuts.unshift(String(action.shortcut));
                 entries.push({
                     action: action,
                     pinId: action.paletteId ?? action.objectName ?? "",
                     label: action.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
-                    description: [group[0], action.shortcut ? String(action.shortcut) : "",
+                    description: [group[0], shortcuts.join(" / "),
                         action.checkable && action.checked ? KI18n.i18nc("@info:status", "On") : "",
                         root.actionUnavailableReason(action),
                         recentPaletteActions.includes(action) ? KI18n.i18nc("@info:status", "Recent") : ""].filter(value => value).join(" · "),
-                    shortcut: action.shortcut ? String(action.shortcut) : "",
+                    shortcuts: shortcuts,
                     keywords: root.actionKeywords(action),
                     available: action.enabled
                 });
@@ -503,7 +587,7 @@ Kirigami.ApplicationWindow {
                     action: null, macroName: recipe.name, macroRevision: recipe.revision,
                     pinId: recipe.paletteId, label: recipe.name,
                     description: KI18n.i18nc("@info","Runbook · %1 steps · Review before running",recipe.steps.length),
-                    shortcut: "", keywords: KI18n.i18nc("@info","macro runbook workflow recipe recovery"), available: true
+                    shortcuts: [], keywords: KI18n.i18nc("@info","macro runbook workflow recipe recovery"), available: true
                 });
             }
         }
@@ -790,6 +874,24 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: focusTabBarAction
+        objectName: "focusTabBarAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "focus_tabs"
+        enabled: root.terminalActionsEnabled && root.tabBarVisible
+        onTriggered: sessionTabs.focusCurrentTab()
+    }
+
+    Kirigami.Action {
+        id: focusToolbarAction
+        objectName: "focusToolbarAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "focus_toolbar"
+        enabled: root.terminalActionsEnabled && terminalToolBar.visible
+        onTriggered: presetMenuButton.forceActiveFocus(Qt.ShortcutFocusReason)
+    }
+
+    Kirigami.Action {
         id: searchTabsAction
 
         objectName: "searchTabsAction"
@@ -982,9 +1084,8 @@ Kirigami.ApplicationWindow {
         checkable: true
         checked: root.currentSession?.privatePane ?? false
         onTriggered: {
-            root.currentSession.privatePane = !root.currentSession.privatePane;
-            if (root.currentSession.privatePane)
-                root.showPassiveNotification(KI18n.i18nc("@info", "This pane is excluded from workspace output search and layout saves."));
+            checked = Qt.binding(() => root.currentSession?.privatePane ?? false);
+            root.reviewPane("privacy");
         }
     }
 
@@ -1454,7 +1555,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "clear_history"
         enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.currentSession.clearScrollback()
+        onTriggered: root.reviewPane("clear")
     }
 
     Kirigami.Action {
@@ -1465,7 +1566,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "reset_terminal"
         enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.currentSession.resetTerminal()
+        onTriggered: root.reviewPane("reset")
     }
 
     Kirigami.Action {
@@ -1713,7 +1814,7 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: AC.StandardActionData.Preferences
         enabled: root.terminalActionsEnabled
 
-        onTriggered: settingsView.open()
+        onTriggered: root.openSettings("")
     }
 
     Kirigami.Action {
@@ -1800,16 +1901,12 @@ Kirigami.ApplicationWindow {
             target: gettingStartedDialog.item
             ignoreUnknownSignals: true
 
-            function onClosed(): void {
+            function onAccepted(): void {
                 root.dismissGettingStarted();
             }
 
             function onOpenWorkspaceHelp(): void {
                 Qt.callLater(root.showWorkflowHelp);
-            }
-
-            function onOpenDocumentation(url): void {
-                Qt.openUrlExternally(url);
             }
         }
     }
@@ -1825,14 +1922,15 @@ Kirigami.ApplicationWindow {
             target: workflowHelpDialog.item
             ignoreUnknownSignals: true
 
-            function onOpenDocumentation(url): void {
-                Qt.openUrlExternally(url);
-            }
-
             function onOpenTool(action): void {
+                const source = workflowHelpDialog.sourceSession;
                 Qt.callLater(() => {
-                    if (action && action.enabled && root.terminalActionsEnabled)
+                    if (source && action?.enabled && root.terminalActionsEnabled && source === root.currentSession)
                         action.trigger();
+                    else if (source && source === root.currentSession && action && root.terminalActionsEnabled)
+                        root.showPassiveNotification(root.actionUnavailableReason(action));
+                    else
+                        root.showPassiveNotification(KI18n.i18nc("@info", "This tool or its target changed. Reopen Help and choose again."));
                 });
             }
         }
@@ -2101,6 +2199,8 @@ Kirigami.ApplicationWindow {
     component HelpCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Help")
 
+        Controls.MenuItem { action: focusTabBarAction }
+        Controls.MenuItem { action: focusToolbarAction }
         Controls.MenuItem { action: gettingStartedAction }
         Controls.MenuItem { action: workflowHelpAction }
         Controls.MenuItem { action: reportBugAction }
@@ -2185,7 +2285,7 @@ Kirigami.ApplicationWindow {
                         icon.name: "configure"
                         enabled: root.terminalActionsEnabled
 
-                        onTriggered: settingsView.open("presets")
+                        onTriggered: root.openSettings("presets")
                     }
                 }
                 NativeMenuItem { action: newWindowAction }
@@ -2286,6 +2386,8 @@ Kirigami.ApplicationWindow {
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Help")
                 NativeMenuItem { action: actionPickerAction }
+                NativeMenuItem { action: focusTabBarAction }
+                NativeMenuItem { action: focusToolbarAction }
                 NativeMenuItem { action: gettingStartedAction }
                 NativeMenuItem { action: workflowHelpAction }
                 NativeMenuItem { action: reportBugAction }
@@ -2322,8 +2424,27 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    property Item settingsInvoker: null
+    property TerminalSession settingsSource: null
+    function openSettings(page: string): void {
+        settingsInvoker = root.activeFocusItem;
+        settingsSource = root.currentSession;
+        if (page.length) settingsView.open(page);
+        else settingsView.open();
+    }
+
     Settings.ConfigurationView {
         id: settingsView
+        onConfigViewItemChanged: if (!configViewItem && root.settingsInvoker) {
+            const previous = root.settingsInvoker;
+            root.settingsInvoker = null;
+            Qt.callLater(() => {
+                if (!root.terminalActionsEnabled) return;
+                if (previous?.visible && previous.enabled && previous.Window.window === root && root.settingsSource === root.currentSession)
+                    previous.forceActiveFocus(Qt.PopupFocusReason);
+                else root.focusTerminal();
+            });
+        }
 
         objectName: "settingsView"
         window: root
@@ -2420,6 +2541,7 @@ Kirigami.ApplicationWindow {
 
             Controls.ToolBar {
                 id: terminalToolBar
+                Keys.onEscapePressed: root.focusTerminal()
 
                 objectName: "terminalToolBar"
                 // Keep the shared edge with the terminal on whole physical pixels.
@@ -2663,6 +2785,8 @@ Kirigami.ApplicationWindow {
             // Use the same tab strip and actions in the toolbar and sidebar.
             TerminalTabs {
                 id: sessionTabs
+                renameShortcut: String(renameTabAction.shortcut || "")
+                onTerminalFocusRequested: root.focusTerminal()
 
                 parent: root.tabsOnLeft ? sideTabRail : toolbarTabSlot
                 anchors.fill: parent
@@ -3065,6 +3189,73 @@ Kirigami.ApplicationWindow {
     }
 
 
+    function reviewPane(operation: string): void {
+        if (!root.terminalActionsEnabled || !root.currentSession) return;
+        const dialog = reviewLoader.load();
+        dialog.operation = operation;
+        dialog.wasPrivate = root.currentSession.privatePane;
+        dialog.targetName = TextFormatting.escapeBidiControls(root.currentSession.title)
+            || KI18n.i18nc("@info", "Tab %1", root.sessionModel.currentIndex + 1);
+        dialog.open();
+    }
+
+    DialogLoader {
+        id: reviewLoader
+        returnFocusOnClose: true
+        sourceComponent: Controls.Dialog {
+            id: review
+            objectName: "paneChangeReview"
+            property string operation
+            property string targetName
+            property bool wasPrivate
+            readonly property bool valid: !!reviewLoader.sourceSession && reviewLoader.sourceSession === root.currentSession
+                && root.currentSession.privatePane === wasPrivate
+            readonly property string change: operation === "clear" ? KI18n.i18nc("@action", "Clear Scrollback")
+                : operation === "reset" ? KI18n.i18nc("@action", "Reset Terminal")
+                : wasPrivate ? KI18n.i18nc("@action", "Turn Off Privacy") : KI18n.i18nc("@action", "Make Pane Private")
+            parent: Controls.Overlay.overlay
+            modal: true
+            anchors.centerIn: parent
+            width: Math.min(parent.width - Kirigami.Units.gridUnit, Kirigami.Units.gridUnit * 28)
+            title: change
+            closePolicy: Controls.Popup.CloseOnEscape
+            onOpened: cancelChange.forceActiveFocus(Qt.PopupFocusReason)
+            onClosed: targetName = ""
+            contentItem: Controls.Label {
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: !review.valid ? KI18n.i18nc("@info", "The active pane changed. Cancel and review the new target.")
+                    : KI18n.i18nc("@info", "Pane %1", review.targetName) + "\n\n" +
+                    (review.operation === "reset" ? KI18n.i18nc("@info", "Reset the terminal state and discard screen contents and scrollback. This cannot be undone.")
+                    : review.operation === "clear" ? KI18n.i18nc("@info", "Discard this pane’s scrollback permanently. Save any output you need first.")
+                    : review.wasPrivate ? KI18n.i18nc("@info", "Workspace searches, capture and layout saves can include this pane again. Previously discarded data cannot be recovered.")
+                    : KI18n.i18nc("@info", "This clears marks, output rules, the command timeline and captured output, stops recording and tracking, cancels reconnection and revokes sharing. Save anything you need first. Shell history and saved files remain."))
+                onTextChanged: if (review.opened) Accessible.announce(this.text, Accessible.Assertive)
+            }
+            footer: Controls.DialogButtonBox {
+                Controls.Button {
+                    id: cancelChange
+                    text: KI18n.i18nc("@action", "Cancel")
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+                }
+                Controls.Button {
+                    objectName: "confirmPaneChange"
+                    enabled: review.valid
+                    text: review.change
+                    Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                    onClicked: {
+                        if (!review.valid) return;
+                        const session = reviewLoader.sourceSession;
+                        if (review.operation === "clear") session.clearScrollback();
+                        else if (review.operation === "reset") session.resetTerminal();
+                        else session.privatePane = !review.wasPrivate;
+                        review.accept();
+                    }
+                }
+            }
+        }
+    }
+
     DialogLoader {
         id: closeLoader
         sourceComponent: CloseDialog {}
@@ -3206,7 +3397,7 @@ Kirigami.ApplicationWindow {
                 contentWidth: availableWidth
                 Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
 
-                Controls.TextArea {
+                WorkspaceTextArea {
                     objectName: "pastePreview"
                     text: TextFormatting.escapeBidiControls(pasteDialog.pasteContent.slice(0, 2000))
                     textFormat: TextEdit.PlainText
@@ -3413,7 +3604,7 @@ Kirigami.ApplicationWindow {
 
         onClosed: {
             targetTab = null;
-            root.focusTerminal();
+            renameLoader.restoreInvoker();
         }
     }
 
@@ -3534,9 +3725,18 @@ Kirigami.ApplicationWindow {
             const macro = pendingMacro;
             pendingAction = null; pendingMacro = null;
             entries = [];
-            root.focusTerminal();
+            const source = actionPickerLoader.sourceSession;
+            actionPickerLoader.restoreInvoker();
             // Recheck the actual action after the modal shortcut guard is released.
             Qt.callLater(() => {
+                if (!macro && !action) return;
+                if (!source || root.currentSession !== source || !root.terminalActionsEnabled || (macro
+                    ? !runMacrosAction.enabled || root.sessionModel.currentPaneId() !== macro.pane : !action.enabled)) {
+                    const blocker = source && source === root.currentSession && root.terminalActionsEnabled
+                        ? root.actionUnavailableReason(macro ? runMacrosAction : action) : "";
+                    root.showPassiveNotification(blocker || KI18n.i18nc("@info", "The action or pane changed. Open Find an Action and choose again."));
+                    return;
+                }
                 if (macro && root.terminalActionsEnabled && runMacrosAction.enabled && root.sessionModel.currentPaneId() === macro.pane) {
                     const current = root.sessionModel.macroRecipes().find(row => row.name === macro.name && row.revision === macro.revision);
                     if (!current) {
@@ -3606,7 +3806,7 @@ Kirigami.ApplicationWindow {
         onAccepted: if (currentItem) choose(currentItem.modelData)
         onClosed: {
             entries = [];
-            root.focusTerminal();
+            panePickerLoader.restoreInvoker();
         }
     }
 
@@ -3622,10 +3822,10 @@ Kirigami.ApplicationWindow {
             width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
             height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 22)
             onOpened: root.currentSession?.refreshProcessInfo()
-            onClosed: root.focusTerminal()
+            onClosed: detailsDialog.restoreInvoker()
             Controls.ScrollView {
                 anchors.fill: parent
-                Controls.TextArea {
+                WorkspaceTextArea {
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
@@ -3700,7 +3900,7 @@ Kirigami.ApplicationWindow {
                 (currentItem as ChooserDelegate).clicked();
         }
 
-        onClosed: root.focusTerminal()
+        onClosed: chooserLoader.restoreInvoker()
     }
 
     property Dialogs.FileDialog saveDialog: null

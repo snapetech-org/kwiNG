@@ -13,6 +13,9 @@ Controls.Dialog {
     objectName: "tabOrganizer"
     required property TabModel sessionModel
     property TerminalTab targetTab: null
+    readonly property bool filteredOut: mode === "all" && !!targetTab && filter.text.length > 0
+        && !(targetTab.title + " " + targetTab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())
+    onFilteredOutChanged: if (filteredOut) selectTab(null)
     property string mode: "all"
     readonly property bool recentOnly: mode === "recent"
     property var recent: []
@@ -49,7 +52,7 @@ Controls.Dialog {
         function onCountChanged(): void {
             if (dialog.visible && (!dialog.targetTab || dialog.sessionModel.indexOfTab(dialog.targetTab) < 0)) {
                 if (dialog.mode === "group") dialog.reject();
-                else dialog.selectTab(dialog.sessionModel.currentTab);
+                else dialog.selectTab(null);
             }
         }
     }
@@ -94,6 +97,7 @@ Controls.Dialog {
                 model: dialog.mode === "all" ? dialog.sessionModel : null
                 delegate: Controls.ItemDelegate {
                     id: row
+                    focusPolicy: Qt.StrongFocus
                     required property TerminalTab tab
                     Layout.fillWidth: true
                     visible: filter.text.length === 0 || (tab.title + " " + tab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())
@@ -225,7 +229,7 @@ Controls.Dialog {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }

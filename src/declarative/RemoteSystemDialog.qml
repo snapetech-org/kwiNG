@@ -172,10 +172,16 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Remote processes")
+                readingOnly: true
                 clip: true
                 model: (dialog.snapshot.processes ?? []).filter(row => (row.name + " " + row.pid).toLocaleLowerCase().includes(query.text.toLocaleLowerCase()))
                 delegate: RowLayout {
+                    Accessible.role: Accessible.ListItem
+                    Accessible.focusable: true
+                    Accessible.focused: activeFocus
+                    Accessible.name: KI18n.i18nc("@info", "%1, PID %2, parent %3, %4 MiB RSS", modelData.name, modelData.pid, modelData.ppid, (modelData.rss / 1024).toFixed(1))
                     required property var modelData
                     width: ListView.view.width
                     Controls.Label { Layout.fillWidth: true; text: modelData.name; textFormat: Text.PlainText; elide: Text.ElideRight }
@@ -197,7 +203,7 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

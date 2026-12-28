@@ -72,11 +72,15 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Pane bookmarks")
                 model: dialog.entries
                 clip: true
                 delegate: Controls.ItemDelegate {
                     id: entry
+                    Accessible.name: modelData.name
+                    Accessible.description: !modelData.available ? KI18n.i18nc("@info", "Position no longer retained")
+                        : modelData.program ? KI18n.i18nc("@info", "Set by terminal application") : modelData.note
                     required property var modelData
                     width: ListView.view.width
                     highlighted: modelData.id === dialog.selectedId
@@ -165,7 +169,7 @@ Controls.Dialog {
             visible: text.length > 0
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
         Controls.Label {
             text: KI18n.i18nc("@label:listbox", "Watch terminal process exit (not individual commands)")

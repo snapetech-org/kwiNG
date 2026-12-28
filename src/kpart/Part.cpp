@@ -455,7 +455,8 @@ void Part::updateTabAppearance(TerminalSession *session)
     const int index{m_tabs->indexOf(m_pages.value(session))};
     if (index < 0) return;
     QString accessibleName = tab->group().isEmpty() ? tab->title() : tab->group() + QStringLiteral(" · ") + tab->title();
-    m_tabs->setTabText(index, QString(accessibleName).replace(QLatin1Char('&'), QStringLiteral("&&")));
+    const auto tabLabel = QString(accessibleName).replace(QLatin1Char('&'), QStringLiteral("&&"));
+    m_tabs->setTabText(index, session->hasUnreadOutput() ? QStringLiteral("● ") + tabLabel : tabLabel);
     for (auto side : {QTabBar::LeftSide, QTabBar::RightSide}) {
         if (auto *button = m_tabs->tabBar()->tabButton(index, side)) button->setEnabled(!tab->pinned());
     }
@@ -920,15 +921,11 @@ void Part::setupActions()
     KActionCollection::setDefaultShortcut(saveAs, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
 
     add("clear-history", i18nd("kwi", "Clear Scrollback"), "edit-clear-history", {}, [this] {
-        if (activeSession()) {
-            activeSession()->clearScrollback();
-        }
+        reviewHistoryChange(false);
     });
 
     add("clear-history-and-reset", i18ndc("kwi", "@action", "Reset Terminal"), "edit-clear-history", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_K), [this] {
-        if (activeSession()) {
-            activeSession()->resetTerminal();
-        }
+        reviewHistoryChange(true);
     });
 
     collection->addAction(KStandardActions::ZoomIn, this, [this] {
@@ -1364,6 +1361,31 @@ void Part::saveOutput()
         }
     });
 
+    dialog->open();
+}
+
+void Part::reviewHistoryChange(bool reset)
+{
+    const QPointer<TerminalSession> target{activeSession()};
+    if (!target) return;
+    const auto action = reset ? i18ndc("kwi", "@action", "Reset Terminal") : i18nd("kwi", "Clear Scrollback");
+    auto *dialog = new QMessageBox(QMessageBox::Warning, action, QString{}, QMessageBox::Ok | QMessageBox::Cancel, widget()->window());
+    dialog->setObjectName(QStringLiteral("historyChangeReview"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setText(i18ndc("kwi", "@info", "Pane %1", TextFormatting::escapeBidiControls(target->title())));
+    dialog->setInformativeText(reset
+        ? i18ndc("kwi", "@info", "Reset the terminal state and discard screen contents and scrollback. This cannot be undone.")
+        : i18ndc("kwi", "@info", "Discard this pane’s scrollback permanently. Save any output you need first."));
+    dialog->button(QMessageBox::Ok)->setText(action);
+    dialog->setDefaultButton(QMessageBox::Cancel);
+    connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
+    connect(m_sessions, &TabModel::currentSessionChanged, dialog, &QMessageBox::reject);
+    connect(dialog, &QMessageBox::finished, this, [this, target, reset](int answer) {
+        if (answer != QMessageBox::Ok || !target || activeSession() != target) return;
+        if (reset) target->resetTerminal();
+        else target->clearScrollback();
+    });
     dialog->open();
 }
 

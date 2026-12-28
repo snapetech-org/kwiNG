@@ -84,6 +84,7 @@ public:
     Q_INVOKABLE void disconnectRemote();
 Q_SIGNALS:
     void changed();
+    void editFinished(bool saved, const QString &detail);
 private:
     struct Transfer {
         QString id, state, error;

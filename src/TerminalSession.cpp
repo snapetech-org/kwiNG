@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalSession.h"
+#include "PaneNode.h"
 #include "WorkflowStore.h"
 #include <QDateTime>
 #include "settings/TerminalSettings.h"
@@ -829,6 +830,12 @@ void TerminalSession::setUnreadOutput(bool unread)
 bool TerminalSession::privatePane() const
 {
     return m_privatePane;
+}
+
+QString TerminalSession::bellLocation() const
+{
+    const auto *pane = qobject_cast<PaneNode *>(parent());
+    return pane ? pane->bellLocation() : QString{};
 }
 
 void TerminalSession::setPrivatePane(bool enabled)

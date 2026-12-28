@@ -23,13 +23,15 @@ AccentedTabButton {
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
     readonly property string statusIcon: !showStatusIcons ? "" : tab?.attention ? "notifications"
         : programStatusIcon.length > 0 ? programStatusIcon : (session?.iconName ?? "")
-    readonly property string statusDescription: [bell.description, programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
+    readonly property string statusDescription: [bell.description, tab?.paneStatus ?? "", tab?.hasUnreadOutput ? KI18n.i18nc("@info", "New output") : "", programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
     property bool showStatusIcons: true
+    property string renameShortcut: ""
     property bool draggable: false
     property bool dragging: false
     readonly property bool dragGestureActive: tabDrag.active
     readonly property string monitoringDescription: !session ? "" : session.monitorActivity && session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring activity and silence") : session.monitorActivity ? KI18n.i18nc("@info:tooltip", "Monitoring activity") : session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring silence") : ""
     readonly property string contextMenuHint: KI18n.i18nc("@info:accessibility", "Right-click for tab options or double-click the label to rename. Keyboard users can press Shift+F10 or the Menu key.")
+        + (renameShortcut.length ? " " + KI18n.i18nc("@info", "Rename the current tab with %1.", renameShortcut) : "")
     readonly property alias progressDescription: progress.description
 
     signal closeRequested
@@ -58,8 +60,13 @@ AccentedTabButton {
     // Reserve progress space even when hidden to keep the tab height stable.
     implicitHeight: Math.max(implicitBackgroundHeight, implicitContentHeight + topPadding + bottomPadding, titleLabel.implicitHeight + 2 * (progress.height + progress.frameMargin) + Kirigami.Units.smallSpacing / 2) + outerPadding
     Accessible.role: Accessible.PageTab
-    Accessible.name: tab?.attention ? KI18n.i18nc("@info:accessibility", "%1, needs attention", title) : tab?.hasUnreadOutput ? KI18n.i18nc("@info:accessibility", "%1, new output", title) : title
-    Accessible.description: [statusDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
+    Accessible.name: {
+        let label = title || KI18n.i18nc("@info:accessibility", "Tab %1", index + 1);
+        if (tab?.attention) label = KI18n.i18nc("@info:accessibility", "%1, needs attention", label);
+        if (tab?.hasUnreadOutput) label = KI18n.i18nc("@info:accessibility", "%1, new output", label);
+        return tab?.paneStatus ? label + ", " + tab.paneStatus : label;
+    }
+    Accessible.description: [programStatusDescription, progressDescription, pinDescription, monitoringDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
     Accessible.selected: checked
 
     // Only a focused tab overrides the application menu shortcut.
@@ -206,6 +213,20 @@ AccentedTabButton {
                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
+    }
+
+    Rectangle {
+        objectName: "unreadMarker" + control.index
+        visible: control.tab?.hasUnreadOutput ?? false
+        width: Math.max(5, Kirigami.Units.smallSpacing * 1.5)
+        height: width
+        radius: width / 2
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 2
+        color: Kirigami.Theme.textColor
+        border.color: Kirigami.Theme.backgroundColor
+        Accessible.ignored: true
     }
 
     SessionProgress {

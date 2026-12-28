@@ -54,6 +54,16 @@ if(TARGET kwing-native-credential)
     target_link_libraries(kwi-core PRIVATE kwing-native-credential)
 endif()
 target_compile_definitions(kwi-core PRIVATE TRANSLATION_DOMAIN="kwi")
+# Release builders can pin the online manual to a published tag or commit.
+set(_kwi_default_guide "main")
+if("$ENV{GITHUB_REF_TYPE}" STREQUAL "tag" AND "$ENV{GITHUB_REF_NAME}" MATCHES "^v[0-9]+[.][0-9]+[.][0-9]+([.-][A-Za-z0-9.-]+)?$")
+    set(_kwi_default_guide "$ENV{GITHUB_REF_NAME}")
+endif()
+set(KWI_GUIDE_REVISION "${_kwi_default_guide}" CACHE STRING "Published revision for documentation links")
+if(NOT KWI_GUIDE_REVISION MATCHES "^[a-zA-Z0-9._-]+$")
+    message(FATAL_ERROR "Invalid guide revision")
+endif()
+target_compile_definitions(kwi-core PRIVATE KWI_GUIDE_REVISION="${KWI_GUIDE_REVISION}")
 if(KWI_EMBEDDED_CLOUD_WEB)
     target_compile_definitions(kwi-core PRIVATE KWI_EMBEDDED_CLOUD_WEB)
 endif()
@@ -95,6 +105,7 @@ if(BUILD_APP)
         declarative/ActionDefinitions.qml
         declarative/Main.qml
         declarative/GettingStartedDialog.qml
+        declarative/GuideFailure.qml
         declarative/CommandDraft.qml
         declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml
@@ -109,6 +120,8 @@ if(BUILD_APP)
         declarative/WorkflowTransferDialog.qml
         declarative/LocalSystemDialog.qml
         declarative/WorkflowHelpDialog.qml
+        declarative/WorkspaceList.qml
+        declarative/WorkspaceTextArea.qml
         declarative/TabOrganizer.qml
         declarative/TabContextMenu.qml
         declarative/ManagedTunnelDialog.qml

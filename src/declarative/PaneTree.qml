@@ -13,6 +13,7 @@ Item {
     id: root
 
     required property PaneNode node
+    property var returnToPane: null
     property real minimumPaneWidth: Kirigami.Units.gridUnit * 8
     property real minimumPaneHeight: Kirigami.Units.gridUnit * 5
     readonly property BranchView split: branchLoader.item as BranchView
@@ -71,12 +72,15 @@ Item {
             Accessible.role: Accessible.Splitter
             Accessible.name: KI18n.i18nc("@info:accessibility", "Pane divider between %1 and %2", control.firstTitle(root.node.first), control.firstTitle(root.node.second))
             Accessible.description: horizontal
-                ? KI18n.i18nc("@info:accessibility", "Use the left and right arrow keys to resize the panes. Hold Shift for a larger step.")
-                : KI18n.i18nc("@info:accessibility", "Use the up and down arrow keys to resize the panes. Hold Shift for a larger step.")
+                ? KI18n.i18nc("@info:accessibility", "Use the left and right arrow keys to resize the panes. Hold Shift for a larger step. Press Escape to return to the terminal.")
+                : KI18n.i18nc("@info:accessibility", "Use the up and down arrow keys to resize the panes. Hold Shift for a larger step. Press Escape to return to the terminal.")
             Accessible.focusable: true
             Accessible.focused: activeFocus
 
             Keys.priority: Keys.BeforeItem
+            Keys.onEscapePressed: if (root.returnToPane) root.returnToPane()
+            Controls.ToolTip.text: Accessible.description
+            Controls.ToolTip.visible: activeFocus
             Keys.onLeftPressed: event => {
                 if (horizontal) {
                     control.resizeDivider(-((event.modifiers & Qt.ShiftModifier) ? 64 : 16));
@@ -190,7 +194,10 @@ Item {
             const minimumRatio = firstMinimum / extent;
             const maximumRatio = 1 - secondMinimum / extent;
             const ratio = Math.max(minimumRatio, Math.min(maximumRatio, root.node.ratio + delta / extent));
-            if (ratio === root.node.ratio) return;
+            if (ratio === root.node.ratio) {
+                divider.Accessible.announce(KI18n.i18nc("@info", "Pane size limit reached."), Accessible.Polite);
+                return;
+            }
 
             root.node.ratio = ratio;
             divider.Accessible.announce(KI18n.i18nc("@info:accessibility", "Divider moved. First pane is %1 percent of the available space.", Math.round(ratio * 100)), Accessible.Polite);
@@ -224,6 +231,7 @@ Item {
 
             Component.onCompleted: setSource(Qt.resolvedUrl("PaneTree.qml"), {
                 node: Qt.binding(() => root.node.first),
+                returnToPane: root.returnToPane,
                 minimumPaneWidth: Qt.binding(() => root.minimumPaneWidth),
                 minimumPaneHeight: Qt.binding(() => root.minimumPaneHeight)
             })
@@ -243,6 +251,7 @@ Item {
 
             Component.onCompleted: setSource(Qt.resolvedUrl("PaneTree.qml"), {
                 node: Qt.binding(() => root.node.second),
+                returnToPane: root.returnToPane,
                 minimumPaneWidth: Qt.binding(() => root.minimumPaneWidth),
                 minimumPaneHeight: Qt.binding(() => root.minimumPaneHeight)
             })

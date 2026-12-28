@@ -11,6 +11,9 @@ Kirigami.ScrollablePage {
 
     property bool defaultsVisible: false
     property bool defaultsEnabled: true
+    function lockSuffix(locked: bool): string {
+        return locked ? KI18n.i18nc("@info", " (Locked by configuration)") : "";
+    }
 
     signal restoreDefaultsRequested
 

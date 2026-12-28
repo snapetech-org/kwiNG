@@ -279,7 +279,8 @@ Controls.Dialog {
             Layout.fillHeight: true
             contentWidth: availableWidth
 
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Workspace panes")
                 clip: true
                 model: dialog.activeReview.panes ?? []
                 delegate: Controls.ItemDelegate {
@@ -450,7 +451,7 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 

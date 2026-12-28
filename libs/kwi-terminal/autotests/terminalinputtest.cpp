@@ -4,6 +4,7 @@
 #include "Frame.h"
 #include "ProcessTestSupport.h"
 #include "Session.h"
+#include "Terminal.h"
 #include "TerminalView.h"
 
 #include <KLocalizedString>
@@ -1145,6 +1146,20 @@ void TerminalInputTest::keyboardSelectionDoesNotSendInput()
     QCOMPARE(fixture.view.selectedText(), QStringLiteral("B"));
     fixture.key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QVERIFY(!fixture.view.keyboardSelectionMode());
+
+    // A frame can be stale when output removes the native selection. Neither
+    // the copy gesture nor a held Return may reach the foreground process.
+    for (const int key : {Qt::Key_C, Qt::Key_Return}) {
+        fixture.view.setKeyboardSelectionMode(true);
+        fixture.session.terminal()->clearSelection();
+        const auto mods = key == Qt::Key_C ? Qt::ControlModifier : Qt::NoModifier;
+        const QString text = key == Qt::Key_C ? QString(QChar(3)) : QStringLiteral("\r");
+        fixture.key(QEvent::KeyPress, key, mods, text);
+        QVERIFY(!fixture.view.keyboardSelectionMode());
+        QKeyEvent repeat(QEvent::KeyPress, key, mods, text, true);
+        QCoreApplication::sendEvent(&fixture.view, &repeat);
+        fixture.key(QEvent::KeyRelease, key, mods, text);
+    }
     fixture.session.feed("\x1b[5n");
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
 }

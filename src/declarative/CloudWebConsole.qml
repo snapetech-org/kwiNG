@@ -27,12 +27,16 @@ ColumnLayout {
         Controls.Label {
             Layout.fillWidth:true; elide:Text.ElideRight; textFormat:Text.PlainText; font.bold:true
             text:root.providerTools.cloudWebOrigin(root.providerId,web.url)
-            Accessible.name:KI18n.i18nc("@info:accessibility","Official provider web origin")
+            Accessible.name:KI18n.i18nc("@info:accessibility","Official provider web origin, %1", text)
         }
         Controls.Button { text:KI18n.i18nc("@action:button","Open in system browser"); onClicked:root.providerTools.openCloudWeb(root.providerId,true) }
     }
-    Controls.ProgressBar { Layout.fillWidth:true; from:0; to:100; value:web.loadProgress; visible:web.loading }
-    Controls.Label { Layout.fillWidth:true; visible:root.status.length>0; text:root.status; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
+    Controls.ProgressBar { Accessible.name: KI18n.i18nc("@info", "Loading cloud console"); Layout.fillWidth:true; from:0; to:100; value:web.loadProgress; visible:web.loading }
+    Controls.Label {
+        Accessible.role: Accessible.StatusBar
+        Accessible.name: text
+        onTextChanged: if (this.text.length) Accessible.announce(this.text, Accessible.Polite)
+        Layout.fillWidth:true; visible:root.status.length>0; text:root.status; wrapMode:Text.WordWrap; textFormat:Text.PlainText }
     WebEngineProfile {
         id: isolated
         offTheRecord:true

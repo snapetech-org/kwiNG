@@ -120,6 +120,7 @@ private:
     void updateHostFocus();
 
     void saveOutput();
+    void reviewHistoryChange(bool reset);
     void showCloseConfirmation(quint64 requestId, const QString &title, bool multiple);
 
     TerminalSettings *m_settings;

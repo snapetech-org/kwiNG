@@ -239,7 +239,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible:!player.loaded||!player.hasScreen||replayMode.currentIndex===1
-            Controls.TextArea {
+            WorkspaceTextArea {
                 id: replayText
                 objectName: "recordingPlaybackText"
                 readOnly: true
@@ -299,7 +299,7 @@ Controls.Dialog {
             text: player.error.length > 0 ? player.error : dialog.message
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

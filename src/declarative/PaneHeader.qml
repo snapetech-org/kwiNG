@@ -31,8 +31,10 @@ Controls.ToolBar {
     bottomPadding: Kirigami.Units.smallSpacing / 2
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
-    Accessible.name: session ? session.title : ""
-    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", bell.description, progress.description].filter(text => text.length > 0).join("\n")
+    Accessible.name: session?.title || KI18n.i18nc("@info", "Terminal pane")
+    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", bell.description,
+        session?.privatePane ? KI18n.i18nc("@info", "Private pane") : "",
+        session?.readOnly ? KI18n.i18nc("@info", "Read-only") : "", progress.description].filter(text => text.length > 0).join("\n")
 
     background: Rectangle {
         color: Kirigami.Theme.backgroundColor
@@ -185,6 +187,8 @@ Controls.ToolBar {
 
         Controls.ToolButton {
             objectName: "paneCloseButton"
+            enabled: !!root.tab && (!root.tab.pinned || root.tab.paneCount > 1)
+            Accessible.description: enabled ? "" : KI18n.i18nc("@info", "Unpin this tab before closing it.")
             text: KI18n.i18nc("@action:button", "Close Pane")
             icon.name: "tab-close-other"
             icon.width: Kirigami.Units.iconSizes.small

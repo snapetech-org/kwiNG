@@ -73,6 +73,8 @@ public:
     // A profile-only model persists across desktop windows; create it only
     // when a sync workflow is used.
     Q_INVOKABLE TabModel *profileSyncModel();
+    Q_INVOKABLE QString guideBase() const;
+    Q_INVOKABLE QVariantMap appliedShortcutNames() const;
     Q_INVOKABLE PresetEditor *presetEditorFor(Kwi::TabModel *sessions);
     Q_INVOKABLE bool summonQuickTerminal();
     Q_INVOKABLE bool minimizeQuickTerminal();
@@ -134,6 +136,7 @@ private:
     ProfileSync *m_folderSync{};
     AccountProfileSync *m_accountSync{};
     bool m_actionDefinitionsLoaded{};
+    QPointer<QObject> m_definitions;
     TabModel *m_profileModel{};
     QHash<QString, QObject *> m_presetActions{};
     QHash<PaneNode *, QQuickItem *> m_paneContents{};

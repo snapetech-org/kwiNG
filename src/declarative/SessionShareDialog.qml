@@ -154,7 +154,7 @@ Controls.Dialog {
         Controls.ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true
             visible: dialog.sharing.connected && !dialog.sharing.paused && (displayMode.currentIndex === 1 || !dialog.sharing.hasScreen)
-            Controls.TextArea {
+            WorkspaceTextArea {
                 text: dialog.sharing.output; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                 selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility","Recent shared terminal text")
             }
@@ -169,7 +169,7 @@ Controls.Dialog {
         ColumnLayout {
             visible: dialog.sharing.hosting && dialog.sharing.pendingDraft.length > 0
             Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info","Incoming draft from %1 — review carefully",dialog.sharing.pendingPeer) }
-            Controls.TextArea {
+            WorkspaceTextArea {
                 Layout.fillWidth: true
                 readOnly: true
                 textFormat: TextEdit.PlainText
@@ -193,7 +193,7 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
             Controls.Button { visible: dialog.sharing.hosting || dialog.sharing.joining; text: KI18n.i18nc("@action:button","Stop sharing"); onClicked: dialog.sharing.stop() }
         }

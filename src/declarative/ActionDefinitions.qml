@@ -38,6 +38,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "ssh_connections"; text: KI18n.i18nc("@action", "Connections and Tunnels…"); icon.name: "network-connect" }
         AC.ActionData { name: "console_tools"; text: KI18n.i18nc("@action", "Console Tools…"); icon.name: "utilities-terminal" }
         AC.ActionData { name: "search_panes"; text: KI18n.i18nc("@action", "Find a Pane…"); icon.name: "view-grid" }
+        AC.ActionData { name: "focus_tabs"; text: KI18n.i18nc("@action", "Focus Tab Bar"); icon.name: "tab"; defaultShortcut: "Ctrl+Shift+F6" }
+        AC.ActionData { name: "focus_toolbar"; text: KI18n.i18nc("@action", "Focus Toolbar"); icon.name: "configure-toolbars"; defaultShortcut: "Ctrl+Shift+F7" }
         AC.ActionData { name: "search_tabs"; text: KI18n.i18nc("@action", "Search Tabs…"); icon.name: "tab-search"; defaultShortcut: "Ctrl+Shift+O" }
         AC.ActionData { name: "tab_1"; text: KI18n.i18nc("@action", "Switch to Tab %1", 1); icon.name: "tab"; defaultShortcut: "Alt+1" }
         AC.ActionData { name: "tab_2"; text: KI18n.i18nc("@action", "Switch to Tab %1", 2); icon.name: "tab"; defaultShortcut: "Alt+2" }

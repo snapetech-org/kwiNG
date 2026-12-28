@@ -119,6 +119,11 @@ Controls.Dialog {
             Layout.fillWidth: true
             Controls.TextField {
                 id: searchField
+                onTextEdited: {
+                    if (!dialog.dirty && dialog.selected && !dialog.selected.name.toLowerCase().includes(text.toLowerCase()))
+                        dialog.resetSelection();
+                }
+                enabled: !dialog.dirty
                 Layout.fillWidth: true
                 placeholderText: KI18n.i18nc("@info:placeholder", "Filter listed names")
                 Accessible.name: placeholderText
@@ -138,11 +143,19 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
-                ListView {
+                WorkspaceList {
+                    listName: KI18n.i18nc("@region", "Local files")
+                    id: fileList
                     clip: true
                     model: dialog.directory.entries.filter(entry => entry.name.toLowerCase().includes(searchField.text.toLowerCase()))
                     delegate: Controls.ItemDelegate {
                         id: item
+                        Accessible.name: TextFormatting.escapeBidiControls(modelData.name)
+                        Accessible.description: modelData.link ? KI18n.i18nc("@info", "Symbolic link")
+                            : modelData.directory ? KI18n.i18nc("@info", "Folder")
+                            : KI18n.i18nc("@info", "%1 bytes", modelData.size)
+                        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) { dialog.choose(modelData); dialog.openSelected(); } }
+                        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) { dialog.choose(modelData); dialog.openSelected(); } }
                         required property var modelData
                         width: ListView.view.width
                         enabled: !dialog.dirty
@@ -180,7 +193,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
-                Controls.TextArea {
+                WorkspaceTextArea {
                     id: fileEditor
                     readOnly: !dialog.editing
                     textFormat: TextEdit.PlainText
@@ -248,6 +261,7 @@ Controls.Dialog {
                     dialog.editing = false;
                     fileEditor.text = dialog.preview.text;
                     dialog.confirmingSave = false;
+                    fileList.forceActiveFocus(Qt.TabFocusReason);
                     dialog.message = "";
                 }
             }
@@ -260,7 +274,7 @@ Controls.Dialog {
             text: dialog.message
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
     footer: Controls.DialogButtonBox {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalTab.h"
+#include <KLocalizedString>
 #include "PaneNode.h"
 #include "TerminalSession.h"
 
@@ -258,6 +259,19 @@ bool TerminalTab::attention() const
 bool TerminalTab::bellPending() const
 {
     return anySession(m_root, &TerminalSession::bellPending);
+}
+
+QString TerminalTab::paneStatus() const
+{
+    QStringList states;
+    int index = 0;
+    for (const auto *session : sessions()) {
+        ++index;
+        if (session->privatePane()) states << i18nc("@info:accessibility", "Pane %1 private", index);
+        if (session->isReadOnly()) states << i18nc("@info:accessibility", "Pane %1 read-only", index);
+        if (session->bellPending()) states << i18nc("@info:accessibility", "Bell in pane %1", index);
+    }
+    return states.join(QStringLiteral(", "));
 }
 
 bool TerminalTab::hasUnreadOutput() const
@@ -549,6 +563,9 @@ void TerminalTab::connectSession(TerminalSession *session)
         }
     });
     connect(session, &TerminalSession::attentionChanged, this, &TerminalTab::attentionChanged);
+    connect(session, &TerminalSession::attentionChanged, this, &TerminalTab::paneStatusChanged);
+    connect(session, &TerminalSession::privatePaneChanged, this, &TerminalTab::paneStatusChanged);
+    connect(session, &TerminalSession::readOnlyChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::unreadOutputChanged, this, &TerminalTab::unreadOutputChanged);
 }
 
@@ -600,6 +617,7 @@ void TerminalTab::notifyContentsChanged()
 
     Q_EMIT rootChanged();
     Q_EMIT paneCountChanged();
+    Q_EMIT paneStatusChanged();
     Q_EMIT attentionChanged();
     Q_EMIT unreadOutputChanged();
 }

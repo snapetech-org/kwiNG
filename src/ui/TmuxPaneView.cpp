@@ -35,9 +35,16 @@ bool TmuxPaneView::event(QEvent *event)
 void TmuxPaneView::keyPressEvent(QKeyEvent *event)
 {
     if(!inputFocused()||event->modifiers().testFlag(Qt::MetaModifier)){QQuickPaintedItem::keyPressEvent(event);return;}
-    if(event->key()==Qt::Key_Escape && event->modifiers()==(Qt::ControlModifier|Qt::ShiftModifier))
+    const auto modifiers = event->modifiers();
+    const bool release = (event->key() == Qt::Key_Escape && modifiers == (Qt::ControlModifier | Qt::ShiftModifier))
+        || (event->key() == (m_releaseWithF12 ? Qt::Key_F12 : Qt::Key_Space)
+            && modifiers == (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier));
+    if (release) {
         m_control->disarmDirect();
-    else m_control->directKey(m_id,*event);
+        Q_EMIT inputReleased();
+    } else {
+        m_control->directKey(m_id, *event);
+    }
     event->accept();
 }
 void TmuxPaneView::inputMethodEvent(QInputMethodEvent *event)
