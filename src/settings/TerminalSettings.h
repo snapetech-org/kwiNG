@@ -26,6 +26,9 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY fontPointSizeChanged)
     Q_PROPERTY(QFont terminalFont READ terminalFont NOTIFY terminalFontChanged)
     Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY colorSchemeChanged)
+    Q_PROPERTY(QString lightColorScheme READ lightColorScheme WRITE setLightColorScheme NOTIFY lightColorSchemeChanged)
+    Q_PROPERTY(QString darkColorScheme READ darkColorScheme WRITE setDarkColorScheme NOTIFY darkColorSchemeChanged)
+    Q_PROPERTY(QString activeColorScheme READ activeColorScheme NOTIFY activeColorSchemeChanged)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
     Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
     Q_PROPERTY(QString titleFormat READ titleFormat WRITE setTitleFormat NOTIFY titleFormatChanged)
@@ -43,6 +46,7 @@ public:
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] QFont terminalFont() const;
+    [[nodiscard]] QString activeColorScheme() const;
     [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] int scrollbackLines() const;
     [[nodiscard]] QString titleFormat() const;
@@ -57,6 +61,8 @@ public:
     void setFontFamily(const QString &value);
     void setFontPointSize(qreal value);
     void setColorScheme(const QString &value);
+    void setLightColorScheme(const QString &value);
+    void setDarkColorScheme(const QString &value);
     void setBackgroundOpacity(qreal value);
     void setTitleFormat(const QString &value);
     void setRemoteTitleFormat(const QString &value);
@@ -78,6 +84,7 @@ public:
 
 Q_SIGNALS:
     void terminalFontChanged();
+    void activeColorSchemeChanged();
     void fixedWidthFontsChanged();
     void defaultsStateChanged();
     void palettePinsChanged();

@@ -109,7 +109,7 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"ColorScheme") {
-        const auto scheme = session->presetColorScheme().isEmpty() ? settings->colorScheme() : session->presetColorScheme();
+        const auto scheme = session->presetColorScheme().isEmpty() ? settings->activeColorScheme() : session->presetColorScheme();
 
         if (scheme == u"dark") {
             return QStringLiteral("Breeze");

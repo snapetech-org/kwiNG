@@ -16,6 +16,7 @@
 #include <QGuiApplication>
 #include <QList>
 #include <QPalette>
+#include <QTemporaryFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
@@ -226,6 +227,84 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
     m_settings->save();
     clearError();
 
+    return true;
+}
+
+bool TerminalPaletteModel::exportScheme(const QString &id, const QUrl &url)
+{
+    const auto palette = loadTerminalPalette(id, QGuiApplication::palette());
+    const QFileInfo destination(url.toLocalFile());
+    if (!palette || !url.isLocalFile() || !url.host().isEmpty() || !destination.isAbsolute() || destination.exists() || destination.isSymLink()
+        || QFileInfo(destination.absolutePath()).canonicalFilePath().isEmpty()) {
+        setError(i18nc("@info", "Choose a new local color scheme file. Existing files are not overwritten."));
+        return false;
+    }
+
+    QTemporaryFile output(QDir(destination.absolutePath()).filePath(QStringLiteral(".kwi-colorscheme-XXXXXX")));
+    if (!output.open() || !output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+        setError(i18nc("@info", "Could not prepare the color scheme export."));
+        return false;
+    }
+
+    if (!palette->path.isEmpty()) {
+        QFile source(palette->path);
+        if (!source.open(QIODevice::ReadOnly) || source.size() > 256 * 1024) {
+            setError(i18nc("@info", "The selected color scheme could not be read."));
+            return false;
+        }
+        const auto bytes = source.readAll();
+        if (bytes.size() != source.size() || output.write(bytes) != bytes.size() || !output.flush()) {
+            setError(i18nc("@info", "Could not export the color scheme."));
+            return false;
+        }
+    } else {
+        const auto write = [&output](const QByteArray &bytes) {
+            return output.write(bytes) == bytes.size();
+        };
+        const auto writeColor = [&write](const QByteArray &group, const QColor &color) {
+            return !color.isValid() || (write("[" + group + "]\nColor=") && write(color.name(QColor::HexRgb).toLatin1()) && write("\n"));
+        };
+        const auto &colors = palette->colors;
+        const auto description = palette->description.isEmpty() ? i18nc("@item color scheme", "System") : palette->description;
+        if (!write("[General]\nDescription=") || !write(description.toUtf8()) || !write("\n")
+            || !writeColor("Foreground", colors.foreground) || !writeColor("Background", colors.background)
+            || !writeColor("SelectionForeground", colors.selectionForeground) || !writeColor("SelectionBackground", colors.selectionBackground)
+            || !writeColor("ForegroundIntense", colors.boldForeground) || !writeColor("Cursor", colors.cursor) || !writeColor("CursorText", colors.cursorText)) {
+            setError(i18nc("@info", "Could not export the color scheme."));
+            return false;
+        }
+        for (int index = 0; index < colors.ansi.size(); ++index) {
+            const auto group = QByteArray("Color") + QByteArray::number(index % 8) + (index >= 8 ? QByteArray("Intense") : QByteArray{});
+            if (!writeColor(group, QColor::fromRgb(colors.ansi[index]))) {
+                setError(i18nc("@info", "Could not export the color scheme."));
+                return false;
+            }
+        }
+        if (colors.faint) {
+            if (!writeColor("ForegroundFaint", colors.faint->foreground) || !writeColor("BackgroundFaint", colors.faint->background)) {
+                setError(i18nc("@info", "Could not export the color scheme."));
+                return false;
+            }
+            for (int index = 0; index < int(colors.faint->ansi.size()); ++index) {
+                if (!writeColor(QByteArray("Color") + QByteArray::number(index) + "Faint", colors.faint->ansi[index])) {
+                    setError(i18nc("@info", "Could not export the color scheme."));
+                    return false;
+                }
+            }
+        }
+        if (!output.flush()) {
+            setError(i18nc("@info", "Could not export the color scheme."));
+            return false;
+        }
+    }
+
+    output.close();
+    if (!output.rename(destination.absoluteFilePath())) {
+        setError(i18nc("@info", "The export destination exists or cannot be written."));
+        return false;
+    }
+    output.setAutoRemove(false);
+    clearError();
     return true;
 }
 

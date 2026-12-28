@@ -92,7 +92,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; Duplicate Tab opens a fresh session with current preset, working-directory context and container; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop and runtime qualification. |
 | K12 | Panes | Existing split/move/resize; exact-pane chooser; Duplicate Pane opens a fresh pane with the current preset and working-directory context, disabled for private panes | Template layouts, spatial hints, richer drag/drop affordances, multi-window search and build/runtime qualification. |
-| K13 | Appearance | Presets can override color scheme, font family/size and background opacity; empty settings inherit application defaults; a per-pane action temporarily hides/restores transparency; reviewed export, encrypted transfer and profile sync carry saved overrides | Runtime/platform transparency and mixed-DPI qualification, focus/activity distinction, theme import/export and live reversible preview. |
+| K13 | Appearance | Presets can override color scheme, font family/size and background opacity; empty settings inherit application defaults; application light/dark palette pairs follow the Qt-reported system appearance; a per-pane action temporarily hides/restores transparency; reviewed export, encrypted transfer and profile sync carry saved overrides; application palettes import and export Konsole `.colorscheme` files, including a serialized System palette | Runtime/platform transparency and mixed-DPI qualification, focus/activity distinction, appearance-change qualification and live reversible preview. |
 | K14 | Profiles | Preset editor, stable ID-based restore, reviewed portable/legacy import/export without environment values | Broader per-profile keyboard/transport options, profile review UX and external format interoperability. |
 | K15 | Context | SSH/client and local process metadata | Container and privilege provenance, verified remote identity and context changes. |
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
@@ -1263,3 +1263,11 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   restores that configured value. The toggle is pane-local, searchable and does
   not write to the preset. This change is in the source tree and was not built
   or runtime-qualified here.
+- Appearance can export the selected terminal palette to a new local Konsole
+  `.colorscheme` file. Existing destinations are refused; the system palette
+  is serialized with the same scheme fields. This change is in the source tree
+  and was not built or runtime-qualified here.
+- Separate light and dark terminal schemes can follow the appearance reported
+  by Qt. Each unset choice falls back to the ordinary Terminal scheme; explicit
+  preset schemes continue to take precedence. This change is in the source tree
+  and was not built or runtime-qualified here.

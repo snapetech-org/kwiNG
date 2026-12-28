@@ -32,7 +32,7 @@ TerminalComponents.Terminal {
     view.fontPointSize: applicationSession?.presetFontPointSize > 0 ? applicationSession.presetFontPointSize
         : settings && !settings.useSystemFont ? settings.fontPointSize : 0
     view.fontFeatures: settings ? settings.terminalFont.features : ({})
-    view.colorScheme: applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings ? settings.colorScheme : "system"
+    view.colorScheme: applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings ? settings.activeColorScheme : "system"
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
     view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
     view.backgroundOpacity: applicationSession?.backgroundTransparencySuppressed ? 1

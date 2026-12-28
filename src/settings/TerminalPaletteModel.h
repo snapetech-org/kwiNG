@@ -38,6 +38,7 @@ public:
 
     void refresh();
     Q_INVOKABLE bool importScheme(const QUrl &url);
+    Q_INVOKABLE bool exportScheme(const QString &id, const QUrl &url);
     Q_INVOKABLE bool removeScheme(const QString &id);
 
     [[nodiscard]] Q_INVOKABLE QVariantMap schemeData(const QString &id) const;

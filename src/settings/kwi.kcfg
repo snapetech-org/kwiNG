@@ -19,6 +19,8 @@
         <entry name="colorScheme" key="ColorScheme" type="String">
             <default>system</default>
         </entry>
+        <entry name="lightColorScheme" key="LightColorScheme" type="String"/>
+        <entry name="darkColorScheme" key="DarkColorScheme" type="String"/>
         <entry name="boldTextStyle" key="BoldTextStyle" type="Enum">
             <choices name="BoldTextStyle">
                 <choice name="BoldFont"/>

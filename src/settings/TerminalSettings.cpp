@@ -16,6 +16,7 @@
 #include <QFontInfo>
 #include <QGuiApplication>
 #include <QRegularExpression>
+#include <QStyleHints>
 #include <QStringView>
 
 #include <algorithm>
@@ -68,6 +69,8 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::fontOptionsChanged,
                                 &TerminalPreferences::fontPointSizeChanged,
                                 &TerminalPreferences::colorSchemeChanged,
+                                &TerminalPreferences::lightColorSchemeChanged,
+                                &TerminalPreferences::darkColorSchemeChanged,
                                 &TerminalPreferences::boldTextStyleChanged,
                                 &TerminalPreferences::backgroundOpacityChanged,
                                 &TerminalPreferences::backgroundBlurChanged,
@@ -113,6 +116,10 @@ TerminalSettings::TerminalSettings(QObject *parent)
     connect(this, &TerminalPreferences::fontFamilyChanged, this, &TerminalSettings::terminalFontChanged);
     connect(this, &TerminalPreferences::fontPointSizeChanged, this, &TerminalSettings::terminalFontChanged);
     connect(this, &TerminalPreferences::fontOptionsChanged, this, &TerminalSettings::terminalFontChanged);
+    connect(this, &TerminalPreferences::colorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
+    connect(this, &TerminalPreferences::lightColorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
+    connect(this, &TerminalPreferences::darkColorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
+    connect(qGuiApp->styleHints(), &QStyleHints::colorSchemeChanged, this, &TerminalSettings::activeColorSchemeChanged);
 
     read();
     readPalettePins();
@@ -428,6 +435,32 @@ void TerminalSettings::setColorScheme(const QString &value)
 {
     if (isValidTerminalPalette(value)) {
         TerminalPreferences::setColorScheme(value);
+    }
+}
+
+QString TerminalSettings::activeColorScheme() const
+{
+    const auto systemScheme = qGuiApp->styleHints()->colorScheme();
+    if (systemScheme == Qt::ColorScheme::Light && !lightColorScheme().isEmpty()) {
+        return lightColorScheme();
+    }
+    if (systemScheme == Qt::ColorScheme::Dark && !darkColorScheme().isEmpty()) {
+        return darkColorScheme();
+    }
+    return colorScheme();
+}
+
+void TerminalSettings::setLightColorScheme(const QString &value)
+{
+    if ((value.isEmpty() || isValidTerminalPalette(value)) && !isColorSchemeImmutable() && !isLightColorSchemeImmutable()) {
+        TerminalPreferences::setLightColorScheme(value);
+    }
+}
+
+void TerminalSettings::setDarkColorScheme(const QString &value)
+{
+    if ((value.isEmpty() || isValidTerminalPalette(value)) && !isColorSchemeImmutable() && !isDarkColorSchemeImmutable()) {
+        TerminalPreferences::setDarkColorScheme(value);
     }
 }
 

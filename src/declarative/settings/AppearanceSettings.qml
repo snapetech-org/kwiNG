@@ -21,6 +21,11 @@ SettingsPage {
     property bool desktopWallpaperAvailable: false
     property bool desktopWallpaperReady: false
     property Kirigami.Action autoHideTabBarAction: null
+    property string schemeExportId: ""
+    readonly property var pairedColorSchemes: [{
+        id: "",
+        name: KI18n.i18nc("@item:inlistbox", "Follow Terminal setting")
+    }].concat(root.terminalPalettes.entries)
 
     objectName: "appearanceSettings"
     title: KI18n.i18nc("@title:window", "Appearance")
@@ -275,6 +280,16 @@ SettingsPage {
                                 onTriggered: paletteFile.open()
                             }
 
+                            Controls.MenuItem {
+                                text: KI18n.i18nc("@action:inmenu", "Export…")
+                                icon.name: "document-export"
+
+                                onTriggered: {
+                                    root.schemeExportId = root.appSettings.colorScheme;
+                                    exportPaletteFile.open();
+                                }
+                            }
+
                             Controls.MenuSeparator {}
 
                             Controls.MenuItem {
@@ -285,6 +300,60 @@ SettingsPage {
                                 onTriggered: root.terminalPalettes.removeScheme(root.appSettings.colorScheme)
                             }
                         }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Light appearance:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "lightColorSchemeSetting"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    enabled: !root.appSettings.isLightColorSchemeImmutable && !root.appSettings.isColorSchemeImmutable
+                    Accessible.description: root.appSettings.isLightColorSchemeImmutable || root.appSettings.isColorSchemeImmutable
+                        ? root.lockedSettingDescription(true)
+                        : KI18n.i18nc("@info:accessibility", "Used when the system reports a light appearance. Follow Terminal setting uses the scheme above.")
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.pairedColorSchemes
+                    currentIndex: {
+                        const schemes = root.pairedColorSchemes;
+                        const index = schemes.findIndex(entry => entry.id === root.appSettings.lightColorScheme);
+                        return index >= 0 ? index : 0;
+                    }
+
+                    onActivated: index => {
+                        root.appSettings.lightColorScheme = root.pairedColorSchemes[index].id;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Dark appearance:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "darkColorSchemeSetting"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    enabled: !root.appSettings.isDarkColorSchemeImmutable && !root.appSettings.isColorSchemeImmutable
+                    Accessible.description: root.appSettings.isDarkColorSchemeImmutable || root.appSettings.isColorSchemeImmutable
+                        ? root.lockedSettingDescription(true)
+                        : KI18n.i18nc("@info:accessibility", "Used when the system reports a dark appearance. Follow Terminal setting uses the scheme above.")
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.pairedColorSchemes
+                    currentIndex: {
+                        const schemes = root.pairedColorSchemes;
+                        const index = schemes.findIndex(entry => entry.id === root.appSettings.darkColorScheme);
+                        return index >= 0 ? index : 0;
+                    }
+
+                    onActivated: index => {
+                        root.appSettings.darkColorScheme = root.pairedColorSchemes[index].id;
+                        root.appSettings.save();
                     }
                 }
             }
@@ -696,5 +765,17 @@ SettingsPage {
         fileMode: FileDialog.OpenFile
 
         onAccepted: root.terminalPalettes.importScheme(selectedFile)
+    }
+
+    FileDialog {
+        id: exportPaletteFile
+
+        objectName: "exportPaletteDialog"
+        title: KI18n.i18nc("@title:window", "Export Color Scheme")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "colorscheme"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Konsole Color Schemes (*.colorscheme)")]
+
+        onAccepted: root.terminalPalettes.exportScheme(root.schemeExportId, selectedFile)
     }
 }
