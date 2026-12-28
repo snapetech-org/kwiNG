@@ -1,0 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <path fill="#4794ba" d="M9 2a4 4 0 0 0-4.8 5L1 10.4a2.4 2.4 0 0 0 3.4 3.4L8 10.2A4.5 4.5 0 0 0 14 5l-3 3-3-3 3-3Z"/>
+  <circle cx="3" cy="12" r=".85" fill="white"/>
+</svg>

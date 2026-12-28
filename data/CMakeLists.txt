@@ -23,7 +23,15 @@ endforeach()
 qt_add_resources(kwi-core kwi_tab_emblems
     PREFIX "/icons"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
-    FILES icons/tab-bell.svg icons/tab-pin.svg)
+    FILES icons/tab-bell.svg icons/tab-pin.svg
+        icons/tabs/applications-development.svg
+        icons/tabs/document-open-recent.svg
+        icons/tabs/emblem-favorite.svg
+        icons/tabs/folder.svg
+        icons/tabs/network-server.svg
+        icons/tabs/overflow-menu.svg
+        icons/tabs/security-high.svg
+        icons/tabs/tools-media-optical-burn.svg)
 
 qt_add_resources(kwi-core kwi_icon_data
     PREFIX "/icons"

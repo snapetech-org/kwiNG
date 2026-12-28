@@ -167,10 +167,31 @@ void KwiPartPluginTest::tabMenuAndLiteralTitle()
     auto *menu = tabs->findChild<QMenu *>(QStringLiteral("tabContextMenu"));
     QVERIFY(menu);
     QTRY_VERIFY(menu->isVisible());
-    QVERIFY(menu->actions().size() > 2);
-    menu->actions().at(1)->trigger();
+    auto *folder = menu->findChild<QAction *>(QStringLiteral("tabIconChoice-folder"));
+    auto *reset = menu->findChild<QAction *>(QStringLiteral("tabContextResetTitle"));
+    QVERIFY(folder && reset && reset->isEnabled());
+    const auto initial = tabs->tabIcon(0).pixmap(QSize(16, 16)).toImage();
+    folder->trigger();
+    QTRY_VERIFY(tabs->tabIcon(0).pixmap(QSize(16, 16)).toImage() != initial);
+    reset->trigger();
     menu->close();
     QTRY_VERIFY(tabs->tabText(0) != QStringLiteral("R&&D"));
+    QTRY_VERIFY(!tabs->findChild<QMenu *>(QStringLiteral("tabContextMenu")));
+
+    QVERIFY(QMetaObject::invokeMethod(part, "newTab"));
+    QTRY_COMPARE(tabs->currentIndex(), 1);
+    auto *second = tabs->currentWidget();
+    QTest::keyClick(tabs->tabBar(), Qt::Key_F10, Qt::ShiftModifier);
+    menu = tabs->findChild<QMenu *>(QStringLiteral("tabContextMenu"));
+    QVERIFY(menu);
+    auto *pin = menu->findChild<QAction *>(QStringLiteral("tabContextPin"));
+    QVERIFY(pin);
+    pin->trigger();
+    QTRY_COMPARE(tabs->widget(0), second);
+    QCOMPARE(tabs->currentWidget(), second);
+    tabs->tabBar()->moveTab(0, 1);
+    QCOMPARE(tabs->widget(0), second);
+    QCOMPARE(tabs->currentWidget(), second);
 }
 
 void KwiPartPluginTest::tabStatusOverlay()

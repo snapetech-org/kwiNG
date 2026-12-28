@@ -13,6 +13,7 @@ Controls.Dialog {
     objectName: "tabOrganizer"
     required property TabModel sessionModel
     property TerminalTab targetTab: null
+    signal optionsRequested(TerminalTab tab, Item anchor)
     property string mode: "all"
     readonly property bool recentOnly: mode === "recent"
     property var recent: []
@@ -93,7 +94,7 @@ Controls.Dialog {
             Repeater {
                 model: dialog.mode === "all" ? dialog.sessionModel : null
                 delegate: Controls.ItemDelegate {
-                    id: row
+                    id: tabRow
                     required property TerminalTab tab
                     Layout.fillWidth: true
                     visible: filter.text.length === 0 || (tab.title + " " + tab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())
@@ -107,15 +108,20 @@ Controls.Dialog {
                         BellIndicator {
                             id: bell
                             objectName: "organizerBell"
-                            pending: row.tab?.bellPending ?? false
-                            selected: row.highlighted || row.down
+                            pending: tabRow.tab?.bellPending ?? false
+                            selected: tabRow.highlighted || tabRow.down
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: row.text
+                            text: tabRow.text
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            color: row.highlighted || row.down ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            color: tabRow.highlighted || tabRow.down ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        }
+                        TabOptionsButton {
+                            row: tabRow
+                            tab: tabRow.tab
+                            onRequested: (target, anchor) => dialog.optionsRequested(target, anchor)
                         }
                     }
                     onClicked: dialog.selectTab(tab)

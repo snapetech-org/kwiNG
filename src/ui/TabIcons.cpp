@@ -5,6 +5,8 @@
 
 #include <KColorScheme>
 #include <KColorUtils>
+#include <KLocalizedString>
+#include <QFile>
 #include <QIconEngine>
 #include <QPainter>
 
@@ -45,10 +47,16 @@ public:
     void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
     {
         const auto scale = painter->device()->devicePixelRatioF();
-        const auto terminal = !m_customIcon.isEmpty() && QIcon::hasThemeIcon(m_customIcon) ? m_customIcon : QStringLiteral("utilities-terminal");
+        const auto terminal = m_customIcon.isEmpty() ? QStringLiteral("utilities-terminal") : m_customIcon;
         // Leave a little room at the trailing edge so a badge never hides the prompt.
         const QRect body = rect.adjusted(0, rect.height() / 16, -rect.width() / 8, -rect.height() / 16);
         auto base = QIcon::hasThemeIcon(terminal) ? QIcon::fromTheme(terminal).pixmap(body.size(), scale, mode, state) : QPixmap{};
+        if (base.isNull() && terminal != QLatin1String("utilities-terminal")) {
+            // The model accepts only bounded theme names. Never use an imported
+            // icon as a filesystem path, even when the native theme lacks it.
+            const auto bundled = QStringLiteral(":/icons/tabs/%1.svg").arg(terminal);
+            if (QFile::exists(bundled)) base = QIcon(bundled).pixmap(body.size(), scale, mode, state);
+        }
         if (base.isNull()) {
             // Embedded hosts need not include our hicolor theme in their search paths.
             base.load(QStringLiteral(":/icons/hicolor/48x48/apps/io.github.snapetech_org.kwing.png"));
@@ -118,6 +126,27 @@ private:
     const QString m_status;
     const QString m_customIcon;
 };
+}
+
+QVariantList TabIcons::choices()
+{
+    // Keep the Qt Quick and embedded KDE menus in the same order.
+    const auto choice = [](const QString &name, const QString &label) {
+        const auto fallback = name == QLatin1String("utilities-terminal")
+            ? QStringLiteral("qrc:/icons/hicolor/48x48/apps/io.github.snapetech_org.kwing.png")
+            : QStringLiteral("qrc:/icons/tabs/%1.svg").arg(name);
+        return QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("label"), label}, {QStringLiteral("fallback"), fallback}};
+    };
+    return {
+        choice(QStringLiteral("utilities-terminal"), i18ndc("kwi", "@item:inmenu", "Terminal")),
+        choice(QStringLiteral("folder"), i18ndc("kwi", "@item:inmenu", "Folder")),
+        choice(QStringLiteral("network-server"), i18ndc("kwi", "@item:inmenu", "Server")),
+        choice(QStringLiteral("applications-development"), i18ndc("kwi", "@item:inmenu", "Development")),
+        choice(QStringLiteral("tools-media-optical-burn"), i18ndc("kwi", "@item:inmenu", "Build")),
+        choice(QStringLiteral("document-open-recent"), i18ndc("kwi", "@item:inmenu", "Logs")),
+        choice(QStringLiteral("security-high"), i18ndc("kwi", "@item:inmenu", "Security")),
+        choice(QStringLiteral("emblem-favorite"), i18ndc("kwi", "@item:inmenu", "Favourite")),
+    };
 }
 
 QIcon TabIcons::bell()

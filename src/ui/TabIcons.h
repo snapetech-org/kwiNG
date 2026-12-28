@@ -5,6 +5,7 @@
 
 #include <QIcon>
 #include <QObject>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 namespace Kwi
@@ -16,6 +17,7 @@ class TabIcons final : public QObject
     QML_SINGLETON
 
 public:
+    Q_INVOKABLE static QVariantList choices();
     Q_INVOKABLE static QIcon bell();
     Q_INVOKABLE static QIcon pin();
     Q_INVOKABLE static QIcon terminal(const QString &status, const QString &customIcon = {});

@@ -20,6 +20,8 @@ GridLayout {
     property real outerPadding: 0
     property bool showStatusIcons: true
     readonly property int count: tabBar.count
+    readonly property bool reversed: !vertical && tabBar.mirrored
+    readonly property Item selectedButton: tabBar.currentItem
     readonly property int currentIndex: sessions.currentIndex
     readonly property ListView view: tabBar.contentItem as ListView
     columns: vertical ? 1 : 3
@@ -299,10 +301,10 @@ GridLayout {
 
         function navigateKey(key: int): bool {
             switch (key) {
-            case root.vertical ? Qt.Key_Up : Qt.Key_Left:
+            case root.vertical ? Qt.Key_Up : root.reversed ? Qt.Key_Right : Qt.Key_Left:
                 navigateTo(Math.max(0, root.currentIndex - 1));
                 break;
-            case root.vertical ? Qt.Key_Down : Qt.Key_Right:
+            case root.vertical ? Qt.Key_Down : root.reversed ? Qt.Key_Left : Qt.Key_Right:
                 navigateTo(Math.min(root.count - 1, root.currentIndex + 1));
                 break;
             case Qt.Key_Home:

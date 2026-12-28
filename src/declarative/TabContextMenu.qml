@@ -8,7 +8,7 @@ import QtQuick.Controls as Controls
 import org.kde.ki18n
 import io.github.snapetech_org.kwing
 
-Controls.Menu {
+TabPopupMenu {
     id: tabMenu
 
     objectName: "tabContextMenu"
@@ -117,8 +117,9 @@ Controls.Menu {
         visible: !!tabMenu.targetTab?.launchTitle && tabMenu.targetTab.launchTitle !== tabMenu.targetTab.customTitle
         onTriggered: if (tabMenu.valid()) tabMenu.targetTab.customTitle = tabMenu.targetTab.launchTitle
     }
-    Controls.Menu {
+    TabPopupMenu {
         id: appearance
+        objectName: "tabAppearanceMenu"
         title: KI18n.i18nc("@title:menu", "Tab Appearance")
         icon.name: "preferences-desktop-color"
         Controls.MenuItem {
@@ -140,20 +141,14 @@ Controls.Menu {
             onTriggered: if (tabMenu.valid()) tabMenu.targetTab.customIcon = ""
         }
         Instantiator {
-            model: [
-                { name: "utilities-terminal", label: KI18n.i18nc("@item:inmenu", "Terminal") },
-                { name: "folder", label: KI18n.i18nc("@item:inmenu", "Folder") },
-                { name: "network-server", label: KI18n.i18nc("@item:inmenu", "Server") },
-                { name: "applications-development", label: KI18n.i18nc("@item:inmenu", "Development") },
-                { name: "tools-media-optical-burn", label: KI18n.i18nc("@item:inmenu", "Build") },
-                { name: "document-open-recent", label: KI18n.i18nc("@item:inmenu", "Logs") },
-                { name: "security-high", label: KI18n.i18nc("@item:inmenu", "Security") },
-                { name: "emblem-favorite", label: KI18n.i18nc("@item:inmenu", "Favourite") }
-            ]
+            model: TabIcons.choices()
             delegate: Controls.MenuItem {
                 required property var modelData
                 text: modelData.label
+                objectName: "tabIconChoice-" + modelData.name
                 icon.name: modelData.name
+                icon.source: modelData.fallback
+                icon.color: "transparent"
                 checkable: true
                 checked: tabMenu.targetTab?.customIcon === modelData.name
                 onTriggered: if (tabMenu.valid()) tabMenu.targetTab.customIcon = modelData.name
@@ -185,7 +180,7 @@ Controls.Menu {
             else tabMenu.failed(KI18n.i18nc("@info", "Could not duplicate this local shell layout."));
         }
     }
-    Controls.Menu {
+    TabPopupMenu {
         title: KI18n.i18nc("@title:menu", "Current Pane")
         icon.name: "view-split-left-right"
         Controls.MenuItem {
@@ -234,8 +229,9 @@ Controls.Menu {
             onTriggered: if (tabMenu.hasPane()) tabMenu.pane.monitorSilence = !tabMenu.pane.monitorSilence
         }
     }
-    Controls.Menu {
+    TabPopupMenu {
         id: alerts
+        objectName: "tabAlertMenu"
         title: KI18n.i18nc("@title:menu", "Tab Alerts")
         icon.name: "notifications"
         enabled: tabMenu.targetTab?.attention ?? false
@@ -245,7 +241,10 @@ Controls.Menu {
                 required property int index
                 readonly property TerminalSession origin: tabMenu.targetTab?.sessionAt(index) ?? null
                 visible: origin?.attention ?? false
-                text: KI18n.i18nc("@action:inmenu", "Go to Alerting Pane %1", index + 1)
+                objectName: "tabAlertPane" + index
+                readonly property string paneName: (origin?.title ?? "").replace(/[\r\n]/g, " ").slice(0, 48).replace(/&/g, "&&")
+                text: paneName ? KI18n.i18nc("@action:inmenu", "Go to Pane %1 — %2", index + 1, paneName)
+                               : KI18n.i18nc("@action:inmenu", "Go to Alerting Pane %1", index + 1)
                 Accessible.description: origin?.title ?? ""
                 onTriggered: {
                     if (origin?.attention && tabMenu.sessions.tabForSession(origin) === tabMenu.targetTab) {
@@ -276,7 +275,7 @@ Controls.Menu {
         icon.name: "pin"
         onTriggered: if (tabMenu.valid()) tabMenu.sessions.setTabPinned(tabMenu.targetTab, !tabMenu.targetTab.pinned)
     }
-    Controls.Menu {
+    TabPopupMenu {
         id: groupMenu
         title: KI18n.i18nc("@title:menu", "Assign Group")
         Controls.MenuItem {
@@ -325,7 +324,7 @@ Controls.Menu {
         Accessible.description: enabled ? "" : KI18n.i18nc("@info:accessibility", "Last tab in this pin group.")
         onTriggered: tabMenu.move(1)
     }
-    Controls.Menu {
+    TabPopupMenu {
         id: windowMenu
         title: KI18n.i18nc("@title:menu", "Move to Window")
         enabled: tabMenu.destinations.length > 0
@@ -353,12 +352,13 @@ Controls.Menu {
     }
     Controls.MenuSeparator {}
     Controls.MenuItem {
+        objectName: "tabContextReopen"
         text: KI18n.i18nc("@action:inmenu", "Reopen Closed Tab…")
         enabled: tabMenu.sessions.closedTabs.length > 0
         icon.name: "edit-undo"
         onTriggered: tabMenu.recentRequested()
     }
-    Controls.Menu {
+    TabPopupMenu {
         title: KI18n.i18nc("@title:menu", "Close Multiple Tabs")
         enabled: tabMenu.others > 0
         Controls.MenuItem {

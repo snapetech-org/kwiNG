@@ -111,6 +111,8 @@ if(BUILD_APP)
         declarative/WorkflowHelpDialog.qml
         declarative/TabOrganizer.qml
         declarative/TabContextMenu.qml
+        declarative/TabPopupMenu.qml
+        declarative/TabOptionsButton.qml
         declarative/ManagedTunnelDialog.qml
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml

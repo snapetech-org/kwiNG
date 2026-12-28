@@ -193,8 +193,10 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
 
     connect(m_tabs->tabBar(), &QTabBar::tabMoved, this, [this](int from, int to) {
         if (m_syncingTabs) return;
+        auto *moved = m_sessions->tabAt(from);
         m_sessions->moveTab(from, to);
-        syncTabOrder(); // A drag may have crossed the pin boundary.
+        // A drag across the pin boundary can be clamped without moving any model rows.
+        syncTabOrder(m_sessions->indexOfTab(moved));
     });
     connect(m_tabs, &QTabWidget::tabBarDoubleClicked, this, [this](int index) {
         if (index < 0) newTab();
@@ -208,6 +210,10 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
         tabContextMenu(m_tabs->tabBar()->mapToGlobal(position), index < 0 ? nullptr : m_pages.key(static_cast<Page *>(m_tabs->widget(index))));
     });
 
+    connect(m_sessions, &TabModel::rowsMoved, this, [this](const QModelIndex &, int from, int, const QModelIndex &, int destination) {
+        // TabModel moves one row at a time. Qt reports the destination before removal.
+        syncTabOrder(destination > from ? destination - 1 : destination);
+    });
     connect(m_sessions, &TabModel::sessionAdded, this, &Part::addSessionWidget);
     connect(m_sessions, &TabModel::sessionRemoved, this, &Part::removeSessionWidget);
     connect(m_sessions, &TabModel::currentIndexChanged, this, &Part::activateSession);
@@ -554,14 +560,13 @@ void Part::removeSessionWidget(TerminalSession *session)
     delete page;
 }
 
-void Part::syncTabOrder()
+void Part::syncTabOrder(int index)
 {
-    if (m_destroying || m_syncingTabs || m_tabs->count() != m_sessions->count()) return;
+    if (m_destroying || m_syncingTabs || index < 0 || index >= m_sessions->count() || m_tabs->count() != m_sessions->count()) return;
+    const int actual = m_tabs->indexOf(m_pages.value(m_sessions->tabAt(index)->currentSession()));
+    if (actual < 0 || actual == index) return;
     m_syncingTabs = true;
-    for (int i = 0; i < m_sessions->count(); ++i) {
-        const int actual = m_tabs->indexOf(m_pages.value(m_sessions->tabAt(i)->currentSession()));
-        if (actual >= 0 && actual != i) m_tabs->tabBar()->moveTab(actual, i);
-    }
+    m_tabs->tabBar()->moveTab(actual, index);
     m_syncingTabs = false;
 }
 
@@ -571,7 +576,6 @@ void Part::activateSession()
         return;
     }
 
-    syncTabOrder();
     auto *page = m_pages.value(activeSession());
 
     if (page) {
@@ -1162,6 +1166,14 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
         addPosition(i18ndc("kwi", "@action", "Top"), TerminalSettings::Top);
         addPosition(i18ndc("kwi", "@action", "Bottom"), TerminalSettings::Bottom);
         addPosition(i18ndc("kwi", "@action", "Left"), TerminalSettings::Left);
+        auto *hide = menu->addAction(i18ndc("kwi", "@action", "Hide Tab Bar for Single Tabs"), this, [this](bool checked) {
+            m_settings->setAutoHideTabBar(checked);
+            m_settings->save();
+        });
+        hide->setObjectName(QStringLiteral("autoHideTabBarAction"));
+        hide->setCheckable(true);
+        hide->setChecked(m_settings->autoHideTabBar());
+        hide->setEnabled(!m_settings->isAutoHideTabBarImmutable());
         menu->popup(position);
         return;
     }
@@ -1179,9 +1191,11 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
     const auto *collection = m_terminalClient->actionCollection();
     const auto *rename = collection->action(QStringLiteral("rename-session"));
     menu->addAction(rename->icon(), rename->text(), this, [this, session] { if (session) renameSession(session); });
-    menu->addAction(i18ndc("kwi", "@action", "Use Automatic Title"), tab, [tab] {
+    auto *resetTitle = menu->addAction(i18ndc("kwi", "@action", "Use Automatic Title"), tab, [tab] {
         tab->setCustomTitle({});
-    })->setEnabled(!tab->customTitle().isEmpty());
+    });
+    resetTitle->setObjectName(QStringLiteral("tabContextResetTitle"));
+    resetTitle->setEnabled(!tab->customTitle().isEmpty());
     if (!tab->launchTitle().isEmpty() && tab->launchTitle() != tab->customTitle()) {
         menu->addAction(i18ndc("kwi", "@action", "Restore Launch Name"), tab, [tab] { tab->setCustomTitle(tab->launchTitle()); });
     }
@@ -1199,17 +1213,15 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
     const auto addIcon = [appearance, tab](const QString &name, const QString &label) {
         auto *action = appearance->addAction(TabIcons::terminal({}, name), label, tab, [tab, name] { tab->setCustomIcon(name); });
         action->setCheckable(true);
+        action->setObjectName(QStringLiteral("tabIconChoice-") + name);
         action->setChecked(tab->customIcon() == name);
     };
     addIcon({}, i18ndc("kwi", "@action", "Automatic Icon"));
-    addIcon(QStringLiteral("utilities-terminal"), i18ndc("kwi", "@action", "Terminal"));
-    addIcon(QStringLiteral("folder"), i18ndc("kwi", "@action", "Folder"));
-    addIcon(QStringLiteral("network-server"), i18ndc("kwi", "@action", "Server"));
-    addIcon(QStringLiteral("applications-development"), i18ndc("kwi", "@action", "Development"));
-    addIcon(QStringLiteral("tools-media-optical-burn"), i18ndc("kwi", "@action", "Build"));
-    addIcon(QStringLiteral("document-open-recent"), i18ndc("kwi", "@action", "Logs"));
-    addIcon(QStringLiteral("security-high"), i18ndc("kwi", "@action", "Security"));
-    addIcon(QStringLiteral("emblem-favorite"), i18ndc("kwi", "@action", "Favourite"));
+    const auto choices = TabIcons::choices();
+    for (const auto &choice : choices) {
+        const auto icon = choice.toMap();
+        addIcon(icon.value(QStringLiteral("name")).toString(), icon.value(QStringLiteral("label")).toString());
+    }
 
     menu->addSeparator();
     const bool local = !m_sessions->localTabDirectory(session).isEmpty();
@@ -1252,7 +1264,7 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
     groups->addAction(i18ndc("kwi", "@action", "Remove from Group"), this, [this, tab] { m_sessions->setTabGroup(tab, {}); })->setEnabled(!tab->group().isEmpty());
     menu->addAction(tab->pinned() ? i18ndc("kwi", "@action", "Unpin Tab") : i18ndc("kwi", "@action", "Pin Tab"), this, [this, tab] {
         if (tab) m_sessions->setTabPinned(tab, !tab->pinned());
-    });
+    })->setObjectName(QStringLiteral("tabContextPin"));
     const bool vertical = m_tabs->tabPosition() == QTabWidget::West;
     const bool reversed = !vertical && m_tabs->isRightToLeft();
     const auto index = m_sessions->indexOfTab(tab);
@@ -1331,6 +1343,14 @@ void Part::contextMenu(QPoint position, const QUrl &link)
     add("open-browser");
     menu->addSeparator();
     add("view-readonly");
+    menu->addSeparator();
+    const QPointer<TerminalSession> pane{activeSession()};
+    menu->addAction(i18ndc("kwi", "@action", "Tab Options…"), this, [this, position, pane] {
+        if (pane) tabContextMenu(position, pane);
+    })->setObjectName(QStringLiteral("tabOptionsAction"));
+    menu->addAction(i18ndc("kwi", "@action", "Tab Bar Options…"), this, [this, position] {
+        tabContextMenu(position, nullptr);
+    })->setObjectName(QStringLiteral("tabBarOptionsAction"));
     menu->addSeparator();
     add("options_configure");
 

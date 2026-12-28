@@ -222,6 +222,24 @@ void WindowManagerTest::tabContextMenu()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     auto *background = model->currentTab();
+    fixture.settings.setAutoHideTabBar(true);
+    QTRY_VERIFY(!window->property("tabBarVisible").toBool());
+    const auto checkAction = [window, background](const QString &actionName, const QString &menuName) {
+        auto *action = window->findChild<QObject *>(actionName);
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        auto *popup = window->findChild<QObject *>(menuName);
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        if (menuName == QStringLiteral("tabContextMenu")) {
+            QCOMPARE(popup->property("targetTab").value<TerminalTab *>(), background);
+        }
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+    };
+    checkAction(QStringLiteral("tabOptionsAction"), QStringLiteral("tabContextMenu"));
+    checkAction(QStringLiteral("tabBarOptionsAction"), QStringLiteral("tabStripContextMenu"));
     background->setCustomTitle(QStringLiteral("R&D"));
     QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
     auto *active = model->currentTab();
@@ -254,6 +272,37 @@ void WindowManagerTest::tabContextMenu()
     QVERIFY(!opened());
     QVERIFY(QMetaObject::invokeMethod(stripMenu, "close"));
     QTRY_VERIFY(!stripMenu->property("visible").toBool());
+
+    // Both pickers must preserve the selected session when opening another tab's menu.
+    const auto optionsFor = [background](auto &&self, QQuickItem *item) -> QQuickItem * {
+        if (item->isVisible() && item->objectName() == QStringLiteral("tabOptionsButton")
+            && item->property("tab").value<TerminalTab *>() == background) {
+            return item;
+        }
+        for (auto *child : item->childItems()) {
+            if (auto *match = self(self, child)) return match;
+        }
+        return nullptr;
+    };
+    const auto button = [&] { return optionsFor(optionsFor, window->contentItem()); };
+    for (const auto &name : {QStringLiteral("organizeTabsAction"), QStringLiteral("searchTabsAction")}) {
+        auto *action = window->findChild<QObject *>(name);
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        const auto dialogName = name == QStringLiteral("organizeTabsAction") ? QStringLiteral("tabOrganizer") : QStringLiteral("chooserDialog");
+        auto *dialog = window->findChild<QObject *>(dialogName);
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(button() && button()->width() > 0);
+        QTest::mouseClick(window, name == QStringLiteral("organizeTabsAction") ? Qt::LeftButton : Qt::RightButton,
+                          Qt::NoModifier, button()->mapToScene(button()->boundingRect().center()).toPoint());
+        QTRY_VERIFY(opened());
+        QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
+        QCOMPARE(model->currentTab(), active);
+        QVERIFY(QMetaObject::invokeMethod(menu(), "close"));
+        QTRY_VERIFY(!menu()->property("visible").toBool());
+    }
 
     auto *other = fixture.open();
     QVERIFY(other);
@@ -641,6 +690,16 @@ void WindowManagerTest::missingTabIconTheme()
         QVERIFY(icon.toImage().pixelColor(icon.width() / 2, icon.height() / 2).alpha() > 0);
         QCOMPARE(icon.toImage().copy(0, 0, icon.width(), int(6 * scale)), marked.toImage().copy(0, 0, icon.width(), int(6 * scale)));
         QVERIFY(icon.toImage() != marked.toImage());
+
+        QList<QImage> choices;
+        for (const auto &choice : TabIcons::choices()) {
+            const auto name = choice.toMap().value(QStringLiteral("name")).toString();
+            const auto image = TabIcons::terminal({}, name).pixmap(QSize(16, 16), scale).toImage();
+            QVERIFY2(!image.isNull(), qPrintable(name));
+            QVERIFY2(!choices.contains(image), qPrintable(name));
+            choices.append(image);
+        }
+        QCOMPARE(choices.size(), 8);
     }
 }
 

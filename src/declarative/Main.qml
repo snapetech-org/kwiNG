@@ -287,12 +287,15 @@ Kirigami.ApplicationWindow {
 
     function chooseEntry(entry): void {
         const chooserDialog = chooserLoader.dialog as ChooserDialog;
+        const choosingLinks = chooserDialog.choosingLinks;
+        const target = choosingLinks ? entry.url : entry.tab;
         chooserDialog.close();
 
-        if (chooserDialog.choosingLinks) {
-            root.desktopIntegration.openUrl(entry.url);
-        } else {
-            root.sessionModel.currentIndex = root.sessionModel.indexOfTab(entry.tab);
+        if (choosingLinks) {
+            root.desktopIntegration.openUrl(target);
+        } else if (target) {
+            const index = root.sessionModel.indexOfTab(target);
+            if (index >= 0) root.sessionModel.currentIndex = index;
         }
     }
 
@@ -321,6 +324,8 @@ Kirigami.ApplicationWindow {
         if (action === sshAgentAction) return KI18n.i18nc("@info:keywords", "SSH key agent identity fingerprint password passphrase lock unlock lifetime");
         if (action === sshAction) return KI18n.i18nc("@info:keywords", "ssh sftp hosts server mosh tunnel proxy");
         if (action === quickTerminalAction) return KI18n.i18nc("@info:keywords", "summon dropdown quick terminal hotkey minimize quake");
+        if (action === tabOptionsAction) return KI18n.i18nc("@info:keywords", "tab context menu pin rename automatic title colour icon group duplicate layout move window close other tabs");
+        if (action === tabBarOptionsAction) return KI18n.i18nc("@info:keywords", "tab bar position top bottom left new preset recently closed");
         if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs");
         if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
@@ -406,6 +411,8 @@ Kirigami.ApplicationWindow {
         const topics = [
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
+            [tabOptionsAction, KI18n.i18nc("@info", "Open the active tab’s menu even when the tab bar is hidden. Search Tabs and Organize Tabs also offer options for each result."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [tabBarOptionsAction, KI18n.i18nc("@info", "Choose a tab bar position, create a tab or review recently closed layouts, even when the bar is full."), "workspace-tools.md#tabs-and-quick-terminal"],
             [renameTabAction, KI18n.i18nc("@info", "Right-click a tab or double-click its label to rename it. Choose Use Automatic Title to follow the current pane’s title. Right-click empty tab bar space for new tabs and recently closed layouts."), "workspace-tools.md#tabs-and-quick-terminal"],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
@@ -457,7 +464,7 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, closeTabAction,
-                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
+                renameTabAction, tabOptionsAction, tabBarOptionsAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction].concat(numberedTabActions.actions)],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
@@ -666,7 +673,15 @@ Kirigami.ApplicationWindow {
             parent: Controls.Overlay.overlay,
             sessionModel: root.sessionModel,
         })
-        returnFocusOnClose: true
+    }
+
+    Connections {
+        target: tabOrganizer.item
+        ignoreUnknownSignals: true
+        function onOptionsRequested(tab: TerminalTab, anchor: Item): void {
+            tabMenuLoader.fromDialog(tab, anchor, tabOrganizer.dialog);
+        }
+        function onClosed(): void { tabMenuLoader.afterDialog(); }
     }
 
     PaneActions {
@@ -679,6 +694,24 @@ Kirigami.ApplicationWindow {
 
         onFocusRequested: root.focusTerminal()
         onFocusDividerRequested: workspace.focusDividerForCurrentPane()
+    }
+
+    Kirigami.Action {
+        id: tabOptionsAction
+        objectName: "tabOptionsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "tab_options"
+        enabled: root.terminalActionsEnabled && !!root.currentTab
+        onTriggered: tabMenuLoader.showFor(root.currentTab, root.tabBarVisible ? sessionTabs.selectedButton : menuButton)
+    }
+
+    Kirigami.Action {
+        id: tabBarOptionsAction
+        objectName: "tabBarOptionsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "tab_bar_options"
+        enabled: root.terminalActionsEnabled
+        onTriggered: (stripMenuLoader.load() as Controls.Menu).popup(menuButton, 0, menuButton.height)
     }
 
     Kirigami.Action {
@@ -768,13 +801,13 @@ Kirigami.ApplicationWindow {
     Binding {
         target: moveTabLeftAction
         property: "text"
-        when: root.tabsOnLeft || sessionTabs.LayoutMirroring.enabled
+        when: root.tabsOnLeft || sessionTabs.reversed
         value: root.tabsOnLeft ? KI18n.i18nc("@action", "Move Tab Up") : KI18n.i18nc("@action", "Move Tab Right")
     }
     Binding {
         target: moveTabRightAction
         property: "text"
-        when: root.tabsOnLeft || sessionTabs.LayoutMirroring.enabled
+        when: root.tabsOnLeft || sessionTabs.reversed
         value: root.tabsOnLeft ? KI18n.i18nc("@action", "Move Tab Down") : KI18n.i18nc("@action", "Move Tab Left")
     }
 
@@ -2013,6 +2046,8 @@ Kirigami.ApplicationWindow {
         title: KI18n.i18nc("@title:menu", "Tabs")
 
         Controls.MenuItem { action: renameTabAction }
+        Controls.MenuItem { action: tabOptionsAction }
+        Controls.MenuItem { action: tabBarOptionsAction }
         Controls.MenuItem { action: organizeTabsAction }
         Controls.MenuItem { action: searchTabsAction }
         Controls.MenuSeparator {}
@@ -2228,7 +2263,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Tabs")
-                actions: [renameTabAction, organizeTabsAction, searchTabsAction, menuSeparator,
+                actions: [renameTabAction, tabOptionsAction, tabBarOptionsAction, organizeTabsAction, searchTabsAction, menuSeparator,
                           nextTabAction, previousTabAction, lastUsedTabAction, menuSeparator,
                           moveTabLeftAction, moveTabRightAction, detachTabAction]
             }
@@ -2514,6 +2549,11 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         implicitHeight: root.tabsOnLeft || !root.tabBarVisible ? 0 : sessionTabs.implicitHeight
+                        TapHandler {
+                            enabled: !root.tabBarVisible || root.tabsOnLeft
+                            acceptedButtons: Qt.RightButton
+                            onTapped: (stripMenuLoader.load() as Controls.Menu).popup()
+                        }
                     }
 
                     // Keep the total outside the scrolling tab strip. Count each
@@ -2682,17 +2722,7 @@ Kirigami.ApplicationWindow {
                     root.focusTerminal();
                 }
 
-                onContextRequested: (tab, anchor) => {
-                    if (!tab || root.sessionModel.indexOfTab(tab) < 0) return;
-                    const options = tabMenuLoader.load() as TabContextMenu;
-                    options.targetTab = tab;
-                    if (anchor) {
-                        const point = anchor.mapToItem(root.contentItem, 0, anchor.height);
-                        options.popup(root.contentItem, point.x, point.y);
-                    } else {
-                        options.popup();
-                    }
-                }
+                onContextRequested: (tab, anchor) => tabMenuLoader.showFor(tab, anchor)
                 onStripContextRequested: (stripMenuLoader.load() as Controls.Menu).popup()
                 onRenameRequested: tab => root.showRename(tab)
             }
@@ -3025,7 +3055,7 @@ Kirigami.ApplicationWindow {
                             onUrlRequested: url => root.desktopIntegration.openUrl(url)
                         }
 
-                        onObjectAdded: (index, object) => terminalMenu.insertMenu(terminalMenu.count - 4, object)
+                        onObjectAdded: (index, object) => terminalMenu.insertMenu(terminalMenu.count - 6, object)
                         onObjectRemoved: (index, object) => terminalMenu.removeMenu(object)
                     }
 
@@ -3033,6 +3063,16 @@ Kirigami.ApplicationWindow {
 
                     Controls.MenuItem {
                         action: openDirectoryAction
+                    }
+
+                    Controls.MenuItem {
+                        action: tabOptionsAction
+                        visible: !root.tabBarVisible
+                    }
+
+                    Controls.MenuItem {
+                        action: tabBarOptionsAction
+                        visible: !root.tabBarVisible
                     }
 
                     Controls.MenuSeparator {
@@ -3250,7 +3290,7 @@ Kirigami.ApplicationWindow {
 
     PopupLoader {
         id: stripMenuLoader
-        sourceComponent: Controls.Menu {
+        sourceComponent: TabPopupMenu {
             objectName: "tabStripContextMenu"
             title: KI18n.i18nc("@title:menu", "Tab Bar")
             Controls.MenuItem { action: newTabAction }
@@ -3318,12 +3358,43 @@ Kirigami.ApplicationWindow {
 
     PopupLoader {
         id: tabMenuLoader
+        property TerminalTab pendingTab: null
+        property var pendingPoint: null
+
+        function showFor(tab: TerminalTab, anchor: Item): void {
+            const location = anchor ? anchor.mapToItem(root.contentItem, 0, anchor.height) : null;
+            popupAt(tab, location);
+        }
+        function popupAt(tab: TerminalTab, location: var): void {
+            if (!tab || root.sessionModel.indexOfTab(tab) < 0) return;
+            const options = load() as TabContextMenu;
+            options.targetTab = tab;
+            if (location)
+                options.popup(root.contentItem, location.x, location.y);
+            else
+                options.popup();
+        }
+        // A picker can destroy its delegates while closing. Keep the stable
+        // tab identity and the window coordinates, never the delegate index.
+        function fromDialog(tab: TerminalTab, anchor: Item, dialog: T.Dialog): void {
+            pendingTab = tab;
+            pendingPoint = anchor ? anchor.mapToItem(root.contentItem, 0, anchor.height) : null;
+            dialog.close();
+        }
+        function afterDialog(): void {
+            const tab = pendingTab;
+            const location = pendingPoint;
+            pendingTab = null;
+            pendingPoint = null;
+            root.focusTerminal();
+            if (tab) popupAt(tab, location);
+        }
         sourceComponent: TabContextMenu {
             sessions: root.sessionModel
             windows: root.windowManager
             desktop: root.desktopIntegration
             vertical: root.tabsOnLeft
-            reversed: !vertical && sessionTabs.LayoutMirroring.enabled
+            reversed: sessionTabs.reversed
             onRenameRequested: tab => root.showRename(tab)
             onColorRequested: tab => tabColorLoader.choose(tab)
             onOrganizeRequested: (tab, editGroup) => root.organizeTabs(tab, editGroup ? "group" : "all")
@@ -3445,6 +3516,11 @@ Kirigami.ApplicationWindow {
                 selected: chooserDelegate.highlighted || chooserDelegate.down
                 font: chooserDelegate.font
                 textFormat: Text.PlainText
+            }
+            TabOptionsButton {
+                row: chooserDelegate
+                tab: chooserDelegate.choosingLinks ? null : (chooserDelegate.modelData.tab ?? null)
+                onRequested: (target, anchor) => tabMenuLoader.fromDialog(target, anchor, chooserLoader.dialog)
             }
         }
 
@@ -3700,7 +3776,10 @@ Kirigami.ApplicationWindow {
                 (currentItem as ChooserDelegate).clicked();
         }
 
-        onClosed: root.focusTerminal()
+        onClosed: {
+            entries = [];
+            tabMenuLoader.afterDialog();
+        }
     }
 
     property Dialogs.FileDialog saveDialog: null

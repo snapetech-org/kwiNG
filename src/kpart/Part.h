@@ -107,7 +107,7 @@ private:
     void addSessionWidget(TerminalSession *session);
     void removeSessionWidget(TerminalSession *session);
     void activateSession();
-    void syncTabOrder();
+    void syncTabOrder(int index);
     void startShell(TerminalSession *session, const QString &directory = {});
 
     void setupActions();
