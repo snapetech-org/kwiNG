@@ -11,7 +11,7 @@ import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import io.github.snapetech_org.kwing
 
-Controls.TabButton {
+AccentedTabButton {
     id: control
 
     required property int index
@@ -22,8 +22,6 @@ Controls.TabButton {
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
     readonly property string statusIcon: programStatusIcon.length > 0 ? programStatusIcon : (tab?.attention ? "notifications" : (session?.iconName ?? ""))
-    property bool sidebar: false
-    property real outerPadding: 0
     property bool showStatusIcons: true
     property bool draggable: false
     property bool dragging: false
@@ -72,28 +70,25 @@ Controls.TabButton {
         }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        visible: control.sidebar
-        z: -1
-        radius: Kirigami.Units.smallSpacing
-        color: control.checked || control.hovered
-            ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.highlightColor, control.checked ? 0.20 : 0.12))
-            : Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.07))
-        border.color: control.visualFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.19)
-        border.width: 1
+    selectionSurface: checked
+        ? WindowColorSchemes.withContrast(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(selectionAccent, 0.34)),
+                                         Kirigami.Theme.textColor, Kirigami.Theme.backgroundColor, 4.5)
+        : Kirigami.Theme.backgroundColor
 
-        // Breeze marks the active document tab at its outer edge.
-        Rectangle {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: 2
-            width: 3
-            height: parent.height - 2 * Kirigami.Units.smallSpacing
-            radius: width / 2
-            color: Kirigami.Theme.highlightColor
-            visible: control.checked
-        }
+    Rectangle {
+        objectName: "terminalTabSurface"
+        anchors.fill: parent
+        anchors.margins: control.sidebar ? 0 : 1
+        visible: control.sidebar || control.checked
+        // Above the native frame, below the label, icons and progress bar.
+        z: -0.5
+        radius: Kirigami.Units.smallSpacing
+        color: control.checked ? control.selectionSurface
+            : control.hovered ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(control.selectionAccent, 0.12))
+            : Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.05))
+        border.color: control.visualFocus ? Kirigami.Theme.textColor
+            : control.checked ? Qt.alpha(control.selectionAccent, 0.65) : Qt.alpha(Kirigami.Theme.textColor, 0.19)
+        border.width: control.visualFocus ? 2 : 1
     }
 
     contentItem: Item {
@@ -137,17 +132,14 @@ Controls.TabButton {
                 elide: Text.ElideLeft
                 Accessible.ignored: true
 
-                states: State {
-                    when: control.tab?.hasUnreadOutput ?? false
-                    PropertyChanges {
-                        // HACK: Use a 50/50 blend of normal and active text colors. This works
-                        // around many (especially light) color schemes not providing pleasing
-                        // contrast between `activeTextColor` and the background. It's not great
-                        // to let the color schemes get away with this, but it's pragmatic for
-                        // now. On the back of Union theming, we may revisit tab button theming
-                        // later on and perhaps move toward background effects.
-                        titleLabel.color: Qt.tint(titleLabel.Kirigami.Theme.textColor, Qt.alpha(titleLabel.Kirigami.Theme.activeTextColor, 0.5))
-                    }
+                color: {
+                    const normal = Kirigami.Theme.textColor;
+                    if (!control.tab?.hasUnreadOutput)
+                        return normal;
+
+                    // Another pane can have unread output even on the active tab.
+                    const unread = Qt.tint(normal, Qt.alpha(Kirigami.Theme.activeTextColor, 0.5));
+                    return control.checked ? WindowColorSchemes.withContrast(unread, control.selectionSurface, normal, 4.5) : unread;
                 }
             }
 

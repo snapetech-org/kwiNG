@@ -291,11 +291,11 @@ Controls.Dialog {
         Controls.TabBar {
             id: tabs; Layout.fillWidth: true
             onCurrentIndexChanged: { dialog.selection = null; consent.checked = false; dialog.status = ""; }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Projects") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Multiplexers") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Cloud") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Extensions") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Sandbox") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Projects") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Multiplexers") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Cloud") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Extensions") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Sandbox") }
         }
         StackLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; currentIndex: tabs.currentIndex

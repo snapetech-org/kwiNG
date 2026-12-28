@@ -225,8 +225,8 @@ Controls.Dialog {
             id:replayMode
             Layout.fillWidth:true
             visible:player.loaded
-            Controls.TabButton { text:KI18n.i18nc("@title:tab","Graphical viewport") }
-            Controls.TabButton { text:KI18n.i18nc("@title:tab","Accessible text") }
+            AccentedTabButton { text:KI18n.i18nc("@title:tab","Graphical viewport") }
+            AccentedTabButton { text:KI18n.i18nc("@title:tab","Accessible text") }
         }
         SharedScreenView {
             playback:player

@@ -141,8 +141,8 @@ Controls.Dialog {
         }
         Controls.TabBar {
             id: displayMode; Layout.fillWidth: true; visible: dialog.sharing.connected
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Graphical viewport") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab","Accessible text") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Graphical viewport") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab","Accessible text") }
         }
         SharedScreenView {
             sharing: dialog.sharing

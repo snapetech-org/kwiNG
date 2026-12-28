@@ -15,6 +15,7 @@
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 
+#include <KColorUtils>
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
 #include <QAbstractItemModelTester>
@@ -223,6 +224,25 @@ void WindowManagerTest::compactTabGeometry()
     const auto shortWidth = tab(0)->width();
     const auto longWidth = tab(1)->width();
 
+    auto *firstMarker = findVisualItem(tab(0), QStringLiteral("tabSelectionIndicator"));
+    auto *secondMarker = findVisualItem(tab(1), QStringLiteral("tabSelectionIndicator"));
+    auto *surface = findVisualItem(tab(0), QStringLiteral("terminalTabSurface"));
+    auto *label = findVisualItem(tab(0), QStringLiteral("terminalTabLabel0"));
+    QVERIFY(firstMarker && secondMarker && surface && label);
+    model->setCurrentIndex(0);
+    QTRY_VERIFY(firstMarker->isVisible() && !secondMarker->isVisible());
+    QVERIFY(surface->isVisible());
+    QVERIFY(firstMarker->width() > firstMarker->height());
+    QVERIFY(firstMarker->y() < tab(0)->height() / 2);
+    const auto fill = surface->property("color").value<QColor>();
+    QVERIFY(KColorUtils::contrastRatio(firstMarker->property("color").value<QColor>(), fill) >= 3.0);
+    QVERIFY(KColorUtils::contrastRatio(label->property("color").value<QColor>(), fill) >= 4.5);
+    QCOMPARE(tab(0)->width(), shortWidth);
+    QCOMPARE(tab(1)->width(), longWidth);
+    model->setCurrentIndex(1);
+    QTRY_VERIFY(!firstMarker->isVisible() && secondMarker->isVisible());
+    QVERIFY(!surface->isVisible());
+
     for (int i = 0; i < 5; ++i) {
         QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("another long workspace name: codex")));
     }
@@ -234,11 +254,16 @@ void WindowManagerTest::compactTabGeometry()
     fixture.settings.setTabBarPosition(TerminalSettings::Left);
     QTRY_VERIFY(tab(0)->width() > shortWidth && qFuzzyCompare(tab(0)->width(), tab(1)->width()));
     QVERIFY(tab(0)->height() > 0);
+    model->setCurrentIndex(0);
+    QTRY_VERIFY(firstMarker->isVisible() && !secondMarker->isVisible());
+    QVERIFY(firstMarker->height() > firstMarker->width());
     const auto sidebarWidth = tab(0)->width();
     fixture.settings.setTabBarPosition(TerminalSettings::Bottom);
     QTRY_VERIFY(tab(0)->width() < sidebarWidth && tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->height() > 0);
     QCOMPARE(tab(0)->height(), tab(1)->height());
+    QTRY_VERIFY(firstMarker->isVisible() && firstMarker->width() > firstMarker->height());
+    QVERIFY(firstMarker->y() > tab(0)->height() / 2);
 }
 
 void WindowManagerTest::workflowDialogs()

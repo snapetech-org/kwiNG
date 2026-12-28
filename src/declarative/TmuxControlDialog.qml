@@ -130,8 +130,8 @@ Controls.Dialog {
             onCurrentIndexChanged: if (currentIndex !== 0) mux.disarmDirect()
             visible: mux.active
             Layout.fillWidth: true
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Graphical layout") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Selected pane text") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Graphical layout") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Selected pane text") }
         }
         StackLayout {
             visible: mux.active

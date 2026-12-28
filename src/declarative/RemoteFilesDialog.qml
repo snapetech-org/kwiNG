@@ -276,8 +276,8 @@ Controls.Dialog {
         Controls.TabBar {
             id: pages
             Layout.fillWidth: true
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Browse") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Transfer Queue (%1)", dialog.browser.queue.length) }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Browse") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Transfer Queue (%1)", dialog.browser.queue.length) }
         }
         StackLayout {
             currentIndex: pages.currentIndex
