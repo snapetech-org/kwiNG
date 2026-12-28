@@ -392,11 +392,16 @@ QVariantMap DesktopIntegration::reviewQuickSelectFile(TerminalSession *session, 
         return reject(i18n("The selected path is empty or too long."));
     }
 
+    static const QRegularExpression pythonLine{QStringLiteral(R"(^\s*(?:File\s+)?["'](.+)["'],\s*line\s+([1-9]\d{0,8})\s*$)")};
     static const QRegularExpression lineSuffix{QStringLiteral(R"(^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$)")};
-    const auto lineMatch = lineSuffix.match(candidate);
-    QString path = lineMatch.hasMatch() ? lineMatch.captured(1) : candidate;
-    const int line = lineMatch.hasMatch() ? lineMatch.captured(2).toInt() : 0;
+    const auto pythonMatch = pythonLine.match(candidate);
+    const auto lineMatch = pythonMatch.hasMatch() ? QRegularExpressionMatch{} : lineSuffix.match(candidate);
+    QString path = pythonMatch.hasMatch() ? pythonMatch.captured(1) : lineMatch.hasMatch() ? lineMatch.captured(1) : candidate;
+    const int line = pythonMatch.hasMatch() ? pythonMatch.captured(2).toInt() : lineMatch.hasMatch() ? lineMatch.captured(2).toInt() : 0;
     const int column = lineMatch.hasMatch() && !lineMatch.captured(3).isEmpty() ? lineMatch.captured(3).toInt() : 0;
+    if (path.size() >= 2 && (path.startsWith(QLatin1Char('"')) || path.startsWith(QLatin1Char('\''))) && path.back() == path.front()) {
+        path = path.mid(1, path.size() - 2);
+    }
 
     if (path.startsWith(QStringLiteral("~/")) || path.startsWith(QStringLiteral("~\\"))) {
         path = QDir::homePath() + path.mid(1);

@@ -1218,6 +1218,12 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
 
     static const QRegularExpression urlPattern{
         QStringLiteral(R"(\b(?:https?|ftp|file)://[^\s<>"']+|\bwww\.[^\s<>"']+)"), QRegularExpression::CaseInsensitiveOption};
+    static const QRegularExpression pythonPathLinePattern{
+        QStringLiteral(R"((?:File\s+)?(?:"[^"\r\n]+"|'[^'\r\n]+'),\s*line\s+[1-9]\d{0,8})")};
+    static const QRegularExpression quotedPathLinePattern{
+        QStringLiteral(R"((?:"[^"\r\n]+"|'[^'\r\n]+'):\d+(?::\d+)?)")};
+    static const QRegularExpression spacedPathLinePattern{
+        QStringLiteral(R"((?:[A-Za-z]:[\\/]|~?/|\.{1,2}/|[\p{L}\p{N}_.@+-]+/)[^\r\n<>"'`]*?[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]*\.[\p{L}\p{N}_+-]{1,16}:\d+(?::\d+)?)")};
     static const QRegularExpression pathLinePattern{
         QStringLiteral(R"((?:(?:[A-Za-z]:[\\/]|~?/|\.{1,2}/)[^\s<>"'`]+|[\p{L}\p{N}_.@+-]+(?:/[\p{L}\p{N}_.@+-]+)+|[\p{L}\p{N}_@+-][\p{L}\p{N}_.@+-]*\.[\p{L}\p{N}_+-]{1,16}):\d+(?::\d+)?)")};
     static const QRegularExpression pathPattern{
@@ -1228,8 +1234,11 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QStringLiteral(R"((?<![0-9A-Fa-f])[0-9A-Fa-f]{7,40}(?![0-9A-Fa-f]))")};
     static const QRegularExpression wordPattern{
         QStringLiteral(R"((?<![\p{L}\p{N}_])[\p{L}\p{N}_]+(?:[-'][\p{L}\p{N}_]+)*(?![\p{L}\p{N}_]))")};
-    const std::array<std::pair<QString, const QRegularExpression *>, 6> patterns{{
+    const std::array<std::pair<QString, const QRegularExpression *>, 9> patterns{{
         {QStringLiteral("url"), &urlPattern},
+        {QStringLiteral("path-line"), &pythonPathLinePattern},
+        {QStringLiteral("path-line"), &quotedPathLinePattern},
+        {QStringLiteral("path-line"), &spacedPathLinePattern},
         {QStringLiteral("path-line"), &pathLinePattern},
         {QStringLiteral("path"), &pathPattern},
         {QStringLiteral("ip"), &ipPattern},
