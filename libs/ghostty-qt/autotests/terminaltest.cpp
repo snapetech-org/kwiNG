@@ -1006,6 +1006,23 @@ private Q_SLOTS:
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
     }
 
+    // CAN/SUB abort and BEL terminates an unknown OSC without trapping later input.
+    void cancelledOscRecoversForNextQuery()
+    {
+        for(const char terminator:{'\x18','\x1a','\x07'}){
+            Terminal terminal{80,24};
+            QSignalSpy replies(&terminal,&Terminal::writeRequested);
+            QVERIFY(terminal.feed("\x1b]999;partial"));
+            QVERIFY(terminal.feed(QByteArray(1,terminator)));
+
+            const QByteArray request="\x1b[6n";
+            for(qsizetype index=0;index<request.size();++index)
+                QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+            QCOMPARE(replies.size(),1);
+            QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+        }
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {
