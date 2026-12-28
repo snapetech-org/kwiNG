@@ -1529,3 +1529,18 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   window-manager suite passed **33/33** under Xvfb/XCB.
 - Screenshots and exact command/session observations were retained in task
   scratch, not committed with the repository ledger.
+
+### December 28 local ten-tab process and RSS baseline (`4efd04f`)
+
+- Five independent Release runs on `kspld0` used one visible idle tab and nine
+  background PTY writers, each writing 100,000 lines (5 MB). The application
+  reached the first tab in a median **920.8 ms** (range **760.3–2159.9 ms**);
+  the 45 added tabs reached readiness in a median **382.5 ms** each (range
+  **239.0–1329.4 ms**).
+- Median-of-run ten-tab idle RSS was **142.09 MiB** (range **141.37–142.27**).
+  The median per-run sampled peak during output was **185.63 MiB** (range
+  **174.21–249.51**), settling at **154.14 MiB** (range **153.50–154.37**).
+- Individual writer times ranged **0.98–5.56 s**. This Xvfb/software-display
+  workload has no compositor frame fence or matched competitor, and the writer
+  spread is too large for a throughput conclusion. Retain it as a local
+  process/RSS baseline only; K01 remains open.
