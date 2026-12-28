@@ -50,6 +50,24 @@ SettingsPage {
 
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
+                    objectName: "restoreLastLayoutOnStartupSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Restore last saved workspace when kwiNG starts")
+                    enabled: !root.appSettings.isRestoreLastLayoutOnStartupImmutable
+                    Accessible.description: root.appSettings.isRestoreLastLayoutOnStartupImmutable
+                        ? root.lockedSettingDescription(true)
+                        : KI18n.i18nc("@info:accessibility", "Restores saved tabs and pane layout as fresh shells. Running processes and output are not resumed. If a saved folder or profile is unavailable, kwiNG starts the default shell.")
+                    checked: root.appSettings.restoreLastLayoutOnStartup
+
+                    onToggled: {
+                        root.appSettings.restoreLastLayoutOnStartup = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
                     objectName: "useCustomWindowSizeSetting"
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Use custom size for new windows")

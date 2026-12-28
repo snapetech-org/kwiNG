@@ -1183,7 +1183,12 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
         }
     }
 
-    if (!context->sessions->launchTab(request, presetName, options.hold, options.title)) {
+    const bool wantsStartupLayout = options.startup && m_settings->restoreLastLayoutOnStartup()
+        && !options.newTab && !options.quickTerminal && !options.splitEdge
+        && !options.launch.command.has_value() && options.launch.directory.isEmpty()
+        && options.presetName.isEmpty() && options.title.isEmpty() && !options.hold;
+    const bool restoredStartupLayout = wantsStartupLayout && context->sessions->restoreLayout();
+    if (!restoredStartupLayout && !context->sessions->launchTab(request, presetName, options.hold, options.title)) {
         if(newWindow)disposeWindow(context);
         return nullptr;
     }

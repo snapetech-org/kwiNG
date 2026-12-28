@@ -1234,3 +1234,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   lifecycle and permission behavior still needs release-specific comparison.
 - Focus Mode is implemented in the source tree; this continuation was not
   built or runtime-qualified here.
+- Added an opt-in initial-window setting that restores the most recently saved
+  quick workspace as fresh shells. Explicit command, preset and directory
+  launches take precedence; unavailable saved profiles or folders fall back to
+  a default shell rather than silently substituting a workspace pane.
+- This startup-restore change is in the source tree and was not built or
+  runtime-qualified here.

@@ -302,7 +302,8 @@ int main(int argc, char **argv)
         QCommandLineParser::showMessageAndExit(QCommandLineParser::MessageType::Error, error + QLatin1Char{'\n'}, 2);
     }
 
-    const auto initialOptions = launchOptions(parser, QDir::currentPath());
+    auto initialOptions = launchOptions(parser, QDir::currentPath());
+    initialOptions.startup = true;
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     Kwi::NativeActivation service;
     const auto role=service.prepare();

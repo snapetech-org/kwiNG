@@ -633,7 +633,7 @@ Kirigami.ApplicationWindow {
         terminalToolBar.contentItem.ensurePolished();
         const terminalSize = workspace.activePane.sizeForGrid(root.appSettings.windowColumns, root.appSettings.windowRows);
         return Qt.size(terminalSize.width + (root.tabsOnLeft && root.tabBarVisible ? sideTabRail.width : 0),
-                       terminalSize.height + terminalToolBar.implicitHeight);
+                       terminalSize.height + terminalToolBar.height);
     }
 
     function focusTerminal(): void {

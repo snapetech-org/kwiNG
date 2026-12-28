@@ -54,6 +54,7 @@ struct LaunchOptions {
     bool newTab{false};
     bool fullscreen{false};
     bool quickTerminal{false};
+    bool startup{false};
 };
 
 class WindowManager final : public QObject

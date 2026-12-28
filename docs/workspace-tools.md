@@ -40,7 +40,7 @@ For a guide to keyboard use and assistive technology, see
 | --- | --- |
 | File | Open tabs and windows, choose presets, manage workspaces and layouts, browse local files, save output, or close a tab. |
 | Edit | Copy, paste, draft commands, select text, toggle read-only mode, or search history. |
-| View | Change zoom, full screen, or tab bar visibility, and inspect session or local system details. |
+| View | Change zoom, full screen, Focus Mode, or tab bar visibility, and inspect session or local system details. |
 | Tabs | Duplicate, find, organize, move, or detach tabs. |
 | Panes | Split or duplicate, find, resize, or detach panes, group input, or turn on private mode. |
 | Output | Review recordings, prompts, marks, and watches, monitor activity, clear history, or reset the terminal. |
@@ -68,6 +68,14 @@ Customize panes to enter replacement directories, choose existing presets, or
 skip panes; review the resulting layout before opening. Import and export
 portable saved layouts separately from launching them. A quick saved layout
 remains available. A marked private pane prevents saving the window.
+
+In **Behavior**, enable **Restore last saved workspace when kwiNG starts** to
+open the most recently saved quick layout in the initial window. This starts
+fresh shells from the saved profiles and directories; it does not restore
+processes, terminal output or shell state. Private panes cannot be saved. If a
+saved directory or profile is no longer available, startup uses the default
+shell instead. Explicit command, preset and working-directory launches take
+precedence over workspace restore.
 
 ## Runbooks and shortcut conflicts
 
