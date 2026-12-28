@@ -90,18 +90,18 @@ private:
     bool m_wasActive;
 };
 
-QAccessibleInterface *findAccessibleDescendant(QAccessibleInterface *parent, const QString &name)
+QAccessibleInterface *findAccessibleDescendant(QAccessibleInterface *parent, const QString &name, QAccessible::Role role)
 {
     if (!parent) {
         return nullptr;
     }
 
-    if (parent->text(QAccessible::Name) == name) {
+    if (parent->text(QAccessible::Name) == name && parent->role() == role) {
         return parent;
     }
 
     for (int index = 0; index < parent->childCount(); ++index) {
-        if (auto *match = findAccessibleDescendant(parent->child(index), name)) {
+        if (auto *match = findAccessibleDescendant(parent->child(index), name, role)) {
             return match;
         }
     }
@@ -1197,8 +1197,21 @@ void WindowManagerTest::windowPopups()
         AccessibleActivation accessibility;
         auto *popupAccessible = QAccessible::queryAccessibleInterface(menuWindow);
         QVERIFY(popupAccessible);
-        for (const auto &name : {QStringLiteral("Find an Action…"), QStringLiteral("File")}) {
-            auto *item = findAccessibleDescendant(popupAccessible, name);
+        const QStringList accessibleNames{
+            QStringLiteral("Find an Action…"),
+            QStringLiteral("File"),
+            QStringLiteral("Edit"),
+            QStringLiteral("View"),
+            QStringLiteral("Tabs"),
+            QStringLiteral("Panes"),
+            QStringLiteral("Output"),
+            QStringLiteral("Tools"),
+            QStringLiteral("Settings"),
+            QStringLiteral("Help"),
+            QStringLiteral("Quit"),
+        };
+        for (const auto &name : accessibleNames) {
+            auto *item = findAccessibleDescendant(popupAccessible, name, QAccessible::MenuItem);
             QVERIFY2(item, qPrintable(QStringLiteral("Missing accessible menu item: %1").arg(name)));
             QCOMPARE(item->role(), QAccessible::MenuItem);
         }
@@ -1268,9 +1281,9 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(popupWindow);
     QVERIFY(popupWindow != window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
-    // The grouped application menu is intentionally shorter than the old
-    // flat list. A natural-size popup may now fit the terminal; test the
-    // independent popup and screen bounds, not an obsolete minimum height.
+    // The grouped application menu is shorter than the old flat list. A
+    // natural-size popup may now fit the terminal; test independent popup and
+    // screen bounds, not an obsolete minimum height.
     QTRY_VERIFY(popupWindow->height() > 0 && items->height() > 0);
     QVERIFY(popupWindow->screen());
     QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
@@ -1353,7 +1366,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
         AccessibleActivation accessibility;
         auto *submenuAccessible = QAccessible::queryAccessibleInterface(newTab->window());
         QVERIFY(submenuAccessible);
-        auto *accessibleNewTab = findAccessibleDescendant(submenuAccessible, QStringLiteral("New Tab"));
+        auto *accessibleNewTab = findAccessibleDescendant(submenuAccessible, QStringLiteral("New Tab"), QAccessible::MenuItem);
         QVERIFY(accessibleNewTab);
         QCOMPARE(accessibleNewTab->role(), QAccessible::MenuItem);
     }

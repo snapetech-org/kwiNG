@@ -1518,6 +1518,12 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   focused `windowPopups` and `applicationMenuStaysVisible` tests pass locally.
   That confirms the exported Qt tree while leaving the KWin probe discrepancy
   and manual Orca observation open.
+- A follow-up with `Controls.Popup.Item` in the isolated KWin Wayland session
+  kept the hamburger menu visibly open but still returned no accessible menu
+  rows, even after keyboard navigation. The popup-type change was reverted;
+  `Controls.Popup.Window` remains in use. The regression now checks all 11
+  top-level menu item names and roles through Qt's accessibility tree, but this
+  does not resolve the KWin AT-SPI discrepancy or replace an Orca observation.
 - `windowmanagertest::windowPopups` now sends Escape to the menu's popup window
   and verifies that focus returns to the original terminal. The full local
   window-manager suite passed **33/33** under Xvfb/XCB.
