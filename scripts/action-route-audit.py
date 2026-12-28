@@ -207,7 +207,10 @@ def read_definitions() -> tuple[dict[str, tuple[str, str]], dict[str, tuple[str,
 
 
 def references(action: Action, text: str) -> bool:
-    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(action.ref)}(?![A-Za-z0-9_])", text) is not None
+    # QML optional chaining is used while lazily loaded action groups are absent.
+    # Treat `object?.member` as the same route as `object.member`.
+    reference = "(?:[?])?[.]".join(re.escape(part) for part in action.ref.split("."))
+    return re.search(rf"(?<![A-Za-z0-9_]){reference}(?![A-Za-z0-9_])", text) is not None
 
 
 def menu_routes(action: Action, text: str) -> list[str]:
@@ -215,7 +218,7 @@ def menu_routes(action: Action, text: str) -> list[str]:
     for type_name in ("Controls.MenuItem", "Platform.MenuItem", "NativeMenuItem"):
         for start, _, block in qml_objects(text, type_name):
             expression = property_value(block, "action")
-            if expression == action.ref:
+            if expression and references(action, expression):
                 line = text.count("\n", 0, start) + 1
                 routes.add(f"Main.qml:{line}")
     for start, _, block in qml_objects(text, "NativeMenu"):

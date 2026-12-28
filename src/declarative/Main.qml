@@ -357,7 +357,7 @@ Kirigami.ApplicationWindow {
         if (!action) return "";
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
-        if ((action === closeTabAction || (action === paneActions.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
+        if ((action === closeTabAction || (action === paneActions?.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
             return KI18n.i18nc("@info", "Unpin this tab before closing it.");
         if (action === moveTabLeftAction || action === moveTabRightAction)
             return KI18n.i18nc("@info", "Tabs can only move within their pinned or unpinned group.");
@@ -522,7 +522,7 @@ Kirigami.ApplicationWindow {
         helpDialog.topics = topics.map(item => ({
             id: item[0].objectName,
             label: item[0] === privatePaneAction ? KI18n.i18nc("@action", "Review Privacy…")
-                : item[0] === quickTerminalAction || item[0] === selectionModeAction || item[0] === focusTabBarAction || item[0] === paneActions.focusDivider ? item[0].text : "",
+                : item[0] === quickTerminalAction || item[0] === selectionModeAction || item[0] === focusTabBarAction || item[0] === paneActions?.focusDivider ? item[0].text : "",
             title: item[0].text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             details: item[1], action: item[0], keywords: root.actionKeywords(item[0]), available: item[0].enabled,
             reason: root.actionUnavailableReason(item[0]), documentationUrl: docsBase + item[2]
@@ -542,7 +542,7 @@ Kirigami.ApplicationWindow {
         tour.guideBase = root.windowManager.guideBase();
         tour.bindings = {
             newTab: String(newTabAction.shortcut || ""), tabs: String(searchTabsAction.shortcut || ""),
-            splitRight: String(paneActions.splitRight.shortcut || ""), splitBelow: String(paneActions.splitBelow.shortcut || ""),
+            splitRight: String(paneActions?.splitRight.shortcut || ""), splitBelow: String(paneActions?.splitBelow.shortcut || ""),
             palette: String(actionPickerAction.shortcut || "")
         };
         tour.open();
@@ -1957,6 +1957,10 @@ Kirigami.ApplicationWindow {
             ignoreUnknownSignals: true
 
             function onAccepted(): void {
+                root.dismissGettingStarted();
+            }
+
+            function onRejected(): void {
                 root.dismissGettingStarted();
             }
 
