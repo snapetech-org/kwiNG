@@ -73,6 +73,7 @@ public:
 
     [[nodiscard]] Q_INVOKABLE QString titleFormatError(const QString &value) const;
     [[nodiscard]] Q_INVOKABLE bool validFontOptions(const QString &options) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectPatternsError(const QString &patterns) const;
     [[nodiscard]] Q_INVOKABLE QString previewTitleFormat(const QString &value, bool remote = false) const;
 
 Q_SIGNALS:

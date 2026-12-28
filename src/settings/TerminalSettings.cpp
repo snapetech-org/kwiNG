@@ -74,6 +74,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::useDesktopWallpaperChanged,
                                 &TerminalPreferences::showMenuBarChanged,
                                 &TerminalPreferences::startInFocusModeChanged,
+                                &TerminalPreferences::quickSelectPatternsChanged,
                                 &TerminalPreferences::paddingChanged,
                                 &TerminalPreferences::tabBarPositionChanged,
                                 &TerminalPreferences::autoHideTabBarChanged,
@@ -241,6 +242,37 @@ QFont TerminalSettings::terminalFont() const
 bool TerminalSettings::validFontOptions(const QString &options) const
 {
     return parseFontOptions(options);
+}
+
+QString TerminalSettings::quickSelectPatternsError(const QString &patterns) const
+{
+    if (patterns.size() > 4096) {
+        return i18n("Quick Select patterns must fit within 4096 characters.");
+    }
+
+    const auto lines = patterns.split(QLatin1Char('\n'));
+    int count{0};
+    for (qsizetype index{0}; index < lines.size(); ++index) {
+        QString pattern{lines.at(index)};
+        if (pattern.endsWith(QLatin1Char('\r'))) {
+            pattern.chop(1);
+        }
+        if (pattern.trimmed().isEmpty()) {
+            continue;
+        }
+        if (++count > 16) {
+            return i18n("Use at most 16 custom Quick Select patterns.");
+        }
+        if (pattern.size() > 128) {
+            return i18n("Quick Select pattern on line %1 is longer than 128 characters.", index + 1);
+        }
+
+        const QRegularExpression expression{QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:") + pattern + QLatin1Char(')')};
+        if (!expression.isValid()) {
+            return i18n("Quick Select pattern on line %1 is invalid: %2", index + 1, expression.errorString());
+        }
+    }
+    return {};
 }
 
 qreal TerminalSettings::backgroundOpacity() const

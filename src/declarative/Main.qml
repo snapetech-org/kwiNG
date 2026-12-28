@@ -289,7 +289,7 @@ Kirigami.ApplicationWindow {
     }
 
     function showQuickSelect(includeWords: bool): void {
-        const matches = root.terminal.quickSelectHints(includeWords);
+        const matches = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
         if (matches.length === 0) {
             root.showPassiveNotification(KI18n.i18nc("@info", "No quick-select targets are visible."));
             return;
@@ -412,7 +412,7 @@ Kirigami.ApplicationWindow {
 
     function actionKeywords(action): string {
         if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
-        if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint word path file line URL address IP hash commit copy visible output");
+        if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
@@ -521,8 +521,8 @@ Kirigami.ApplicationWindow {
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
             [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
-            [quickSelectAction, KI18n.i18nc("@info", "Find a visible web address, path, file-and-line location, IPv4 address or hexadecimal ID. Choose its keyboard label to copy it; Insert into Terminal and Open Link are separate explicit actions."), "workspace-tools.md#output-local-files-and-portability"],
-            [quickSelectWordsAction, KI18n.i18nc("@info", "Choose an individual word from visible terminal output. Filter the list or type its keyboard label to copy it; Insert into Terminal is a separate explicit paste action."), "workspace-tools.md#output-local-files-and-portability"],
+            [quickSelectAction, KI18n.i18nc("@info", "Find a visible web address, path, file-and-line location, IPv4 address, hexadecimal ID or a match from a configured regular expression. Choose its keyboard label to copy it; Insert into Terminal and Open Link are separate explicit actions."), "workspace-tools.md#output-local-files-and-portability"],
+            [quickSelectWordsAction, KI18n.i18nc("@info", "Choose an individual word or configured regular-expression match from visible terminal output. Filter the list or type its keyboard label to copy it; Insert into Terminal is a separate explicit paste action."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
@@ -3670,7 +3670,9 @@ Kirigami.ApplicationWindow {
         width: ListView.view.width
         highlighted: ListView.isCurrentItem
         Accessible.selected: highlighted
-        Accessible.description: quickSelectDelegate.modelData.kind
+        Accessible.description: quickSelectDelegate.modelData.kind === "custom"
+            ? KI18n.i18nc("@info:accessibility", "Custom Quick Select pattern %1", quickSelectDelegate.modelData.patternIndex)
+            : quickSelectDelegate.modelData.kind
 
         contentItem: RowLayout {
             spacing: Kirigami.Units.smallSpacing
@@ -3694,6 +3696,7 @@ Kirigami.ApplicationWindow {
             KirigamiDelegates.TitleSubtitle {
                 title: quickSelectDelegate.modelData.text
                 subtitle: quickSelectDelegate.modelData.kind === "path-line" ? KI18n.i18nc("@info", "File and line")
+                    : quickSelectDelegate.modelData.kind === "custom" ? KI18n.i18nc("@info", "Custom pattern %1", quickSelectDelegate.modelData.patternIndex)
                     : quickSelectDelegate.modelData.kind === "ip" ? KI18n.i18nc("@info", "IP address")
                     : quickSelectDelegate.modelData.kind === "hash" ? KI18n.i18nc("@info", "Commit or hexadecimal ID")
                     : quickSelectDelegate.modelData.kind === "url" ? KI18n.i18nc("@info", "Web address")

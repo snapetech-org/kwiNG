@@ -529,6 +529,59 @@ SettingsPage {
         }
 
         Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Quick Select")
+
+            Forms.FormEntry {
+                fullWidth: true
+                contentItem: ColumnLayout {
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Each full match in visible terminal output becomes a Quick Select target.")
+                    }
+
+                    Controls.TextArea {
+                        id: quickSelectPatternField
+                        objectName: "quickSelectPatternsSetting"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+                        enabled: !root.appSettings.isQuickSelectPatternsImmutable
+                        Accessible.name: KI18n.i18nc("@label", "Custom Quick Select patterns")
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectPatternsImmutable)
+                        text: root.appSettings.quickSelectPatterns
+                        placeholderText: KI18n.i18nc("@info:placeholder", "\\bBUG-[0-9]{4}\\b")
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.WrapAnywhere
+                    }
+
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.appSettings.quickSelectPatternsError(quickSelectPatternField.text).length > 0
+                        text: root.appSettings.quickSelectPatternsError(quickSelectPatternField.text)
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Item { Layout.fillWidth: true }
+                        Controls.Button {
+                            objectName: "saveQuickSelectPatternsButton"
+                            text: KI18n.i18nc("@action:button", "Save Patterns")
+                            enabled: !root.appSettings.isQuickSelectPatternsImmutable
+                                && quickSelectPatternField.text !== root.appSettings.quickSelectPatterns
+                                && root.appSettings.quickSelectPatternsError(quickSelectPatternField.text).length === 0
+                            onClicked: {
+                                root.appSettings.quickSelectPatterns = quickSelectPatternField.text;
+                                root.appSettings.save();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Forms.FormGroup {
             title: KI18n.i18nc("@title:group", "Panes")
 
             Forms.FormEntry {

@@ -1200,7 +1200,7 @@ QVariantList TerminalView::links() const
     return links;
 }
 
-QVariantList TerminalView::quickSelectHints(bool includeWords) const
+QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &customPatterns) const
 {
     QVariantList hints;
 
@@ -1213,6 +1213,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords) const
         qsizetype length{0};
         QString kind;
         QString text;
+        int patternIndex{0};
     };
 
     static const QRegularExpression urlPattern{
@@ -1236,10 +1237,34 @@ QVariantList TerminalView::quickSelectHints(bool includeWords) const
         {QStringLiteral("word"), &wordPattern},
     }};
 
+    QVector<QPair<int, QRegularExpression>> customMatchers;
+    constexpr qsizetype maxCustomPatternTextLength{4096};
+    if (customPatterns.size() <= maxCustomPatternTextLength) {
+        const auto customPatternLines = customPatterns.split(QLatin1Char('\n'));
+        customMatchers.reserve(qMin(customPatternLines.size(), qsizetype{16}));
+        for (qsizetype index{0}; index < customPatternLines.size() && customMatchers.size() < 16; ++index) {
+            QString pattern{customPatternLines.at(index)};
+            if (pattern.endsWith(QLatin1Char('\r'))) {
+                pattern.chop(1);
+            }
+            if (pattern.trimmed().isEmpty() || pattern.size() > 128) {
+                continue;
+            }
+
+            QRegularExpression expression{QStringLiteral("(*LIMIT_MATCH=25000)(*LIMIT_DEPTH=64)(?:") + pattern + QLatin1Char(')')};
+            if (expression.isValid()) {
+                customMatchers.append({static_cast<int>(index + 1), std::move(expression)});
+            }
+        }
+    }
+
     QString line;
     QVector<QPoint> characterCells;
     bool skipFirstLine{m_frame.firstRowContinuation};
     constexpr qsizetype maxHints{512};
+    constexpr qsizetype maxCustomMatchesPerLine{64};
+    constexpr qsizetype maxCustomLineLength{16384};
+    qsizetype customScanBudget{1000000};
     const auto finishLine = [&] {
         if (line.isEmpty()) {
             return;
@@ -1281,6 +1306,42 @@ QVariantList TerminalView::quickSelectHints(bool includeWords) const
             }
         }
 
+        if (line.size() <= maxCustomLineLength) {
+            for (const auto &[patternIndex, pattern] : std::as_const(customMatchers)) {
+                if (customScanBudget < line.size() || matches.size() >= maxHints) {
+                    break;
+                }
+                customScanBudget -= line.size();
+
+                qsizetype searchOffset{0};
+                qsizetype matchCount{0};
+                while (searchOffset <= line.size() && matchCount < maxCustomMatchesPerLine && matches.size() < maxHints) {
+                    const auto match = pattern.match(line, searchOffset);
+                    if (!match.hasMatch()) {
+                        break;
+                    }
+
+                    const qsizetype start{match.capturedStart()};
+                    const qsizetype length{match.capturedLength()};
+                    if (length <= 0) {
+                        break;
+                    }
+                    searchOffset = start + length;
+                    ++matchCount;
+                    if (length < 2 || start < 0 || start + length > characterCells.size()) {
+                        continue;
+                    }
+
+                    const bool overlaps = std::any_of(matches.cbegin(), matches.cend(), [start, length](const Match &other) {
+                        return start < other.start + other.length && other.start < start + length;
+                    });
+                    if (!overlaps) {
+                        matches.append({start, length, QStringLiteral("custom"), match.captured(), patternIndex});
+                    }
+                }
+            }
+        }
+
         std::stable_sort(matches.begin(), matches.end(), [](const Match &left, const Match &right) {
             return left.start < right.start;
         });
@@ -1301,6 +1362,9 @@ QVariantList TerminalView::quickSelectHints(bool includeWords) const
                 {QStringLiteral("endRow"), last.y()},
                 {QStringLiteral("revision"), QString::number(m_frameRevision)},
             };
+            if (match.patternIndex > 0) {
+                hint.insert(QStringLiteral("patternIndex"), match.patternIndex);
+            }
 
             if (match.kind == QLatin1String("url")) {
                 const QString urlText{match.text.startsWith(QLatin1String("www."), Qt::CaseInsensitive) ? QStringLiteral("https://") + match.text : match.text};

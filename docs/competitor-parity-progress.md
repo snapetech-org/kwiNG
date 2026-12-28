@@ -1240,3 +1240,8 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   a default shell rather than silently substituting a workspace pane.
 - This startup-restore change is in the source tree and was not built or
   runtime-qualified here.
+- Quick Select now accepts up to 16 user-defined regular expressions for
+  visible terminal text. Pattern validation and per-pattern matching limits
+  keep this extensibility bounded; copying, inserting and opening remain
+  separate explicit actions. This change is in the source tree and was not
+  built or runtime-qualified here.

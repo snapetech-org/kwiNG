@@ -380,12 +380,14 @@ public:
     /*!
      * \qmlmethod list<var> TerminalView::quickSelectHints()
      * Returns transient candidates from the visible viewport: URLs, paths,
-     * file-and-line references, IPv4 addresses, and hexadecimal identifiers.
-     * If \a includeWords is true, also returns individual visible words.
+     * file-and-line references, IPv4 addresses, hexadecimal identifiers and
+     * matches from the newline-separated regular expressions in
+     * \a customPatterns. If \a includeWords is true, also returns individual
+     * visible words.
      * Each entry contains text, kind, cell bounds, and a frame revision token.
      * URL entries also contain a validated URL for explicit open actions.
      */
-    [[nodiscard]] Q_INVOKABLE QVariantList quickSelectHints(bool includeWords = false) const;
+    [[nodiscard]] Q_INVOKABLE QVariantList quickSelectHints(bool includeWords = false, const QString &customPatterns = {}) const;
     /*!
      * \qmlmethod bool TerminalView::selectTextHint(var hint)
      * Selects a candidate returned by quickSelectHints(). A stale revision or
