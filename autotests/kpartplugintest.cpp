@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QIODevice>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
 #include <QTabBar>
 #include <QKeyEvent>
@@ -163,6 +164,24 @@ void KwiPartPluginTest::tabMenuAndLiteralTitle()
     rename->accept();
     QTRY_COMPARE(tabs->tabText(0), QStringLiteral("R&&D"));
     QVERIFY(tabs->tabBar()->accessibleTabName(0).contains(QStringLiteral("R&D")));
+
+    // The search field accepts the user's label, without Qt mnemonic escaping.
+    QVERIFY(QMetaObject::invokeMethod(tabs->tabBar(), "customContextMenuRequested", Q_ARG(QPoint, QPoint(-1, -1))));
+    auto *strip = tabs->findChild<QMenu *>(QStringLiteral("tabStripContextMenu"));
+    QVERIFY(strip);
+    auto *search = strip->findChild<QLineEdit *>();
+    QVERIFY(search);
+    auto *results = qobject_cast<QMenu *>(search->parentWidget());
+    QVERIFY(results);
+    QCOMPARE(results->actions().size(), 2);
+    auto *result = results->actions().constLast();
+    QCOMPARE(result->text(), QStringLiteral("R&&D"));
+    search->setText(QStringLiteral("unmatched"));
+    QVERIFY(!result->isVisible());
+    search->setText(QStringLiteral("r&d"));
+    QVERIFY(result->isVisible());
+    strip->close();
+
     QTest::keyClick(tabs->tabBar(), Qt::Key_F10, Qt::ShiftModifier);
     auto *menu = tabs->findChild<QMenu *>(QStringLiteral("tabContextMenu"));
     QVERIFY(menu);

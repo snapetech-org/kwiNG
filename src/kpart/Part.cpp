@@ -449,6 +449,19 @@ void Part::addSessionWidget(TerminalSession *session)
     activateSession();
 }
 
+// Keep user text literal for accessibility and filtering. Only Qt widget
+// captions and actions interpret ampersands as mnemonic markers.
+static QString tabLabel(const TerminalTab *tab)
+{
+    const auto label = tab->group().isEmpty() ? tab->title() : tab->group() + QStringLiteral(" · ") + tab->title();
+    return label.isEmpty() ? i18ndc("kwi", "@info:accessibility", "Terminal") : label;
+}
+
+static QString literal(QString value)
+{
+    return value.replace(QLatin1Char('&'), QStringLiteral("&&"));
+}
+
 void Part::updateTabAppearance(TerminalSession *session)
 {
     if (m_destroying) {
@@ -460,13 +473,10 @@ void Part::updateTabAppearance(TerminalSession *session)
     if (!tab || !m_pages.contains(session)) return;
     const int index{m_tabs->indexOf(m_pages.value(session))};
     if (index < 0) return;
-    QString accessibleName = tab->group().isEmpty() ? tab->title() : tab->group() + QStringLiteral(" · ") + tab->title();
-    m_tabs->setTabText(index, QString(accessibleName).replace(QLatin1Char('&'), QStringLiteral("&&")));
+    QString accessibleName = tabLabel(tab);
+    m_tabs->setTabText(index, literal(accessibleName));
     for (auto side : {QTabBar::LeftSide, QTabBar::RightSide}) {
         if (auto *button = m_tabs->tabBar()->tabButton(index, side)) button->setEnabled(!tab->pinned());
-    }
-    if (accessibleName.isEmpty()) {
-        accessibleName = i18ndc("kwi", "@info:accessibility", "Terminal");
     }
     QStringList statusHints;
     if (tab->pinned()) {
@@ -1097,11 +1107,10 @@ void Part::renameSession(TerminalSession *target)
 
 void Part::tabContextMenu(QPoint position, TerminalSession *target)
 {
-    const auto literal = [](QString value) { return value.replace(QLatin1Char('&'), QStringLiteral("&&")); };
     auto *menu = new QMenu(widget());
     menu->setObjectName(target ? QStringLiteral("tabContextMenu") : QStringLiteral("tabStripContextMenu"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    const auto addRecent = [this, menu, literal] {
+    const auto addRecent = [this, menu] {
         auto *recent = menu->addMenu(i18ndc("kwi", "@title:menu", "Recently Closed Tabs"));
         const auto entries = m_sessions->closedTabs();
         recent->setEnabled(!entries.isEmpty());
@@ -1114,6 +1123,10 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
                 m_sessions->reopenClosedTab(id);
             })->setEnabled(data.value(QStringLiteral("available")).toBool());
         }
+        if (!entries.isEmpty()) {
+            recent->addSeparator();
+            recent->addAction(i18ndc("kwi", "@action", "Clear Recently Closed Tabs"), m_sessions, &TabModel::clearClosedTabs);
+        }
     };
     if (!target) {
         menu->addAction(QIcon::fromTheme(QStringLiteral("tab-new")), i18ndc("kwi", "@action", "New Tab"), this, &Part::newTab);
@@ -1123,6 +1136,7 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
             presets->addAction(literal(name), this, [this, name] { createSession(name); });
         }
         addRecent();
+        connect(m_sessions, &TabModel::countChanged, menu, &QMenu::close);
         auto *select = menu->addMenu(i18ndc("kwi", "@title:menu", "Search Tabs"));
         auto *search = new QLineEdit(select);
         search->setPlaceholderText(i18ndc("kwi", "@info:placeholder", "Filter tabs by name or group"));
@@ -1131,12 +1145,20 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
         filter->setDefaultWidget(search);
         select->addAction(filter);
         for (int i = 0; i < m_sessions->count(); ++i) {
-            QPointer<TerminalSession> pane = m_sessions->tabAt(i)->currentSession();
-            const auto label = m_tabs->tabText(i);
-            auto *action = select->addAction(label, this, [this, pane] { if (pane) m_sessions->activateSession(pane); });
-            connect(search, &QLineEdit::textChanged, action, [action, label](const QString &query) {
-                action->setVisible(label.contains(query, Qt::CaseInsensitive));
+            const QPointer<TerminalTab> tab = m_sessions->tabAt(i);
+            auto *action = select->addAction(literal(tabLabel(tab)), this, [this, tab] {
+                if (tab) m_sessions->activateSession(tab->currentSession());
             });
+            connect(search, &QLineEdit::textChanged, action, [action, tab](const QString &query) {
+                action->setVisible(tab && tabLabel(tab).contains(query, Qt::CaseInsensitive));
+            });
+            const auto update = [action, tab, search] {
+                const auto label = tabLabel(tab);
+                action->setText(literal(label));
+                action->setVisible(label.contains(search->text(), Qt::CaseInsensitive));
+            };
+            connect(tab, &TerminalTab::titleChanged, action, update);
+            connect(tab, &TerminalTab::organizationChanged, action, update);
         }
         connect(select, &QMenu::aboutToShow, search, [search] { search->setFocus(Qt::PopupFocusReason); });
         connect(search, &QLineEdit::returnPressed, select, [select, filter, menu] {
