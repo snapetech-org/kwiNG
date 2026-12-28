@@ -41,7 +41,7 @@ SettingsPage {
         text: TextFormatting.plainTextToHtml(root.terminalPalettes.errorString)
         Accessible.role: Accessible.StatusBar
         Accessible.name: root.terminalPalettes.errorString
-        onTextChanged: if (visible && text.length > 0) Accessible.announce(root.terminalPalettes.errorString, Accessible.Polite)
+        onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.terminalPalettes.errorString, Accessible.Polite)
         type: Kirigami.MessageType.Error
     }
 
@@ -53,7 +53,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "systemFontSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Use system fixed-width font")
+                    text: KI18n.i18nc("@option:check", "Use system fixed-width font") + root.lockSuffix(root.appSettings.isUseSystemFontImmutable)
                     enabled: !root.appSettings.isUseSystemFontImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isUseSystemFontImmutable)
                     checked: root.appSettings.useSystemFont
@@ -66,7 +66,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Font:")
+                title: KI18n.i18nc("@label:listbox", "Font:") + root.lockSuffix(root.appSettings.isFontFamilyImmutable)
 
                 contentItem: RowLayout {
                     Kirigami.FormData.buddyFor: fontSelector
@@ -106,8 +106,9 @@ SettingsPage {
 
                     SettingsMenuButton {
                         objectName: "fontActionsButton"
-                        text: KI18n.i18nc("@action:button", "More Font Actions")
+                        text: KI18n.i18nc("@action:button", "More Font Actions") + root.lockSuffix(root.appSettings.isFontOptionsImmutable)
                         enabled: !root.appSettings.isFontOptionsImmutable
+                        Accessible.description: root.lockedSettingDescription(root.appSettings.isFontOptionsImmutable)
 
                         menu: Controls.Menu {
                             Controls.MenuItem {
@@ -120,7 +121,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Bold text:")
+                title: KI18n.i18nc("@label:listbox", "Bold text:") + root.lockSuffix(root.appSettings.isBoldTextStyleImmutable)
 
                 contentItem: Controls.ComboBox {
                     objectName: "boldTextStyleSetting"
@@ -139,7 +140,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:spinbox", "Size (pt):")
+                title: KI18n.i18nc("@label:spinbox", "Size (pt):") + root.lockSuffix(root.appSettings.isFontPointSizeImmutable)
                 enabled: !root.appSettings.useSystemFont && !root.appSettings.isFontPointSizeImmutable
 
                 contentItem: Controls.SpinBox {
@@ -212,7 +213,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Terminal:")
+                title: KI18n.i18nc("@label:listbox", "Terminal:") + root.lockSuffix(root.appSettings.isColorSchemeImmutable)
                 enabled: !root.appSettings.isColorSchemeImmutable
 
                 contentItem: RowLayout {
@@ -290,7 +291,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:slider", "Background opacity:")
+                title: KI18n.i18nc("@label:slider", "Background opacity:") + root.lockSuffix(root.appSettings.isBackgroundOpacityImmutable)
 
                 contentItem: RowLayout {
                     Kirigami.FormData.buddyFor: opacitySlider
@@ -334,7 +335,7 @@ SettingsPage {
                         id: blurSetting
 
                         objectName: "backgroundBlurSetting"
-                        text: KI18n.i18nc("@option:check", "Blur")
+                        text: KI18n.i18nc("@option:check", "Blur") + root.lockSuffix(root.appSettings.isBackgroundBlurImmutable)
                         enabled: !root.appSettings.isBackgroundBlurImmutable
                         Accessible.description: root.lockedSettingDescription(root.appSettings.isBackgroundBlurImmutable)
                         checked: root.appSettings.backgroundBlur
@@ -352,7 +353,7 @@ SettingsPage {
 
                 contentItem: Controls.CheckBox {
                     objectName: "desktopWallpaperSetting"
-                    text: KI18n.i18nc("@option:check", "Use desktop background image underneath window")
+                    text: KI18n.i18nc("@option:check", "Use desktop background image underneath window") + root.lockSuffix(root.appSettings.isUseDesktopWallpaperImmutable)
                     enabled: !root.appSettings.isUseDesktopWallpaperImmutable && (checked || root.desktopWallpaperReady)
                     Accessible.description: root.appSettings.isUseDesktopWallpaperImmutable
                         ? root.lockedSettingDescription(true)
@@ -373,7 +374,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Layout")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:spinbox", "Padding (px):")
+                title: KI18n.i18nc("@label:spinbox", "Padding (px):") + root.lockSuffix(root.appSettings.isPaddingImmutable)
                 enabled: !root.appSettings.isPaddingImmutable
 
                 contentItem: Controls.SpinBox {
@@ -399,7 +400,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "showScrollBarSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Show scrollbar")
+                    text: KI18n.i18nc("@option:check", "Show scrollbar") + root.lockSuffix(root.appSettings.isShowScrollBarImmutable)
                     enabled: !root.appSettings.isShowScrollBarImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isShowScrollBarImmutable)
                     checked: root.appSettings.showScrollBar
@@ -437,7 +438,7 @@ SettingsPage {
             Forms.FormEntry {
                 visible: !Kirigami.Settings.hasPlatformMenuBar
                 contentItem: Controls.CheckBox {
-                    text: KI18n.i18nc("@option:check", "Show traditional menu bar with Alt")
+                    text: KI18n.i18nc("@option:check", "Show traditional menu bar with Alt") + root.lockSuffix(root.appSettings.isShowMenuBarImmutable)
                     enabled: !root.appSettings.isShowMenuBarImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isShowMenuBarImmutable)
                     checked: root.appSettings.showMenuBar
@@ -450,7 +451,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Position:")
+                title: KI18n.i18nc("@label:listbox", "Position:") + root.lockSuffix(root.appSettings.isTabBarPositionImmutable)
 
                 contentItem: Controls.ComboBox {
                     objectName: "tabBarPositionSetting"
@@ -470,7 +471,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "autoHideTabBarSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Hide for single tabs")
+                    text: KI18n.i18nc("@option:check", "Hide for single tabs") + root.lockSuffix(root.appSettings.isAutoHideTabBarImmutable)
                     enabled: !root.appSettings.isAutoHideTabBarImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isAutoHideTabBarImmutable)
                     checked: root.appSettings.autoHideTabBar
@@ -499,7 +500,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "showTabStatusIconsSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Show status icons")
+                    text: KI18n.i18nc("@option:check", "Show status icons") + root.lockSuffix(root.appSettings.isShowTabStatusIconsImmutable)
                     enabled: !root.appSettings.isShowTabStatusIconsImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isShowTabStatusIconsImmutable)
                     checked: root.appSettings.showTabStatusIcons
@@ -519,7 +520,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "showPaneHeadersSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Show pane headers")
+                    text: KI18n.i18nc("@option:check", "Show pane headers") + root.lockSuffix(root.appSettings.isShowPaneHeadersImmutable)
                     enabled: !root.appSettings.isShowPaneHeadersImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isShowPaneHeadersImmutable)
                     checked: root.appSettings.showPaneHeaders
@@ -539,7 +540,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "showKeyToolBarSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Always show KeyToolBar")
+                    text: KI18n.i18nc("@option:check", "Always show KeyToolBar") + root.lockSuffix(root.appSettings.isShowKeyToolBarSettingImmutable)
                     enabled: !root.appSettings.isShowKeyToolBarSettingImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isShowKeyToolBarSettingImmutable)
                     checked: root.appSettings.showKeyToolBar

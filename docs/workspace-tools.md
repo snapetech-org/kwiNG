@@ -23,7 +23,7 @@ For a guide to keyboard use and assistive technology, see
 - [Native credentials and team workflows](#native-credentials-and-team-workflows)
 - [Continuous encrypted profile synchronization](#continuous-encrypted-profile-synchronization)
   - [Account-wide HTTPS sync and device recovery](#account-wide-https-sync-and-device-recovery)
-- [Projects, Consoles & Extensions](#projects-consoles-extensions)
+- [Projects, Consoles & Extensions](#projects-consoles-and-extensions)
 - [Secure Session Sharing](#secure-session-sharing)
 - [Managed tunnel reconnection](#managed-tunnel-reconnection)
 - [Multiplexers and programmable extensions](#multiplexers-and-programmable-extensions)
@@ -158,16 +158,21 @@ desktop, shell and multiplexer bindings are not fully observable.
 
 ## Keyboard and accessibility
 
+**Clear Scrollback**, **Reset Terminal** and a change to **Private Workspace
+Pane** require confirmation. Check the pane named in the prompt. Escape
+cancels the change. Use the separate **Stop** control to end sharing immediately.
+
 Use **Ctrl+Shift+P** and search **Focus Pane Divider** to move keyboard focus
 from the active terminal to its nearest divider. Use the direction arrows shown
-by the divider to resize panes; hold **Shift** for larger steps. Tab and
-Shift+Tab move among application controls; when the terminal has focus, Tab is
-sent to the shell. Icon-only controls expose their action name and show the
+by the divider to resize panes. Hold **Shift** for larger steps and press
+**Escape** to return to the terminal. Press **Ctrl+Shift+F6** to focus tabs
+or **Ctrl+Shift+F7** for the toolbar. Change these shortcuts under Keyboard.
+Tab and Shift+Tab move among controls. With terminal focus, Tab goes to the shell. Icon-only controls expose their action name and show the
 same hint on keyboard focus as on pointer hover. Search in the terminal
 with Enter for the next result, Shift+Enter for the previous result, and
 Escape to close the Find bar. Focus a tab and press Shift+F10 or the Menu key
-to open its context menu. Workspace Tools Help returns focus to the terminal
-when dismissed. The **Panes** menu and pane context menu include actions to move
+to open its context menu. F1 in a workspace tool opens its help topic. Closing Help
+restores the invoking control when it is still available. The **Panes** menu and pane context menu include actions to move
 the active divider in each direction. See the
 [accessibility guide](accessibility.md) for the
 expectations and the [native qualification matrix](native-qualification.md#manual-nvda-voiceover-orca)
@@ -213,6 +218,11 @@ The **Connections and Tunnels** dialog saves destination bookmarks, not credenti
 Missing programs are shown in the dialog. Install them separately using the operating system's package manager. Mosh requires support on the remote host. Closing an interactive tunnel's client tab stops that process; consult the terminal for provider errors. tmux sessions can outlive a detached client. Serial tools do not request elevated privileges or change device access.
 
 ## Integrated remote tools
+
+Keep the remote text editor open until the server confirms the save. If you see
+a conflict, copy the draft or save a new sibling file and compare it with the
+original. If staging succeeded but the final rename failed, inspect the reported
+path before retrying. A draft is held in memory only while editing.
 
 - **Managed SSH Tunnels** is an alternative to the interactive client-tab workflow. Select a destination and local, SOCKS or reverse mode; review the endpoints and acknowledge the remote listener for reverse mode. OpenSSH must be able to authenticate with a previously trusted host key without prompting. The status indicates whether OpenSSH accepted the request, not whether the final service responds. Stop the managed tunnel using its row. It remains active while its owning window is open and is stopped when that window closes. The server controls remote listener exposure; local binds are loopback only.
 - **Remote Files (SFTP)** requires KDE's installed KIO SFTP worker. Enter explicit `user@host`, port and absolute directory; the provider handles authentication and host trust. Do not assume an SSH alias resolves identically in this provider. Browse directories, toggle hidden entries, filter names, and preview bounded regular UTF-8 text. Select a local folder for a download or a local regular file for an upload. Review the queued source, destination and progress before starting. Regular transfers reject existing destinations. Each file is copied through a randomly named sibling staging file; Pause or Retry / resume keeps it in the window-owned queue. The app compares each staged prefix byte against the original source, transfers only the remaining bytes, verifies the full result, and publishes via a no-overwrite rename. Retry is explicit; an owner-only endpoint journal automatically restores unfinished rows and owned staging metadata on reconnect to that endpoint. Review the entries before restarting writes. Removing an interrupted row leaves the named private partial for explicit cleanup. Do not edit staging files. Folder upload/download builds a bounded 128-item manifest with new directories followed by their children; links, special files and existing destinations are rejected. Review every path in the queue, then start. Cancellation or failure can leave a partial tree: inspect it before retrying. Enable Retry reads for three bounded retries of interrupted directory listings; no writes are replayed. Open a regular UTF-8 preview and choose Edit text. Save as a new sibling by default. Replacement is explicit; the remote source is re-read byte-for-byte, a sibling is staged, the source is rechecked again, and the SFTP worker is asked to rename it (never delete the original first). SFTP has no compare-and-swap guarantee: changes between comparison and rename, server rename semantics, and ownership/special metadata still need provider-specific verification.
@@ -270,7 +280,7 @@ the relay if necessary. If an entry was manually removed and the OS refuses the 
 verify its absence in the credential manager before clearing the stale local marker.
 Keep a separate recovery backup; the relay cannot recover the passphrase.
 
-## Projects, Consoles & Extensions
+## Projects, Consoles and Extensions
 
 - **Projects:** Choose a Git working directory. The installed Git provider returns a bounded, read-only worktree list. Select an exact worktree and open a fresh shell, local file manager, Code, VSCodium, Kate or IntelliJ launcher (installed executable on PATH). No project tasks or hooks are launched. With a reviewed worktree and an installed, authenticated GitHub CLI (gh) or GitLab CLI (glab), list up to 50 open GitHub issues, GitHub pull requests, or GitLab issues. Entries are read-only, bounded and validated; explicitly open the reviewed HTTPS URL in the system browser. No comments, issue edits, PR merges, repository writes or credentials collected by kwiNG.
 - **IDE and editor integrations:** VS Code and VSCodium have a desktop extension; Neovim and Emacs have local plugins. Other IDEs can call `kwing --new-tab --workdir /absolute/project/path` as an external tool. See the [integration guides](../integrations/).

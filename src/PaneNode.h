@@ -27,6 +27,7 @@ class PaneNode final : public QObject
 
 public:
     [[nodiscard]] PaneNode *parentNode() const;
+    [[nodiscard]] QString bellLocation() const;
     [[nodiscard]] PaneNode *first() const;
     [[nodiscard]] PaneNode *second() const;
     [[nodiscard]] Qt::Orientation orientation() const;

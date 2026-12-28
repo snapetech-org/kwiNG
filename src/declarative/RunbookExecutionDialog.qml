@@ -303,7 +303,7 @@ Controls.Dialog {
                             textFormat: Text.PlainText
                             text: KI18n.i18nc("@info","Blocked by: %1. Skip this step to continue reviewing independent work.",(stepRow.modelData.blockedBy ?? []).join(", "))
                         }
-                        Controls.TextArea {
+                        WorkspaceTextArea {
                             Layout.fillWidth: true
                             readOnly: true
                             selectByMouse: true
@@ -335,7 +335,7 @@ Controls.Dialog {
             text: runner.status
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
         Controls.CheckBox {
             id: consent
@@ -487,7 +487,7 @@ Controls.Dialog {
                                 visible: !!modelData.timeoutSeconds
                                 text: KI18n.i18nc("@info","Reviewed timeout: %1 seconds",modelData.timeoutSeconds ?? 0)
                             }
-                            Controls.TextArea {
+                            WorkspaceTextArea {
                                 Layout.fillWidth: true
                                 readOnly: true; selectByMouse: true
                                 textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere

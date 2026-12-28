@@ -127,16 +127,25 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Local processes")
+                readingOnly: true
                 clip: true
                 model: dialog.snapshot.processes.filter(p => p.name.toLowerCase().includes(query.text.toLowerCase())
                     || String(p.pid).includes(query.text) || String(p.parent).includes(query.text))
-                delegate: Controls.ItemDelegate {
+                delegate: Controls.Frame {
                     id: processRow
                     required property var modelData
                     width: ListView.view.width
-                    highlighted: modelData.pane || modelData.foreground
-                    Accessible.selected: highlighted
+                    background: Rectangle {
+                        color: processRow.modelData.pane || processRow.modelData.foreground
+                            ? Qt.alpha(Kirigami.Theme.highlightColor, 0.16) : "transparent"
+                    }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.focusable: true
+                    Accessible.focused: activeFocus
+                    Accessible.description: KI18n.i18nc("@info", "Parent %1, %2, %3", modelData.parent, modelData.state, modelData.memory)
+                    Accessible.selected: false
                     Accessible.name: processRow.modelData.name + ", " + KI18n.i18nc("@info:accessibility", "PID %1", processRow.modelData.pid)
                         + (processRow.modelData.foreground ? ", " + KI18n.i18nc("@info:accessibility", "foreground process") : "")
                         + (processRow.modelData.pane ? ", " + KI18n.i18nc("@info:accessibility", "pane process") : "")
@@ -195,7 +204,7 @@ Controls.Dialog {
             visible: text.length > 0
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

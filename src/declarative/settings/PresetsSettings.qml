@@ -89,7 +89,7 @@ SettingsPage {
         text: TextFormatting.plainTextToHtml(root.editor.errorString || root.terminalPresets.errorString)
         Accessible.role: Accessible.StatusBar
         Accessible.name: root.editor.errorString || root.terminalPresets.errorString
-        onTextChanged: if (visible && text.length > 0) Accessible.announce(root.editor.errorString || root.terminalPresets.errorString, Accessible.Polite)
+        onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.editor.errorString || root.terminalPresets.errorString, Accessible.Polite)
         type: Kirigami.MessageType.Error
     }
 
@@ -137,7 +137,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "New Sessions")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Default preset:")
+                title: KI18n.i18nc("@label:listbox", "Default preset:") + root.lockSuffix(root.appSettings.isDefaultPresetImmutable)
 
                 contentItem: Controls.ComboBox {
                     objectName: "defaultPresetSelector"
@@ -579,7 +579,7 @@ SettingsPage {
                 text: TextFormatting.plainTextToHtml(root.editor.errorString)
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: root.editor.errorString
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(root.editor.errorString, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.editor.errorString, Accessible.Polite)
                 type: Kirigami.MessageType.Error
             }
         }
@@ -732,7 +732,7 @@ SettingsPage {
                             ? KI18n.i18nc("@info:accessibility", "This preset has no executable or arguments to include.")
                             : KI18n.i18nc("@info:accessibility", "Review the command before including it. It may contain sensitive information.")
                 }
-                Controls.TextArea {
+                WorkspaceTextArea {
                     Layout.fillWidth: true
                     Accessible.name: KI18n.i18nc("@label", "Preset executable and arguments preview")
                     Accessible.description: KI18n.i18nc("@info:accessibility", "Read-only preview. Select text to copy it.")
@@ -783,7 +783,7 @@ SettingsPage {
                     wrapMode: Text.WordWrap
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: text
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
                 }
             }
         }

@@ -7,16 +7,30 @@ import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import io.github.snapetech_org.kwing
+import io.github.snapetech_org.kwing.terminal as Terminal
 
 Controls.Dialog {
     id: dialog
     objectName: "credentialVaultDialog"
     required property TabModel sessionModel
     property string targetPane: ""
+    property TerminalSession targetSession: null
+    readonly property string pasteBlocker: {
+        const pane = sessionModel.currentSession;
+        if (!pane || pane !== targetSession || sessionModel.currentPaneId() !== targetPane)
+            return KI18n.i18nc("@info", "The target changed. Close the vault and reopen it on the intended pane.");
+        if (!pane.privatePane) return KI18n.i18nc("@info", "Make this pane private in the Panes menu, then reopen the vault.");
+        if (pane.state !== Terminal.Session.Running) return KI18n.i18nc("@info", "Start a running terminal process first.");
+        if (pane.readOnly) return KI18n.i18nc("@info", "Turn off read-only mode on the target pane.");
+        if (pane.alternateScreen) return KI18n.i18nc("@info", "Exit the full-screen program first.");
+        return "";
+    }
+    onPasteBlockerChanged: if (visible && action.currentIndex === 1) review.checked = false
     property string message: ""
     function actionUnavailableReason(): string {
         if (!vault.available) return KI18n.i18nc("@info:accessibility", "The native credential provider is unavailable.");
         if (vault.busy) return KI18n.i18nc("@info:accessibility", "Wait for the current credential operation to finish.");
+        if (action.currentIndex === 1 && pasteBlocker) return pasteBlocker;
         if (!review.checked) return KI18n.i18nc("@info:accessibility", "Review the label and action, then confirm before continuing.");
         if (labelField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a credential label.");
         if (action.currentIndex === 0 && secret.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a single-line secret to save.");
@@ -30,11 +44,13 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: {
         targetPane = sessionModel.currentPaneId();
+        targetSession = sessionModel.currentSession;
         labelField.clear(); secret.clear(); selection.currentIndex = -1;
         action.currentIndex = 0; review.checked = false; message = "";
     }
     onClosed: {
         vault.discardPaste();
+        targetSession = null;
         secret.clear(); labelField.clear(); targetPane = ""; review.checked = false;
     }
     contentItem: ColumnLayout {
@@ -99,6 +115,15 @@ Controls.Dialog {
                 : action.currentIndex === 1 ? KI18n.i18nc("@info", "Make the target pane private before opening this dialog. The target is fixed at open and rechecked after authentication. The receiving program can still echo or log the value. No Enter is sent.")
                 : KI18n.i18nc("@info", "Remove this credential from the OS vault. This does not change any remote account password.")
         }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: action.currentIndex === 1
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: KI18n.i18nc("@info", "Target pane %1", TextFormatting.escapeBidiControls(dialog.targetSession?.title ?? "")) + " " + dialog.pasteBlocker
+            Accessible.role: Accessible.StatusBar
+            onTextChanged: if (visible && dialog.opened) Accessible.announce(this.text, Accessible.Polite)
+        }
         Controls.CheckBox {
             id: review
             text: KI18n.i18nc("@option:check", "I reviewed the label and action")
@@ -107,8 +132,7 @@ Controls.Dialog {
         Controls.Button {
             text: action.currentIndex === 0 ? KI18n.i18nc("@action:button", "Save to vault") : action.currentIndex === 1
                 ? KI18n.i18nc("@action:button", "Authenticate and paste") : KI18n.i18nc("@action:button", "Remove credential")
-            enabled: vault.available && !vault.busy && review.checked && labelField.text.trim().length > 0
-                && (action.currentIndex !== 0 || secret.text.length > 0)
+            enabled: !dialog.actionUnavailableReason()
             Accessible.description: enabled ? "" : dialog.actionUnavailableReason()
             onClicked: {
                 let accepted = false;
@@ -131,7 +155,7 @@ Controls.Dialog {
             visible: text.length > 0
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

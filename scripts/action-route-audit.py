@@ -309,6 +309,28 @@ def render(rows: list[dict[str, str]]) -> str:
     return output.getvalue()
 
 
+def check_guides() -> list[str]:
+    """Resolve the relative paths and Markdown fragments shipped in QML."""
+    errors = []
+    for file in ("Main.qml", "GettingStartedDialog.qml", "WorkflowHelpDialog.qml"):
+        source = (QML / file).read_text(encoding="utf-8")
+        links = set(re.findall(r'"([\w./-]+\.md(?:#[\w-]+)?)"', source))
+        if not links:
+            errors.append(f"{file}: no local guide links found")
+        for link in sorted(links):
+            path, _, fragment = link.partition("#")
+            guide = ROOT / "docs" / path
+            if not guide.is_file():
+                errors.append(f"{file}: missing guide {path}")
+                continue
+            contents = guide.read_text(encoding="utf-8")
+            headings = re.findall(r"^#{1,6} +(.+)$", contents, re.MULTILINE)
+            anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+            if fragment and fragment not in anchors and f'id="{fragment}"' not in contents:
+                errors.append(f"{file}: missing section {link}")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -317,6 +339,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         rows, errors = report_rows()
+        errors.extend(check_guides())
     except (OSError, ValueError) as error:
         print(f"action-route-audit: {error}", file=sys.stderr)
         return 2

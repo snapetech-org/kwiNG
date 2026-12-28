@@ -13,12 +13,19 @@ import io.github.snapetech_org.kwing
 GridLayout {
     id: root
 
+    signal terminalFocusRequested()
+    Keys.onEscapePressed: terminalFocusRequested()
+    function focusCurrentTab(): void {
+        tabBar.currentItem?.forceActiveFocus(Qt.ShortcutFocusReason);
+    }
+
     required property TabModel sessions
     property WindowManager dragController: null
     property int position: Controls.TabBar.Header
     property bool vertical: false
     property real outerPadding: 0
     property bool showStatusIcons: true
+    property string renameShortcut: ""
     readonly property int count: tabBar.count
     readonly property bool reversed: !vertical && tabBar.mirrored
     readonly property Item selectedButton: tabBar.currentItem
@@ -338,6 +345,7 @@ GridLayout {
                 topInset: !root.vertical && root.position === Controls.TabBar.Header ? height - root.height : 0
                 bottomInset: !root.vertical && root.position === Controls.TabBar.Footer ? root.outerPadding : 0
                 showStatusIcons: root.showStatusIcons
+                renameShortcut: root.renameShortcut
                 checked: index === root.sessions.currentIndex
                 draggable: root.dragController !== null
                 dragging: dragHelper.Drag.active && dragHelper.tab === tabButton

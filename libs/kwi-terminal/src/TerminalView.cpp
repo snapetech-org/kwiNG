@@ -341,6 +341,7 @@ void TerminalView::changeSession(Session *newSession)
     updateBlinkTimers();
     ++m_frameRevision;
     m_pressedKeys.clear();
+    m_selectionKeys.clear();
     m_selecting = false;
     m_selectionRectangle = false;
     m_keyboardSelectionMode = false;
@@ -754,6 +755,7 @@ void TerminalView::updatePolish()
         }
 
         if (m_keyboardSelectionMode && !m_frame.selectionEnd) {
+            Q_EMIT keyboardSelectionExpired();
             setKeyboardSelectionMode(false);
         } else if (m_keyboardSelectionMode) {
             const QPoint end{m_frame.glyphStart(*m_frame.selectionEnd)};
@@ -1496,9 +1498,13 @@ bool TerminalView::handleSelectionKey(QKeyEvent *event)
 
     // Output can invalidate the native selection before the next frame is polished.
     if (!m_session->terminal()->hasSelection()) {
-        setKeyboardSelectionMode(false);
-
-        return false;
+        // Control may arrive separately, before the C of a copy gesture.
+        if (event->key() != Qt::Key_Control && event->key() != Qt::Key_Shift && event->key() != Qt::Key_Alt) {
+            Q_EMIT keyboardSelectionExpired();
+            setKeyboardSelectionMode(false);
+        }
+        event->accept();
+        return true;
     }
 
     const int key{event->key()};
@@ -1617,7 +1623,15 @@ void TerminalView::keyPressEvent(QKeyEvent *event)
         return;
     }
 
+    const auto identity = keyIdentity(event);
+    if (!event->isAutoRepeat()) m_selectionKeys.remove(identity);
+    if (m_selectionKeys.contains(identity)) {
+        event->accept();
+        return;
+    }
     if (handleSelectionKey(event)) {
+        if (event->isAccepted() && !m_keyboardSelectionMode)
+            m_selectionKeys.insert(identity);
         return;
     }
 
@@ -1634,6 +1648,7 @@ void TerminalView::keyPressEvent(QKeyEvent *event)
 
 void TerminalView::keyReleaseEvent(QKeyEvent *event)
 {
+    if (!event->isAutoRepeat()) m_selectionKeys.remove(keyIdentity(event));
     if (event->key() == Qt::Key_Control || event->key() == Qt::Key_Shift || event->key() == Qt::Key_Alt) {
         updateHoveredLink(m_hoverPosition, event->modifiers());
     }

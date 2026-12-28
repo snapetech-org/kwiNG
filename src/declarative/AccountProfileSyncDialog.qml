@@ -192,7 +192,8 @@ Controls.Dialog {
             visible:dialog.sync.active
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.fillHeight:true
-                ListView {
+                WorkspaceList {
+                    listName: KI18n.i18nc("@region", "Synchronized profiles")
                     clip:true; model:dialog.sync.profiles
                     delegate:Controls.ItemDelegate {
                         id:profileRow
@@ -218,12 +219,12 @@ Controls.Dialog {
                 wrapMode:Text.WordWrap
                 Accessible.role:Accessible.StatusBar
                 Accessible.name:text
-                onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite)
+                onTextChanged:if(visible&&this.text.length>0)Accessible.announce(this.text,Accessible.Polite)
             }
                 Controls.ScrollView {
                     Layout.fillWidth:true; Layout.fillHeight:true
                     visible:(dialog.selected?.detail??"").length>0
-                    Controls.TextArea {
+                    WorkspaceTextArea {
                         text:dialog.selected?.detail??""; textFormat:TextEdit.PlainText; readOnly:true; wrapMode:TextEdit.WrapAnywhere
                         Accessible.name:KI18n.i18nc("@info:accessibility","Review account revisions before recovery or conflict resolution")
                     }
@@ -253,7 +254,7 @@ Controls.Dialog {
             textFormat:Text.PlainText
             Accessible.name: text
             Accessible.role:Accessible.StatusBar
-            onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite)
+            onTextChanged:if(visible&&this.text.length>0)Accessible.announce(this.text,Accessible.Polite)
         }
         Item { Layout.fillHeight:true; visible:!dialog.sync.active }
     }

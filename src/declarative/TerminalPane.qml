@@ -10,6 +10,7 @@ TerminalComponents.Terminal {
     id: root
 
     property TerminalSession applicationSession: null
+    bellSource: () => root.applicationSession?.bellLocation() ?? ""
     property bool activePane: false
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
@@ -38,6 +39,7 @@ TerminalComponents.Terminal {
 
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
     view.Accessible.description: [
+        root.selecting ? root.selectionHint : "",
         applicationSession ? (activePane ? KI18n.i18nc("@info:accessibility", "Active pane") : KI18n.i18nc("@info:accessibility", "Inactive pane")) : "",
         applicationSession && applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
         applicationSession && applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : "",

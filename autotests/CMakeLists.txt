@@ -10,6 +10,19 @@ add_test(NAME action-route-inventory
     COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/action-route-audit.py --check)
 set_tests_properties(action-route-inventory PROPERTIES LABELS "static;application")
 
+# The native suites always run. Add isolated keyboard tests where the optional
+# matching Qt Python bindings are installed, without downloading dependencies.
+execute_process(COMMAND "${Python3_EXECUTABLE}" -c "from PySide6.QtCore import qVersion; from PySide6 import QtQuick, QtTest; assert tuple(map(int, qVersion().split('.')[:2])) >= (6, 11)"
+    RESULT_VARIABLE KWI_HAS_QT_TEST_BINDINGS OUTPUT_QUIET ERROR_QUIET)
+if(KWI_HAS_QT_TEST_BINDINGS EQUAL 0)
+    foreach(style Basic Fusion)
+        add_test(NAME workspace-keyboard-${style}
+            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/workspaceaccessibility.py")
+        set_tests_properties(workspace-keyboard-${style} PROPERTIES LABELS "gui;accessibility"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=${style}")
+    endforeach()
+endif()
+
 function(kwi_add_test_program name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE Qt6::Test ${ARGN})

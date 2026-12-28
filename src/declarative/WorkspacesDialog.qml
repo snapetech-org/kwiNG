@@ -279,7 +279,9 @@ Controls.Dialog {
             Layout.fillHeight: true
             contentWidth: availableWidth
 
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Workspace panes")
+                readingOnly: !dialog.editingChoices
                 clip: true
                 model: dialog.activeReview.panes ?? []
                 delegate: Controls.ItemDelegate {
@@ -290,34 +292,12 @@ Controls.Dialog {
                     highlighted: dialog.editingChoices && dialog.selectedPane?.key === modelData.key
                     Accessible.selected: highlighted
                     onClicked: if (dialog.editingChoices) dialog.selectPane(modelData)
-                    Accessible.description: modelData.description + " " + modelData.issue
-                    Dialogs.FileDialog {
-        id: importPicker
-        title: KI18n.i18nc("@title:window", "Review Portable Workspace")
-        fileMode: Dialogs.FileDialog.OpenFile
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
-        onAccepted: {
-            dialog.resetPlan();
-            dialog.importing = true;
-            dialog.importSource = selectedFile;
-            dialog.importedReview = dialog.sessionModel.reviewWorkspaceImport(dialog.importTarget, dialog.importSource);
-            replacement.checked = false;
-            dialog.message = dialog.importedReview.valid ? KI18n.i18nc("@info", "Review the portable layout. Importing only saves it; no shells will be opened.")
-                : KI18n.i18nc("@info", "The portable workspace is invalid or the destination cannot be used.");
-        }
-    }
-    Dialogs.FileDialog {
-        id: exportPicker
-        title: KI18n.i18nc("@title:window", "Export Saved Workspace")
-        fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "json"
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Workspace JSON files (*.json)")]
-        onAccepted: dialog.message = dialog.sessionModel.exportWorkspace(dialog.exportName, dialog.exportRevision, selectedFile)
-            ? KI18n.i18nc("@info", "Workspace exported. It contains paths, titles and profile references, not process history.")
-            : KI18n.i18nc("@info", "Export failed. Review the saved workspace and choose a writable external destination.")
-    }
-
-    contentItem: ColumnLayout {
+                    Accessible.role: dialog.editingChoices ? Accessible.Button : Accessible.ListItem
+                    Accessible.name: modelData.title || KI18n.i18nc("@info", "Workspace pane")
+                    Accessible.description: [modelData.description, modelData.issue,
+                        dialog.editingChoices ? KI18n.i18nc("@info", "Choose this pane to change its directory or preset.") : ""
+                    ].filter(Boolean).join(" ")
+                    contentItem: ColumnLayout {
                         Controls.Label {
                             Layout.fillWidth: true
                             text: row.modelData.title
@@ -450,7 +430,7 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 

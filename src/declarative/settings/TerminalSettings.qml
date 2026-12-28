@@ -136,7 +136,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Session Titles")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:textbox", "Tab title format:")
+                title: KI18n.i18nc("@label:textbox", "Tab title format:") + root.lockSuffix(root.appSettings.isTitleFormatImmutable)
                 enabled: !root.appSettings.isTitleFormatImmutable
                 subtitle: KI18n.i18nc("@info", "Renamed tabs keep their names.")
 
@@ -193,7 +193,7 @@ SettingsPage {
                     text: TextFormatting.plainTextToHtml(root.appSettings.titleFormatError(titleFormatField.text))
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: root.appSettings.titleFormatError(titleFormatField.text)
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(root.appSettings.titleFormatError(titleFormatField.text), Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.appSettings.titleFormatError(titleFormatField.text), Accessible.Polite)
                     type: Kirigami.MessageType.Error
                 }
             }
@@ -212,7 +212,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:textbox", "Remote tab title format:")
+                title: KI18n.i18nc("@label:textbox", "Remote tab title format:") + root.lockSuffix(root.appSettings.isRemoteTitleFormatImmutable)
                 enabled: !root.appSettings.isRemoteTitleFormatImmutable
 
                 contentItem: RowLayout {
@@ -268,7 +268,7 @@ SettingsPage {
                     text: TextFormatting.plainTextToHtml(root.appSettings.titleFormatError(remoteTitleFormatField.text))
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: root.appSettings.titleFormatError(remoteTitleFormatField.text)
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(root.appSettings.titleFormatError(remoteTitleFormatField.text), Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.appSettings.titleFormatError(remoteTitleFormatField.text), Accessible.Polite)
                     type: Kirigami.MessageType.Error
                 }
             }
@@ -287,7 +287,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Local GNU Screen tabs:")
+                title: KI18n.i18nc("@label:listbox", "Local GNU Screen tabs:") + root.lockSuffix(root.appSettings.isScreenTitleModeImmutable)
                 subtitle: KI18n.i18nc("@info", "Screen must export its session as “Screen: name”. This setting changes what {title} shows.")
 
                 contentItem: Controls.ComboBox {
@@ -312,7 +312,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "windowTitleFromApplication"
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isWindowTitleFromApplicationImmutable)
-                    text: KI18n.i18nc("@option:check", "Use application title for the window")
+                    text: KI18n.i18nc("@option:check", "Use application title for the window") + root.lockSuffix(root.appSettings.isWindowTitleFromApplicationImmutable)
                     enabled: !root.appSettings.isWindowTitleFromApplicationImmutable
                     checked: root.appSettings.windowTitleFromApplication
 
@@ -328,7 +328,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Scrollback")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "History:")
+                title: KI18n.i18nc("@label:listbox", "History:") + root.lockSuffix(root.appSettings.isScrollbackLinesImmutable)
                 enabled: !root.appSettings.isScrollbackLinesImmutable
 
                 contentItem: RowLayout {
@@ -387,7 +387,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Monitoring")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:spinbox", "Silence timeout (seconds):")
+                title: KI18n.i18nc("@label:spinbox", "Silence timeout (seconds):") + root.lockSuffix(root.appSettings.isSilenceSecondsImmutable)
 
                 contentItem: Controls.SpinBox {
                     objectName: "silenceInterval"
@@ -410,7 +410,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Cursor")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Shape:")
+                title: KI18n.i18nc("@label:listbox", "Shape:") + root.lockSuffix(root.appSettings.isCursorStyleImmutable)
 
                 contentItem: Controls.ComboBox {
                     objectName: "cursorStyleSetting"
@@ -445,7 +445,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "cursorBlinkingSetting"
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isCursorBlinkingImmutable)
-                    text: KI18n.i18nc("@option:check", "Blink cursor")
+                    text: KI18n.i18nc("@option:check", "Blink cursor") + root.lockSuffix(root.appSettings.isCursorBlinkingImmutable)
                     enabled: !root.appSettings.isCursorBlinkingImmutable
                     checked: root.appSettings.cursorBlinking
 

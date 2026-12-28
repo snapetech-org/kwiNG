@@ -74,7 +74,7 @@ Controls.Dialog {
         }
         Controls.ScrollView {
             Layout.fillWidth:true; Layout.fillHeight:true; visible:dialog.sync.conflict.length>0
-            Controls.TextArea { readOnly:true; textFormat:TextEdit.PlainText; text:dialog.sync.conflict; wrapMode:TextEdit.WrapAnywhere; Accessible.name:KI18n.i18nc("@info:accessibility","Conflicting local and remote launch profiles") }
+            WorkspaceTextArea { readOnly:true; textFormat:TextEdit.PlainText; text:dialog.sync.conflict; wrapMode:TextEdit.WrapAnywhere; Accessible.name:KI18n.i18nc("@info:accessibility","Conflicting local and remote launch profiles") }
         }
         RowLayout {
             visible:dialog.sync.conflict.length>0
@@ -91,7 +91,7 @@ Controls.Dialog {
             wrapMode:Text.WordWrap
             Accessible.role:Accessible.StatusBar
             Accessible.name:text
-            onTextChanged:if(visible&&text.length>0)Accessible.announce(text,Accessible.Polite)
+            onTextChanged:if(visible&&this.text.length>0)Accessible.announce(this.text,Accessible.Polite)
         }
         Item { Layout.fillHeight:true; visible:dialog.sync.conflict.length===0 }
     }

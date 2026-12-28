@@ -56,7 +56,7 @@ T.ProgressBar {
         Rectangle {
             property real phase: 0
 
-            x: root.indeterminate ? (progressContent.width + width) * phase - width : 0
+            x: root.indeterminate ? (progressContent.width + width) * (Kirigami.Units.longDuration > 0 ? phase : 0.5) - width : 0
             width: progressContent.width * (root.indeterminate ? 0.25 : root.position)
             height: progressContent.height
             color: root.palette.highlight
@@ -66,7 +66,7 @@ T.ProgressBar {
                 to: 1
                 duration: 1200
                 loops: Animation.Infinite
-                running: root.visible && root.indeterminate
+                running: root.visible && root.indeterminate && Kirigami.Units.longDuration > 0
             }
         }
     }

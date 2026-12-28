@@ -800,6 +800,19 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
         QVERIFY(!window->property("terminalActionsEnabled").toBool());
+        if (item.first == QLatin1String("gettingStartedAction")) {
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_COMPARE(dialog->property("currentStep").toInt(), 1);
+            QVERIFY(dialog->property("visible").toBool());
+            QVERIFY(!fixture.settings.gettingStartedTourSeen());
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_COMPARE(dialog->property("currentStep").toInt(), 2);
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+            QTRY_VERIFY(fixture.settings.gettingStartedTourSeen());
+            continue;
+        }
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
@@ -901,6 +914,20 @@ void WindowManagerTest::workflowDialogs()
     QTRY_VERIFY(!hint->isVisible());
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     QVERIFY(fixture.settings.gettingStartedTourSeen());
+    for (const auto *name : {"privatePaneAction", "clearHistoryAction", "resetTerminalAction"}) {
+        auto *action = window->findChild<QObject *>(QString::fromLatin1(name));
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        const auto originalPrivacy = model->currentSession()->privatePane();
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        auto *review = window->findChild<QObject *>(QStringLiteral("paneChangeReview"));
+        QVERIFY(review);
+        QTRY_VERIFY(review->property("opened").toBool());
+        QCOMPARE(model->currentSession()->privatePane(), originalPrivacy);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!review->property("visible").toBool());
+        QCOMPARE(model->currentSession()->privatePane(), originalPrivacy);
+    }
     // A dedicated quick terminal must reuse its session, even when minimized.
     auto *quick = fixture.manager.launch({.quickTerminal = true});
     QVERIFY(quick && quick != window);

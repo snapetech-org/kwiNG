@@ -52,6 +52,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
 
 public:
+    Q_INVOKABLE QString bellLocation() const;
     explicit TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent = nullptr);
     ~TerminalSession() override;
     [[nodiscard]] bool recording() const { return m_recording != nullptr; }

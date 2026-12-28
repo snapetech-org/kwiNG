@@ -164,11 +164,21 @@ bool localShellRecipe(const TerminalSession &session, bool forLayout = false)
         && std::ranges::all_of(arguments, [](const QString &arg) { return interactiveOptions.contains(arg); });
 }
 
+QString groupInputBlocker(const TerminalSession &session)
+{
+    if (!localShellRecipe(session)) return i18n("Requires an interactive local shell.");
+    if (session.state() != Session::State::Running) return i18n("The shell is not running.");
+    if (session.isReadOnly()) return i18n("This pane is read-only.");
+    if (session.alternateScreen()) return i18n("Leave the full-screen program first.");
+    if (session.isBusy()) return i18n("Wait for the current command to finish.");
+    if (session.processId() <= 0 || session.foregroundCommandId() != session.processId())
+        return i18n("Cannot verify the foreground shell.");
+    return {};
+}
+
 bool acceptsGroupInput(const TerminalSession &session)
 {
-    return localShellRecipe(session) && session.state() == Session::State::Running && !session.isReadOnly()
-        && !session.alternateScreen() && !session.isBusy() && session.processId() > 0
-        && session.foregroundCommandId() == session.processId();
+    return groupInputBlocker(session).isEmpty();
 }
 
 QString inputRevision(const TerminalSession &session)
@@ -974,11 +984,13 @@ QVariantList TabModel::inputRecipients() const
         if (!session || session->privatePane()) {
             continue;
         }
-        const bool eligible = acceptsGroupInput(*session);
+        const QString reason = groupInputBlocker(*session);
+        const bool eligible = reason.isEmpty();
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
                                   {QStringLiteral("eligible"), eligible},
+                                  {QStringLiteral("reason"), reason},
                                   {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}}});
     }
     return result;

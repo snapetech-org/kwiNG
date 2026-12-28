@@ -322,10 +322,12 @@ void RemoteFiles::editFailed(const QString &message)
 {
     m_edit.clear(); m_compareBytes.clear();
     reject(message);
+    Q_EMIT editFinished(false, message);
 }
 bool RemoteFiles::saveText(const QString &name, const QString &text, bool replace, bool confirmed)
 {
-    if (!confirmed || !editable() || m_running || listing() || planning()) return false;
+    if (!confirmed || !editable() || m_running || listing() || planning())
+        return reject(i18n("Wait for other operations to finish and review the destination before saving."));
     const auto target = childUrl(m_directory, name);
     QByteArray bytes = text.toUtf8();
     if (target.isEmpty() || bytes.size() > MaxPreview || !editableText(text) || bytes.contains('\0')
@@ -335,7 +337,7 @@ bool RemoteFiles::saveText(const QString &name, const QString &text, bool replac
     if (m_originalBytes.startsWith("\xef\xbb\xbf") && !bytes.startsWith("\xef\xbb\xbf")) bytes.prepend("\xef\xbb\xbf");
     if (m_originalBytes.contains("\r\n") && !QByteArray(m_originalBytes).replace("\r\n", "").contains('\n'))
         bytes.replace("\r\n", "\n").replace("\n", "\r\n");
-    if (bytes.size() > MaxPreview) return false;
+    if (bytes.size() > MaxPreview) return reject(i18n("The encoded text exceeds 128 KiB. Shorten the draft or copy it before closing."));
     auto *stat = KIO::stat(target, KIO::StatJob::DestinationSide, KIO::StatDefaultDetails, KIO::HideProgressInfo);
     stat->setRedirectionHandlingEnabled(false); m_edit = stat;
     connect(stat, &KIO::StatJob::redirection, this, [this](KIO::Job *, const QUrl &) {
@@ -416,6 +418,7 @@ void RemoteFiles::renameStage(const QUrl &stage,const QUrl &target,bool replace)
         m_edit.clear();m_editReady=false;m_originalBytes.clear();m_previewText.clear();m_previewName.clear();
         const auto directory=m_directory;browse(directory);
         m_message=i18n("Remote edit saved; refreshing the directory.");Q_EMIT changed();
+        Q_EMIT editFinished(true, m_message);
     });
 }
 bool RemoteFiles::enqueueTree(QList<Transfer> plan)

@@ -371,6 +371,32 @@ void WindowManager::updatePresetActions()
     }
 }
 
+QString WindowManager::guideBase() const
+{
+    return QStringLiteral("https://github.com/snapetech-org/kwiNG/blob/" KWI_GUIDE_REVISION "/docs/");
+}
+
+QVariantMap WindowManager::appliedShortcutNames() const
+{
+    QVariantMap result;
+    if (!m_definitions) return result;
+    const auto actions = m_definitions->findChildren<QAction *>();
+    for (const auto *action : actions) {
+        const auto collection = action->parent()->property("name").toString();
+        const auto name = action->property("name").toString();
+        if (collection.isEmpty() || name.isEmpty()) continue;
+        QStringList names;
+        const auto sequences = action->shortcuts();
+        for (const auto &key : sequences) {
+            if (key.isEmpty()) continue;
+            names << key.toString(QKeySequence::NativeText) << key.toString(QKeySequence::PortableText);
+        }
+        names.removeDuplicates();
+        result.insert(collection + u'/' + name, names);
+    }
+    return result;
+}
+
 void WindowManager::initializeActionDefinitions()
 {
     if (m_actionDefinitionsLoaded) {
@@ -391,6 +417,7 @@ void WindowManager::initializeActionDefinitions()
     }
 
     m_actionDefinitionsLoaded = true;
+    m_definitions = m_engine->rootObjects().at(rootCount);
     if (m_activeWindow) {
         const auto roots = m_engine->rootObjects();
         if (!roots.isEmpty()) {

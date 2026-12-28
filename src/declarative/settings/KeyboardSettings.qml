@@ -102,7 +102,9 @@ Kirigami.Page {
                 Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 2, resultList.contentHeight))
                 contentWidth: availableWidth
                 Accessible.name: KI18n.i18nc("@region", "Shortcut routing results")
-                ListView {
+                WorkspaceList {
+                    listName: KI18n.i18nc("@region", "Shortcut routing results")
+                    readingOnly: true
                     id: resultList
                     clip: true
                     model: root.diagnostics

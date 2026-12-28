@@ -533,6 +533,7 @@ Q_SIGNALS:
      */
     void linkActivated(const QUrl &url);
     void keyboardSelectionChanged();
+    void keyboardSelectionExpired();
     /*!
      * \qmlsignal TerminalView::focusRequested()
      * Emitted when an accessibility client requests focus. The embedding
@@ -653,6 +654,7 @@ private:
     bool m_wheelReportsMouse{false};
     int m_wheelStepsPerNotch{0};
     QSet<quint64> m_pressedKeys;
+    QSet<quint64> m_selectionKeys;
 
     bool m_cursorBlinking{false};
     bool m_cursorBlinkVisible{true};
