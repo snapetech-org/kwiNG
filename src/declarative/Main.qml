@@ -3388,6 +3388,52 @@ Kirigami.ApplicationWindow {
         onClicked: root.chooseEntry(modelData)
     }
 
+    component QuickSelectDelegate: Controls.ItemDelegate {
+        id: quickSelectDelegate
+
+        required property var modelData
+
+        width: ListView.view.width
+        highlighted: ListView.isCurrentItem
+        Accessible.selected: highlighted
+        Accessible.description: quickSelectDelegate.modelData.kind
+
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                text: quickSelectDelegate.modelData.hint
+                font.bold: true
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 1.5
+                leftPadding: Kirigami.Units.smallSpacing
+                rightPadding: Kirigami.Units.smallSpacing
+                background: Rectangle {
+                    radius: Kirigami.Units.smallSpacing
+                    color: quickSelectDelegate.highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.alternateBackgroundColor
+                }
+                color: quickSelectDelegate.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+            }
+
+            KirigamiDelegates.TitleSubtitle {
+                title: quickSelectDelegate.modelData.text
+                subtitle: quickSelectDelegate.modelData.kind === "path-line" ? KI18n.i18nc("@info", "File and line")
+                    : quickSelectDelegate.modelData.kind === "ip" ? KI18n.i18nc("@info", "IP address")
+                    : quickSelectDelegate.modelData.kind === "hash" ? KI18n.i18nc("@info", "Commit or hexadecimal ID")
+                    : quickSelectDelegate.modelData.kind === "url" ? KI18n.i18nc("@info", "Web address")
+                    : KI18n.i18nc("@info", "Path")
+                selected: quickSelectDelegate.highlighted || quickSelectDelegate.down
+                font: quickSelectDelegate.font
+                textFormat: Text.PlainText
+                Layout.fillWidth: true
+            }
+        }
+
+        onClicked: root.chooseQuickSelectHint(modelData)
+    }
+
     // Build the picker from the same actions as the menus. Never dispatch a command string.
     DialogLoader {
         id: actionPickerLoader
@@ -3607,55 +3653,11 @@ Kirigami.ApplicationWindow {
         searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Type a hint or filter visible text…")
         emptyText: entries.length === 0 ? KI18n.i18nc("@info", "No quick-select targets are visible.") : KI18n.i18nc("@info", "No matching targets.")
 
-        delegate: Controls.ItemDelegate {
-            id: quickSelectDelegate
-
-            required property var modelData
-
-            width: ListView.view.width
-            highlighted: ListView.isCurrentItem
-            Accessible.selected: highlighted
-            Accessible.description: quickSelectDelegate.modelData.kind
-
-            contentItem: RowLayout {
-                spacing: Kirigami.Units.smallSpacing
-
-                Controls.Label {
-                    text: quickSelectDelegate.modelData.hint
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 1.5
-                    leftPadding: Kirigami.Units.smallSpacing
-                    rightPadding: Kirigami.Units.smallSpacing
-                    background: Rectangle {
-                        radius: Kirigami.Units.smallSpacing
-                        color: quickSelectDelegate.highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.alternateBackgroundColor
-                    }
-                    color: quickSelectDelegate.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                }
-
-                KirigamiDelegates.TitleSubtitle {
-                    title: quickSelectDelegate.modelData.text
-                    subtitle: quickSelectDelegate.modelData.kind === "path-line" ? KI18n.i18nc("@info", "File and line")
-                        : quickSelectDelegate.modelData.kind === "ip" ? KI18n.i18nc("@info", "IP address")
-                        : quickSelectDelegate.modelData.kind === "hash" ? KI18n.i18nc("@info", "Commit or hexadecimal ID")
-                        : quickSelectDelegate.modelData.kind === "url" ? KI18n.i18nc("@info", "Web address")
-                        : KI18n.i18nc("@info", "Path")
-                    selected: quickSelectDelegate.highlighted || quickSelectDelegate.down
-                    font: quickSelectDelegate.font
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                }
-            }
-
-            onClicked: root.chooseQuickSelectHint(modelData)
-        }
+        delegate: QuickSelectDelegate {}
 
         onAccepted: {
             if (currentItem)
-                root.chooseQuickSelectHint((currentItem as Item).modelData);
+                root.chooseQuickSelectHint((currentItem as QuickSelectDelegate).modelData);
         }
 
         onClosed: {
