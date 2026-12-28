@@ -303,7 +303,7 @@ QString formattedText(GhosttyTerminal terminal, const GhosttySelection *selectio
     return result;
 }
 
-QByteArray formattedCursorRestore(GhosttyTerminal terminal, QPoint cursor)
+QByteArray formattedPendingWrapRestore(GhosttyTerminal terminal, QPoint cursor)
 {
     Handle<GhosttyFormatter, ghostty_formatter_free> formatter;
     if (ghostty_formatter_terminal_new(nullptr, formatter.out(), terminal) != GHOSTTY_SUCCESS)
@@ -317,7 +317,9 @@ QByteArray formattedCursorRestore(GhosttyTerminal terminal, QPoint cursor)
 
     const auto format = GHOSTTY_FORMATTER_FORMAT_VT;
     const bool trim = false;
-    constexpr GhosttyFormatterExtras extras = GHOSTTY_FORMATTER_EXTRA_CURSOR | GHOSTTY_FORMATTER_EXTRA_STYLE
+    // Reprinting the exact last-cell glyph re-arms delayed wrap. A trailing
+    // formatter CUP would clear it, especially when origin margins are active.
+    constexpr GhosttyFormatterExtras extras = GHOSTTY_FORMATTER_EXTRA_STYLE
         | GHOSTTY_FORMATTER_EXTRA_HYPERLINK | GHOSTTY_FORMATTER_EXTRA_PROTECTION | GHOSTTY_FORMATTER_EXTRA_CHARSETS;
     if (ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &format) != GHOSTTY_SUCCESS
         || ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim) != GHOSTTY_SUCCESS
@@ -1418,7 +1420,7 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&y)==GHOSTTY_SUCCESS){
                     bool pendingWrap{};
                     const bool pendingWrapKnown=ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP,&pendingWrap)==GHOSTTY_SUCCESS;
-                    const auto pendingRestore=pendingWrap?formattedCursorRestore(d->terminal,{int(x),int(y)}):QByteArray{};
+                    const auto pendingRestore=pendingWrap?formattedPendingWrapRestore(d->terminal,{int(x),int(y)}):QByteArray{};
                     // DECSDM set paints from home. Capture state at the packet's
                     // stream offset, since earlier bytes in this feed may move it.
                     // If the native formatter cannot restore delayed wrap, keep
@@ -1434,15 +1436,17 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     write(reply.bytes);
                     if(originMode){
                         write("\x1b[?6h");
-                        if(pendingWrap){
-                            write(pendingRestore);
-                        }else{
-                            // Re-entering DECOM homes to the active margins.
-                            // Restore relative to those margins, including when
-                            // horizontal margins are active.
-                            uint16_t originX{},originY{};
-                            if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&originX)==GHOSTTY_SUCCESS
-                                &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&originY)==GHOSTTY_SUCCESS){
+                        // Re-entering DECOM homes to the active margins.
+                        // Restore relative to those margins, including when
+                        // horizontal margins are active.
+                        uint16_t originX{},originY{};
+                        if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&originX)==GHOSTTY_SUCCESS
+                            &&ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&originY)==GHOSTTY_SUCCESS){
+                            if(pendingWrap&&x>=originX&&y>=originY){
+                                const QByteArray restoreCursor=QByteArray("\x1b[")+QByteArray::number(y-originY+1)+';'+QByteArray::number(x-originX+1)+'H';
+                                write(restoreCursor);
+                                write(pendingRestore);
+                            }else if(!pendingWrap){
                                 if(y>=originY&&y>originY){
                                     const QByteArray restoreRow=QByteArray("\x1b[")+QByteArray::number(y-originY)+'B';
                                     write(restoreRow);
@@ -1452,13 +1456,15 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                                     write(restoreColumn);
                                 }
                             }
+                        }else if(pendingWrap){
+                            // The origin margins are still active; the native
+                            // formatter emits the best available cell replay.
+                            write(pendingRestore);
                         }
                     }else{
+                        const QByteArray restoreCursor=QByteArray("\x1b[")+QByteArray::number(y+1)+';'+QByteArray::number(x+1)+'H';
+                        write(restoreCursor);
                         if(pendingWrap)write(pendingRestore);
-                        else{
-                            const QByteArray restoreCursor=QByteArray("\x1b[")+QByteArray::number(y+1)+';'+QByteArray::number(x+1)+'H';
-                            write(restoreCursor);
-                        }
                     }
                     wroteTerminalInput=true;
                 }

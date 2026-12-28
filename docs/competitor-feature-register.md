@@ -176,11 +176,15 @@ open comparisons.
 The bounded Sixel adapter initializes registers 0–15 with the RGB values in
 DEC's VT340 default color map, starts extended registers black, and implements
 private/shared registers and DECSDM. Fixed-screen Sixel uses the terminal
-formatter to reconstruct an existing pending-wrap state because libghostty-vt
-exposes a getter but no direct setter. Scrolling-mode images advance with IND
-through libghostty-vt's active scrolling region. The XTerm/RLogin `?8452`
-cursor-to-right mode is also tracked, queryable and applied after the image's
-last row. These paths are present in code; cross-engine DEC/xterm fixtures for
+formatter to replay the glyph at the saved last-column cursor and re-arm an
+existing pending-wrap state because libghostty-vt exposes a getter but no
+direct setter. The replay is restored relative to DEC origin, horizontal and
+vertical margins. Local regression tests cover ordinary wrap and wrap-driven
+scrolling at the active bottom margin. Scrolling-mode images retain their
+natural raster height and advance with IND through libghostty-vt's active
+scrolling region; DECSDM fixed-screen images leave the cursor unchanged. The
+XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
+after the image's last row. Cross-engine DEC/xterm fixtures for palette,
 margin, wrap, resize and image-height interactions remain open. XTerm's
 `sixelScrollsRight` behavior remains unsupported. tmux copy-mode can
 reconstruct recent images only from output observed since control attach:

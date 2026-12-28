@@ -771,6 +771,53 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void legacySixelPreservesPendingWrap()
+    {
+        Terminal terminal{5, 3};
+        QVERIFY(terminal.resize(5, 3, {10, 20}));
+        QVERIFY(terminal.feed("\x1b[?80h"));
+        QVERIFY(terminal.feed("abcde"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.cursor, QPoint(4, 0));
+
+        // DECSDM draws the image at home. The screen's pending-wrap state
+        // must still apply to the next printable character after the image.
+        QVERIFY(terminal.feed("\x1bP0;1;0q??\x1b\\"));
+        QVERIFY(terminal.feed("X"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(), 1);
+        QCOMPARE(frame.images.first().cell, QPoint(0, 0));
+        QCOMPARE(frame.rows.at(0).at(4).text, QStringLiteral("e"));
+        QCOMPARE(frame.rows.at(1).at(0).text, QStringLiteral("X"));
+        QCOMPARE(frame.cursor, QPoint(1, 1));
+    }
+
+    void legacySixelPreservesPendingWrapWithMargins()
+    {
+        Terminal terminal{6, 4};
+        QVERIFY(terminal.resize(6, 4, {10, 20}));
+        QVERIFY(terminal.feed("\x1b[?69h\x1b[2;5s\x1b[2;4r\x1b[?6h\x1b[2B\x1b[?80h"));
+        QVERIFY(terminal.feed("abcd"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.cursor, QPoint(4, 3));
+
+        QVERIFY(terminal.feed("\x1bP0;1;0q??\x1b\\"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.cursor, QPoint(4, 3));
+        QVERIFY(terminal.feed("X"));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(), 1);
+        QCOMPARE(frame.images.first().cell, QPoint(0, 0));
+        QCOMPARE(frame.cursor, QPoint(2, 3));
+        QCOMPARE(frame.rows.at(2).at(1).text, QStringLiteral("a"));
+        QCOMPARE(frame.rows.at(2).at(4).text, QStringLiteral("d"));
+        QCOMPARE(frame.rows.at(3).at(1).text, QStringLiteral("X"));
+    }
+
     void legacyGraphicsQueriesAndSharedPalette()
     {
         Terminal terminal{30,12};
@@ -802,7 +849,7 @@ private Q_SLOTS:
         int red=0,blue=0;
         for(const auto &placement:frame.images){
             red+=placement.image.pixelColor(0,0)==QColor(Qt::red);
-            blue+=placement.image.pixelColor(0,0)==QColor(0,0,204);
+            blue+=placement.image.pixelColor(0,0)==QColor(51,51,204); // VT340 register 1
         }
         QCOMPARE(red,2);QCOMPARE(blue,1);
         terminal.reset();
@@ -813,18 +860,22 @@ private Q_SLOTS:
         // P1 legacy ratio, an explicit raster ratio override, and a blank
         // opaque sixel band all retain a real extent.
         QVERIFY(terminal.resize(30,12,{2,2}));
+        QVERIFY(terminal.snapshot(frame));
+        const auto priorScrollTotal = frame.scrollTotal;
         QVERIFY(terminal.feed("\x1b[6;5H\x1bP2;1q~\x1b\\"));
         QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
         QCOMPARE(frame.images.first().image.size(),QSize(1,6));
-        // Fit is capped by the viewport (24 physical pixels tall).
-        QCOMPARE(frame.images.first().pixelSize.height(),24);
-        QCOMPARE(frame.cursor,QPoint(4,5));
+        // Scrolling mode retains natural raster height; terminal rows scroll
+        // under the image instead of scaling it down to the viewport.
+        QCOMPARE(frame.images.first().pixelSize.height(),30);
+        QCOMPARE(frame.cursor,QPoint(4,11));
+        QCOMPARE(frame.scrollTotal-priorScrollTotal,9);
         terminal.reset();
         QVERIFY(terminal.feed("\x1b[?80h\x1b[?80$p"));
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?80;1$y"));
         QVERIFY(terminal.feed("\x1b[10;1H\x1bP0;1;0q??\x1b\\"));
         QVERIFY(terminal.snapshot(frame));
-        QCOMPARE(frame.cursor,QPoint(0,11));
+        QCOMPARE(frame.cursor,QPoint(0,9)); // DECSDM set leaves the cursor unchanged.
         QVERIFY(terminal.feed("\x1b[?80l\x1b[?80$p"));
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?80;2$y"));
         terminal.reset();
