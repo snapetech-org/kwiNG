@@ -2497,19 +2497,19 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(model.saveSnippet(QStringLiteral("Display text"), draft));
     QCOMPARE(model.snippets().size(), 1);
     QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
-    const auto team = model.teamDocument(QStringLiteral("snippet"), QStringLiteral("Display text"), false, false, false);
+    const auto team = model.teamDocument(QStringLiteral("snippet"), QStringLiteral("Display text"), false, false, false, false);
     QVERIFY(!team.isEmpty());
     auto review = model.teamReview(QStringLiteral("snippet"), QStringLiteral("Display text"), team);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QVERIFY(model.saveSnippet(QStringLiteral("Display text"), QStringLiteral("echo changed")));
     QVERIFY(!model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
-        review.value(QStringLiteral("revision")).toString(), true, false, false, false));
+        review.value(QStringLiteral("revision")).toString(), true, false, false, false, false));
     review = model.teamReview(QStringLiteral("snippet"), QStringLiteral("Display text"), team);
     QVERIFY(review.value(QStringLiteral("conflict")).toBool());
     QVERIFY(!model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
-        review.value(QStringLiteral("revision")).toString(), false, false, false, false));
+        review.value(QStringLiteral("revision")).toString(), false, false, false, false, false));
     QVERIFY(model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
-        review.value(QStringLiteral("revision")).toString(), true, false, false, false));
+        review.value(QStringLiteral("revision")).toString(), true, false, false, false, false));
     QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
     QVERIFY(!model.saveSnippet(QStringLiteral("Hidden"), QString(QChar(0x202e)) + draft));
     QVERIFY(!model.validDraft(QString(QChar(0x1b)) + draft));
@@ -2932,18 +2932,22 @@ void TabModelTest::remoteSystemSnapshotPolicy()
 void TabModelTest::commandTimelineSemantics()
 {
     QVERIFY(CommandTimeline::setupHook(QStringLiteral("unknown")).isEmpty());
-    for(const auto &hook : {QStringLiteral("bash.sh"),QStringLiteral("zsh.zsh"),QStringLiteral("fish.fish")}){
+    const QList<QPair<QString, QString>> hooks{{QStringLiteral("bash"), QStringLiteral("bash.sh")},
+        {QStringLiteral("zsh"), QStringLiteral("zsh.zsh")}, {QStringLiteral("fish"), QStringLiteral("fish.fish")},
+        {QStringLiteral("powershell"), QStringLiteral("powershell.ps1")}, {QStringLiteral("nushell"), QStringLiteral("nushell.nu")},
+        {QStringLiteral("elvish"), QStringLiteral("elvish.elv")}};
+    for (const auto &[shell, filename] : hooks) {
         const auto root=QFINDTESTDATA("../integrations/shell/bash.sh");
-        QVERIFY(!root.isEmpty());QFile source(QFileInfo(root).dir().filePath(hook));
+        QVERIFY(!root.isEmpty());QFile source(QFileInfo(root).dir().filePath(filename));
         QVERIFY2(source.open(QIODevice::ReadOnly),qPrintable(source.fileName()));
         const QString script=QString::fromUtf8(source.readAll());
-        QCOMPARE(CommandTimeline::setupHook(hook.section(QLatin1Char('.'),0,0)),script);
+        QCOMPARE(CommandTimeline::setupHook(shell),script);
         QVERIFY(WorkflowStore::validText(script));
     }
     CommandTimeline timeline;
     bool failed = false;
     QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\a"), QSize(80, 24), failed));
-    timeline.start(true);
+    timeline.start(true, false);
     QVERIFY(!timeline.feed(QByteArray("\x1b]133;C\a"), QSize(80, 24), failed)); // Require a prompt.
     QVERIFY(!timeline.feed(QByteArray("\x1bPignored\x1b]133;A\a\x1b\\") , QSize(80, 24), failed));
     QVERIFY(!timeline.feed(QByteArray("\x1b]133;A\x1b"), QSize(80, 24), failed));
@@ -2971,12 +2975,27 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(result.value(QStringLiteral("truncated")).toBool());
     QCOMPARE(result.value(QStringLiteral("bytes")).toLongLong(), CommandTimeline::MaxOutputBytes);
     timeline.stop();
-    timeline.start(false);
+    timeline.start(false, false);
     QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]133;C\aabc\x1b]133;D;0\a"), QSize(80, 24), failed));
     result = timeline.entries().first().toMap();
     QVERIFY(!result.value(QStringLiteral("captured")).toBool());
     QCOMPARE(result.value(QStringLiteral("bytes")).toInt(), 0);
     QVERIFY(!timeline.preview(result.value(QStringLiteral("id")).toString()).value(QStringLiteral("ok")).toBool());
+
+    timeline.stop();
+    timeline.start(false, true);
+    QVERIFY(timeline.feed(QByteArray("\x1b]633;A\a\x1b]633;E;echo\\x20a\\x3bb\\x0a\a\x1b]633;C\a\x1b]633;D;0\a"), QSize(80, 24), failed));
+    result = timeline.entries().first().toMap();
+    QVERIFY(result.value(QStringLiteral("commandCaptured")).toBool());
+    QCOMPARE(result.value(QStringLiteral("command")).toString(), QStringLiteral("echo a;b\n"));
+    QVERIFY(!result.value(QStringLiteral("captured")).toBool());
+    QCOMPARE(result.value(QStringLiteral("bytes")).toInt(), 0);
+
+    timeline.stop();
+    timeline.start(false, true);
+    QVERIFY(timeline.feed(QByteArray("\x1b]133;A\a\x1b]633;E;bad\\qescape\a\x1b]133;C\a\x1b]133;D;0\a"), QSize(80, 24), failed));
+    result = timeline.entries().first().toMap();
+    QVERIFY(!result.value(QStringLiteral("commandCaptured")).toBool());
 
     TerminalSettings settings;
     settings.setDefaultPreset(m_shellPreset);
@@ -2985,7 +3004,7 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
     auto *session = model.currentSession();
     QTRY_COMPARE(session->state(), Session::State::Running);
-    QVERIFY(session->startCommandTracking(true));
+    QVERIFY(session->startCommandTracking(true, false));
     session->setCommandFailureWatch(true);
     session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;3\a"));
     QCOMPARE(session->commandResults().size(), 1);
@@ -2998,7 +3017,7 @@ void TabModelTest::commandTimelineSemantics()
     session->setPrivatePane(true);
     QVERIFY(!session->commandTracking());
     QVERIFY(session->commandResults().isEmpty());
-    QVERIFY(!session->startCommandTracking(true));
+    QVERIFY(!session->startCommandTracking(true, false));
     model.closeAll(true);
 }
 

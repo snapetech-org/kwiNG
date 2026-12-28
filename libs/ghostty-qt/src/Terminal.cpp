@@ -1471,7 +1471,10 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                     if(reply.sixelAdvanceLines)write(QByteArray("\x1b" "D").repeated(reply.sixelAdvanceLines));
                     uint16_t startX{};
                     if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&startX)==GHOSTTY_SUCCESS){
-                        write(QByteArray("\x1b[")+QByteArray::number(reply.sixelAdvanceColumns)+'C');
+                        QByteArray advanceCursor{"\x1b["};
+                        advanceCursor += QByteArray::number(reply.sixelAdvanceColumns);
+                        advanceCursor.append('C');
+                        write(advanceCursor);
                         uint16_t endX{};
                         if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&endX)!=GHOSTTY_SUCCESS
                             ||int(endX)-int(startX)!=reply.sixelAdvanceColumns)

@@ -4,11 +4,13 @@
 set(_kwi_shell_dir "${PROJECT_SOURCE_DIR}/integrations/shell")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${_kwi_shell_dir}/bash.sh" "${_kwi_shell_dir}/zsh.zsh" "${_kwi_shell_dir}/fish.fish"
-    "${_kwi_shell_dir}/powershell.ps1")
+    "${_kwi_shell_dir}/powershell.ps1" "${_kwi_shell_dir}/nushell.nu" "${_kwi_shell_dir}/elvish.elv")
 file(READ "${_kwi_shell_dir}/bash.sh" KWI_BASH_HOOK)
 file(READ "${_kwi_shell_dir}/zsh.zsh" KWI_ZSH_HOOK)
 file(READ "${_kwi_shell_dir}/fish.fish" KWI_FISH_HOOK)
 file(READ "${_kwi_shell_dir}/powershell.ps1" KWI_POWERSHELL_HOOK)
+file(READ "${_kwi_shell_dir}/nushell.nu" KWI_NUSHELL_HOOK)
+file(READ "${_kwi_shell_dir}/elvish.elv" KWI_ELVISH_HOOK)
 configure_file("${_kwi_shell_dir}/hooks.h.in" "${CMAKE_CURRENT_BINARY_DIR}/ShellHooks.generated.h" @ONLY)
 
 add_library(kwi-core STATIC
@@ -119,6 +121,7 @@ if(BUILD_APP)
         declarative/ManagedTunnelDialog.qml
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml
+        declarative/AttentionHistoryDialog.qml
         declarative/RemoteSystemDialog.qml
         declarative/SshAgentDialog.qml
         declarative/CredentialVaultDialog.qml

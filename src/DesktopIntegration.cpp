@@ -30,6 +30,7 @@
 #include <QIcon>
 #include <QKeyEvent>
 #include <QList>
+#include <QLocale>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -126,13 +127,19 @@ DesktopIntegration::DesktopIntegration(TabModel *sessions, Mode mode, QObject *p
 
 void DesktopIntegration::watchSession(TerminalSession *session)
 {
+    connect(session, &TerminalSession::privatePaneChanged, this, [this, session] {
+        if (!session->privatePane()) return;
+        if (m_attentionHistory.removeIf([session](const auto &entry) { return entry.sessionId == session->id().toString(QUuid::WithoutBraces); }) > 0)
+            Q_EMIT attentionHistoryChanged();
+    });
+
     connect(session, &TerminalSession::bell, this, [this, session] {
         notifyBell(session);
     });
 
-    connect(session, &TerminalSession::notificationRequested, this, [this, session](const QString &title, const QString &body) {
+    connect(session, &TerminalSession::attentionNotificationRequested, this, [this, session](const QString &kind, const QString &title, const QString &body) {
         const QString text{title.isEmpty() ? body : title + QLatin1Char('\n') + body};
-        notify(session, QStringLiteral("notification"), i18n("Terminal Notification"), text);
+        notify(session, kind, title.isEmpty() ? i18n("Terminal Notification") : title, text);
     });
 
     connect(session, &TerminalSession::activityDetected, this, [this, session] {
@@ -251,6 +258,62 @@ void DesktopIntegration::clearError()
 
         Q_EMIT errorChanged();
     }
+}
+
+QVariantList DesktopIntegration::attentionHistory() const
+{
+    QVariantList result;
+    const auto sessions = m_sessions->sessionSnapshot();
+    for (const auto &event : m_attentionHistory) {
+        TerminalSession *owner = nullptr;
+        for (const auto &session : sessions) {
+            if (session && session->id().toString(QUuid::WithoutBraces) == event.sessionId) {
+                owner = session;
+                break;
+            }
+        }
+        const auto kind = event.kind == QLatin1String("bell") ? i18n("Terminal bell")
+            : event.kind == QLatin1String("activity") ? i18n("Output activity")
+            : event.kind == QLatin1String("silence") ? i18n("Output went quiet")
+            : event.kind == QLatin1String("command-failure") ? i18n("Shell command failed")
+            : event.kind == QLatin1String("process-exit") ? i18n("Process finished")
+            : event.kind == QLatin1String("output-watch") ? i18n("Output watch matched")
+            : i18n("Terminal notification");
+        result.append(QVariantMap{{QStringLiteral("id"), event.id},
+            {QStringLiteral("kind"), kind},
+            {QStringLiteral("time"), QLocale().toString(event.created.toLocalTime(), QLocale::ShortFormat)},
+            {QStringLiteral("target"), owner ? owner->title() : i18n("Pane no longer open")},
+            {QStringLiteral("open"), owner != nullptr}});
+    }
+    return result;
+}
+
+bool DesktopIntegration::openAttentionEvent(const QString &id)
+{
+    const auto event = std::ranges::find_if(m_attentionHistory, [&](const auto &entry) { return entry.id == id; });
+    if (event == m_attentionHistory.end()) return false;
+    const auto sessions = m_sessions->sessionSnapshot();
+    for (const auto &session : sessions) {
+        if (session && session->id().toString(QUuid::WithoutBraces) == event->sessionId && !session->privatePane()) {
+            activateSession(session, {});
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DesktopIntegration::removeAttentionEvent(const QString &id)
+{
+    const auto removed = m_attentionHistory.removeIf([&](const auto &event) { return event.id == id; });
+    if (removed > 0) Q_EMIT attentionHistoryChanged();
+    return removed > 0;
+}
+
+void DesktopIntegration::clearAttentionHistory()
+{
+    if (m_attentionHistory.isEmpty()) return;
+    m_attentionHistory.clear();
+    Q_EMIT attentionHistoryChanged();
 }
 
 void DesktopIntegration::setError(const QString &error)
@@ -567,6 +630,7 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
         return;
     }
 
+    recordAttention(session, event);
     session->setAttention(true);
     const bool monitoring{event == QStringLiteral("activity") || event == QStringLiteral("silence")};
 
@@ -599,6 +663,21 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
     m_notifications.insert(session, notification);
     m_lastNotification.start();
     notification->sendEvent();
+}
+
+void DesktopIntegration::recordAttention(TerminalSession *session, const QString &event)
+{
+    if (!session || session->privatePane()) return;
+    const auto now = QDateTime::currentDateTimeUtc();
+    const auto sessionId = session->id().toString(QUuid::WithoutBraces);
+    const auto duplicate = std::ranges::find_if(m_attentionHistory, [&](const auto &entry) {
+        return entry.sessionId == sessionId && entry.kind == event && entry.created.secsTo(now) < 3;
+    });
+    if (duplicate != m_attentionHistory.end()) return;
+    m_attentionHistory.prepend({QUuid::createUuid().toString(QUuid::WithoutBraces), event, sessionId, now});
+    constexpr qsizetype maxAttentionEvents = 100;
+    if (m_attentionHistory.size() > maxAttentionEvents) m_attentionHistory.resize(maxAttentionEvents);
+    Q_EMIT attentionHistoryChanged();
 }
 
 void DesktopIntegration::dismissNotification(TerminalSession *session)

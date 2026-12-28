@@ -2,6 +2,7 @@
 """Real isolated interactive shell PTY fixture; no user startup or history files."""
 import argparse
 import errno
+import fcntl
 import os
 from pathlib import Path
 import pty
@@ -10,6 +11,8 @@ import select
 import shlex
 import shutil
 import signal
+import struct
+import termios
 import tempfile
 import time
 
@@ -18,10 +21,13 @@ SHELLS = {
     "bash": (["--noprofile", "--norc", "-i"], "bash.sh"),
     "zsh": (["-f", "-i"], "zsh.zsh"),
     "fish": (["--no-config", "-i", "-C", "function fish_prompt; builtin printf 'KWI_FIXTURE_READY> '; end"], "fish.fish"),
+    "powershell": (["-NoLogo", "-NoProfile", "-NoExit"], "powershell.ps1"),
 }
+OPTIONAL_SHELLS = {"powershell"}
 PROMPT = b"\x1b]133;A\x07"
 START = b"\x1b]133;C\x07"
 RESULT = re.compile(rb"\x1b\]133;D;([0-9]+)\x07")
+COMMAND = re.compile(rb"\x1b\]633;E;([^\x07]*)\x07")
 # Fish probes the actual terminal on first startup (including a DA barrier).
 # A bare PTY has no emulator to reply. Answer only these standard requests,
 # without ever manufacturing shell-integration markers or command results.
@@ -39,7 +45,7 @@ QUERIES = (
 
 
 def qualify(name):
-    path = shutil.which(name)
+    path = shutil.which("pwsh" if name == "powershell" else name)
     if not path:
         raise FileNotFoundError(name)
     arguments, source = SHELLS[name]
@@ -52,6 +58,7 @@ def qualify(name):
                    "TERM": "xterm-256color", "LC_ALL": "C",
                    "USER": "fixture", "LOGNAME": "fixture"}
             os.execve(path, [path, *arguments], env)
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
 
         def read_prompt(marker=PROMPT):
             out = bytearray()
@@ -69,7 +76,7 @@ def qualify(name):
                 if not chunk:
                     break
                 out.extend(chunk)
-                if name == "fish":
+                if name in {"fish", "powershell"}:
                     for index, (query, response) in enumerate(QUERIES):
                         count = out.count(query)
                         for _ in range(count - answered[index]):
@@ -80,21 +87,38 @@ def qualify(name):
             raise AssertionError(f"{name}: no marked prompt: {bytes(out)!r}")
 
         def run(command, expected):
-            os.write(fd, command.encode() + b"\n")
+            os.write(fd, command.encode() + (b"\r" if name == "powershell" else b"\n"))
             result = read_prompt()
             assert result.count(START) == 1, (name, command, result)
-            assert RESULT.findall(result) == [str(expected).encode()], (name, command, result)
+            expected_results = [] if expected is None else [str(expected).encode()]
+            assert RESULT.findall(result) == expected_results, (name, command, result)
+            if name == "powershell":
+                encoded = COMMAND.findall(result)
+                assert len(encoded) == 1, (name, command, result)
+                decoded = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda match: bytes([int(match.group(1), 16)]), encoded[0])
+                assert decoded == command.encode(), (name, command, decoded)
 
         try:
             if name == "fish":
                 read_prompt(b"KWI_FIXTURE_READY> ")
+            elif name == "powershell":
+                read_prompt(b"> ")
+                os.write(fd, b"Import-Module PSReadLine\r")
+                read_prompt(b"> ")
             setup = "source " + shlex.quote(str(ROOT / source))
-            os.write(fd, setup.encode() + b"\n")
+            if name == "powershell":
+                setup = ". " + shlex.quote(str(ROOT / source))
+            os.write(fd, setup.encode() + (b"\r" if name == "powershell" else b"\n"))
             read_prompt()
             run(setup, 0)  # idempotent, no duplicate markers on future commands
-            run("false", 1)
-            run("true", 0)
-            run("printf KWI_FIXTURE", 0)
+            if name == "powershell":
+                run("& /usr/bin/false", 1)
+                run("$ErrorActionPreference = 'Stop'; Get-Item /kwing-fixture-missing", None)
+                run("Write-Output 'KWI_FIXTURE; command'", 0)
+            elif name in {"bash", "zsh", "fish"}:
+                run("false", 1)
+                run("true", 0)
+                run("printf KWI_FIXTURE", 0)
             print(f"{name}: real interactive start/result/prompt and idempotence verified")
         finally:
             os.close(fd)
@@ -110,4 +134,9 @@ if __name__ == "__main__":
     parser.add_argument("--shell", action="append", choices=SHELLS)
     args = parser.parse_args()
     for shell in args.shell or SHELLS:
-        qualify(shell)
+        try:
+            qualify(shell)
+        except FileNotFoundError:
+            if args.shell or shell not in OPTIONAL_SHELLS:
+                raise
+            print(f"{shell}: not installed; skipped")

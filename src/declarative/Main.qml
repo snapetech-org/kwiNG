@@ -67,7 +67,7 @@ Kirigami.ApplicationWindow {
     property bool quickTerminalWindow: false
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -302,7 +302,7 @@ Kirigami.ApplicationWindow {
         const usePairs = matches.length > alphabet.length;
         const entries = matches.map((match, index) => {
             const hint = usePairs ? alphabet[Math.floor(index / alphabet.length)] + alphabet[index % alphabet.length] : alphabet[index];
-            return ({ ...match, hint });
+            return Object.assign({}, match, { hint: hint });
         });
 
         const dialog = quickSelectLoader.load() as QuickSelectDialog;
@@ -490,6 +490,7 @@ Kirigami.ApplicationWindow {
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
+        if (action === attentionHistoryAction) return KI18n.i18nc("@info:keywords", "attention alerts notifications bell activity silence output watch process exit history");
         if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
@@ -598,7 +599,8 @@ Kirigami.ApplicationWindow {
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
-            [commandTimelineAction, KI18n.i18nc("@info", "Choose a temporary Bash, Zsh, Fish or PowerShell hook, review it and run it yourself in the corresponding shell. Track shell-reported duration, exit status, labels and one-shot failure notices. Optional 32 KiB output capture stays in memory. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
+            [commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell or Elvish. Move between marked commands, search the timeline, and opt in separately to bounded shell-reported command text or output. Copy a command or insert it as an unsubmitted draft. Track duration, reported exit status, labels and one-shot failure notices. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
+            [attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits and shell command failures. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
             [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
@@ -664,7 +666,7 @@ Kirigami.ApplicationWindow {
                 toggleBackgroundOpacityAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, quickSelectAction, quickSelectWordsAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
+                monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, attentionHistoryAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
             [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
                 gettingStartedAction, workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
@@ -1337,6 +1339,25 @@ Kirigami.ApplicationWindow {
         initialProperties: ({
             parent: Controls.Overlay.overlay,
             sessionModel: root.sessionModel,
+        })
+        returnFocusOnClose: true
+    }
+
+    Kirigami.Action {
+        id: attentionHistoryAction
+        objectName: "attentionHistoryAction"
+        text: KI18n.i18nc("@action:inmenu", "Attention History…")
+        icon.name: "notifications"
+        enabled: !root.desktopIntegration.windowBlocked && !attentionHistoryDialog.showing && root.desktopIntegration.attentionHistory.length > 0
+        onTriggered: attentionHistoryDialog.load().open()
+    }
+    DialogLoader {
+        id: attentionHistoryDialog
+        objectName: "attentionHistoryDialogLoader"
+        source: Qt.resolvedUrl("AttentionHistoryDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            desktopIntegration: root.desktopIntegration,
         })
         returnFocusOnClose: true
     }
@@ -2348,6 +2369,7 @@ Kirigami.ApplicationWindow {
 
         Controls.MenuItem { action: recordingsAction }
         Controls.MenuItem { action: commandTimelineAction }
+        Controls.MenuItem { action: attentionHistoryAction }
         Controls.MenuItem { action: paneMarksAction }
         Controls.MenuItem { action: outputWatchesAction }
         Controls.MenuSeparator {}
@@ -2557,7 +2579,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Output")
-                actions: [recordingsAction, commandTimelineAction, paneMarksAction, outputWatchesAction, menuSeparator,
+                actions: [recordingsAction, commandTimelineAction, attentionHistoryAction, paneMarksAction, outputWatchesAction, menuSeparator,
                           previousPromptAction, nextPromptAction, copyCommandOutputAction, openLinkChooserAction, quickSelectAction, quickSelectWordsAction, menuSeparator,
                           monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, menuSeparator,
                           clearHistoryAction, resetTerminalAction]
@@ -4169,7 +4191,7 @@ Kirigami.ApplicationWindow {
                 onActivated: quickSelectDialog.selectedJoiner = currentValue
             }
 
-            Controls.MenuButton {
+            MenuButton {
                 objectName: "quickSelectBatchMenuButton"
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
                 visible: quickSelectDialog.selectedEntries.length > 0

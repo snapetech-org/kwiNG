@@ -42,9 +42,11 @@ Controls.Dialog {
         selectedId = "";
         preview = null;
         message = "";
-        capture.checked = false;
+        capture.checked = session?.commandOutputCapture ?? false;
+        captureCommand.checked = session?.commandTextCapture ?? false;
         showHook = false;
         filter.currentIndex = 0;
+        search.clear();
         refresh();
     }
     onClosed: {
@@ -53,6 +55,7 @@ Controls.Dialog {
         results = [];
         preview = null;
         selectedId = "";
+        search.clear();
         labelField.clear();
         message = "";
     }
@@ -72,7 +75,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133). Tracking begins at the next marked prompt; without shell marks, no command appears. Marks can be emitted by any terminal program; they are not verified process results. Nothing is saved to disk and keystrokes are not recorded.")
+            text: KI18n.i18nc("@info", "Track results reported by shell integration (OSC 133 or OSC 633). Tracking begins at the next marked prompt; without shell marks, no command appears. Marks can be emitted by any terminal program; they are not verified process results. The timeline retains command text and output only when separately selected; both may contain secrets. Other active recordings can also preserve shell integration data.")
             wrapMode: Text.WordWrap
         }
         Controls.Button {
@@ -85,12 +88,12 @@ Controls.Dialog {
             Controls.ComboBox {
                 id:hookShell; Layout.fillWidth:true
                 textRole:"label"; valueRole:"value"
-                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"}]
+                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"},{label:"Nushell",value:"nushell"},{label:"Elvish",value:"elvish"}]
                 Accessible.name:KI18n.i18nc("@info:accessibility","Shell integration type")
             }
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 integration. Review and copy this temporary hook, then paste and execute it yourself. It does not change startup files or save command text. Existing prompt hooks are retained; custom prompt setups may require separate configuration. PowerShell requires ConsoleHost with PSReadLine loaded.")
+                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 or OSC 633 integration. Review and copy the temporary setup, then paste it yourself. It does not change startup files. Nushell emits OSC 133 and OSC 633 by default, plus OSC 7 on non-Windows. Elvish and PowerShell setups retain existing prompt hooks; PowerShell requires ConsoleHost with PSReadLine loaded.")
                 wrapMode: Text.WordWrap
             }
             Controls.ScrollView {
@@ -103,7 +106,7 @@ Controls.Dialog {
                 }
             }
             Controls.Button {
-                text: KI18n.i18nc("@action:button", "Copy reviewed shell hook")
+                text: KI18n.i18nc("@action:button", "Copy reviewed shell setup")
                 enabled:dialog.shellHook.length>0
                 onClicked: dialog.sessionModel.copyDraft(dialog.shellHook)
             }
@@ -131,12 +134,26 @@ Controls.Dialog {
                     color: Kirigami.Theme.textColor
                 }
             }
+            Controls.CheckBox {
+                id: captureCommand
+                Layout.fillWidth: true
+                enabled: !!dialog.session && !dialog.session.privatePane && !dialog.session.commandTracking
+                checked: false
+                text: KI18n.i18nc("@option:check", "Capture bounded command text (may contain secrets)")
+                contentItem: Controls.Label {
+                    leftPadding: captureCommand.indicator.width + captureCommand.spacing
+                    text: captureCommand.text
+                    wrapMode: Text.WordWrap
+                    verticalAlignment: Text.AlignVCenter
+                    color: Kirigami.Theme.textColor
+                }
+            }
             Controls.Button {
                 text: dialog.session?.commandTracking ? KI18n.i18nc("@action:button", "Stop tracking") : KI18n.i18nc("@action:button", "Start tracking")
                 enabled: !!dialog.session && !dialog.session.privatePane && (dialog.session.active || dialog.session.commandTracking)
                 onClicked: {
                     if (dialog.session.commandTracking) dialog.session.stopCommandTracking();
-                    else if (!dialog.session.startCommandTracking(capture.checked)) dialog.message = KI18n.i18nc("@info", "Tracking could not start.");
+                    else if (!dialog.session.startCommandTracking(capture.checked, captureCommand.checked)) dialog.message = KI18n.i18nc("@info", "Tracking could not start.");
                     dialog.refresh();
                 }
             }
@@ -150,7 +167,10 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 text: dialog.session?.commandTracking
-                    ? (dialog.session.commandOutputCapture ? KI18n.i18nc("@info:status", "Tracking with output") : KI18n.i18nc("@info:status", "Tracking metadata only"))
+                    ? (dialog.session.commandOutputCapture && dialog.session.commandTextCapture ? KI18n.i18nc("@info:status", "Tracking command text and output")
+                        : dialog.session.commandOutputCapture ? KI18n.i18nc("@info:status", "Tracking with output")
+                        : dialog.session.commandTextCapture ? KI18n.i18nc("@info:status", "Tracking command text")
+                        : KI18n.i18nc("@info:status", "Tracking metadata only"))
                     : KI18n.i18nc("@info:status", "Tracking off")
                 font.bold: true
                 wrapMode: Text.WordWrap
@@ -158,6 +178,26 @@ Controls.Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Previous shell command")
+                enabled: !!dialog.session && !dialog.session.privatePane
+                onClicked: dialog.session.scrollPrompt(-1)
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Next shell command")
+                enabled: !!dialog.session && !dialog.session.privatePane
+                onClicked: dialog.session.scrollPrompt(1)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: search
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Filter command text or labels")
+                Accessible.name: placeholderText
+                onTextChanged: if (!dialog.selected) dialog.preview = null
+            }
             Controls.ComboBox {
                 id: filter
                 Layout.fillWidth: true
@@ -180,15 +220,20 @@ Controls.Dialog {
                 contentWidth: availableWidth
                 ListView {
                     clip: true
-                    model: dialog.results.filter(row => filter.currentIndex === 0 || (filter.currentIndex === 1 && !row.running && row.status > 0)
-                        || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0))
+                    model: dialog.results.filter(row => {
+                        const stateMatches = filter.currentIndex === 0 || (filter.currentIndex === 1 && !row.running && row.status > 0)
+                            || (filter.currentIndex === 2 && !row.running && row.status === 0) || (filter.currentIndex === 3 && !row.running && row.status < 0);
+                        const query = search.text.trim().toLowerCase();
+                        const searchable = (row.command + " " + row.label).toLowerCase();
+                        return stateMatches && (!query || searchable.includes(query));
+                    })
                     delegate: Controls.ItemDelegate {
                         id: result
                         required property var modelData
                         width: ListView.view.width
                         highlighted: dialog.selectedId === modelData.id
                         Accessible.selected: highlighted
-                        text: modelData.label.length ? modelData.label : modelData.created
+                        text: modelData.label.length ? modelData.label : (modelData.commandCaptured && modelData.command.length ? modelData.command : modelData.created)
                         Accessible.description: dialog.state(modelData) + " · " + Math.max(0, modelData.duration) + " ms"
                         contentItem: ColumnLayout {
                             Controls.Label { Layout.fillWidth: true; text: result.text; elide: Text.ElideRight; textFormat: Text.PlainText; font.bold: true }
@@ -233,6 +278,45 @@ Controls.Dialog {
                         text: KI18n.i18nc("@action:button", "Remove")
                         enabled: dialog.selected !== null && !dialog.selected.running
                         onClicked: { dialog.session.removeCommandResult(dialog.selectedId); dialog.refresh(); }
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !!dialog.selected?.commandCaptured
+                    text: dialog.selected?.commandTruncated
+                        ? KI18n.i18nc("@info", "Shell-reported command text, truncated at 4 KiB.")
+                        : KI18n.i18nc("@info", "Shell-reported command text. This can include secrets.")
+                    wrapMode: Text.WordWrap
+                }
+                Controls.ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Kirigami.Units.gridUnit * 4
+                    visible: !!dialog.selected?.commandCaptured
+                    Controls.TextArea {
+                        text: dialog.selected?.command ?? ""
+                        readOnly: true
+                        textFormat: TextEdit.PlainText
+                        selectByMouse: true
+                        wrapMode: TextEdit.WrapAnywhere
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Shell-reported command text")
+                    }
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Copy command text")
+                    visible: !!dialog.selected?.commandCaptured && !!dialog.selected?.command.length
+                    onClicked: dialog.message = dialog.sessionModel.copyDraft(dialog.selected.command)
+                        ? KI18n.i18nc("@info", "Command text copied.")
+                        : KI18n.i18nc("@info", "Command text could not be copied.")
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Insert as unsubmitted draft")
+                    enabled: !!dialog.selected?.commandCaptured && !!dialog.selected?.command.length
+                        && dialog.sessionModel.currentSession === dialog.session && !dialog.session?.readOnly && !dialog.session?.privatePane
+                    onClicked: {
+                        if (dialog.sessionModel.pasteDraft(dialog.sessionModel.currentPaneId(), dialog.selected.command))
+                            dialog.message = KI18n.i18nc("@info", "Command text inserted without sending Enter.");
+                        else
+                            dialog.message = KI18n.i18nc("@info", "Command text could not be inserted into the current pane.");
                     }
                 }
                 Controls.Button {

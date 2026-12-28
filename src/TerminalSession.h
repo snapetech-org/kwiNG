@@ -50,6 +50,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool commandTracking READ commandTracking NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandFailureWatch READ commandFailureWatch WRITE setCommandFailureWatch NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandOutputCapture READ commandOutputCapture NOTIFY commandTimelineChanged)
+    Q_PROPERTY(bool commandTextCapture READ commandTextCapture NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool reconnectPending READ reconnectPending NOTIFY reconnectChanged)
     Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectChanged)
     Q_PROPERTY(bool programMarksEnabled READ programMarksEnabled WRITE setProgramMarksEnabled NOTIFY marksChanged)
@@ -72,9 +73,10 @@ public:
     Q_INVOKABLE void cancelReconnect();
     [[nodiscard]] bool commandTracking() const { return m_commands.enabled(); }
     [[nodiscard]] bool commandOutputCapture() const { return m_commands.captureOutput(); }
+    [[nodiscard]] bool commandTextCapture() const { return m_commands.captureCommandText(); }
     [[nodiscard]] bool commandFailureWatch() const { return m_commandFailureWatch; }
     void setCommandFailureWatch(bool watch);
-    Q_INVOKABLE bool startCommandTracking(bool captureOutput);
+    Q_INVOKABLE bool startCommandTracking(bool captureOutput, bool captureCommandText);
     Q_INVOKABLE void stopCommandTracking();
     Q_INVOKABLE void clearCommandTimeline();
     [[nodiscard]] Q_INVOKABLE QVariantList commandResults() const;
@@ -152,6 +154,7 @@ Q_SIGNALS:
     void marksChanged();
     void reconnectChanged();
     void commandTimelineChanged();
+    void attentionNotificationRequested(const QString &kind, const QString &title, const QString &body);
     void exitWatchChanged();
     void outputRulesChanged();
 

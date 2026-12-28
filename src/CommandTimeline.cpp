@@ -8,15 +8,71 @@
 #include <QUuid>
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace Kwi
 {
+namespace
+{
+constexpr qsizetype MaxOscPayloadBytes = 32768;
+
+int hexDigit(char value)
+{
+    if (value >= '0' && value <= '9') return value - '0';
+    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+    if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+    return -1;
+}
+
+QByteArray decodeCommandLine(const QByteArray &encoded, bool &valid, bool &truncated)
+{
+    QByteArray decoded;
+    decoded.reserve(qMin<qsizetype>(encoded.size(), CommandTimeline::MaxCommandBytes));
+    valid = true;
+    truncated = false;
+    for (qsizetype i = 0; i < encoded.size(); ++i) {
+        char value = encoded.at(i);
+        if (value == '\\') {
+            if (++i >= encoded.size()) { valid = false; return {}; }
+            value = encoded.at(i);
+            if (value == '\\') {
+                value = '\\';
+            } else if (value == 'x' && i + 2 < encoded.size()) {
+                const int high = hexDigit(encoded.at(i + 1));
+                const int low = hexDigit(encoded.at(i + 2));
+                if (high < 0 || low < 0) { valid = false; return {}; }
+                value = static_cast<char>((high << 4) | low);
+                i += 2;
+            } else {
+                valid = false;
+                return {};
+            }
+        }
+        if (decoded.size() < CommandTimeline::MaxCommandBytes) decoded.append(value);
+        else truncated = true;
+    }
+    return decoded;
+}
+
+QString safeCommandText(const QByteArray &bytes)
+{
+    QString result = QString::fromUtf8(bytes);
+    for (QChar &character : result) {
+        const auto code = character.unicode();
+        if ((code < 0x20 && code != '\n' && code != '\t') || code == 0x7f) character = QChar::ReplacementCharacter;
+    }
+    return result;
+}
+}
+
 QString CommandTimeline::setupHook(const QString &shell)
 {
     if(shell==QLatin1String("bash"))return ShellHooks::bash();
     if(shell==QLatin1String("zsh"))return ShellHooks::zsh();
     if(shell==QLatin1String("fish"))return ShellHooks::fish();
     if(shell==QLatin1String("powershell"))return ShellHooks::powershell();
+    if(shell==QLatin1String("nushell"))return ShellHooks::nushell();
+    if(shell==QLatin1String("elvish"))return ShellHooks::elvish();
     return {};
 }
 void CommandTimeline::resetParser()
@@ -26,11 +82,15 @@ void CommandTimeline::resetParser()
     m_oscLength = 0;
     m_overflow = false;
     m_seenPrompt = false;
+    m_pendingCommand.clear();
+    m_pendingCommandCaptured = false;
+    m_pendingCommandTruncated = false;
 }
-void CommandTimeline::start(bool captureOutput)
+void CommandTimeline::start(bool captureOutput, bool captureCommandText)
 {
     if (m_enabled) return;
     m_capture = captureOutput;
+    m_captureCommandText = captureCommandText;
     m_enabled = true;
     resetParser();
 }
@@ -39,6 +99,7 @@ void CommandTimeline::stop()
     finish(-1);
     m_enabled = false;
     m_capture = false;
+    m_captureCommandText = false;
     resetParser();
 }
 void CommandTimeline::clear()
@@ -75,11 +136,14 @@ void CommandTimeline::removeMarker(qsizetype length)
 }
 bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize grid, bool &failed)
 {
-    if (!token.startsWith("133;") || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
+    if ((!token.startsWith("133;") && !token.startsWith("633;")) || token.size() < 5 || (token.size() > 5 && token.at(5) != ';')) return false;
     const char kind = token.at(4);
     if (kind == 'A') {
         const bool active = !m_results.isEmpty() && m_results.first().running;
         if (active) { removeMarker(length); finish(-1); }
+        m_pendingCommand.clear();
+        m_pendingCommandCaptured = false;
+        m_pendingCommandTruncated = false;
         m_seenPrompt = true;
         return active;
     }
@@ -89,12 +153,50 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
         const bool active = !m_results.isEmpty() && m_results.first().running;
         if (active) { removeMarker(length); finish(-1); }
         m_seenPrompt = false;
-        m_results.prepend(Result{.id = QUuid::createUuid().toString(QUuid::WithoutBraces),
-            .created = QDateTime::currentDateTime().toString(Qt::ISODate), .grid = QSize(qBound(10, grid.width(), 240), qBound(4, grid.height(), 100)),
-            .captured = m_capture});
+        Result result{.id = QUuid::createUuid().toString(QUuid::WithoutBraces),
+            .created = QDateTime::currentDateTime().toString(Qt::ISODate), .command = m_pendingCommand,
+            .grid = QSize(qBound(10, grid.width(), 240), qBound(4, grid.height(), 100)), .captured = m_capture,
+            .commandCaptured = m_pendingCommandCaptured, .commandTruncated = m_pendingCommandTruncated};
+        m_results.prepend(std::move(result));
+        m_pendingCommand.clear();
+        m_pendingCommandCaptured = false;
+        m_pendingCommandTruncated = false;
         if (m_results.size() > MaxResults) m_results.removeLast();
         m_clock.start();
         return true;
+    }
+    if (kind == 'E') {
+        const bool active = !m_results.isEmpty() && m_results.first().running;
+        if (m_captureCommandText) {
+            if (active) {
+                m_results.first().command.clear();
+                m_results.first().commandCaptured = false;
+                m_results.first().commandTruncated = false;
+            } else {
+                m_pendingCommand.clear();
+                m_pendingCommandCaptured = false;
+                m_pendingCommandTruncated = false;
+            }
+            const auto nonceSeparator = token.indexOf(';', 6);
+            const auto encoded = token.size() <= 6 ? QByteArray{} : token.mid(6, nonceSeparator < 0 ? -1 : nonceSeparator - 6);
+            bool valid = false;
+            bool truncated = false;
+            const auto decoded = decodeCommandLine(encoded, valid, truncated);
+            if (valid) {
+                const auto command = safeCommandText(decoded);
+                if (active) {
+                    m_results.first().command = command;
+                    m_results.first().commandCaptured = true;
+                    m_results.first().commandTruncated = truncated;
+                } else {
+                    m_pendingCommand = command;
+                    m_pendingCommandCaptured = true;
+                    m_pendingCommandTruncated = truncated;
+                }
+            }
+        }
+        if (active) removeMarker(length);
+        return active && m_captureCommandText;
     }
     if (kind == 'D' && !m_results.isEmpty() && m_results.first().running) {
         int status = -1;
@@ -107,6 +209,9 @@ bool CommandTimeline::marker(const QByteArray &token, qsizetype length, QSize gr
         }
         removeMarker(length);
         finish(status);
+        m_pendingCommand.clear();
+        m_pendingCommandCaptured = false;
+        m_pendingCommandTruncated = false;
         failed |= status > 0;
         return true;
     }
@@ -138,13 +243,14 @@ bool CommandTimeline::feed(const QByteArray &bytes, QSize grid, bool &failed)
             else if (ch != '\x1b') m_parse = Parse::Ground;
             break;
         case Parse::Osc:
-            if (m_oscLength < 1024) ++m_oscLength;
+            if (m_oscLength < MaxOscPayloadBytes) ++m_oscLength;
+            else m_overflow = true;
             if (ch == '\a') {
                 if (!m_overflow) changed |= marker(m_token, m_oscLength, grid, failed);
                 m_parse = Parse::Ground;
             } else if (ch == '\x1b') m_parse = Parse::OscEscape;
             else if (ch == '\x18' || ch == '\x1a') m_parse = Parse::Ground;
-            else if (m_token.size() < 128) m_token.append(ch);
+            else if (m_token.size() < MaxOscPayloadBytes) m_token.append(ch);
             else m_overflow = true;
             break;
         case Parse::OscEscape:
@@ -176,7 +282,8 @@ QVariantList CommandTimeline::entries() const
         result.append(QVariantMap{{QStringLiteral("id"), entry.id}, {QStringLiteral("created"), entry.created},
             {QStringLiteral("label"), entry.label}, {QStringLiteral("running"), entry.running},
             {QStringLiteral("status"), entry.status}, {QStringLiteral("duration"), entry.running && m_clock.isValid() ? m_clock.elapsed() : entry.duration},
-            {QStringLiteral("captured"), entry.captured}, {QStringLiteral("bytes"), entry.output.size()}, {QStringLiteral("truncated"), entry.truncated}});
+            {QStringLiteral("captured"), entry.captured}, {QStringLiteral("bytes"), entry.output.size()}, {QStringLiteral("truncated"), entry.truncated},
+            {QStringLiteral("command"), entry.command}, {QStringLiteral("commandCaptured"), entry.commandCaptured}, {QStringLiteral("commandTruncated"), entry.commandTruncated}});
     }
     return result;
 }

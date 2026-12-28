@@ -124,7 +124,10 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             if (failed && m_commandFailureWatch) {
                 m_commandFailureWatch = false;
                 setAttention(true);
-                Q_EMIT notificationRequested(i18n("Watched shell command failed"), i18n("The shell reported a nonzero command result. Open the Command Timeline to review it."));
+                const auto title = i18n("Watched shell command failed");
+                const auto body = i18n("The shell reported a nonzero command result. Open the Command Timeline to review it.");
+                Q_EMIT notificationRequested(title, body);
+                Q_EMIT attentionNotificationRequested(QStringLiteral("command-failure"), title, body);
                 Q_EMIT iconNameChanged();
             }
             if (changed || failed) Q_EMIT commandTimelineChanged();
@@ -160,7 +163,10 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             // This connection runs before TabModel's auto-close handler.
             setHoldOpen(true);
             setAttention(true);
-            Q_EMIT notificationRequested(i18n("Watched process finished"), i18n("Process exited with status %1. Its pane is retained for review.", code));
+            const auto title = i18n("Watched process finished");
+            const auto body = i18n("Process exited with status %1. Its pane is retained for review.", code);
+            Q_EMIT notificationRequested(title, body);
+            Q_EMIT attentionNotificationRequested(QStringLiteral("process-exit"), title, body);
         }
     });
     m_reconnectTimer.setSingleShot(true);
@@ -213,10 +219,10 @@ TerminalSession::~TerminalSession()
     }
 }
 
-bool TerminalSession::startCommandTracking(bool captureOutput)
+bool TerminalSession::startCommandTracking(bool captureOutput, bool captureCommandText)
 {
     if (privatePane() || state() != State::Running || commandTracking()) return false;
-    m_commands.start(captureOutput);
+    m_commands.start(captureOutput, captureCommandText);
     Q_EMIT commandTimelineChanged();
     Q_EMIT iconNameChanged();
     return true;
@@ -519,7 +525,10 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         setAttention(true);
         if (m_lastRuleNotification < 0 || now - m_lastRuleNotification >= 5000) {
             m_lastRuleNotification = now;
-            Q_EMIT notificationRequested(i18n("Terminal output watch matched"), i18n("A reviewed output watch matched incoming output. Review the pane for details."));
+            const auto title = i18n("Terminal output watch matched");
+            const auto body = i18n("A reviewed output watch matched incoming output. Review the pane for details.");
+            Q_EMIT notificationRequested(title, body);
+            Q_EMIT attentionNotificationRequested(QStringLiteral("output-watch"), title, body);
         }
         Q_EMIT outputRulesChanged();
         Q_EMIT iconNameChanged();

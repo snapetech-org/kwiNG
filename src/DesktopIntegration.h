@@ -3,13 +3,16 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -31,6 +34,7 @@ class DesktopIntegration final : public QObject
     QML_UNCREATABLE("Desktop services belong to their window or embedded host.")
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
     Q_PROPERTY(bool windowBlocked READ windowBlocked NOTIFY windowBlockedChanged)
+    Q_PROPERTY(QVariantList attentionHistory READ attentionHistory NOTIFY attentionHistoryChanged)
 
 public:
     // Call after constructing QGuiApplication and selecting the desktop icon theme.
@@ -59,10 +63,15 @@ public:
     Q_INVOKABLE bool openQuickSelectFile(Kwi::TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId);
     [[nodiscard]] QString errorString() const;
     Q_INVOKABLE void clearError();
+    [[nodiscard]] QVariantList attentionHistory() const;
+    Q_INVOKABLE bool openAttentionEvent(const QString &id);
+    Q_INVOKABLE bool removeAttentionEvent(const QString &id);
+    Q_INVOKABLE void clearAttentionHistory();
 
 Q_SIGNALS:
     void errorChanged();
     void windowBlockedChanged();
+    void attentionHistoryChanged();
     void bareAltReleased();
     void sessionActivationRequested(Kwi::TerminalSession *session);
 
@@ -70,6 +79,7 @@ private:
     bool eventFilter(QObject *object, QEvent *event) override;
     void notifyBell(TerminalSession *session);
     void notify(TerminalSession *session, const QString &event, const QString &title, const QString &text);
+    void recordAttention(TerminalSession *session, const QString &event);
     void dismissNotification(TerminalSession *session);
     void dismissCurrentNotification();
     void activateSession(TerminalSession *session, const QString &activationToken);
@@ -80,6 +90,13 @@ private:
     TabModel *m_sessions;
     QPointer<QWindow> m_window{};
     QHash<TerminalSession *, QPointer<KNotification>> m_notifications{};
+    struct AttentionEvent {
+        QString id;
+        QString kind;
+        QString sessionId;
+        QDateTime created;
+    };
+    QList<AttentionEvent> m_attentionHistory;
     QElapsedTimer m_lastNotification{};
     QString m_error{};
     bool m_sessionFocused;

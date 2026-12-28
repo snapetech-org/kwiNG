@@ -141,6 +141,7 @@ private Q_SLOTS:
     void compactTabGeometry();
     void workflowDialogs();
     void privatePaneAutomation();
+    void attentionHistoryPrivacyAndNavigation();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
     void movesPaneBetweenTabs_data();
@@ -615,6 +616,52 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());
     QVERIFY(!search.selectMatch(aId, true));
+}
+
+void WindowManagerTest::attentionHistoryPrivacyAndNavigation()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *session = model->currentSession();
+    QVERIFY(session);
+    auto *desktop = qobject_cast<DesktopIntegration *>(window->property("desktopIntegration").value<QObject *>());
+    QVERIFY(desktop);
+    desktop->setSessionFocused(false);
+
+    Q_EMIT session->attentionNotificationRequested(QStringLiteral("command-failure"), QStringLiteral("Failure title"), QStringLiteral("synthetic-secret-body"));
+    auto history = desktop->attentionHistory();
+    QCOMPARE(history.size(), 1);
+    const auto event = history.first().toMap();
+    QCOMPARE(event.value(QStringLiteral("kind")).toString(), QStringLiteral("Shell command failed"));
+    QVERIFY(event.value(QStringLiteral("open")).toBool());
+    QVERIFY(!event.contains(QStringLiteral("body")));
+    QVERIFY(!event.contains(QStringLiteral("command")));
+    QVERIFY(!event.contains(QStringLiteral("output")));
+    auto *action = window->findChild<QObject *>(QStringLiteral("attentionHistoryAction"));
+    QVERIFY(action && action->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    auto *loader = window->findChild<QObject *>(QStringLiteral("attentionHistoryDialogLoader"));
+    QVERIFY(loader);
+    QTRY_VERIFY(loader->property("showing").toBool());
+    auto *dialog = loader->property("dialog").value<QObject *>();
+    QVERIFY(dialog);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+    QVERIFY(desktop->openAttentionEvent(event.value(QStringLiteral("id")).toString()));
+    QCOMPARE(model->currentSession(), session);
+    QVERIFY(desktop->removeAttentionEvent(event.value(QStringLiteral("id")).toString()));
+    QVERIFY(desktop->attentionHistory().isEmpty());
+
+    session->setPrivatePane(true);
+    Q_EMIT session->attentionNotificationRequested(QStringLiteral("process-exit"), QStringLiteral("Finished"), QStringLiteral("private-body"));
+    QVERIFY(desktop->attentionHistory().isEmpty());
+    session->setPrivatePane(false);
+    Q_EMIT session->attentionNotificationRequested(QStringLiteral("output-watch"), QStringLiteral("Watch"), QStringLiteral("watch-body"));
+    QCOMPARE(desktop->attentionHistory().size(), 1);
+    session->setPrivatePane(true);
+    QVERIFY(desktop->attentionHistory().isEmpty());
+    desktop->clearAttentionHistory();
 }
 
 // Moving a pane within its tab retains the terminal and its model identity.

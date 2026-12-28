@@ -1,25 +1,28 @@
 # Optional command timeline shell integration
 
-kwiNG interprets OSC 133 A (prompt), C (command output starts) and D (shell-reported
-result). If the shell already emits these marks, use its existing integration
-instead. In Command Timeline → Shell setup help choose Bash, Zsh, Fish or
-PowerShell, review
-the exact temporary hook and copy it. Paste and execute it yourself in the
-selected interactive shell. Source the equivalent file from this directory if
-you prefer. These hooks do not save or transmit command text, modify startup
-files, install providers, or launch child processes. They are session-local and
-idempotent. The PowerShell hook requires an interactive ConsoleHost with
-PSReadLine loaded; it preserves the active prompt, reports native process exit
-codes, and leaves PowerShell errors or interrupted/empty input without an
-invented numeric status. It wraps PSReadLine only to identify an empty input
-line; it does not retain the command. Existing prompt hooks are retained, but
-custom prompt frameworks should be checked for conflicts.
+kwiNG interprets OSC 133 and OSC 633 prompt, command-start and command-finished
+marks. It accepts shell-reported command text through OSC 633 E. If a shell
+already emits these sequences, use its integration instead. Command Timeline
+offers reviewed temporary setup for Bash 4.4+, Zsh, Fish, PowerShell, Nushell
+and Elvish. Paste the selected setup into the matching interactive shell; none
+of these instructions edits a startup file. Nushell emits OSC 133 and OSC 633
+by default, plus OSC 7 on non-Windows. Elvish hooks append to its existing
+editor hooks. PowerShell requires ConsoleHost with PSReadLine and reports native process exit codes;
+PowerShell errors and interrupted or empty input keep an unknown status.
 
-The PTY fixture `python test_hooks.py` launches Bash, Zsh and Fish with isolated HOME
-and no user startup configuration, sources its exact distributed hook twice,
-and verifies actual success/failure marker streams and idempotence. Run with
-`--shell bash`, `--shell zsh` or `--shell fish` for one installed runtime.
-The PowerShell hook is provided separately for ConsoleHost with PSReadLine.
-Other shells can emit the same supported OSC 133 marks using their own integration.
+Command text capture and output capture are separate opt-ins. Captured text is
+limited to 4 KiB per result, output to 32 KiB, and the timeline to 32 results.
+Timeline copies remain in memory and are cleared by the timeline clear/reset or
+private mode. Command text can include secrets, and other active terminal
+recordings can preserve shell integration data. The terminal-supplied markers
+are not verified process results. Existing custom prompt frameworks should be
+reviewed for conflicts; the Elvish setup is intended to be pasted once per shell
+session.
 
-Protocol and shell references: [Microsoft Terminal OSC 133 integration](https://learn.microsoft.com/windows/terminal/tutorials/shell-integration), [PowerShell prompt functions](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_prompts), and [PowerShell automatic variables](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_automatic_variables).
+The PTY fixture `python test_hooks.py` qualifies Bash, Zsh and Fish with an
+isolated HOME and no user startup configuration. It also qualifies the
+PowerShell hook when `pwsh` and PSReadLine are installed; use
+`python test_hooks.py --shell powershell` to require that lane explicitly.
+Nushell and Elvish still need real-shell fixtures on supported platforms.
+
+Protocol and shell references: [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Nushell terminal integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [Elvish editor hooks](https://elv.sh/ref/edit.html#hooks), and [PowerShell prompt functions](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_prompts).
