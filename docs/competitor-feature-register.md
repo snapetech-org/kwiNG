@@ -56,6 +56,7 @@ observable behavior before marking a category matched.
 | --- | --- | --- | --- |
 | Quick selection and command context | Regex hints; URL/path/hash/IP and file:line targets; keyboard labels; copy/insert/open actions; prompt and command boundaries; command status navigation. | K17, K20, K22, K23, K24 | [WezTerm Quick Select](https://wezterm.org/quickselect.html), [kitty hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [Alacritty features](https://github.com/alacritty/alacritty/blob/master/docs/features.md), [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [Ghostty shell integration](https://ghostty.org/docs/features/shell-integration) |
 | Search, history, and replay | Current viewport vs full history; literal/regex; search scope; command/output grouping; persistent history; paste history; replay formats; redaction and retention. | K20, K22, K23, K45 | [iTerm2 history and instant replay](https://iterm2.com/3.7/documentation-preferences-general.html), [Warp command search](https://docs.warp.dev/terminal/entry/), [Atuin manual](https://man.atuin.sh/) |
+| Inline graphics and replay | Kitty graphics, iTerm images and Sixel; palette/register defaults; fixed and scrolling modes; cursor wrap and placement; multiplexed passthrough; historical capture limits. | K20, K26, K33 | [XTerm Sixel behavior](https://invisible-island.net/xterm/manpage/xterm.html), [XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html), [DEC VT340 Programmer Reference](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf), [tmux control mode](https://github.com/tmux/tmux/wiki/Control-Mode), [tmux manual](https://github.com/tmux/tmux/blob/master/tmux.1) |
 | Layout, broadcast, and profile safety | Arbitrary splits; saved layout semantics; broadcast recipient state, review and cancellation; profiles as launch recipes; toggleable read-only/input lock; platform summon limits. | K12, K14, K18, K29, K39 | [Terminator docs](https://gnome-terminator.readthedocs.io/en/latest/index.html), [Tilix README](https://github.com/gnunn1/tilix/blob/master/README.md), [Tilix quake mode](https://gnunn1.github.io/tilix-web/manual/quake/), [GNOME Terminal profiles](https://help.gnome.org/gnome-terminal/pref-profiles.html), [Apple Terminal profiles](https://support.apple.com/en-mide/guide/terminal/trml107/mac) |
 | Workspaces and persistence | Templates; cross-window grouping; startup commands; saved layouts; session persistence; crash/reboot resurrection; live preview; partial/failed restore. | K11, K12, K29, K33 | [WezTerm workspaces](https://wezterm.org/recipes/workspaces.html), [Zellij features](https://zellij.dev/features/), [VS Code persistent sessions](https://code.visualstudio.com/docs/terminal/advanced), [Wave workspaces](https://docs.waveterm.dev/workspaces), [Windows Terminal startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup) |
 | Remote connections and file work | SSH config and jump hosts; multiplexing; RDP/VNC/X11/serial; SFTP; forwarding; host key and identity review; reconnect; transfer queues and conflicts; session log privacy. | K20, K28, K33, K43, X01 | [MobaXterm](https://mobaxterm.mobatek.net/features.html), [Termius](https://termius.com/), [Tabby](https://tabby.sh/), [Remmina](https://remmina.org/remmina-features/), [SecureCRT](https://www.vandyke.com/products/securecrt/key_features.html), [PuTTY 0.84 manual](https://www.puttyssh.org/0.84/htmldoc/Chapter3.html) |
@@ -73,6 +74,8 @@ the current documentation snapshot and does not pin a tested product build.
 - kitty: [hints](https://sw.kovidgoyal.net/kitty/kittens/hints/), [kittens](https://sw.kovidgoyal.net/kitty/kittens_intro/), [theme picker](https://sw.kovidgoyal.net/kitty/kittens/themes/), [remote control](https://sw.kovidgoyal.net/kitty/remote-control/).
 - Alacritty: [features](https://github.com/alacritty/alacritty/blob/master/docs/features.md) and [official site](https://alacritty.org/) (site showed 0.17.0 on access date).
 - foot: [maintainer repository](https://codeberg.org/dnkl/foot) (project server/client mode and keyboard URL hints are documented in its README).
+- XTerm: [current manual](https://invisible-island.net/xterm/manpage/xterm.html) and [control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html). DEC's [VT330/VT340 graphics programmer reference](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf) is the source for the 16-entry VT340 color map.
+- tmux: [control mode](https://github.com/tmux/tmux/wiki/Control-Mode) and [current manual](https://github.com/tmux/tmux/blob/master/tmux.1).
 - Ghostty: [features](https://ghostty.org/docs/features), [shell integration](https://ghostty.org/docs/features/shell-integration), and [1.4.0 release notes](https://ghostty.org/docs/install/release-notes/1-4-0).
 - iTerm2: [one-page documentation](https://iterm2.com/documentation-one-page.html), [shell integration](https://iterm2.com/documentation-shell-integration.html), [profile advanced settings](https://iterm2.com/documentation-preferences-profiles-advanced.html), and [copy/paste history preferences](https://iterm2.com/3.7/documentation-preferences-general.html).
 - Windows Terminal: [actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions), [startup](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/startup), and [tips](https://learn.microsoft.com/en-us/windows/terminal/tips-and-tricks).
@@ -151,6 +154,23 @@ and preview content are transient; no terminal output or command text is
 recorded. The catalog remains limited to schemes installed locally or imported
 by the user, so remote catalog discovery and bulk theme-source import remain
 open comparisons.
+
+## Implementation slice: Sixel protocol boundaries
+
+The bounded Sixel adapter initializes registers 0–15 with the RGB values in
+DEC's VT340 default color map, starts extended registers black, and implements
+private/shared registers and DECSDM. Fixed-screen Sixel uses the terminal
+formatter to reconstruct an existing pending-wrap state because libghostty-vt
+exposes a getter but no direct setter. Scrolling-mode images advance with IND
+through libghostty-vt's active scrolling region. The XTerm/RLogin `?8452`
+cursor-to-right mode is also tracked, queryable and applied after the image's
+last row. These paths are present in code; cross-engine DEC/xterm fixtures for
+margin, wrap, resize and image-height interactions remain open. XTerm's
+`sixelScrollsRight` behavior remains unsupported. tmux copy-mode can
+reconstruct recent images only from output observed since control attach:
+documented `capture-pane` output contains cell text and optional text
+attributes, not historical image payloads, so older graphics need provider
+support or a durable stream captured before attachment.
 
 ## Remaining research queue
 

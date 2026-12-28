@@ -353,7 +353,7 @@ bool sixelPass(QByteArrayView body,SixelGeometry &geometry,std::array<QRgb,256> 
     return validDimensions(geometry.width,geometry.height);
 }
 bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize grid,QSize cell,QColor background,
-                 std::array<QRgb,256> &palette,int registers,bool displayMode,bool preserveCursor,
+                 std::array<QRgb,256> &palette,int registers,bool displayMode,bool cursorRight,bool preserveCursor,
                  QList<LegacyGraphics::Reply> *replies)
 {
     if(grid.isEmpty()||cell.isEmpty())return false;
@@ -383,13 +383,15 @@ bool sixelBitmap(QByteArray &out,QByteArrayView body,int mode,int aspect,QSize g
     // offset after all preceding bytes have reached the native parser.
     sendRaster(raster,image,cells,true,priorOutput);
     if(!raster.isEmpty()){
-        const int advanceLines=scrolling&&!preserveCursor?cells.height():0;
+        const int advanceLines=scrolling&&!preserveCursor?cells.height()-(cursorRight?1:0):0;
+        const int advanceColumns=scrolling&&!preserveCursor&&cursorRight?cells.width():0;
         if(replies){
             if(replies->size()<128)
-                replies->append({out.size(),std::move(raster),false,true,displayMode&&!preserveCursor,advanceLines});
+                replies->append({out.size(),std::move(raster),false,true,displayMode&&!preserveCursor,advanceLines,advanceColumns});
         }else{
             out+=raster;
             if(advanceLines)out+=QByteArray("\x1b" "D").repeated(advanceLines);
+            if(advanceColumns)out+=QByteArray("\x1b[")+QByteArray::number(advanceColumns)+'C';
         }
     }
     palette=finalPalette;
@@ -420,7 +422,7 @@ bool needsScan(QByteArrayView input)
 }
 void LegacyGraphics::reset()
 {
-    m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_nextImageNumber=1;m_sharedPalette.reset();
+    m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=false;m_nextImageNumber=1;m_sharedPalette.reset();
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
 }
 void LegacyGraphics::startGraphics(Kind kind,bool osc)
@@ -438,7 +440,8 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
     switch(m_kind){
     case Kind::Sixel:{
         auto palette=!m_privatePalette&&m_sharedPalette?*m_sharedPalette:sixelPalette();
-        if(sixelBitmap(out,m_payload,m_sixelBackground,m_sixelAspect,grid,cell,background,palette,m_registerCount,m_sixelDisplayMode,preserveCursor,replies)&&!m_privatePalette)
+        if(sixelBitmap(out,m_payload,m_sixelBackground,m_sixelAspect,grid,cell,background,palette,m_registerCount,
+                       m_sixelDisplayMode,m_sixelCursorRight,preserveCursor,replies)&&!m_privatePalette)
             m_sharedPalette=palette;
         break;
     }
@@ -481,6 +484,8 @@ void LegacyGraphics::finishCsi(QByteArray &output,QList<Reply> *replies,QSize gr
         appendReply(replies,output.size(),m_privatePalette?QByteArray("\x1b[?1070;1$y"):QByteArray("\x1b[?1070;2$y"));
     }else if(m_probe=="\x1b[?80$p"){
         appendReply(replies,output.size(),m_sixelDisplayMode?QByteArray("\x1b[?80;1$y"):QByteArray("\x1b[?80;2$y"));
+    }else if(m_probe=="\x1b[?8452$p"){
+        appendReply(replies,output.size(),m_sixelCursorRight?QByteArray("\x1b[?8452;1$y"):QByteArray("\x1b[?8452;2$y"));
     }else if(m_probe.startsWith("\x1b[?")&&m_probe.endsWith('S')){
         // XTSMGRAPHICS: bounded Sixel capability discovery. Geometry is
         // read-only; never promise a raster outside our per-image area cap.
@@ -523,6 +528,7 @@ void LegacyGraphics::finishCsi(QByteArray &output,QList<Reply> *replies,QSize gr
                 const auto modes=body.split(';');
                 if(modes.contains("1070"))m_privatePalette=m_probe.endsWith('h');
                 if(modes.contains("80"))m_sixelDisplayMode=m_probe.endsWith('h');
+                if(modes.contains("8452"))m_sixelCursorRight=m_probe.endsWith('h');
             }
         }
         output+=m_probe;
@@ -567,7 +573,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
                 if(byte==Esc)break;
                 output+=byte;
                 if(byte=='_'||byte=='^'||byte=='X'){m_osc=false;m_state=State::String;}
-                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();}}
+                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();}}
             }
             break;
         case State::CsiProbe:

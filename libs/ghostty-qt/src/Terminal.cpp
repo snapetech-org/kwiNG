@@ -1464,7 +1464,24 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                 }
             }else{
                 write(reply.bytes);
-                if(reply.sixelAdvanceLines)write(QByteArray("\x1b" "D").repeated(reply.sixelAdvanceLines));
+                if(reply.sixelAdvanceColumns){
+                    // XTerm/RLogin mode 8452 ends at the image's last row.
+                    // Move down first, then right; a clamped horizontal move
+                    // means the image crossed the active right margin.
+                    if(reply.sixelAdvanceLines)write(QByteArray("\x1b" "D").repeated(reply.sixelAdvanceLines));
+                    uint16_t startX{};
+                    if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&startX)==GHOSTTY_SUCCESS){
+                        write(QByteArray("\x1b[")+QByteArray::number(reply.sixelAdvanceColumns)+'C');
+                        uint16_t endX{};
+                        if(ghostty_terminal_get(d->terminal,GHOSTTY_TERMINAL_DATA_CURSOR_X,&endX)!=GHOSTTY_SUCCESS
+                            ||int(endX)-int(startX)!=reply.sixelAdvanceColumns)
+                            write("\x1b" "D\r");
+                    }else{
+                        write("\x1b" "D\r");
+                    }
+                }else if(reply.sixelAdvanceLines){
+                    write(QByteArray("\x1b" "D").repeated(reply.sixelAdvanceLines));
+                }
                 wroteTerminalInput=true;
             }
         }
