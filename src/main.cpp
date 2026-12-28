@@ -361,10 +361,29 @@ int main(int argc, char **argv)
 #endif
     traceStartup("activation-service-ready");
 
+    QElapsedTimer startupPhase;
+    if (startupTracing) {
+        startupPhase.start();
+    }
     Kwi::TerminalSettings settings{};
+    if (startupTracing) {
+        Kwi::StartupTrace::duration("terminal-settings-ready", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
     Kwi::TerminalPresets presets{&settings};
+    if (startupTracing) {
+        Kwi::StartupTrace::duration("terminal-presets-ready", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
     Kwi::TerminalPaletteModel palettes{&settings};
+    if (startupTracing) {
+        Kwi::StartupTrace::duration("terminal-palettes-ready", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
     Kwi::WindowManager windows{&settings, &presets, &palettes};
+    if (startupTracing) {
+        Kwi::StartupTrace::duration("window-manager-constructed", startupPhase.nsecsElapsed());
+    }
     traceStartup("window-manager-ready");
 
     const auto handleActivation=[&](const QStringList &arguments,const QString &directory) {

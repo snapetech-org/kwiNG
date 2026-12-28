@@ -19,6 +19,7 @@
 #include <optional>
 
 class QAbstractItemModel;
+class QEvent;
 class QQuickWindow;
 class QQuickItem;
 class QQmlApplicationEngine;
@@ -118,9 +119,11 @@ private:
     void disposeWindow(WindowContext *context);
     void updateProgress();
     void updatePresetActions();
+    void initializeActionDefinitions();
     void requestQuit(WindowContext *context, bool force);
     void cancelQuit(const TabModel *source);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
@@ -128,6 +131,7 @@ private:
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     ProfileSync *m_folderSync{};
     AccountProfileSync *m_accountSync{};
+    bool m_actionDefinitionsLoaded{};
     TabModel *m_profileModel{};
     QHash<QString, QObject *> m_presetActions{};
     QHash<PaneNode *, QQuickItem *> m_paneContents{};

@@ -30,6 +30,7 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QQuickWindow>
+#include <QSignalBlocker>
 #include <QString>
 #include <QStringList>
 #include <QStringLiteral>
@@ -88,6 +89,7 @@ private Q_SLOTS:
     void inputMethodComposition();
     void keyboardPanes();
     void actionPicker();
+    void actionPickerFirstInput();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -305,6 +307,25 @@ void ApplicationTest::actionPicker()
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     QCOMPARE(sessions->count(), 2);
+}
+
+// The first keyboard event can arrive before the first-frame callback initializes actions.
+void ApplicationTest::actionPickerFirstInput()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+
+    // Keep the window active while holding back the deferred first-frame callback.
+    const QSignalBlocker blockFrameCallback{window};
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(picker->property("opened").toBool());
 }
 
 void ApplicationTest::keyToolBarLazyInitialization()

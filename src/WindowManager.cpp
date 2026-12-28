@@ -271,27 +271,29 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_settings{settings}
     , m_presets{presets}
     , m_palettes{palettes}
-    , m_engine{std::make_unique<QQmlApplicationEngine>()}
-    , m_folderSync{new ProfileSync(this)}
-    , m_accountSync{new AccountProfileSync(this)}
 {
     const bool traceStartup{StartupTrace::enabled()};
     QElapsedTimer startupPhase;
     if (traceStartup) {
         startupPhase.start();
     }
-    KLocalization::setupLocalizedContext(m_engine.get());
-    m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
-
-    if (m_engine->rootObjects().isEmpty()) {
-        qFatal("Could not initialize application actions.");
-    }
-
-    connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
-    updatePresetActions();
+    m_engine = std::make_unique<QQmlApplicationEngine>();
     if (traceStartup) {
-        StartupTrace::duration("action-definitions-ready", startupPhase.nsecsElapsed());
+        StartupTrace::duration("qml-engine-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
     }
+    m_folderSync = new ProfileSync(this);
+    if (traceStartup) {
+        StartupTrace::duration("folder-sync-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
+    m_accountSync = new AccountProfileSync(this);
+    if (traceStartup) {
+        StartupTrace::duration("account-sync-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
+    KLocalization::setupLocalizedContext(m_engine.get());
+    connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
     // Only an explicitly opted-in account may access the keychain at launch.
     // Defer this work until the first shell window can become responsive.
     QTimer::singleShot(1500,this,[this]{
@@ -325,6 +327,10 @@ WindowManager::~WindowManager()
 
 void WindowManager::updatePresetActions()
 {
+    if (!m_actionDefinitionsLoaded) {
+        return;
+    }
+
     // Use the preset ID in the collection name so saved shortcuts survive a rename.
     // Reuse the action because Kirigami tracks unsaved edits by ActionData pointer.
     QQmlComponent component{m_engine.get(), QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions.PresetAction")};
@@ -361,6 +367,38 @@ void WindowManager::updatePresetActions()
 
     if (changed || removed) {
         Q_EMIT presetActionsChanged();
+    }
+}
+
+void WindowManager::initializeActionDefinitions()
+{
+    if (m_actionDefinitionsLoaded) {
+        return;
+    }
+
+    const bool traceStartup{StartupTrace::enabled()};
+    QElapsedTimer startupPhase;
+    if (traceStartup) {
+        startupPhase.start();
+    }
+
+    const auto rootCount = m_engine->rootObjects().size();
+    m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
+
+    if (m_engine->rootObjects().size() <= rootCount) {
+        qFatal("Could not initialize application actions.");
+    }
+
+    m_actionDefinitionsLoaded = true;
+    if (m_activeWindow) {
+        const auto roots = m_engine->rootObjects();
+        if (!roots.isEmpty()) {
+            roots.constFirst()->setProperty("pageRow", m_activeWindow->property("pageStack"));
+        }
+    }
+    updatePresetActions();
+    if (traceStartup) {
+        StartupTrace::duration("action-definitions-ready", startupPhase.nsecsElapsed());
     }
 }
 
@@ -703,6 +741,12 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     context->window->QObject::setParent(context);
     context->window->installEventFilter(context);
+    context->window->installEventFilter(this);
+    connect(context->window,
+            &QQuickWindow::frameSwapped,
+            this,
+            &WindowManager::initializeActionDefinitions,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
     // HACK: Union assumes Quick tab bars are immutable (KDE bug 527467).
     // Look up Union's attached object at runtime to avoid a build dependency.
@@ -826,6 +870,33 @@ void WindowManager::initializeWindow(WindowContext *context)
         Qt::SingleShotConnection);
 }
 
+bool WindowManager::eventFilter(QObject *watched, QEvent *event)
+{
+    bool initializeFromInput{false};
+    switch (event->type()) {
+    case QEvent::KeyPress:
+    case QEvent::MouseButtonPress:
+    case QEvent::TouchBegin:
+    case QEvent::TabletPress:
+    case QEvent::InputMethod:
+        initializeFromInput = !m_actionDefinitionsLoaded;
+        break;
+    default:
+        break;
+    }
+
+    if (initializeFromInput) {
+        initializeActionDefinitions();
+        std::unique_ptr<QEvent> replay{event->clone()};
+        if (replay) {
+            QCoreApplication::sendEvent(watched, replay.get());
+            return true;
+        }
+    }
+
+    return QObject::eventFilter(watched, event);
+}
+
 void WindowManager::updateProgress()
 {
     // Report the last active window, falling back to a surviving window after it closes.
@@ -935,7 +1006,12 @@ void WindowManager::setActiveWindow(QQuickWindow *window)
 {
     m_activeWindow = window;
     m_engine->setIncubationController(window->incubationController());
-    m_engine->rootObjects().constFirst()->setProperty("pageRow", window->property("pageStack"));
+    if (m_actionDefinitionsLoaded) {
+        const auto roots = m_engine->rootObjects();
+        if (!roots.isEmpty()) {
+            roots.constFirst()->setProperty("pageRow", window->property("pageStack"));
+        }
+    }
 }
 
 void WindowManager::activate(WindowContext *context, bool fullscreen)
