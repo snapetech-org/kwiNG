@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 Q_MOC_INCLUDE("TerminalSession.h")
@@ -54,6 +55,8 @@ public:
     Q_INVOKABLE QString selectionExportRevision(Kwi::TerminalSession *session);
     Q_INVOKABLE void exportOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision);
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewQuickSelectFile(Kwi::TerminalSession *session, const QString &text) const;
+    Q_INVOKABLE bool openQuickSelectFile(Kwi::TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId);
     [[nodiscard]] QString errorString() const;
     Q_INVOKABLE void clearError();
 

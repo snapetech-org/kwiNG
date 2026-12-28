@@ -67,7 +67,7 @@ Kirigami.ApplicationWindow {
     property bool quickTerminalWindow: false
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -349,6 +349,42 @@ Kirigami.ApplicationWindow {
         }
 
         root.desktopIntegration.openUrl(entry.url);
+    }
+
+    function reviewQuickSelectFile(entry): void {
+        const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
+        const targetSession = quickSelectDialog.targetSession;
+        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+            quickSelectDialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+
+        const review = root.desktopIntegration.reviewQuickSelectFile(targetSession, entry.text);
+        if (!review.valid) {
+            root.showPassiveNotification(review.error);
+            return;
+        }
+
+        quickSelectDialog.close();
+        const dialog = quickSelectFileLoader.load() as QuickSelectFileDialog;
+        dialog.targetSession = targetSession;
+        dialog.entry = entry;
+        dialog.review = review;
+        dialog.open();
+    }
+
+    function openQuickSelectFileReview(dialog): void {
+        const targetSession = dialog.targetSession;
+        const entry = dialog.entry;
+        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+            dialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
+            return;
+        }
+
+        if (root.desktopIntegration.openQuickSelectFile(targetSession, entry.text, dialog.review.path, dialog.editorPicker.currentValue))
+            dialog.accept();
     }
 
     property var clipboardHistory: []
@@ -3936,6 +3972,82 @@ Kirigami.ApplicationWindow {
         sourceComponent: QuickSelectDialog {}
     }
 
+    DialogLoader {
+        id: quickSelectFileLoader
+        sourceComponent: QuickSelectFileDialog {}
+    }
+
+    component QuickSelectFileDialog: Kirigami.PromptDialog {
+        id: quickSelectFileDialog
+
+        objectName: "quickSelectFileReview"
+        property var targetSession: null
+        property var entry: null
+        property var review: ({})
+        property alias editorPicker: quickSelectEditorPicker
+
+        parent: Controls.Overlay.overlay
+        preferredWidth: Kirigami.Units.gridUnit * 32
+        closePolicy: Controls.Popup.CloseOnEscape
+        title: KI18n.i18nc("@title:window", "Open Local File in Editor")
+        footer: PromptDialogFooter {
+            onRejected: quickSelectFileDialog.reject()
+
+            action: Kirigami.Action {
+                text: KI18n.i18nc("@action:button", "Open in Editor")
+                icon.name: "document-open"
+                enabled: quickSelectFileDialog.targetSession === root.currentSession && quickSelectFileDialog.editorPicker.currentIndex >= 0
+
+                onTriggered: root.openQuickSelectFileReview(quickSelectFileDialog)
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Review the local destination before opening this terminal reference.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Resolved file: %1", quickSelectFileDialog.review.path ?? "")
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: text
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: (quickSelectFileDialog.review.line ?? 0) > 0
+                text: (quickSelectFileDialog.review.column ?? 0) > 0
+                    ? KI18n.i18nc("@label", "Line %1, column %2", quickSelectFileDialog.review.line, quickSelectFileDialog.review.column)
+                    : KI18n.i18nc("@label", "Line %1", quickSelectFileDialog.review.line)
+            }
+
+            Controls.ComboBox {
+                id: quickSelectEditorPicker
+
+                objectName: "quickSelectFileEditor"
+                Layout.fillWidth: true
+                model: quickSelectFileDialog.review.editors ?? []
+                textRole: "label"
+                valueRole: "id"
+                Accessible.name: KI18n.i18nc("@label", "Editor")
+            }
+        }
+
+        onClosed: {
+            targetSession = null;
+            entry = null;
+            review = ({});
+            root.focusTerminal();
+        }
+    }
+
     component QuickSelectDialog: KirigamiDialogs.SearchDialog {
         id: quickSelectDialog
 
@@ -3966,6 +4078,17 @@ Kirigami.ApplicationWindow {
                 icon.name: "internet-services"
 
                 onClicked: root.openQuickSelectHint((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
+            }
+
+            Controls.Button {
+                objectName: "openQuickSelectFileButton"
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                visible: quickSelectDialog.currentItem !== null && ["path", "path-line"].includes((quickSelectDialog.currentItem as QuickSelectDelegate).modelData.kind)
+                enabled: visible && quickSelectDialog.targetSession === root.currentSession
+                text: KI18n.i18nc("@action:button", "Open in Editor…")
+                icon.name: "document-open"
+
+                onClicked: root.reviewQuickSelectFile((quickSelectDialog.currentItem as QuickSelectDelegate).modelData)
             }
 
             Controls.Button {

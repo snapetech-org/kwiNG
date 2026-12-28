@@ -25,13 +25,20 @@
 #include <QWidget>
 #include <QDir>
 #include <QEvent>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeyEvent>
+#include <QList>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QWindow>
+#include <algorithm>
 #include <utility>
 
 namespace Kwi
@@ -57,6 +64,43 @@ namespace
 constexpr qsizetype maximumUrlLength{8192};
 constexpr qsizetype maximumNotificationLength{8192};
 constexpr qint64 notificationIntervalMs{2000};
+
+struct QuickSelectEditor {
+    QString id;
+    QString label;
+    QString executable;
+};
+
+const QList<QuickSelectEditor> &quickSelectEditors()
+{
+    static const QList<QuickSelectEditor> editors{
+        {QStringLiteral("vscode"), i18nc("text editor", "Visual Studio Code"), QStringLiteral("code")},
+        {QStringLiteral("vscode-insiders"), i18nc("text editor", "Visual Studio Code Insiders"), QStringLiteral("code-insiders")},
+        {QStringLiteral("codium"), i18nc("text editor", "VSCodium"), QStringLiteral("codium")},
+        {QStringLiteral("kate"), i18nc("text editor", "Kate"), QStringLiteral("kate")},
+        {QStringLiteral("idea"), i18nc("IDE", "IntelliJ IDEA"), QStringLiteral("idea")},
+        {QStringLiteral("pycharm"), i18nc("IDE", "PyCharm"), QStringLiteral("pycharm")},
+        {QStringLiteral("goland"), i18nc("IDE", "GoLand"), QStringLiteral("goland")},
+        {QStringLiteral("webstorm"), i18nc("IDE", "WebStorm"), QStringLiteral("webstorm")},
+        {QStringLiteral("clion"), i18nc("IDE", "CLion"), QStringLiteral("clion")},
+        {QStringLiteral("rider"), i18nc("IDE", "Rider"), QStringLiteral("rider")},
+        {QStringLiteral("datagrip"), i18nc("IDE", "DataGrip"), QStringLiteral("datagrip")},
+        {QStringLiteral("phpstorm"), i18nc("IDE", "PhpStorm"), QStringLiteral("phpstorm")},
+    };
+
+    return editors;
+}
+
+QVariantList availableQuickSelectEditors()
+{
+    QVariantList available;
+    for (const auto &editor : quickSelectEditors()) {
+        if (!QStandardPaths::findExecutable(editor.executable).isEmpty()) {
+            available.append(QVariantMap{{QStringLiteral("id"), editor.id}, {QStringLiteral("label"), editor.label}});
+        }
+    }
+    return available;
+}
 }
 
 DesktopIntegration::DesktopIntegration(TabModel *sessions, Mode mode, QObject *parent)
@@ -325,6 +369,116 @@ void DesktopIntegration::openCurrentDirectory(TerminalSession *session)
     // Keep this a directory launch even if the path is replaced before opening.
     const QUrl url{QUrl::fromLocalFile(directory.endsWith(QLatin1Char('/')) ? directory : directory + QLatin1Char('/'))};
     openUrl(url);
+}
+
+QVariantMap DesktopIntegration::reviewQuickSelectFile(TerminalSession *session, const QString &text) const
+{
+    const auto reject = [](const QString &message) {
+        return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), message}};
+    };
+
+    if (!session || m_sessions->indexOf(session) < 0 || m_sessions->currentSession() != session) {
+        return reject(i18n("The terminal changed. Open Quick Select again."));
+    }
+    if (session->privatePane()) {
+        return reject(i18n("Opening a file from a private terminal is disabled."));
+    }
+    if (session->hasSshInfo() || !session->launchContainerId().isEmpty()) {
+        return reject(i18n("This path belongs to an SSH or container terminal. kwiNG will not open a local file with the same name."));
+    }
+
+    const QString candidate = text.trimmed();
+    if (candidate.isEmpty() || candidate.size() > 4096 || candidate.contains(QChar::Null)) {
+        return reject(i18n("The selected path is empty or too long."));
+    }
+
+    static const QRegularExpression lineSuffix{QStringLiteral(R"(^(.+):([1-9]\d{0,8})(?::([1-9]\d{0,8}))?$)")};
+    const auto lineMatch = lineSuffix.match(candidate);
+    QString path = lineMatch.hasMatch() ? lineMatch.captured(1) : candidate;
+    const int line = lineMatch.hasMatch() ? lineMatch.captured(2).toInt() : 0;
+    const int column = lineMatch.hasMatch() && !lineMatch.captured(3).isEmpty() ? lineMatch.captured(3).toInt() : 0;
+
+    if (path.startsWith(QStringLiteral("~/")) || path.startsWith(QStringLiteral("~\\"))) {
+        path = QDir::homePath() + path.mid(1);
+    } else if (!QDir::isAbsolutePath(path)) {
+        const QString workingDirectory = session->workingDirectory();
+        if (workingDirectory.isEmpty() || !QDir::isAbsolutePath(workingDirectory) || !QFileInfo(workingDirectory).isDir()) {
+            return reject(i18n("The terminal's local working directory is no longer available."));
+        }
+        path = QDir(workingDirectory).filePath(path);
+    }
+
+    const QFileInfo file{path};
+    const QString canonicalPath = file.canonicalFilePath();
+    if (canonicalPath.isEmpty() || !file.isFile() || !file.isReadable()) {
+        return reject(i18n("The selected local file is missing, unreadable, or not a regular file."));
+    }
+
+    const QVariantList editors = availableQuickSelectEditors();
+    if (editors.isEmpty()) {
+        return reject(i18n("No supported line-aware editor was found. Install VS Code, VSCodium, Kate, or a JetBrains IDE and make its command available on PATH."));
+    }
+
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("path"), canonicalPath},
+            {QStringLiteral("line"), line},
+            {QStringLiteral("column"), column},
+            {QStringLiteral("editors"), editors}};
+}
+
+bool DesktopIntegration::openQuickSelectFile(TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId)
+{
+    const QVariantMap review = reviewQuickSelectFile(session, text);
+    if (!review.value(QStringLiteral("valid")).toBool()) {
+        setError(review.value(QStringLiteral("error")).toString());
+        return false;
+    }
+    if (expectedPath.isEmpty() || review.value(QStringLiteral("path")).toString() != expectedPath) {
+        setError(i18n("The resolved file changed after review. Review the target again before opening it."));
+        return false;
+    }
+
+    const auto editor = std::find_if(quickSelectEditors().cbegin(), quickSelectEditors().cend(), [&editorId](const QuickSelectEditor &candidate) {
+        return candidate.id == editorId;
+    });
+    if (editor == quickSelectEditors().cend()) {
+        setError(i18n("Choose a supported editor from the review."));
+        return false;
+    }
+
+    const QString executable = QStandardPaths::findExecutable(editor->executable);
+    if (executable.isEmpty()) {
+        setError(i18n("The selected editor is no longer available on PATH."));
+        return false;
+    }
+
+    const QString path = review.value(QStringLiteral("path")).toString();
+    const int line = review.value(QStringLiteral("line")).toInt();
+    const int column = review.value(QStringLiteral("column")).toInt();
+    QStringList arguments;
+    if (editor->id.startsWith(QLatin1String("vscode")) || editor->id == QLatin1String("codium")) {
+        if (line > 0) {
+            QString location = path + QLatin1Char(':') + QString::number(line);
+            if (column > 0) {
+                location += QLatin1Char(':');
+                location += QString::number(column);
+            }
+            arguments << QStringLiteral("--goto") << location;
+        } else {
+            arguments << path;
+        }
+    } else {
+        if (line > 0) {
+            arguments << QStringLiteral("--line") << QString::number(line);
+            if (column > 0) {
+                arguments << QStringLiteral("--column") << QString::number(column);
+            }
+        }
+        arguments << path;
+    }
+
+    launchHostCommand(executable, arguments);
+    return true;
 }
 
 void DesktopIntegration::launchHostCommand(const QString &program, const QStringList &arguments)
