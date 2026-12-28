@@ -649,6 +649,11 @@ qreal TerminalSession::presetFontPointSize() const
     return m_preset.fontPointSize;
 }
 
+qreal TerminalSession::presetBackgroundOpacity() const
+{
+    return m_preset.backgroundOpacity;
+}
+
 QString TerminalSession::presetPath() const
 {
     return m_preset.path;
@@ -687,7 +692,8 @@ void TerminalSession::refreshPreset()
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
     const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme || m_preset.fontFamily != preset.fontFamily
-                       || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)};
+                       || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
+                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)};
     m_preset = std::move(preset);
 
     if (changed) {

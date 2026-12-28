@@ -50,24 +50,32 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version!=1&&version!=2)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>3)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
-    if((version==1&&obj.size()!=4)||(version==2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
+    if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
     if(launch.size()!=5||!launch.value(QStringLiteral("command")).isArray()||!launch.value(QStringLiteral("directoryMode")).isDouble()
         ||!launch.value(QStringLiteral("directory")).isString()||!launch.value(QStringLiteral("container")).isString()
         ||!launch.value(QStringLiteral("inheritContainerContext")).isBool())return false;
     if(version==1)return bytes(obj).size()<=MaxPlain;
     const auto appearance=obj.value(QStringLiteral("appearance")).toObject();
-    return appearance.size()==3&&appearance.value(QStringLiteral("colorScheme")).isString()
+    const bool oldAppearance=version==2&&appearance.size()==3;
+    const bool currentAppearance=version==3&&appearance.size()==4&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble();
+    return (oldAppearance||currentAppearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
 }
 QJsonObject normalizeDocument(QJsonObject obj){
-    if(obj.value(QStringLiteral("version")).toInt()!=1)return obj;
-    obj.insert(QStringLiteral("version"),2);
-    obj.insert(QStringLiteral("appearance"),QJsonObject{{QStringLiteral("colorScheme"),QString{}},
-        {QStringLiteral("fontFamily"),QString{}},{QStringLiteral("fontPointSize"),0.0}});
+    const int version=obj.value(QStringLiteral("version")).toInt();
+    if(version==1){
+        obj.insert(QStringLiteral("appearance"),QJsonObject{{QStringLiteral("colorScheme"),QString{}},
+            {QStringLiteral("fontFamily"),QString{}},{QStringLiteral("fontPointSize"),0.0},{QStringLiteral("backgroundOpacity"),-1.0}});
+    }else if(version==2){
+        auto appearance=obj.value(QStringLiteral("appearance")).toObject();
+        appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
+        obj.insert(QStringLiteral("appearance"),appearance);
+    }
+    if(version==1||version==2)obj.insert(QStringLiteral("version"),3);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -102,7 +110,8 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
     for(const auto &version:versions)if(!documentShape(version,name))return result;
     const QList<QStringList> launchGroups{{QStringLiteral("command")},{QStringLiteral("directoryMode"),QStringLiteral("directory")},
         {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
-    const QList<QStringList> appearanceGroups{{QStringLiteral("colorScheme")},{QStringLiteral("fontFamily"),QStringLiteral("fontPointSize")}};
+    const QList<QStringList> appearanceGroups{{QStringLiteral("colorScheme")},{QStringLiteral("fontFamily"),QStringLiteral("fontPointSize")},
+        {QStringLiteral("backgroundOpacity")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

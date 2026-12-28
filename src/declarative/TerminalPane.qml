@@ -34,7 +34,8 @@ TerminalComponents.Terminal {
     view.colorScheme: applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings ? settings.colorScheme : "system"
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
     view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
-    view.backgroundOpacity: settings ? settings.backgroundOpacity : 1
+    view.backgroundOpacity: applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
+        : settings ? settings.backgroundOpacity : 1
     view.padding: settings ? settings.padding : 1
     view.cursorStyle: settings ? settings.cursorStyle : "block"
     view.cursorBlinking: settings ? settings.cursorBlinking : false

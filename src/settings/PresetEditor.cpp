@@ -76,6 +76,11 @@ qreal PresetEditor::fontPointSize() const
     return m_fontPointSize;
 }
 
+qreal PresetEditor::backgroundOpacity() const
+{
+    return m_backgroundOpacity;
+}
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -110,7 +115,8 @@ bool PresetEditor::isDirty() const
     return m_selectedId.isEmpty() || m_name != m_selectedName || m_command != m_savedCommand || m_container != m_savedContainer
         || m_inheritContainerContext != m_savedInheritContainerContext || m_directoryMode != m_savedDirectoryMode || m_directory != m_savedDirectory
         || m_environment != m_savedEnvironment || m_colorScheme != m_savedColorScheme || m_fontFamily != m_savedFontFamily
-        || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1);
+        || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
+        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2);
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -201,6 +207,17 @@ void PresetEditor::setFontPointSize(qreal newFontPointSize)
     }
     if (!qFuzzyCompare(m_fontPointSize + 1, newFontPointSize + 1)) {
         m_fontPointSize = newFontPointSize;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setBackgroundOpacity(qreal newBackgroundOpacity)
+{
+    if (!std::isfinite(newBackgroundOpacity) || (newBackgroundOpacity != -1 && (newBackgroundOpacity < 0 || newBackgroundOpacity > 1))) {
+        return;
+    }
+    if (!qFuzzyCompare(m_backgroundOpacity + 2, newBackgroundOpacity + 2)) {
+        m_backgroundOpacity = newBackgroundOpacity;
         Q_EMIT changed();
     }
 }
@@ -315,6 +332,8 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedFontFamily = m_fontFamily;
     m_fontPointSize = preset->fontPointSize;
     m_savedFontPointSize = m_fontPointSize;
+    m_backgroundOpacity = preset->backgroundOpacity;
+    m_savedBackgroundOpacity = m_backgroundOpacity;
     setError({});
 
     Q_EMIT changed();
@@ -408,8 +427,8 @@ bool PresetEditor::save()
 
     const bool makeDefault{detach && m_presets->defaultPresetName() == current->name};
     m_saving = true;
-    const bool result{current && !detach ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize)
-                                         : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize)};
+    const bool result{current && !detach ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity)
+                                         : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

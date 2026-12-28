@@ -7,6 +7,7 @@
 #include "settings/LaunchSettings.h"
 #include "settings/TerminalSettings.h"
 #include <QDir>
+#include <QFont>
 #include <QStringList>
 #include <QStringView>
 #include <array>
@@ -101,11 +102,14 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"Font") {
-        return settings->terminalFont();
+        QFont font{settings->terminalFont()};
+        if (!session->presetFontFamily().isEmpty()) font.setFamily(session->presetFontFamily());
+        if (session->presetFontPointSize() > 0) font.setPointSizeF(session->presetFontPointSize());
+        return font;
     }
 
     if (name == u"ColorScheme") {
-        const auto scheme = settings->colorScheme();
+        const auto scheme = session->presetColorScheme().isEmpty() ? settings->colorScheme() : session->presetColorScheme();
 
         if (scheme == u"dark") {
             return QStringLiteral("Breeze");
@@ -115,15 +119,16 @@ QVariant property(const TerminalSession *session, const QString &name)
             return QStringLiteral("BlackOnWhite");
         }
 
-        if (scheme.startsWith(u"konsole:") && scheme.endsWith(u".colorscheme")) {
-            return scheme.mid(8, scheme.size() - 20);
+        const qsizetype separator{scheme.indexOf(QLatin1Char(':'))};
+        if (separator >= 0 && scheme.endsWith(u".colorscheme")) {
+            return scheme.mid(separator + 1, scheme.size() - separator - 13);
         }
 
         return scheme;
     }
 
     if (name == u"BackgroundOpacity") {
-        return settings->backgroundOpacity();
+        return session->presetBackgroundOpacity() >= 0 ? session->presetBackgroundOpacity() : settings->backgroundOpacity();
     }
 
     if (name == u"BackgroundBlur") {

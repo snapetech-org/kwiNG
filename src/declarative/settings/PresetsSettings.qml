@@ -389,9 +389,42 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:slider", "Background opacity:")
+
+                contentItem: ColumnLayout {
+                    Controls.CheckBox {
+                        id: presetOpacityOverride
+                        objectName: "presetOpacityOverride"
+                        text: KI18n.i18nc("@option:check", "Override the application setting")
+                        checked: root.editor.backgroundOpacity >= 0
+                        onToggled: root.editor.backgroundOpacity = checked ? presetOpacity.value / 100 : -1
+                    }
+
+                    RowLayout {
+                        Controls.Slider {
+                            id: presetOpacity
+                            objectName: "presetBackgroundOpacity"
+                            Layout.fillWidth: true
+                            enabled: presetOpacityOverride.checked
+                            from: 0
+                            to: 100
+                            stepSize: 1
+                            value: root.editor.backgroundOpacity >= 0 ? Math.round(root.editor.backgroundOpacity * 100)
+                                : Math.round(root.appSettings.backgroundOpacity * 100)
+                            onMoved: root.editor.backgroundOpacity = value / 100
+                        }
+
+                        Controls.Label {
+                            text: KI18n.i18nc("@label", "%1%", Math.round(presetOpacity.value))
+                        }
+                    }
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave the color scheme and font at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave color scheme, font and background opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -852,7 +885,8 @@ SettingsPage {
                     visible: transferReview.review.hasAppearance
                     text: [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
-                           transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size")].join(" · ")
+                           transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
+                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

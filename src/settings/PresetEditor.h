@@ -31,6 +31,7 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY changed)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY changed)
+    Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -49,6 +50,7 @@ public:
     [[nodiscard]] QString colorScheme() const;
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
+    [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -63,6 +65,7 @@ public:
     void setColorScheme(const QString &newColorScheme);
     void setFontFamily(const QString &newFontFamily);
     void setFontPointSize(qreal newFontPointSize);
+    void setBackgroundOpacity(qreal newBackgroundOpacity);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -108,6 +111,8 @@ private:
     QString m_savedFontFamily{};
     qreal m_fontPointSize{};
     qreal m_savedFontPointSize{};
+    qreal m_backgroundOpacity{-1};
+    qreal m_savedBackgroundOpacity{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

@@ -27,6 +27,7 @@ struct TerminalPreset {
     QString colorScheme{};
     QString fontFamily{};
     qreal fontPointSize{};
+    qreal backgroundOpacity{-1};
     bool editable{false};
 };
 
@@ -54,9 +55,9 @@ public:
     [[nodiscard]] QString errorString() const;
 
     bool savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting = true, const QString &colorScheme = {},
-                    const QString &fontFamily = {}, qreal fontPointSize = 0);
+                    const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1);
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
-                      const QString &fontFamily = {}, qreal fontPointSize = 0);
+                      const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1);
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
