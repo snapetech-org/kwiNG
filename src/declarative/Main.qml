@@ -3198,11 +3198,15 @@ Kirigami.ApplicationWindow {
                     Controls.MenuItem {
                         action: tabOptionsAction
                         visible: !root.tabBarVisible
+                        enabled: visible && action.enabled
+                        height: visible ? implicitHeight : 0
                     }
 
                     Controls.MenuItem {
                         action: tabBarOptionsAction
                         visible: !root.tabBarVisible
+                        enabled: visible && action.enabled
+                        height: visible ? implicitHeight : 0
                     }
 
                     Controls.MenuSeparator {
@@ -3215,6 +3219,8 @@ Kirigami.ApplicationWindow {
                         objectName: "contextConfigureAction"
                         action: settingsAction
                         visible: !root.tabBarVisible && !root.tabsOnLeft
+                        enabled: visible && action.enabled
+                        height: visible ? implicitHeight : 0
                     }
                 }
             }

@@ -253,6 +253,14 @@ void WindowManagerTest::tabContextMenu()
     QTRY_VERIFY(opened());
     QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
     QCOMPARE(model->currentTab(), active);
+    auto *restore = window->findChild<QQuickItem *>(QStringLiteral("tabContextRestoreTitle"));
+    QVERIFY(restore);
+    background->setLaunchTitle({});
+    QVERIFY(!restore->isVisible() && !restore->isEnabled());
+    background->setLaunchTitle(QStringLiteral("Launch name"));
+    QTRY_VERIFY(restore->isVisible() && restore->isEnabled() && restore->height() > 0);
+    background->setLaunchTitle({});
+    QTRY_VERIFY(!restore->isEnabled() && restore->height() == 0);
     auto *next = window->findChild<QObject *>(QStringLiteral("tabContextMoveRight"));
     auto *close = window->findChild<QObject *>(QStringLiteral("tabContextClose"));
     QVERIFY(next && close);

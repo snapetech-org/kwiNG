@@ -115,7 +115,10 @@ TabPopupMenu {
         objectName: "tabContextRestoreTitle"
         text: KI18n.i18nc("@action:inmenu", "Restore Launch Name")
         visible: !!tabMenu.targetTab?.launchTitle && tabMenu.targetTab.launchTitle !== tabMenu.targetTab.customTitle
-        onTriggered: if (tabMenu.valid()) tabMenu.targetTab.customTitle = tabMenu.targetTab.launchTitle
+        // Qt's Menu can focus a hidden item if it stays enabled.
+        enabled: visible
+        height: visible ? implicitHeight : 0
+        onTriggered: if (enabled && tabMenu.valid()) tabMenu.targetTab.customTitle = tabMenu.targetTab.launchTitle
     }
     TabPopupMenu {
         id: appearance
@@ -241,6 +244,8 @@ TabPopupMenu {
                 required property int index
                 readonly property TerminalSession origin: tabMenu.targetTab?.sessionAt(index) ?? null
                 visible: origin?.attention ?? false
+                enabled: visible
+                height: visible ? implicitHeight : 0
                 objectName: "tabAlertPane" + index
                 readonly property string paneName: (origin?.title ?? "").replace(/[\r\n]/g, " ").slice(0, 48).replace(/&/g, "&&")
                 text: paneName ? KI18n.i18nc("@action:inmenu", "Go to Pane %1 — %2", index + 1, paneName)
