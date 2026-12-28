@@ -18,6 +18,7 @@
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
 #include <QAbstractItemModelTester>
+#include <QAccessible>
 #include <QAction>
 #include <QStandardItemModel>
 #include <QKeySequence>
@@ -64,6 +65,43 @@ QQuickItem *findVisualItem(QQuickItem *item, const QString &name)
 
     for (auto *child : item->childItems()) {
         if (auto *match = findVisualItem(child, name)) {
+            return match;
+        }
+    }
+
+    return nullptr;
+}
+
+class AccessibleActivation
+{
+public:
+    AccessibleActivation()
+        : m_wasActive(QAccessible::isActive())
+    {
+        QAccessible::setActive(true);
+    }
+
+    ~AccessibleActivation()
+    {
+        QAccessible::setActive(m_wasActive);
+    }
+
+private:
+    bool m_wasActive;
+};
+
+QAccessibleInterface *findAccessibleDescendant(QAccessibleInterface *parent, const QString &name)
+{
+    if (!parent) {
+        return nullptr;
+    }
+
+    if (parent->text(QAccessible::Name) == name) {
+        return parent;
+    }
+
+    for (int index = 0; index < parent->childCount(); ++index) {
+        if (auto *match = findAccessibleDescendant(parent->child(index), name)) {
             return match;
         }
     }
@@ -1155,6 +1193,16 @@ void WindowManagerTest::windowPopups()
     auto *menuWindow = menuItems->window();
     QVERIFY(menuWindow);
     QVERIFY(menuWindow != window);
+    {
+        AccessibleActivation accessibility;
+        auto *popupAccessible = QAccessible::queryAccessibleInterface(menuWindow);
+        QVERIFY(popupAccessible);
+        for (const auto &name : {QStringLiteral("Find an Action…"), QStringLiteral("File")}) {
+            auto *item = findAccessibleDescendant(popupAccessible, name);
+            QVERIFY2(item, qPrintable(QStringLiteral("Missing accessible menu item: %1").arg(name)));
+            QCOMPARE(item->role(), QAccessible::MenuItem);
+        }
+    }
     QTest::keyClick(menuWindow, Qt::Key_Escape);
     QTRY_VERIFY(!menu->property("visible").toBool());
     QTRY_COMPARE(window->activeFocusItem(), terminal);
@@ -1301,6 +1349,14 @@ void WindowManagerTest::applicationMenuStaysVisible()
     auto *newTab = itemAt(fileMenu, 0);
     QVERIFY(newTab && newTab->isEnabled() && newTab->window());
     QVERIFY(QTest::qWaitForWindowExposed(newTab->window()));
+    {
+        AccessibleActivation accessibility;
+        auto *submenuAccessible = QAccessible::queryAccessibleInterface(newTab->window());
+        QVERIFY(submenuAccessible);
+        auto *accessibleNewTab = findAccessibleDescendant(submenuAccessible, QStringLiteral("New Tab"));
+        QVERIFY(accessibleNewTab);
+        QCOMPARE(accessibleNewTab->role(), QAccessible::MenuItem);
+    }
     QTest::mouseClick(newTab->window(), Qt::LeftButton, Qt::NoModifier, newTab->mapToScene(newTab->boundingRect().center()).toPoint());
     QTRY_COMPARE(fixture.manager.sessions(window)->count(), 2);
     QTRY_VERIFY(!menu->property("visible").toBool());

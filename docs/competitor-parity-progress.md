@@ -1482,8 +1482,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   [run 52360506032](https://github.com/snapetech-org/kwiNG/actions/runs/52360506032).
 - The shell PTY burst fixture now sends 30,000 output lines, checks the first
   and last markers, and completes an input/response handshake afterward. The
-  local `sessiontest` suite passes **18/18**; hosted Linux qualification for
-  this longer burst is pending.
+  local `sessiontest` suite passes **18/18**. Hosted Linux passed this longer
+  burst on `58a3c40` in
+  [run 52368516758](https://github.com/snapetech-org/kwiNG/actions/runs/52368516758).
 - Native PTY qualification on `59b1483` passed Ubuntu and Windows in
   [run 52357373846](https://github.com/snapetech-org/kwiNG/actions/runs/52357373846);
   its macOS job was canceled while queued after 15 minutes, before any step
@@ -1512,6 +1513,11 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   installed there. This session did not qualify human screen-reader use or
   real IME composition. The K02/K04 physical and human qualification gates
   remain open.
+- The Qt accessibility tree now has regression coverage for named `MenuItem`
+  descendants in both the popup window and the nested File submenu. The
+  focused `windowPopups` and `applicationMenuStaysVisible` tests pass locally.
+  That confirms the exported Qt tree while leaving the KWin probe discrepancy
+  and manual Orca observation open.
 - `windowmanagertest::windowPopups` now sends Escape to the menu's popup window
   and verifies that focus returns to the original terminal. The full local
   window-manager suite passed **33/33** under Xvfb/XCB.
