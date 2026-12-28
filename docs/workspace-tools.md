@@ -174,6 +174,12 @@ the active divider in each direction. See the
 expectations and the [native qualification matrix](native-qualification.md#manual-nvda-voiceover-orca)
 for screen-reader testing status.
 
+Use **Focus Mode** (Ctrl+F12) to hide kwiNG's tab strip, toolbar, message strip
+and application menus while keeping the operating-system window controls and
+pane headers. It is independent of Full Screen. Toggle it again with Ctrl+F12
+or find it with Ctrl+Shift+P; **Appearance → Start new windows in Focus Mode**
+sets the initial mode for newly opened windows.
+
 ## Tabs and quick terminal
 
 - **Duplicate Tab** opens a fresh tab using the active launch preset, working-directory context and container. It does not clone the current process or its shell-modified environment. The action is unavailable in a private pane.

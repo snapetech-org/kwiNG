@@ -41,6 +41,9 @@
         <entry name="showMenuBar" key="ShowMenuBar" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="startInFocusMode" key="StartInFocusMode" type="Bool">
+            <default>false</default>
+        </entry>
         <entry name="padding" key="Padding" type="Int">
             <default>1</default>
             <min>SettingsConstraints::MinimumPadding</min>

@@ -1220,3 +1220,17 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   repository's `index.theme`; the desktop entry and icon files are present.
   CMake updated the user's `.icon-theme.cache` as part of its normal hook; no
   other user icon files were changed by this task.
+
+### December 28 competitor continuation: Focus Mode and new source leads
+
+- Added a reversible Focus Mode action with Ctrl+F12, action-palette and View
+  menu access. It hides the kwiNG tab/tool bar, message strip and application
+  menus, keeps OS window controls and pane headers, and remains separate from
+  Full Screen. Appearance settings can start newly opened windows in Focus
+  Mode.
+- Extended the competitor register with ConEmu's named multi-tab tasks and
+  startup tab/pane restore, and Contour's daemon-hosted sessions, named layouts,
+  command blocks, control API and MCP surface. These are sourced leads whose
+  lifecycle and permission behavior still needs release-specific comparison.
+- Focus Mode is implemented in the source tree; this continuation was not
+  built or runtime-qualified here.

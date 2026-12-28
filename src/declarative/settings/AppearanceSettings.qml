@@ -483,6 +483,22 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "startInFocusModeSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Start new windows in Focus Mode")
+                    enabled: !root.appSettings.isStartInFocusModeImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isStartInFocusModeImmutable)
+                    checked: root.appSettings.startInFocusMode
+
+                    onToggled: {
+                        root.appSettings.startInFocusMode = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 visible: root.appSettings.autoHideTabBar
 
                 contentItem: Kirigami.InlineMessage {

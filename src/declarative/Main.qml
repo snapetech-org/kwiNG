@@ -36,7 +36,7 @@ Kirigami.ApplicationWindow {
     width: 1000
     height: 650
     minimumWidth: Math.max(480, workspace.minimumWidth + (tabsOnLeft && tabBarVisible ? sideTabRail.width : 0))
-    minimumHeight: Math.max(320, workspace.minimumHeight + terminalMessages.implicitHeight + terminalToolBar.implicitHeight)
+    minimumHeight: Math.max(320, workspace.minimumHeight + terminalMessages.height + terminalToolBar.height)
     visible: false
 
     // Keep the surface alpha-capable for runtime opacity changes.
@@ -65,14 +65,17 @@ Kirigami.ApplicationWindow {
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
+    property bool focusMode: false
     property bool gettingStartedHintEligible: false
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
-    readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
+    readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
-    readonly property bool useLocalMenuBar: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar
+    readonly property bool useLocalMenuBar: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar && !root.focusMode
     property bool menuBarRevealed: false
     property Item menuReturnFocus: null
+
+    Component.onCompleted: root.focusMode = root.appSettings.startInFocusMode
 
     onActiveChanged: {
         if (!active && menuBarRevealed)
@@ -408,6 +411,7 @@ Kirigami.ApplicationWindow {
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
+        if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
@@ -568,7 +572,7 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
-                autoHideTabBarAction]],
+                autoHideTabBarAction, focusModeAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
@@ -1829,6 +1833,22 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: focusModeAction
+
+        objectName: "focusModeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "focus_mode"
+        enabled: root.terminalActionsEnabled
+        checkable: true
+        checked: root.focusMode
+
+        onTriggered: {
+            root.focusMode = checked;
+            root.focusTerminal();
+        }
+    }
+
+    Kirigami.Action {
         id: zoomInAction
 
         objectName: "zoomInAction"
@@ -2178,6 +2198,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuSeparator {}
         Controls.MenuItem { action: fullscreenAction }
         Controls.MenuItem { action: autoHideTabBarAction }
+        Controls.MenuItem { action: focusModeAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: sessionDetailsAction }
         Controls.MenuItem { action: localSystemAction }
@@ -2331,7 +2352,7 @@ Kirigami.ApplicationWindow {
     }
 
     Loader {
-        active: Kirigami.Settings.hasPlatformMenuBar
+        active: Kirigami.Settings.hasPlatformMenuBar && !root.focusMode
 
         sourceComponent: Platform.MenuBar {
             window: root
@@ -2401,7 +2422,7 @@ Kirigami.ApplicationWindow {
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "View")
                 actions: [zoomInAction, zoomOutAction, resetZoomAction, menuSeparator,
-                          fullscreenAction, autoHideTabBarAction, menuSeparator,
+                          fullscreenAction, autoHideTabBarAction, focusModeAction, menuSeparator,
                           sessionDetailsAction, localSystemAction]
             }
 
@@ -2600,7 +2621,7 @@ Kirigami.ApplicationWindow {
 
                 objectName: "terminalToolBar"
                 // Keep the shared edge with the terminal on whole physical pixels.
-                height: Math.floor(implicitHeight * tabFrame.dpr) / tabFrame.dpr
+                height: root.focusMode ? 0 : Math.floor(implicitHeight * tabFrame.dpr) / tabFrame.dpr
                 clip: true
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -2861,7 +2882,7 @@ Kirigami.ApplicationWindow {
             ColumnLayout {
                 id: terminalMessages
 
-                height: Math.floor(implicitHeight * tabFrame.dpr) / tabFrame.dpr
+                height: root.focusMode ? 0 : Math.floor(implicitHeight * tabFrame.dpr) / tabFrame.dpr
                 clip: true
                 anchors.left: sideTabRail.visible ? sideTabRail.right : parent.left
                 anchors.right: parent.right
