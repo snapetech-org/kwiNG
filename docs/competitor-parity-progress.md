@@ -1446,6 +1446,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `ab8ed69` passed in
   [run 52349449964](https://github.com/snapetech-org/kwiNG/actions/runs/52349449964),
   including the terminal protocol, input, accessibility and history checks.
-- This covers one protocol fixture and packet-splitting path. K03 still needs
+- The initial fixture covered one protocol query and packet-splitting path. K03 still needs
   its broader DECRQSS and OSC behavior inventory, malformed and oversized
   stream recovery, resize and long-running PTY coverage, and platform matrix.
+
+### December 28 expanded K03 recovery fixtures
+
+- The DECRQSS test now checks default and modified SGR, cursor style, and
+  scrolling-region status replies, with request bytes split individually. A
+  cancellation case confirms a valid DECRQSS request still succeeds after a
+  partial DCS is canceled.
+- A bounded 256-resize stress case varies grid and cell dimensions, then checks
+  that a fragmented DSR request still returns the cursor position. The full
+  Release `terminaltest` binary passes **54/54** cases locally. Hosted
+  qualification for this expansion is pending.
+- K03 remains open for the broader VT/DEC/OSC/DCS inventory, malformed and
+  oversized-stream recovery beyond the existing graphics cases, prolonged
+  PTY behavior, and native platform coverage.
