@@ -98,7 +98,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K16 | Touch/compact | Existing touch toolbar, adaptive file/transfer/help layouts | Full compact dialog sweep, swipe/gesture and mobile keyboard qualification. |
 | K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; shell-reported per-command failure watch | Verified command identity and notification delivery across platforms. |
 | K18 | Quick terminal | Reusable dedicated compact quick terminal, CLI summon, screen-top X11 placement | Wayland compositor-specific dropdown/activation, global shortcut setup and multi-monitor qualification. |
-| K19 | Commands/results | OSC 133 command result timeline, elapsed time, filters, labels, optional bounded text preview and reviewed Bash setup | Additional shell integrations, command text/range anchors, verified status provenance and protocol stress tests. |
+| K19 | Commands/results | OSC 133 command result timeline, elapsed time, filters, labels, optional bounded text preview and reviewed Bash/Zsh/Fish/PowerShell setup | Additional shell integrations, command text/range anchors, verified status provenance and protocol stress tests. |
 | K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer | Full visual replay (colors/images), redaction, optional rotation policies, portable recordings and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
@@ -298,11 +298,14 @@ acceptance and non-root graphical sandbox qualification remain required.
 
 ### Shell command timeline integration
 
-Bash, Zsh and Fish now have separate, reviewed session-local hooks, embedded
-from the exact source files tested through real interactive PTYs. The picker
-does not modify shell startup configuration or send command text. Bash and
-Zsh PTY qualification was run locally; the Linux gate includes Fish and
-verifies all three plus the exact embedded hook bytes and parser tests.
+Bash, Zsh and Fish have separate, reviewed session-local hooks, embedded from
+the exact source files exercised through interactive PTYs. PowerShell
+ConsoleHost with PSReadLine now has a reviewed session-local hook that wraps
+the active prompt and line reader, reports native process exit codes, and
+does not retain or send command text. It leaves PowerShell errors and
+interrupted/empty input without inventing a numeric status. The picker does not
+modify shell startup configuration. Existing PTY qualification covers Bash,
+Zsh and Fish; PowerShell runtime qualification remains open.
 
 ### Local-first troubleshooting
 

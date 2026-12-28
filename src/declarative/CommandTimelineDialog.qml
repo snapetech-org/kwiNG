@@ -85,12 +85,12 @@ Controls.Dialog {
             Controls.ComboBox {
                 id:hookShell; Layout.fillWidth:true
                 textRole:"label"; valueRole:"value"
-                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"}]
+                model:[{label:"Bash 4.4+",value:"bash"},{label:"Zsh",value:"zsh"},{label:"Fish",value:"fish"},{label:"PowerShell + PSReadLine",value:"powershell"}]
                 Accessible.name:KI18n.i18nc("@info:accessibility","Shell integration type")
             }
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 integration. Review and copy this temporary hook, then paste and execute it yourself. It does not change startup files or store commands. Existing prompt hooks are retained; custom prompt setups may require separate configuration.")
+                text: KI18n.i18nc("@info", "Use only in the selected interactive shell without an existing OSC 133 integration. Review and copy this temporary hook, then paste and execute it yourself. It does not change startup files or save command text. Existing prompt hooks are retained; custom prompt setups may require separate configuration. PowerShell requires ConsoleHost with PSReadLine loaded.")
                 wrapMode: Text.WordWrap
             }
             Controls.ScrollView {

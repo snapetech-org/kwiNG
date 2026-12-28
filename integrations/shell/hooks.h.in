@@ -6,4 +6,5 @@ namespace Kwi::ShellHooks {
 inline QString bash(){return QStringLiteral(R"KWIHOOK(@KWI_BASH_HOOK@)KWIHOOK");}
 inline QString zsh(){return QStringLiteral(R"KWIHOOK(@KWI_ZSH_HOOK@)KWIHOOK");}
 inline QString fish(){return QStringLiteral(R"KWIHOOK(@KWI_FISH_HOOK@)KWIHOOK");}
+inline QString powershell(){return QStringLiteral(R"KWIHOOK(@KWI_POWERSHELL_HOOK@)KWIHOOK");}
 }

@@ -16,6 +16,7 @@ QString CommandTimeline::setupHook(const QString &shell)
     if(shell==QLatin1String("bash"))return ShellHooks::bash();
     if(shell==QLatin1String("zsh"))return ShellHooks::zsh();
     if(shell==QLatin1String("fish"))return ShellHooks::fish();
+    if(shell==QLatin1String("powershell"))return ShellHooks::powershell();
     return {};
 }
 void CommandTimeline::resetParser()
