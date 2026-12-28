@@ -28,7 +28,7 @@ foreach(test IN LISTS policy_tests)
 endforeach()
 target_link_libraries(sessionmodeltest PRIVATE KF6::CoreAddons Qt6::Network)
 add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest>
-    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
+    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen tabContextActions managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
     crossPaneSearchAndOneShotWatch groupInputPreflight recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview runbookExecutionRecovery runbookGraphRollback runbookParametersAndParallel localSystemSnapshot)
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
@@ -71,7 +71,7 @@ if(BUILD_APP)
     add_test(NAME windowmanager-workflowDialogs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry bellIndicators bellBurst)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry tabContextMenu bellIndicators bellBurst)
     add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalTabIcons missingTabIconTheme)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

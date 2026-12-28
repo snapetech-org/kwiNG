@@ -110,6 +110,7 @@ if(BUILD_APP)
         declarative/LocalSystemDialog.qml
         declarative/WorkflowHelpDialog.qml
         declarative/TabOrganizer.qml
+        declarative/TabContextMenu.qml
         declarative/ManagedTunnelDialog.qml
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml

@@ -16,14 +16,15 @@ namespace
 class TerminalIconEngine final : public QIconEngine
 {
 public:
-    explicit TerminalIconEngine(const QString &status)
+    TerminalIconEngine(const QString &status, const QString &customIcon)
         : m_status(status)
+        , m_customIcon(customIcon)
     {
     }
 
     QIconEngine *clone() const override
     {
-        return new TerminalIconEngine(m_status);
+        return new TerminalIconEngine(m_status, m_customIcon);
     }
 
     QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
@@ -44,7 +45,7 @@ public:
     void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
     {
         const auto scale = painter->device()->devicePixelRatioF();
-        const auto terminal = QStringLiteral("utilities-terminal");
+        const auto terminal = !m_customIcon.isEmpty() && QIcon::hasThemeIcon(m_customIcon) ? m_customIcon : QStringLiteral("utilities-terminal");
         // Leave a little room at the trailing edge so a badge never hides the prompt.
         const QRect body = rect.adjusted(0, rect.height() / 16, -rect.width() / 8, -rect.height() / 16);
         auto base = QIcon::hasThemeIcon(terminal) ? QIcon::fromTheme(terminal).pixmap(body.size(), scale, mode, state) : QPixmap{};
@@ -115,6 +116,7 @@ private:
     }
 
     const QString m_status;
+    const QString m_customIcon;
 };
 }
 
@@ -129,8 +131,8 @@ QIcon TabIcons::pin()
     return QIcon::fromTheme(QStringLiteral("pin"), QIcon(QStringLiteral(":/icons/tab-pin.svg")));
 }
 
-QIcon TabIcons::terminal(const QString &status)
+QIcon TabIcons::terminal(const QString &status, const QString &customIcon)
 {
-    return QIcon(new TerminalIconEngine(status));
+    return QIcon(new TerminalIconEngine(status, customIcon));
 }
 }

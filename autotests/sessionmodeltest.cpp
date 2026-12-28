@@ -80,6 +80,7 @@ private Q_SLOTS:
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
     void tabOrganizationAndSafeReopen();
+    void tabContextActions();
     void managedTunnelLifecycle();
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
@@ -972,6 +973,10 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(model.launchTab({.directory = directory.path()}));
     QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
     QTRY_COMPARE(model.currentSession()->workingDirectory(), directory.path());
+    model.currentTab()->setLaunchTitle(QStringLiteral("Original"));
+    model.currentTab()->setCustomTitle(QStringLiteral("R&D"));
+    model.currentTab()->setTabColor(QStringLiteral("#2365ae"));
+    model.currentTab()->setCustomIcon(QStringLiteral("network-server"));
     const auto name = QStringLiteral("../Named workspace");
     model.currentSession()->setReadOnly(true);
     QVERIFY(model.saveWorkspace(name));
@@ -1007,6 +1012,10 @@ void TabModelTest::workspaceReviewAndRestore()
     QCOMPARE(model.count(), 1);
     QVERIFY(model.restoreWorkspace(name, revision, true));
     QCOMPARE(model.count(), 2);
+    QCOMPARE(model.currentTab()->launchTitle(), QStringLiteral("Original"));
+    QCOMPARE(model.currentTab()->title(), QStringLiteral("R&D"));
+    QCOMPARE(model.currentTab()->tabColor(), QStringLiteral("#2365ae"));
+    QCOMPARE(model.currentTab()->customIcon(), QStringLiteral("network-server"));
     QVERIFY(model.currentSession()->isReadOnly());
     const QVariantList skipped{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")}, {QStringLiteral("skip"), true}}};
     QVERIFY(!model.reviewWorkspacePlan(name, revision, skipped).value(QStringLiteral("valid")).toBool());
@@ -3093,6 +3102,83 @@ exec /bin/sleep 60
     QVERIFY(!failed.value(QStringLiteral("reason")).toString().isEmpty());
     QVERIFY(manager.forget(failed.value(QStringLiteral("id")).toString()));
     QVERIFY(manager.entries().isEmpty());
+}
+
+void TabModelTest::tabContextActions()
+{
+    TerminalSettings settings;
+    settings.setConfirmCloseRunning(false);
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *source = model.currentTab();
+    auto *pane = source->currentSession();
+    QTRY_COMPARE(pane->state(), Session::State::Running);
+    source->setLaunchTitle(QStringLiteral("Launch"));
+    source->setCustomTitle(QStringLiteral(" R&D   servers "));
+    QCOMPARE(source->title(), QStringLiteral("R&D servers"));
+    source->setCustomTitle({});
+    QCOMPARE(source->title(), pane->title());
+    QCOMPARE(source->launchTitle(), QStringLiteral("Launch"));
+    source->setCustomTitle(source->launchTitle());
+    source->setCustomIcon(QStringLiteral("folder"));
+    source->setCustomIcon(QStringLiteral("/tmp/untrusted.svg"));
+    source->setTabColor(QStringLiteral("#2468ac"));
+    source->setTabColor(QStringLiteral("bogus"));
+    QCOMPARE(source->customIcon(), QStringLiteral("folder"));
+    QCOMPARE(source->tabColor(), QStringLiteral("#2468ac"));
+    QVERIFY(model.setTabGroup(source, QStringLiteral("Development")));
+    QVERIFY(model.launchTab({.directory = QDir::homePath()}));
+    auto *other = model.currentTab();
+    QVERIFY(model.setTabPinned(other, true));
+    QCOMPARE(model.pinnedCount(), 1);
+    pane->setPrivatePane(true);
+    QVERIFY(model.localTabDirectory(pane).isEmpty());
+    QVERIFY(!model.newTabHere(pane));
+    QVERIFY(!model.canDuplicateTab(source));
+    QVERIFY(!model.duplicateTab(source));
+    pane->setPrivatePane(false);
+    QVERIFY(model.newTabHere(pane));
+    QCOMPARE(model.currentIndex(), model.indexOfTab(source) + 1);
+    QTRY_COMPARE(model.currentSession()->initialDirectory(), directory.path());
+    QVERIFY(model.splitTabPane(pane, Qt::RightEdge));
+    QCOMPARE(source->paneCount(), 2);
+    QTRY_VERIFY(model.canDuplicateTab(source));
+    QVERIFY(model.duplicateTab(source));
+    auto *copy = model.currentTab();
+    QVERIFY(copy != source);
+    QCOMPARE(copy->paneCount(), 2);
+    QCOMPARE(copy->title(), source->title());
+    QCOMPARE(copy->launchTitle(), source->launchTitle());
+    QCOMPARE(copy->customIcon(), source->customIcon());
+    QCOMPARE(copy->tabColor(), source->tabColor());
+    QCOMPARE(copy->group(), source->group());
+    QCOMPARE(model.tabGroups(), QStringList{QStringLiteral("Development")});
+    QCOMPARE(model.closeCandidateCount(source, false), 2);
+    QCOMPARE(model.closeCandidateCount(copy, true), 1);
+    QSignalSpy review(&model, &TabModel::closeConfirmationRequested);
+    model.requestCloseTabs(source, false);
+    QTRY_COMPARE(review.size(), 1);
+    const auto stale = review.takeFirst();
+    QCOMPARE(stale.at(1).value<TabModel::CloseScope>(), TabModel::CloseScope::Tabs);
+    QVERIFY(model.setTabPinned(copy, true));
+    model.confirmClose(stale.first().toULongLong(), false);
+    QCOMPARE(model.count(), 4);
+    QVERIFY(model.setTabPinned(copy, false));
+    model.requestCloseTabs(source, false);
+    QTRY_COMPARE(review.size(), 1);
+    model.cancelClose(review.takeFirst().first().toULongLong());
+    QCOMPARE(model.count(), 4);
+    model.requestCloseTabs(source, false);
+    QTRY_COMPARE(review.size(), 1);
+    model.confirmClose(review.takeFirst().first().toULongLong(), false);
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.tabAt(0), other);
+    QCOMPARE(model.tabAt(1), source);
+    QVERIFY(model.localTabDirectory(nullptr).isEmpty());
 }
 
 void TabModelTest::tabOrganizationAndSafeReopen()

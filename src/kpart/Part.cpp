@@ -7,6 +7,7 @@
 #include "PresetProperties.h"
 #include "Session.h"
 #include "TabModel.h"
+#include "TerminalTab.h"
 #include "TerminalSession.h"
 #include "TerminalView.h"
 #include "settings/TerminalPresets.h"
@@ -31,6 +32,10 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QColor>
+#include <QColorDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
@@ -49,6 +54,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QWidgetAction>
 #include <QtGlobal>
 #include <algorithm>
 #include <optional>
@@ -148,13 +154,18 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
     m_tabs->setAccessibleDescription(i18ndc("kwi", "@info:accessibility", "Use the Previous Tab and Next Tab actions to move between terminal sessions."));
     m_tabs->setDocumentMode(true);
     m_tabs->setTabsClosable(true);
-    m_tabs->setTabBarAutoHide(true);
+    m_tabs->setTabBarAutoHide(m_settings->autoHideTabBar());
+    connect(m_settings, &TerminalSettings::autoHideTabBarChanged, m_tabs, [this] {
+        m_tabs->setTabBarAutoHide(m_settings->autoHideTabBar());
+    });
+    m_tabs->tabBar()->installEventFilter(this);
     m_tabs->setMovable(true);
     m_tabs->installEventFilter(this);
 
     const auto updateTabPosition = [this] {
         const auto position{m_settings->tabBarPosition()};
-        m_tabs->setTabPosition(position == TerminalSettings::Bottom ? QTabWidget::South : QTabWidget::North);
+        m_tabs->setTabPosition(position == TerminalSettings::Left ? QTabWidget::West
+                               : position == TerminalSettings::Bottom ? QTabWidget::South : QTabWidget::North);
     };
 
     connect(m_settings, &TerminalSettings::tabBarPositionChanged, m_tabs, updateTabPosition);
@@ -172,7 +183,7 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
 
     connect(m_tabs, &QTabWidget::currentChanged, this, [this](int index) {
         if (!m_syncingTabs) {
-            m_sessions->setCurrentIndex(index);
+            m_sessions->activateSession(m_pages.key(static_cast<Page *>(m_tabs->widget(index))));
         }
     });
 
@@ -180,17 +191,21 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
         m_sessions->closeTab(index);
     });
 
-    connect(m_tabs->tabBar(), &QTabBar::tabMoved, m_sessions, &TabModel::moveTab);
+    connect(m_tabs->tabBar(), &QTabBar::tabMoved, this, [this](int from, int to) {
+        if (m_syncingTabs) return;
+        m_sessions->moveTab(from, to);
+        syncTabOrder(); // A drag may have crossed the pin boundary.
+    });
+    connect(m_tabs, &QTabWidget::tabBarDoubleClicked, this, [this](int index) {
+        if (index < 0) newTab();
+        else renameSession(m_pages.key(static_cast<Page *>(m_tabs->widget(index))));
+    });
     m_tabs->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
 
     connect(m_tabs->tabBar(), &QWidget::customContextMenuRequested, this, [this](QPoint position) {
         const int index{m_tabs->tabBar()->tabAt(position)};
 
-        if (index < 0) {
-            return;
-        }
-
-        tabContextMenu(m_tabs->tabBar()->mapToGlobal(position), m_pages.key(static_cast<Page *>(m_tabs->widget(index))));
+        tabContextMenu(m_tabs->tabBar()->mapToGlobal(position), index < 0 ? nullptr : m_pages.key(static_cast<Page *>(m_tabs->widget(index))));
     });
 
     connect(m_sessions, &TabModel::sessionAdded, this, &Part::addSessionWidget);
@@ -198,8 +213,8 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
     connect(m_sessions, &TabModel::currentIndexChanged, this, &Part::activateSession);
     connect(m_sessions, &TabModel::allClosed, this, &QObject::deleteLater);
     connect(m_sessions, &TabModel::closeConfirmationRequested, this, [this](quint64 requestId, TabModel::CloseScope scope, const QString &title) {
-        if (scope == TabModel::CloseScope::Tab || scope == TabModel::CloseScope::Session) {
-            showCloseConfirmation(requestId, title);
+        if (scope == TabModel::CloseScope::Tab || scope == TabModel::CloseScope::Session || scope == TabModel::CloseScope::Tabs) {
+            showCloseConfirmation(requestId, title, scope == TabModel::CloseScope::Tabs);
         }
     });
 
@@ -294,7 +309,8 @@ void Part::addSessionWidget(TerminalSession *session)
     page->setSession(session);
     m_pages.insert(session, container);
     m_syncingTabs = true;
-    m_tabs->insertTab(m_sessions->indexOf(session), container, session->title());
+    auto *tab = m_sessions->tabForSession(session);
+    m_tabs->insertTab(m_sessions->indexOfTab(tab), container, QString{});
     m_syncingTabs = false;
 
     connect(
@@ -360,23 +376,22 @@ void Part::addSessionWidget(TerminalSession *session)
         dialog->open();
     });
 
-    connect(session, &TerminalSession::titleChanged, this, [this, session, container] {
+    connect(tab, &TerminalTab::titleChanged, container, [this, session, tab] {
         if (m_destroying) {
             return;
         }
 
-        m_tabs->setTabText(m_tabs->indexOf(container), session->title());
         updateTabAppearance(session);
 
         if (activeSession() == session) {
-            Q_EMIT setWindowCaption(session->title());
+            Q_EMIT setWindowCaption(tab->title());
         }
     });
 
-    connect(session, &Session::foregroundCommandChanged, this, [this, session] {
+    connect(session, &Session::foregroundCommandChanged, container, [this, session, tab] {
         // Kate AppOutput uses this signal to refresh process state even with a fixed caption.
         if (!m_destroying && activeSession() == session) {
-            Q_EMIT setWindowCaption(session->title());
+            Q_EMIT setWindowCaption(tab->title());
         }
     });
 
@@ -403,6 +418,9 @@ void Part::addSessionWidget(TerminalSession *session)
         updateTabAppearance(session);
     };
 
+    connect(tab, &TerminalTab::appearanceChanged, container, updateTab);
+    connect(tab, &TerminalTab::organizationChanged, container, updateTab);
+    connect(tab, &TerminalTab::organizationChanged, this, &Part::updateActions);
     connect(session, &TerminalSession::iconNameChanged, container, updateTab);
     connect(session, &Session::programStatusChanged, container, updateTab);
     connect(m_settings, &TerminalSettings::showTabStatusIconsChanged, container, updateTab);
@@ -432,11 +450,24 @@ void Part::updateTabAppearance(TerminalSession *session)
     }
 
     QColor color;
-    QString accessibleName{session->title()};
+    auto *tab = m_sessions->tabForSession(session);
+    if (!tab || !m_pages.contains(session)) return;
+    const int index{m_tabs->indexOf(m_pages.value(session))};
+    if (index < 0) return;
+    QString accessibleName = tab->group().isEmpty() ? tab->title() : tab->group() + QStringLiteral(" · ") + tab->title();
+    m_tabs->setTabText(index, QString(accessibleName).replace(QLatin1Char('&'), QStringLiteral("&&")));
+    for (auto side : {QTabBar::LeftSide, QTabBar::RightSide}) {
+        if (auto *button = m_tabs->tabBar()->tabButton(index, side)) button->setEnabled(!tab->pinned());
+    }
     if (accessibleName.isEmpty()) {
         accessibleName = i18ndc("kwi", "@info:accessibility", "Terminal");
     }
     QStringList statusHints;
+    if (tab->pinned()) {
+        const auto hint = i18ndc("kwi", "@info:tooltip", "Pinned tab — unpin to close");
+        statusHints.append(hint);
+        accessibleName += QStringLiteral(", ") + hint;
+    }
 
     if (session->privatePane()) {
         accessibleName = i18ndc("kwi", "@info:accessibility", "%1, private session", accessibleName);
@@ -468,9 +499,10 @@ void Part::updateTabAppearance(TerminalSession *session)
         accessibleName = i18ndc("kwi", "@info:accessibility", "%1, terminal bell", accessibleName);
         statusHints.prepend(i18ndc("kwi", "@info:tooltip", "Terminal bell"));
         icon = TabIcons::bell();
-    } else if (m_settings->showTabStatusIcons()) {
+    } else if (m_settings->showTabStatusIcons() || !tab->customIcon().isEmpty()) {
         const auto program = session->programStatusIcon();
-        icon = TabIcons::terminal(session->attention() || program.isEmpty() ? session->iconName() : program);
+        const auto status = session->attention() || program.isEmpty() ? session->iconName() : program;
+        icon = TabIcons::terminal(m_settings->showTabStatusIcons() ? status : QString{}, tab->customIcon());
     }
     if (m_settings->showTabStatusIcons()) {
         const auto description = session->programStatusDescription();
@@ -480,7 +512,22 @@ void Part::updateTabAppearance(TerminalSession *session)
         }
     }
 
-    const int index{m_tabs->indexOf(m_pages.value(session))};
+    if (!tab->tabColor().isEmpty()) {
+        // Keep the label and unread-output colours legible on any host palette.
+        const auto size = m_tabs->iconSize().expandedTo(QSize(16, 16));
+        const auto scale = m_tabs->devicePixelRatioF();
+        QPixmap badge(size * scale);
+        badge.setDevicePixelRatio(scale);
+        badge.fill(Qt::transparent);
+        QPainter painter(&badge);
+        icon.paint(&painter, 0, 0, size.width(), size.height());
+        painter.setPen(m_tabs->palette().windowText().color());
+        painter.setBrush(QColor(tab->tabColor()));
+        painter.drawEllipse(0, size.height() - 7, 6, 6);
+        painter.end();
+        icon = QIcon(badge);
+    }
+    statusHints.append(i18ndc("kwi", "@info:tooltip", "Right-click for tab options or double-click to rename. Press Shift+F10 for the menu."));
     m_tabs->setTabIcon(index, icon);
     m_tabs->tabBar()->setTabTextColor(index, color);
     m_tabs->tabBar()->setAccessibleTabName(index, accessibleName);
@@ -507,12 +554,24 @@ void Part::removeSessionWidget(TerminalSession *session)
     delete page;
 }
 
+void Part::syncTabOrder()
+{
+    if (m_destroying || m_syncingTabs || m_tabs->count() != m_sessions->count()) return;
+    m_syncingTabs = true;
+    for (int i = 0; i < m_sessions->count(); ++i) {
+        const int actual = m_tabs->indexOf(m_pages.value(m_sessions->tabAt(i)->currentSession()));
+        if (actual >= 0 && actual != i) m_tabs->tabBar()->moveTab(actual, i);
+    }
+    m_syncingTabs = false;
+}
+
 void Part::activateSession()
 {
     if (m_destroying) {
         return;
     }
 
+    syncTabOrder();
     auto *page = m_pages.value(activeSession());
 
     if (page) {
@@ -525,7 +584,7 @@ void Part::activateSession()
         // Set the proxy's focus now so that lookup succeeds.
         page->setFocus(Qt::OtherFocusReason);
 
-        Q_EMIT setWindowCaption(activeSession()->title());
+        Q_EMIT setWindowCaption(m_sessions->currentTab()->title());
 
         const auto directory = currentWorkingDirectory();
 
@@ -916,7 +975,7 @@ void Part::setupActions()
         newTab();
     });
 
-    add("rename-session", i18nd("kwi", "Rename Tab…"), "edit-rename", {}, [this] {
+    add("rename-session", i18nd("kwi", "Rename Tab…"), "edit-rename", QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] {
         renameSession(activeSession());
     });
 
@@ -981,6 +1040,7 @@ void Part::updateActions()
         action->setEnabled(session != nullptr && activeWidget() != nullptr);
     }
 
+    collection->action(QStringLiteral("close-session"))->setEnabled(m_sessions->currentTab() && !m_sessions->currentTab()->pinned());
     const bool multipleTabs{m_tabs->count() > 1};
     collection->action(QStringLiteral("next-tab"))->setEnabled(multipleTabs);
     collection->action(QStringLiteral("previous-tab"))->setEnabled(multipleTabs);
@@ -1008,61 +1068,218 @@ void Part::updateActions()
 
 void Part::renameSession(TerminalSession *target)
 {
-    const QPointer<TerminalSession> session{target};
-
-    if (!session) {
-        return;
-    }
-
+    const QPointer<TerminalTab> tab = m_sessions->tabForSession(target);
+    if (!tab) return;
     auto *dialog = new QInputDialog(widget()->window());
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-
     connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
     dialog->setWindowTitle(i18nd("kwi", "Rename Tab"));
-    dialog->setLabelText(i18nd("kwi", "Tab name (leave empty to use the automatic title):"));
-    dialog->setTextValue(session->customTitle());
-
-    connect(dialog, &QInputDialog::textValueSelected, this, [session](const QString &title) {
-        if (session) {
-            session->setCustomTitle(title);
-        }
+    dialog->setLabelText(i18nd("kwi", "Tab name"));
+    dialog->setTextValue(tab->customTitle());
+    if (auto *field = dialog->findChild<QLineEdit *>()) {
+        field->setMaxLength(128);
+        field->setPlaceholderText(target->title());
+    }
+    if (auto *label = dialog->findChild<QLabel *>()) {
+        label->setTextFormat(Qt::PlainText);
+        label->setText(i18nd("kwi", "Rename “%1”\nLeave empty to follow the pane title (%2).", tab->title(), target->title()));
+    }
+    connect(dialog, &QInputDialog::textValueSelected, this, [this, tab](const QString &title) {
+        if (tab && m_sessions->indexOfTab(tab) >= 0) tab->setCustomTitle(title);
     });
-
+    connect(tab, &QObject::destroyed, dialog, &QDialog::reject);
     dialog->open();
 }
 
 void Part::tabContextMenu(QPoint position, TerminalSession *target)
 {
+    const auto literal = [](QString value) { return value.replace(QLatin1Char('&'), QStringLiteral("&&")); };
+    auto *menu = new QMenu(widget());
+    menu->setObjectName(target ? QStringLiteral("tabContextMenu") : QStringLiteral("tabStripContextMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const auto addRecent = [this, menu, literal] {
+        auto *recent = menu->addMenu(i18ndc("kwi", "@title:menu", "Recently Closed Tabs"));
+        const auto entries = m_sessions->closedTabs();
+        recent->setEnabled(!entries.isEmpty());
+        for (const auto &entry : entries) {
+            const auto data = entry.toMap();
+            const auto id = data.value(QStringLiteral("id")).toString();
+            const auto path = data.value(QStringLiteral("directories")).toStringList().join(QStringLiteral(", "));
+            const auto label = data.value(QStringLiteral("label")).toString() + QStringLiteral(" — ") + path;
+            recent->addAction(literal(label), this, [this, id] {
+                m_sessions->reopenClosedTab(id);
+            })->setEnabled(data.value(QStringLiteral("available")).toBool());
+        }
+    };
     if (!target) {
+        menu->addAction(QIcon::fromTheme(QStringLiteral("tab-new")), i18ndc("kwi", "@action", "New Tab"), this, &Part::newTab);
+        auto *presets = menu->addMenu(i18ndc("kwi", "@title:menu", "New Tab with Preset"));
+        const auto names = m_presets->names();
+        for (const auto &name : names) {
+            presets->addAction(literal(name), this, [this, name] { createSession(name); });
+        }
+        addRecent();
+        auto *select = menu->addMenu(i18ndc("kwi", "@title:menu", "Search Tabs"));
+        auto *search = new QLineEdit(select);
+        search->setPlaceholderText(i18ndc("kwi", "@info:placeholder", "Filter tabs by name or group"));
+        search->setAccessibleName(search->placeholderText());
+        auto *filter = new QWidgetAction(select);
+        filter->setDefaultWidget(search);
+        select->addAction(filter);
+        for (int i = 0; i < m_sessions->count(); ++i) {
+            QPointer<TerminalSession> pane = m_sessions->tabAt(i)->currentSession();
+            const auto label = m_tabs->tabText(i);
+            auto *action = select->addAction(label, this, [this, pane] { if (pane) m_sessions->activateSession(pane); });
+            connect(search, &QLineEdit::textChanged, action, [action, label](const QString &query) {
+                action->setVisible(label.contains(query, Qt::CaseInsensitive));
+            });
+        }
+        connect(select, &QMenu::aboutToShow, search, [search] { search->setFocus(Qt::PopupFocusReason); });
+        connect(search, &QLineEdit::returnPressed, select, [select, filter, menu] {
+            for (auto *action : select->actions()) {
+                if (action != filter && action->isVisible()) {
+                    action->trigger();
+                    select->close();
+                    menu->close();
+                    break;
+                }
+            }
+        });
+        auto *order = menu->addMenu(i18ndc("kwi", "@title:menu", "Sort Tabs"));
+        order->addAction(i18ndc("kwi", "@action", "By Group"), this, [this] { m_sessions->sortTabs(QStringLiteral("group")); });
+        order->addAction(i18ndc("kwi", "@action", "By Title"), this, [this] { m_sessions->sortTabs(QStringLiteral("title")); });
+        order->addAction(i18ndc("kwi", "@action", "By Recent Use"), this, [this] { m_sessions->sortTabs(QStringLiteral("recent")); });
+        auto *positions = menu->addMenu(i18ndc("kwi", "@title:menu", "Tab Bar Position"));
+        positions->setEnabled(!m_settings->isTabBarPositionImmutable());
+        const auto addPosition = [this, positions](const QString &name, TerminalSettings::TabBarPosition value) {
+            auto *action = positions->addAction(name, this, [this, value] {
+                m_settings->setTabBarPosition(value);
+                m_settings->save();
+            });
+            action->setCheckable(true);
+            action->setChecked(m_settings->tabBarPosition() == value);
+        };
+        addPosition(i18ndc("kwi", "@action", "Top"), TerminalSettings::Top);
+        addPosition(i18ndc("kwi", "@action", "Bottom"), TerminalSettings::Bottom);
+        addPosition(i18ndc("kwi", "@action", "Left"), TerminalSettings::Left);
+        menu->popup(position);
         return;
     }
 
     const QPointer<TerminalSession> session{target};
-    auto *menu = new QMenu(widget());
-    menu->setObjectName(QStringLiteral("tabContextMenu"));
-    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const QPointer<TerminalTab> tab = m_sessions->tabForSession(session);
+    if (!tab) {
+        menu->deleteLater();
+        return;
+    }
+    connect(tab, &QObject::destroyed, menu, &QMenu::close);
+    connect(m_sessions, &TabModel::countChanged, menu, &QMenu::close);
+    connect(m_sessions, &TabModel::pinBoundaryChanged, menu, &QMenu::close);
+    connect(m_sessions, &TabModel::rowsMoved, menu, &QMenu::close);
     const auto *collection = m_terminalClient->actionCollection();
     const auto *rename = collection->action(QStringLiteral("rename-session"));
-    menu->addAction(rename->icon(), rename->text(), this, [this, session] {
-        renameSession(session);
-    });
+    menu->addAction(rename->icon(), rename->text(), this, [this, session] { if (session) renameSession(session); });
+    menu->addAction(i18ndc("kwi", "@action", "Use Automatic Title"), tab, [tab] {
+        tab->setCustomTitle({});
+    })->setEnabled(!tab->customTitle().isEmpty());
+    if (!tab->launchTitle().isEmpty() && tab->launchTitle() != tab->customTitle()) {
+        menu->addAction(i18ndc("kwi", "@action", "Restore Launch Name"), tab, [tab] { tab->setCustomTitle(tab->launchTitle()); });
+    }
 
-    const int index{m_sessions->indexOf(session)};
-    auto *left = menu->addAction(QIcon::fromTheme(QStringLiteral("go-previous")), i18ndc("kwi", "@action", "Move Tab Left"), this, [this, session] {
-        const int current{m_tabs->indexOf(m_pages.value(session))};
-        m_tabs->tabBar()->moveTab(current, current - 1);
+    auto *appearance = menu->addMenu(i18ndc("kwi", "@title:menu", "Tab Appearance"));
+    appearance->addAction(i18ndc("kwi", "@action", "Choose Tab Colour…"), this, [this, tab] {
+        if (!tab) return;
+        auto *dialog = new QColorDialog(tab->tabColor().isEmpty() ? m_tabs->palette().highlight().color() : QColor(tab->tabColor()), widget());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &QColorDialog::colorSelected, tab, [tab](const QColor &value) { tab->setTabColor(value.name()); });
+        dialog->open();
     });
-    left->setEnabled(index > 0);
-    auto *right = menu->addAction(QIcon::fromTheme(QStringLiteral("go-next")), i18ndc("kwi", "@action", "Move Tab Right"), this, [this, session] {
-        const int current{m_tabs->indexOf(m_pages.value(session))};
-        m_tabs->tabBar()->moveTab(current, current + 1);
+    appearance->addAction(i18ndc("kwi", "@action", "Clear Tab Colour"), tab, [tab] { tab->setTabColor({}); })->setEnabled(!tab->tabColor().isEmpty());
+    appearance->addSeparator();
+    const auto addIcon = [appearance, tab](const QString &name, const QString &label) {
+        auto *action = appearance->addAction(TabIcons::terminal({}, name), label, tab, [tab, name] { tab->setCustomIcon(name); });
+        action->setCheckable(true);
+        action->setChecked(tab->customIcon() == name);
+    };
+    addIcon({}, i18ndc("kwi", "@action", "Automatic Icon"));
+    addIcon(QStringLiteral("utilities-terminal"), i18ndc("kwi", "@action", "Terminal"));
+    addIcon(QStringLiteral("folder"), i18ndc("kwi", "@action", "Folder"));
+    addIcon(QStringLiteral("network-server"), i18ndc("kwi", "@action", "Server"));
+    addIcon(QStringLiteral("applications-development"), i18ndc("kwi", "@action", "Development"));
+    addIcon(QStringLiteral("tools-media-optical-burn"), i18ndc("kwi", "@action", "Build"));
+    addIcon(QStringLiteral("document-open-recent"), i18ndc("kwi", "@action", "Logs"));
+    addIcon(QStringLiteral("security-high"), i18ndc("kwi", "@action", "Security"));
+    addIcon(QStringLiteral("emblem-favorite"), i18ndc("kwi", "@action", "Favourite"));
+
+    menu->addSeparator();
+    const bool local = !m_sessions->localTabDirectory(session).isEmpty();
+    menu->addAction(i18ndc("kwi", "@action", "New Tab Here"), this, [this, session] { m_sessions->newTabHere(session); })->setEnabled(local);
+    menu->addAction(i18ndc("kwi", "@action", "Duplicate Tab Layout"), this, [this, tab] { m_sessions->duplicateTab(tab); })->setEnabled(m_sessions->canDuplicateTab(tab));
+    auto *tools = menu->addMenu(i18ndc("kwi", "@title:menu", "Session"));
+    tools->addAction(i18ndc("kwi", "@action", "Copy Working Directory"), this, [this, session] { m_sessions->copyTabDirectory(session); })->setEnabled(local);
+    tools->addAction(i18ndc("kwi", "@action", "Open Folder"), this, [this, session] { m_desktop->openTabDirectory(session); })->setEnabled(local);
+    auto *activity = tools->addAction(i18ndc("kwi", "@action", "Monitor for Activity"), session, &TerminalSession::setMonitorActivity);
+    activity->setCheckable(true);
+    activity->setEnabled(session->isActive());
+    activity->setChecked(session->monitorActivity());
+    auto *silence = tools->addAction(i18ndc("kwi", "@action", "Monitor for Silence"), session, &TerminalSession::setMonitorSilence);
+    silence->setCheckable(true);
+    silence->setEnabled(session->isActive());
+    silence->setChecked(session->monitorSilence());
+    if (session->attention()) {
+        menu->addAction(i18ndc("kwi", "@action", "Dismiss Alert"), this, [this, session] { m_desktop->dismissAlert(session); });
+    }
+    auto *groups = menu->addMenu(i18ndc("kwi", "@title:menu", "Group"));
+    const auto names = m_sessions->tabGroups();
+    for (const auto &name : names) {
+        auto *action = groups->addAction(literal(name), this, [this, tab, name] { m_sessions->setTabGroup(tab, name); });
+        action->setCheckable(true);
+        action->setChecked(tab->group() == name);
+    }
+    groups->addAction(i18ndc("kwi", "@action", "New Group…"), this, [this, tab] {
+        if (!tab) return;
+        auto *dialog = new QInputDialog(widget());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(i18nd("kwi", "New Group"));
+        dialog->setLabelText(i18nd("kwi", "Group name"));
+        dialog->setTextValue({});
+        if (auto *field = dialog->findChild<QLineEdit *>()) field->setMaxLength(48);
+        connect(dialog, &QInputDialog::textValueSelected, this, [this, tab](const QString &name) {
+            if (tab && !name.trimmed().isEmpty()) m_sessions->setTabGroup(tab, name);
+        });
+        dialog->open();
     });
-    right->setEnabled(index < m_sessions->count() - 1);
+    groups->addAction(i18ndc("kwi", "@action", "Remove from Group"), this, [this, tab] { m_sessions->setTabGroup(tab, {}); })->setEnabled(!tab->group().isEmpty());
+    menu->addAction(tab->pinned() ? i18ndc("kwi", "@action", "Unpin Tab") : i18ndc("kwi", "@action", "Pin Tab"), this, [this, tab] {
+        if (tab) m_sessions->setTabPinned(tab, !tab->pinned());
+    });
+    const bool vertical = m_tabs->tabPosition() == QTabWidget::West;
+    const bool reversed = !vertical && m_tabs->isRightToLeft();
+    const auto index = m_sessions->indexOfTab(tab);
+    const int boundary = m_sessions->pinnedCount();
+    const auto previous = vertical ? i18ndc("kwi", "@action", "Move Tab Up") : reversed ? i18ndc("kwi", "@action", "Move Tab Right") : i18ndc("kwi", "@action", "Move Tab Left");
+    const auto next = vertical ? i18ndc("kwi", "@action", "Move Tab Down") : reversed ? i18ndc("kwi", "@action", "Move Tab Left") : i18ndc("kwi", "@action", "Move Tab Right");
+    menu->addAction(previous, this, [this, tab] {
+        const int from = m_sessions->indexOfTab(tab);
+        m_sessions->moveTab(from, from - 1);
+    })->setEnabled(index > (tab->pinned() ? 0 : boundary));
+    menu->addAction(next, this, [this, tab] {
+        const int from = m_sessions->indexOfTab(tab);
+        m_sessions->moveTab(from, from + 1);
+    })->setEnabled(index + 1 < (tab->pinned() ? boundary : m_sessions->count()));
+    addRecent();
     menu->addSeparator();
     const auto *close = collection->action(QStringLiteral("close-session"));
-    menu->addAction(close->icon(), close->text(), this, [this, session] {
-        m_sessions->closeTab(m_sessions->indexOf(session));
-    });
+    menu->addAction(close->icon(), close->text(), this, [this, tab] {
+        m_sessions->closeTab(m_sessions->indexOfTab(tab));
+    })->setEnabled(!tab->pinned());
+    menu->addAction(i18ndc("kwi", "@action", "Close Other Tabs…"), this, [this, tab] {
+        m_sessions->requestCloseTabs(tab, false);
+    })->setEnabled(m_sessions->closeCandidateCount(tab, false) > 0);
+    const auto following = vertical ? i18ndc("kwi", "@action", "Close Tabs Below…") : reversed ? i18ndc("kwi", "@action", "Close Tabs to the Left…") : i18ndc("kwi", "@action", "Close Tabs to the Right…");
+    menu->addAction(following, this, [this, tab] {
+        m_sessions->requestCloseTabs(tab, true);
+    })->setEnabled(m_sessions->closeCandidateCount(tab, true) > 0);
     menu->popup(position);
 }
 
@@ -1150,10 +1367,10 @@ void Part::saveOutput()
     dialog->open();
 }
 
-void Part::showCloseConfirmation(quint64 requestId, const QString &title)
+void Part::showCloseConfirmation(quint64 requestId, const QString &title, bool multiple)
 {
     auto *dialog = new QMessageBox(QMessageBox::Warning,
-                                   i18ndc("kwi", "@title:window", "Close Tab?"),
+                                   multiple ? i18ndc("kwi", "@title:window", "Close Tabs?") : i18ndc("kwi", "@title:window", "Close Tab?"),
                                    QString{},
                                    QMessageBox::Yes | QMessageBox::Cancel,
                                    widget()->window());
@@ -1163,12 +1380,13 @@ void Part::showCloseConfirmation(quint64 requestId, const QString &title)
     dialog->setTextFormat(Qt::PlainText);
     const QFontMetrics metrics{dialog->fontMetrics()};
     const QString displayTitle{metrics.elidedText(title, Qt::ElideMiddle, metrics.averageCharWidth() * 60)};
-    dialog->setText(i18nd("kwi", "Closing “%1” will stop its running command.", displayTitle));
-    dialog->button(QMessageBox::Yes)->setText(i18ndc("kwi", "@action:button", "Close Tab"));
+    dialog->setText(multiple ? title : i18nd("kwi", "Closing “%1” will stop its running command.", displayTitle));
+    dialog->button(QMessageBox::Yes)->setText(multiple ? i18ndc("kwi", "@action:button", "Close Tabs") : i18ndc("kwi", "@action:button", "Close Tab"));
     dialog->setDefaultButton(QMessageBox::Cancel);
     auto *doNotAskAgain = new QCheckBox(i18ndc("kwi", "@option:check", "Do not ask again"), dialog);
     doNotAskAgain->setEnabled(!m_settings->isConfirmCloseRunningImmutable());
-    dialog->setCheckBox(doNotAskAgain);
+    if (multiple) doNotAskAgain->hide();
+    else dialog->setCheckBox(doNotAskAgain);
     const auto cancelled = connect(m_sessions, &TabModel::closeConfirmationCancelled, dialog, [dialog, requestId](quint64 cancelledId) {
         if (requestId == cancelledId) {
             dialog->reject();
@@ -1203,6 +1421,20 @@ void Part::updateHostFocus()
 
 bool Part::eventFilter(QObject *object, QEvent *event)
 {
+    if (!m_destroying && object == m_tabs->tabBar()) {
+        if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+            const auto key = static_cast<QKeyEvent *>(event)->keyCombination();
+            if (key == QKeyCombination(Qt::ShiftModifier, Qt::Key_F10) || key == QKeyCombination(Qt::Key_Menu)) {
+                event->accept();
+                if (event->type() == QEvent::KeyPress) {
+                    auto *bar = m_tabs->tabBar();
+                    tabContextMenu(bar->mapToGlobal(bar->tabRect(bar->currentIndex()).bottomLeft()), activeSession());
+                }
+                return true;
+            }
+        }
+        return KParts::ReadOnlyPart::eventFilter(object, event);
+    }
     if (!m_destroying && object == m_tabs && event->type() == QEvent::PaletteChange) {
         for (auto it = m_pages.cbegin(); it != m_pages.cend(); ++it) {
             updateTabAppearance(it.key());

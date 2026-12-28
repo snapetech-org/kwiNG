@@ -5,6 +5,7 @@
 #include "PaneNode.h"
 #include "TerminalSession.h"
 
+#include <QRegularExpression>
 #include <QPointF>
 
 #include <cmath>
@@ -188,7 +189,7 @@ QString TerminalTab::customTitle() const
     return m_customTitle;
 }
 
-void TerminalTab::setCustomTitle(const QString &newTitle)
+static QString cleanTitle(const QString &newTitle)
 {
     QString cleaned{newTitle.simplified().left(128)};
 
@@ -198,6 +199,48 @@ void TerminalTab::setCustomTitle(const QString &newTitle)
         }
     }
 
+    if (!cleaned.isEmpty() && cleaned.back().isHighSurrogate()) cleaned.chop(1);
+    return cleaned.simplified();
+}
+
+void TerminalTab::setLaunchTitle(const QString &title)
+{
+    const auto cleaned = cleanTitle(title);
+    if (m_launchTitle == cleaned) return;
+    m_launchTitle = cleaned;
+    Q_EMIT titleChanged();
+}
+
+bool TerminalTab::validTabColor(const QString &color)
+{
+    static const QRegularExpression rgb(QStringLiteral("\\A#[a-fA-F0-9]{6}\\z"));
+    return color.isEmpty() || rgb.match(color).hasMatch();
+}
+
+bool TerminalTab::validTabIcon(const QString &icon)
+{
+    // Only theme names. Imported layouts must never supply a filename or a URL.
+    static const QRegularExpression themeName(QStringLiteral("\\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\\z"));
+    return icon.isEmpty() || themeName.match(icon).hasMatch();
+}
+
+void TerminalTab::setTabColor(const QString &color)
+{
+    if (!validTabColor(color) || m_tabColor == color) return;
+    m_tabColor = color;
+    Q_EMIT appearanceChanged();
+}
+
+void TerminalTab::setCustomIcon(const QString &icon)
+{
+    if (!validTabIcon(icon) || m_customIcon == icon) return;
+    m_customIcon = icon;
+    Q_EMIT appearanceChanged();
+}
+
+void TerminalTab::setCustomTitle(const QString &newTitle)
+{
+    const auto cleaned = cleanTitle(newTitle);
     if (m_customTitle == cleaned) {
         return;
     }

@@ -31,6 +31,9 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(bool maximized READ maximized WRITE setMaximized NOTIFY maximizedChanged)
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString launchTitle READ launchTitle NOTIFY titleChanged)
+    Q_PROPERTY(QString tabColor READ tabColor WRITE setTabColor NOTIFY appearanceChanged)
+    Q_PROPERTY(QString customIcon READ customIcon WRITE setCustomIcon NOTIFY appearanceChanged)
     Q_PROPERTY(bool pinned READ pinned NOTIFY organizationChanged)
     Q_PROPERTY(QString group READ group NOTIFY organizationChanged)
     Q_PROPERTY(bool attention READ attention NOTIFY attentionChanged)
@@ -58,6 +61,14 @@ public:
     [[nodiscard]] QString title() const;
     [[nodiscard]] QString customTitle() const;
     void setCustomTitle(const QString &newTitle);
+    [[nodiscard]] QString launchTitle() const { return m_launchTitle; }
+    void setLaunchTitle(const QString &title);
+    [[nodiscard]] QString tabColor() const { return m_tabColor; }
+    [[nodiscard]] QString customIcon() const { return m_customIcon; }
+    void setTabColor(const QString &color);
+    void setCustomIcon(const QString &icon);
+    static bool validTabColor(const QString &color);
+    static bool validTabIcon(const QString &icon);
     [[nodiscard]] bool pinned() const { return m_pinned; }
     [[nodiscard]] QString group() const { return m_group; }
     void setPinned(bool pinned) { if (m_pinned != pinned) { m_pinned = pinned; Q_EMIT organizationChanged(); } }
@@ -67,7 +78,7 @@ public:
     [[nodiscard]] bool hasUnreadOutput() const;
 
     [[nodiscard]] QList<TerminalSession *> sessions() const;
-    [[nodiscard]] TerminalSession *sessionAt(int index) const;
+    [[nodiscard]] Q_INVOKABLE Kwi::TerminalSession *sessionAt(int index) const;
     [[nodiscard]] Q_INVOKABLE Kwi::PaneNode *paneForSession(Kwi::TerminalSession *session) const;
     [[nodiscard]] int indexOf(TerminalSession *session) const;
     [[nodiscard]] QRectF normalizedGeometry(const PaneNode *pane) const;
@@ -89,6 +100,7 @@ Q_SIGNALS:
     void paneCountChanged();
     void maximizedChanged();
     void titleChanged();
+    void appearanceChanged();
     void organizationChanged();
     void attentionChanged();
     void unreadOutputChanged();
@@ -103,6 +115,9 @@ private:
 
     PaneNode *m_root{nullptr};
     TerminalSession *m_currentSession{nullptr};
+    QString m_launchTitle;
+    QString m_tabColor;
+    QString m_customIcon;
     QString m_customTitle;
     bool m_maximized{false};
     bool m_pinned{false};

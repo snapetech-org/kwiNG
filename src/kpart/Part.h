@@ -107,6 +107,7 @@ private:
     void addSessionWidget(TerminalSession *session);
     void removeSessionWidget(TerminalSession *session);
     void activateSession();
+    void syncTabOrder();
     void startShell(TerminalSession *session, const QString &directory = {});
 
     void setupActions();
@@ -119,7 +120,7 @@ private:
     void updateHostFocus();
 
     void saveOutput();
-    void showCloseConfirmation(quint64 requestId, const QString &title);
+    void showCloseConfirmation(quint64 requestId, const QString &title, bool multiple);
 
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;

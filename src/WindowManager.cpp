@@ -98,6 +98,7 @@ public:
         return found == snapshot.cend() ? nullptr : found->data();
     }
 
+    const QString windowId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     TerminalSettings *const sharedSettings;
     TabModel *sessions;
     DesktopIntegration *desktop;
@@ -1272,6 +1273,34 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     activate(context, options.fullscreen);
 
     return context->window;
+}
+
+QVariantList WindowManager::tabDestinations(TabModel *source) const
+{
+    QVariantList result;
+    int number = 0;
+    for (const auto *context : m_windows) {
+        ++number;
+        if (context->sessions == source || !context->window || context->disposeAfterDrag || !context->sessions->count()) continue;
+        const auto label = context->sessions->hasPrivatePanes() ? i18n("Window %1", number)
+            : i18n("Window %1 — %2", number, context->window->title().simplified().left(48));
+        result.append(QVariantMap{{QStringLiteral("id"), context->windowId}, {QStringLiteral("label"), label}});
+    }
+    return result;
+}
+
+bool WindowManager::moveTabToWindow(TabModel *source, TerminalTab *tab, const QString &windowId)
+{
+    if (!source || !tab || !contextForSessions(source) || source->indexOfTab(tab) < 0 || m_draggedTab) return false;
+    for (auto *context : std::as_const(m_windows)) {
+        if (context->windowId != windowId || context->sessions == source || context->disposeAfterDrag
+            || !context->window || !context->sessions->count()) continue;
+        context->sessions->adoptTab(source->takeTab(source->indexOfTab(tab)));
+        activate(context);
+        QMetaObject::invokeMethod(context->window, "focusTerminal", Qt::QueuedConnection);
+        return true;
+    }
+    return false;
 }
 
 void WindowManager::detach(WindowContext *source, TerminalTab *tab)

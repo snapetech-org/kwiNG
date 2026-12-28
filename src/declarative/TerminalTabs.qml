@@ -53,8 +53,9 @@ GridLayout {
     readonly property real occupiedEnd: occupiedStart + contentExtent
 
     signal activated(int index)
-    signal contextRequested(TerminalTab tab)
-    signal renameRequested(int index)
+    signal contextRequested(TerminalTab tab, Item anchor)
+    signal stripContextRequested()
+    signal renameRequested(TerminalTab tab)
     signal newTabRequested
 
     objectName: "terminalTabs"
@@ -382,8 +383,8 @@ GridLayout {
 
                 onClicked: root.activated(index)
                 onCloseRequested: root.sessions.closeTab(index)
-                onContextRequested: root.contextRequested(tab)
-                onRenameRequested: root.renameRequested(index)
+                onContextRequested: keyboard => root.contextRequested(tab, keyboard ? tabButton : null)
+                onRenameRequested: root.renameRequested(tab)
                 onDragRequested: (hotSpot, scenePosition) => dragHelper.start(tabButton, tab, hotSpot, scenePosition)
                 onDragMoved: scenePosition => dragHelper.move(scenePosition)
                 onDragReleased: accepted => dragHelper.release(tabButton, accepted)
@@ -418,9 +419,9 @@ GridLayout {
             parent: root.view
             width: root.vertical ? root.view.width : Math.max(0, Math.min(root.view.width, root.occupiedStart))
             height: root.vertical ? Math.max(0, Math.min(root.view.height, root.occupiedStart)) : root.view.height
-            acceptedButtons: Qt.LeftButton
-
-            onDoubleClicked: root.newTabRequested()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => { if (mouse.button === Qt.RightButton) root.stripContextRequested(); }
+            onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.newTabRequested(); }
         }
 
         DropArea {
@@ -550,9 +551,9 @@ GridLayout {
             y: root.vertical ? Math.max(0, Math.min(root.view.height, root.occupiedEnd)) : 0
             width: root.vertical ? root.view.width : root.view.width - x
             height: root.vertical ? root.view.height - y : root.view.height
-            acceptedButtons: Qt.LeftButton
-
-            onDoubleClicked: root.newTabRequested()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => { if (mouse.button === Qt.RightButton) root.stripContextRequested(); }
+            onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.newTabRequested(); }
         }
     }
 

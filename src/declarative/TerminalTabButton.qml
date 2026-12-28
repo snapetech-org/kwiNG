@@ -29,11 +29,11 @@ AccentedTabButton {
     property bool dragging: false
     readonly property bool dragGestureActive: tabDrag.active
     readonly property string monitoringDescription: !session ? "" : session.monitorActivity && session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring activity and silence") : session.monitorActivity ? KI18n.i18nc("@info:tooltip", "Monitoring activity") : session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring silence") : ""
-    readonly property string contextMenuHint: KI18n.i18nc("@info:accessibility", "Press Shift+F10 or the Menu key for tab options.")
+    readonly property string contextMenuHint: KI18n.i18nc("@info:accessibility", "Right-click for tab options or double-click the label to rename. Keyboard users can press Shift+F10 or the Menu key.")
     readonly property alias progressDescription: progress.description
 
     signal closeRequested
-    signal contextRequested
+    signal contextRequested(bool keyboard)
     signal renameRequested
     signal dragRequested(point hotSpot, point scenePosition)
     signal dragMoved(point scenePosition)
@@ -62,12 +62,18 @@ AccentedTabButton {
     Accessible.description: [statusDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
     Accessible.selected: checked
 
+    // Only a focused tab overrides the application menu shortcut.
+    Keys.onShortcutOverride: event => {
+        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))
+            event.accepted = true;
+    }
+
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
             control.navigationRequested(event.key);
             event.accepted = true;
-        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-            control.contextRequested();
+        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+            control.contextRequested(true);
             event.accepted = true;
         }
     }
@@ -117,12 +123,23 @@ AccentedTabButton {
                 surface: tabSurface.color
             }
 
+            Rectangle {
+                visible: !!control.tab?.tabColor
+                color: control.tab?.tabColor || "transparent"
+                Layout.preferredWidth: Kirigami.Units.smallSpacing * 2
+                Layout.preferredHeight: Layout.preferredWidth
+                radius: width / 2
+                border.width: 1
+                border.color: Qt.alpha(titleLabel.color, 0.45)
+                Accessible.ignored: true
+            }
+
             Kirigami.Icon {
                 objectName: "terminalTabIcon" + control.index
-                visible: !bell.pending && (control.sidebar || control.showStatusIcons)
+                visible: !bell.pending && (control.sidebar || control.showStatusIcons || !!control.tab?.customIcon)
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                source: TabIcons.terminal(control.statusIcon)
+                source: TabIcons.terminal(control.statusIcon, control.tab?.customIcon ?? "")
                 animated: false
                 Kirigami.Theme.textColor: titleLabel.color
                 Accessible.ignored: true
@@ -169,8 +186,11 @@ AccentedTabButton {
                 readonly property string closeLabel: KI18n.i18nc("@action:button", "Close %1", control.title)
 
                 Layout.alignment: Qt.AlignVCenter
+                // Some styles allocate most of a compact tab to an invisible close target.
+                Layout.maximumWidth: Math.round(Kirigami.Units.iconSizes.small * 1.5)
                 selected: control.checked
                 enabled: !(control.tab?.pinned ?? false)
+                visible: enabled
                 opacity: enabled && (control.checked || control.hovered || hovered || activeFocus) ? 1 : 0
                 icon.name: control.sidebar ? "window-close" : "tab-close-other"
                 focusPolicy: Qt.TabFocus
@@ -179,7 +199,7 @@ AccentedTabButton {
                 text: closeLabel.replace(/&/g, "&&")
                 Accessible.name: closeLabel
                 Accessible.description: control.tab?.pinned ? control.pinDescription : ""
-                onClicked: control.closeRequested()
+                onClicked: if (opacity > 0) control.closeRequested()
 
                 Controls.ToolTip.text: control.tab?.pinned ? control.pinDescription : TextFormatting.plainTextToHtml(closeLabel)
                 Controls.ToolTip.visible: hovered || activeFocus
@@ -213,7 +233,7 @@ AccentedTabButton {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
 
         onActiveChanged: {
-            if (active && !closeButton.contains(closeButton.mapFromItem(control, centroid.pressPosition)))
+            if (active && (!closeButton.visible || !closeButton.contains(closeButton.mapFromItem(control, centroid.pressPosition))))
                 control.dragRequested(centroid.pressPosition, centroid.scenePosition);
         }
 
@@ -239,11 +259,19 @@ AccentedTabButton {
     TapHandler {
         acceptedButtons: Qt.RightButton
 
-        onTapped: control.contextRequested()
+        onTapped: control.contextRequested(false)
     }
 
     TapHandler {
-        onDoubleTapped: control.renameRequested()
+        acceptedButtons: Qt.LeftButton
+        onDoubleTapped: point => {
+            if (!closeButton.visible || !closeButton.contains(closeButton.mapFromItem(control, point.position)))
+                control.renameRequested();
+        }
+        onLongPressed: {
+            if (point.device.type === PointerDevice.TouchScreen)
+                control.contextRequested(true);
+        }
     }
 
     opacity: dragging ? 0.6 : 1
@@ -251,7 +279,7 @@ AccentedTabButton {
     Controls.ToolTip {
         objectName: "terminalTabToolTip" + control.index
         text: TextFormatting.plainTextToHtml([control.title, control.statusDescription, control.contextMenuHint].filter(text => text.length > 0).join("\n"))
-        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus && (titleLabel.truncated || control.statusDescription.length > 0)
+        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus
         delay: Kirigami.Units.toolTipDelay
     }
 }

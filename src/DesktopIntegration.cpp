@@ -311,6 +311,16 @@ void DesktopIntegration::exportOutput(const QUrl &url, TerminalSession *session,
     job->start();
 }
 
+void DesktopIntegration::openTabDirectory(TerminalSession *session)
+{
+    const auto path = m_sessions->localTabDirectory(session);
+    if (path.isEmpty()) {
+        setError(i18n("The local directory is no longer available."));
+        return;
+    }
+    openUrl(QUrl::fromLocalFile(QDir(path).absolutePath() + QLatin1Char('/')));
+}
+
 void DesktopIntegration::openCurrentDirectory(TerminalSession *session)
 {
     if (!session || m_sessions->indexOf(session) < 0) {
@@ -457,6 +467,13 @@ void DesktopIntegration::dismissNotification(TerminalSession *session)
     if (const auto notification = m_notifications.take(session)) {
         notification->close();
     }
+}
+
+void DesktopIntegration::dismissAlert(TerminalSession *session)
+{
+    if (!session || m_sessions->indexOf(session) < 0) return;
+    session->setAttention(false);
+    dismissNotification(session);
 }
 
 void DesktopIntegration::dismissCurrentNotification(bool acknowledgeBell)

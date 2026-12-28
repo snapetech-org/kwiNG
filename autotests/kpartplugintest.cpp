@@ -14,6 +14,9 @@
 #include <QEvent>
 #include <QFile>
 #include <QIODevice>
+#include <QInputDialog>
+#include <QMenu>
+#include <QTabBar>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QList>
@@ -47,6 +50,7 @@ private Q_SLOTS:
     void cleanup();
     void multipleInstancesAndChildTeardown();
     void tabStatusOverlay();
+    void tabMenuAndLiteralTitle();
     void callerOwnedPty();
     void hostShortcutNegotiation();
     void overrideKey(QKeyEvent *, bool &override);
@@ -142,6 +146,31 @@ void KwiPartPluginTest::multipleInstancesAndChildTeardown()
     delete second;
     QTRY_VERIFY_WITH_TIMEOUT(kill(pid_t(secondPid), 0) < 0 && errno == ESRCH, 3000);
     m_children.removeAll(secondPid);
+}
+
+void KwiPartPluginTest::tabMenuAndLiteralTitle()
+{
+    auto *part = createPart();
+    QVERIFY(part);
+    auto *tabs = qobject_cast<QTabWidget *>(part->widget());
+    QVERIFY(tabs && tabs->count() == 1);
+    tabs->show();
+    QVERIFY(QTest::qWaitForWindowExposed(tabs));
+    QVERIFY(QMetaObject::invokeMethod(tabs, "tabBarDoubleClicked", Q_ARG(int, 0)));
+    auto *rename = tabs->findChild<QInputDialog *>();
+    QVERIFY(rename);
+    rename->setTextValue(QStringLiteral("R&D"));
+    rename->accept();
+    QTRY_COMPARE(tabs->tabText(0), QStringLiteral("R&&D"));
+    QVERIFY(tabs->tabBar()->accessibleTabName(0).contains(QStringLiteral("R&D")));
+    QTest::keyClick(tabs->tabBar(), Qt::Key_F10, Qt::ShiftModifier);
+    auto *menu = tabs->findChild<QMenu *>(QStringLiteral("tabContextMenu"));
+    QVERIFY(menu);
+    QTRY_VERIFY(menu->isVisible());
+    QVERIFY(menu->actions().size() > 2);
+    menu->actions().at(1)->trigger();
+    menu->close();
+    QTRY_VERIFY(tabs->tabText(0) != QStringLiteral("R&&D"));
 }
 
 void KwiPartPluginTest::tabStatusOverlay()

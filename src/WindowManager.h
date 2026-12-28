@@ -88,6 +88,8 @@ public:
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
     [[nodiscard]] Q_INVOKABLE QQuickItem *paneContent(Kwi::PaneNode *pane);
+    [[nodiscard]] Q_INVOKABLE QVariantList tabDestinations(Kwi::TabModel *source) const;
+    Q_INVOKABLE bool moveTabToWindow(Kwi::TabModel *source, Kwi::TerminalTab *tab, const QString &windowId);
     Q_INVOKABLE void detachPane(Kwi::TabModel *source, Kwi::TerminalSession *session);
 
     [[nodiscard]] TerminalTab *draggedTab() const;

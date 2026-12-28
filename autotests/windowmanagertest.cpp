@@ -182,6 +182,7 @@ public:
 private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
+    void tabContextMenu();
     void bellIndicators();
     void bellBurst_data();
     void bellBurst();
@@ -212,6 +213,70 @@ private Q_SLOTS:
     void applicationMenuStaysVisible();
     void splitPreservesDialogFocus();
 };
+
+void WindowManagerTest::tabContextMenu()
+{
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Top);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *background = model->currentTab();
+    background->setCustomTitle(QStringLiteral("R&D"));
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    auto *active = model->currentTab();
+    const auto first = [window] { return findVisualItem(window->contentItem(), QStringLiteral("terminalTab0")); };
+    const auto menu = [window] { return window->findChild<QObject *>(QStringLiteral("tabContextMenu")); };
+    const auto opened = [&menu] { return menu() && menu()->property("opened").toBool(); };
+    QTRY_VERIFY(first() && first()->width() > 0);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, first()->mapToScene(first()->boundingRect().center()).toPoint());
+    QTRY_VERIFY(opened());
+    QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
+    QCOMPARE(model->currentTab(), active);
+    auto *next = window->findChild<QObject *>(QStringLiteral("tabContextMoveRight"));
+    auto *close = window->findChild<QObject *>(QStringLiteral("tabContextClose"));
+    QVERIFY(next && close);
+    QVERIFY(next->property("enabled").toBool());
+    QVERIFY(model->setTabPinned(background, true));
+    QTRY_VERIFY(!next->property("enabled").toBool() && !close->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(menu(), "close"));
+    QTRY_VERIFY(!menu()->property("visible").toBool());
+
+    auto *strip = findVisualItem(window->contentItem(), QStringLiteral("terminalTabList"));
+    QVERIFY(strip);
+    const auto empty = strip->mapToScene(QPointF(strip->width() * 0.85, strip->height() / 2)).toPoint();
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, empty);
+    auto *stripMenu = window->findChild<QObject *>(QStringLiteral("tabStripContextMenu"));
+    QVERIFY(stripMenu);
+    QTRY_VERIFY(stripMenu->property("opened").toBool());
+    QVERIFY(!opened());
+    QVERIFY(QMetaObject::invokeMethod(stripMenu, "close"));
+    QTRY_VERIFY(!stripMenu->property("visible").toBool());
+
+    auto *other = fixture.open();
+    QVERIFY(other);
+    auto *destination = fixture.manager.sessions(other);
+    const auto choices = fixture.manager.tabDestinations(model);
+    QCOMPARE(choices.size(), 1);
+    const auto id = choices.first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!fixture.manager.moveTabToWindow(model, background, QStringLiteral("expired")));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    first()->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+    QTRY_VERIFY(opened());
+    QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
+    auto *pane = background->currentSession();
+    QVERIFY(fixture.manager.moveTabToWindow(model, background, id));
+    QTRY_VERIFY(!menu()->property("visible").toBool());
+    QCOMPARE(model->currentTab(), active);
+    QCOMPARE(destination->currentTab(), background);
+    QCOMPARE(destination->currentSession(), pane);
+    QCOMPARE(destination->pinnedCount(), 1);
+    QVERIFY(!fixture.manager.moveTabToWindow(model, background, id));
+}
 
 void WindowManagerTest::compactTabGeometry()
 {

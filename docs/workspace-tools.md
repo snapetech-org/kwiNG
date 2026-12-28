@@ -175,6 +175,18 @@ for screen-reader testing status.
 
 ## Tabs and quick terminal
 
+Right-click any tab to act on it while leaving the selected tab in place. With keyboard focus on the tab, press **Shift+F10** or the **Menu** key. Right-click empty space in the tab bar to create a tab, choose a preset, reopen a layout, search or organize tabs, or change the bar position.
+
+- **Rename Tab** lets you give a tab a label of up to 128 UTF-16 units. Double-click the label or press **Ctrl+Alt+S** for the active tab. Enter saves and Escape cancels. Choose **Use Automatic Title** or save an empty label to follow the selected pane. **Restore Launch Name** brings back the original launcher label when available.
+- **Tab Appearance** changes the colour marker and icon. Status badges remain visible and pending bells take priority. Labels, appearance and groups travel with saved workspaces and eligible recently closed layouts.
+- **New Tab Here** starts a fresh shell in the clicked tab’s selected local directory. **Duplicate Tab Layout** recreates eligible local shell panes, split ratios and directories with fresh shells. Neither action replays a command or reconnects a remote session.
+- **Current Pane** offers right and downward splits, directory copy and open actions, and activity and silence monitoring. Directory actions require a readable local directory outside private, SSH and container sessions.
+- **Tab Alerts** lets you visit a specific alerting pane or dismiss alerts on that tab while preserving unread-output markers.
+- **Assign Group** creates, changes or removes a group. Move tabs within their pinned or unpinned section, transfer a live tab to another open window with **Move to Window**, or detach it to a new window.
+- **Close Multiple Tabs** skips pinned tabs and asks for confirmation once, even if ordinary close prompts are disabled. Review the count, titles and running-command warning. Changes to the affected tabs or panes invalidate the confirmation.
+
+The embedded KDE terminal has one pane per tab. Its menu provides naming, appearance, grouping, pins, local directory and session tools, tab recovery and bulk close. Splitting and moving tabs between application windows are available in the standalone app.
+
 - **Missed bells** mark each affected tab with a bell and a highlight. The bell beside the application menu counts tabs waiting for attention in this window, including tabs scrolled out of view. Select the count to list just the ringing terminals. Repeated bells in the same tab count once. If several panes rang in that tab, the list shows each pane separately.
 - **Clearing a bell** only affects the terminal you visit. Opening the list or returning to the window leaves the markers in place. If the ringing pane was already selected, click or type in it or select its tab again. Bells also appear in **Search Tabs** (Ctrl+Shift+O), **Organize Tabs** and **Find a Pane**, even when desktop notifications expire, status icons are hidden or the border flash is off.
 - **Organize Tabs** shows the current window's tabs by stable identity. Pin or unpin a selected tab, assign a group, explicitly sort by title/group or move focus to the tab. Pinned tabs are protected from individual closure; unpin to close. Pins do not make a window or its processes immortal. The arrangement and groups are stored with saved workspaces.

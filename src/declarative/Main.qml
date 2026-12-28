@@ -66,7 +66,7 @@ Kirigami.ApplicationWindow {
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.appSettings.autoHideTabBar || root.sessionModel.count > 1
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -264,9 +264,18 @@ Kirigami.ApplicationWindow {
     }
 
     function showRename(tab: TerminalTab): void {
+        if (!tab || root.sessionModel.indexOfTab(tab) < 0) return;
         const dialog = renameLoader.load() as RenameDialog;
         dialog.targetTab = tab;
         dialog.open();
+    }
+
+    function organizeTabs(tab: TerminalTab, mode: string): void {
+        if (tab && root.sessionModel.indexOfTab(tab) < 0) return;
+        const organizer = tabOrganizer.load();
+        organizer.targetTab = tab;
+        organizer.mode = mode;
+        organizer.open();
     }
 
     function showChooser(links: bool): void {
@@ -397,6 +406,7 @@ Kirigami.ApplicationWindow {
         const topics = [
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
+            [renameTabAction, KI18n.i18nc("@info", "Right-click a tab or double-click its label to rename it. Choose Use Automatic Title to follow the current pane’s title. Right-click empty tab bar space for new tabs and recently closed layouts."), "workspace-tools.md#tabs-and-quick-terminal"],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
             [workspacesAction, KI18n.i18nc("@info", "Save layout templates, not live processes. Review missing directories and profiles before opening. Customize each pane, skip unwanted panes, or import/export a portable layout."), "workspace-tools.md#workspace-layouts"],
             [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
@@ -646,11 +656,7 @@ Kirigami.ApplicationWindow {
         text: KI18n.i18nc("@action:inmenu", "Organize Tabs…")
         icon.name: "view-list-details"
         enabled: root.terminalActionsEnabled
-        onTriggered: {
-            const organizer = tabOrganizer.load();
-            organizer.targetTab = root.sessionModel.currentTab;
-            organizer.open();
-        }
+        onTriggered: root.organizeTabs(root.sessionModel.currentTab, "all")
     }
 
     DialogLoader {
@@ -742,7 +748,7 @@ Kirigami.ApplicationWindow {
         objectName: "moveTabLeftAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "move_tab_left"
-        enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex > 0
+        enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex > (root.currentTab?.pinned ? 0 : root.sessionModel.pinnedCount)
 
         onTriggered: root.sessionModel.moveTab(root.sessionModel.currentIndex, root.sessionModel.currentIndex - 1)
     }
@@ -753,9 +759,23 @@ Kirigami.ApplicationWindow {
         objectName: "moveTabRightAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "move_tab_right"
-        enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex < root.sessionModel.count - 1
+        enabled: root.terminalActionsEnabled && !!root.currentTab
+                 && root.sessionModel.currentIndex + 1 < (root.currentTab.pinned ? root.sessionModel.pinnedCount : root.sessionModel.count)
 
         onTriggered: root.sessionModel.moveTab(root.sessionModel.currentIndex, root.sessionModel.currentIndex + 1)
+    }
+
+    Binding {
+        target: moveTabLeftAction
+        property: "text"
+        when: root.tabsOnLeft || sessionTabs.LayoutMirroring.enabled
+        value: root.tabsOnLeft ? KI18n.i18nc("@action", "Move Tab Up") : KI18n.i18nc("@action", "Move Tab Right")
+    }
+    Binding {
+        target: moveTabRightAction
+        property: "text"
+        when: root.tabsOnLeft || sessionTabs.LayoutMirroring.enabled
+        value: root.tabsOnLeft ? KI18n.i18nc("@action", "Move Tab Down") : KI18n.i18nc("@action", "Move Tab Left")
     }
 
     Kirigami.Action {
@@ -2662,16 +2682,19 @@ Kirigami.ApplicationWindow {
                     root.focusTerminal();
                 }
 
-                onContextRequested: tab => {
-                    const tabMenu = tabMenuLoader.load() as TabMenu;
-                    tabMenu.targetTab = tab;
-                    tabMenu.popup();
+                onContextRequested: (tab, anchor) => {
+                    if (!tab || root.sessionModel.indexOfTab(tab) < 0) return;
+                    const options = tabMenuLoader.load() as TabContextMenu;
+                    options.targetTab = tab;
+                    if (anchor) {
+                        const point = anchor.mapToItem(root.contentItem, 0, anchor.height);
+                        options.popup(root.contentItem, point.x, point.y);
+                    } else {
+                        options.popup();
+                    }
                 }
-
-                onRenameRequested: index => {
-                    root.sessionModel.currentIndex = index;
-                    root.showRename(root.sessionModel.currentTab);
-                }
+                onStripContextRequested: (stripMenuLoader.load() as Controls.Menu).popup()
+                onRenameRequested: tab => root.showRename(tab)
             }
 
             Item {
@@ -3062,7 +3085,7 @@ Kirigami.ApplicationWindow {
         maximumWidth: Math.min(preferredWidth, absoluteMaximumWidth)
         closePolicy: Controls.Popup.CloseOnEscape
         dialogType: Kirigami.PromptDialog.Warning
-        title: scope === TabModel.Application ? KI18n.i18nc("@title:window", "Quit kwiNG?") : scope === TabModel.Window ? KI18n.i18nc("@title:window", "Close All Terminals?") : scope === TabModel.Tab ? KI18n.i18nc("@title:window", "Close Tab?") : KI18n.i18nc("@title:window", "Close Pane?")
+        title: scope === TabModel.Tabs ? KI18n.i18nc("@title:window", "Close Multiple Tabs?") : scope === TabModel.Application ? KI18n.i18nc("@title:window", "Quit kwiNG?") : scope === TabModel.Window ? KI18n.i18nc("@title:window", "Close All Terminals?") : scope === TabModel.Tab ? KI18n.i18nc("@title:window", "Close Tab?") : KI18n.i18nc("@title:window", "Close Pane?")
         footer: PromptDialogFooter {
             id: closeDialogFooter
 
@@ -3070,13 +3093,14 @@ Kirigami.ApplicationWindow {
             onRejected: closeDialog.reject()
 
             action: Kirigami.Action {
-                text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@action:button", "Quit kwiNG") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@action:button", "Close All Terminals") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@action:button", "Close Tab") : KI18n.i18nc("@action:button", "Close Pane")
+                text: closeDialog.scope === TabModel.Tabs ? KI18n.i18nc("@action:button", "Close Tabs") : closeDialog.scope === TabModel.Application ? KI18n.i18nc("@action:button", "Quit kwiNG") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@action:button", "Close All Terminals") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@action:button", "Close Tab") : KI18n.i18nc("@action:button", "Close Pane")
                 icon.name: "window-close"
 
                 onTriggered: closeDialog.accept()
             }
 
             leadingComponent: Controls.CheckBox {
+                visible: closeDialog.scope !== TabModel.Tabs
                 objectName: "closeDoNotAskAgain"
                 text: KI18n.i18nc("@option:check", "Do not ask again")
                 enabled: !root.appSettings.isConfirmCloseRunningImmutable
@@ -3091,7 +3115,7 @@ Kirigami.ApplicationWindow {
 
             objectName: "closeConfirmationMessage"
             Layout.fillWidth: true
-            text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will stop its running commands.") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
+            text: closeDialog.scope === TabModel.Tabs ? closeDialog.sessionTitle : closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will stop its running commands.") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
 
@@ -3225,102 +3249,87 @@ Kirigami.ApplicationWindow {
     }
 
     PopupLoader {
-        id: tabMenuLoader
-        sourceComponent: TabMenu {}
+        id: stripMenuLoader
+        sourceComponent: Controls.Menu {
+            objectName: "tabStripContextMenu"
+            title: KI18n.i18nc("@title:menu", "Tab Bar")
+            Controls.MenuItem { action: newTabAction }
+            NewTabPresetMenu {}
+            Controls.MenuItem {
+                text: KI18n.i18nc("@action:inmenu", "Recently Closed Tabs…")
+                icon.name: "edit-undo"
+                enabled: root.sessionModel.closedTabs.length > 0
+                onTriggered: root.organizeTabs(null, "recent")
+            }
+            Controls.MenuSeparator {}
+            Controls.MenuItem { action: searchTabsAction }
+            Controls.MenuItem { action: organizeTabsAction }
+            Controls.Menu {
+                id: positionMenu
+                title: KI18n.i18nc("@title:menu", "Tab Bar Position")
+                enabled: !root.appSettings.isTabBarPositionImmutable
+                Instantiator {
+                    model: [KI18n.i18nc("@item:inlistbox tab bar position", "Top"),
+                            KI18n.i18nc("@item:inlistbox tab bar position", "Bottom"),
+                            KI18n.i18nc("@item:inlistbox tab bar position", "Left")]
+                    delegate: Controls.MenuItem {
+                        required property int index
+                        required property string modelData
+                        text: modelData
+                        checkable: true
+                        checked: root.appSettings.tabBarPosition === index
+                        onTriggered: {
+                            root.appSettings.tabBarPosition = index;
+                            root.appSettings.save();
+                        }
+                    }
+                    onObjectAdded: (index, item) => positionMenu.addItem(item)
+                    onObjectRemoved: (index, item) => positionMenu.removeItem(item)
+                }
+            }
+            Controls.MenuItem { action: autoHideTabBarAction }
+        }
     }
 
-    component TabMenu: Controls.Menu {
-        id: tabMenu
-
-        objectName: "tabContextMenu"
-        title: KI18n.i18nc("@title:menu", "Tab")
-        property TerminalTab targetTab: null
-
-        function targetIndex(): int {
-            return root.sessionModel.indexOfTab(targetTab);
-        }
-
-        onAboutToShow: {
-            const index = targetIndex();
-            contextMoveLeft.enabled = index > 0;
-            contextMoveRight.enabled = index >= 0 && index < root.sessionModel.count - 1;
-        }
-
-        Controls.MenuItem {
-            objectName: "tabContextRename"
-            text: renameTabAction.text
-            icon.name: renameTabAction.icon.name
-            enabled: tabMenu.targetTab !== null
-
-            onTriggered: root.showRename(tabMenu.targetTab)
-        }
-
-        Controls.MenuItem {
-            text: tabMenu.targetTab?.pinned ? KI18n.i18nc("@action:inmenu", "Unpin Tab") : KI18n.i18nc("@action:inmenu", "Pin Tab")
-            icon.name: "pin"
-            enabled: tabMenu.targetTab !== null
-            onTriggered: root.sessionModel.setTabPinned(tabMenu.targetTab, !tabMenu.targetTab.pinned)
-        }
-        Controls.MenuItem {
-            text: organizeTabsAction.text
-            icon.name: organizeTabsAction.icon.name
-            onTriggered: {
-                const organizer = tabOrganizer.load();
-                organizer.targetTab = tabMenu.targetTab;
-                organizer.open();
+    Loader {
+        id: tabColorLoader
+        active: false
+        sourceComponent: Dialogs.ColorDialog {
+            property TerminalTab targetTab: null
+            title: KI18n.i18nc("@title:window", "Choose Tab Colour")
+            onAccepted: {
+                if (targetTab && root.sessionModel.indexOfTab(targetTab) >= 0)
+                    targetTab.tabColor = selectedColor.toString();
+                targetTab = null;
+                root.focusTerminal();
+            }
+            onRejected: {
+                targetTab = null;
+                root.focusTerminal();
             }
         }
-
-        Controls.MenuItem {
-            id: contextMoveLeft
-
-            objectName: "tabContextMoveLeft"
-            text: moveTabLeftAction.text
-            icon.name: moveTabLeftAction.icon.name
-            Accessible.description: enabled ? "" : tabMenu.targetIndex() < 0
-                ? KI18n.i18nc("@info:accessibility", "Select a tab before moving it.")
-                : KI18n.i18nc("@info:accessibility", "This tab is already first.")
-
-            onTriggered: root.sessionModel.moveTab(tabMenu.targetIndex(), tabMenu.targetIndex() - 1)
+        function choose(tab: TerminalTab): void {
+            active = true;
+            item.targetTab = tab;
+            item.selectedColor = tab.tabColor || root.Kirigami.Theme.highlightColor;
+            item.open();
         }
+    }
 
-        Controls.MenuItem {
-            id: contextMoveRight
-
-            objectName: "tabContextMoveRight"
-            text: moveTabRightAction.text
-            icon.name: moveTabRightAction.icon.name
-            Accessible.description: enabled ? "" : tabMenu.targetIndex() < 0
-                ? KI18n.i18nc("@info:accessibility", "Select a tab before moving it.")
-                : KI18n.i18nc("@info:accessibility", "This tab is already last.")
-
-            onTriggered: root.sessionModel.moveTab(tabMenu.targetIndex(), tabMenu.targetIndex() + 1)
-        }
-
-        Controls.MenuItem {
-            objectName: "tabContextDetach"
-            text: detachTabAction.text
-            icon.name: detachTabAction.icon.name
-            enabled: tabMenu.targetTab !== null && root.sessionModel.count > 1
-            Accessible.description: enabled ? "" : tabMenu.targetTab === null
-                ? KI18n.i18nc("@info:accessibility", "Select a tab before detaching it.")
-                : KI18n.i18nc("@info:accessibility", "Open another tab before detaching this tab.")
-
-            onTriggered: root.sessionModel.detachTab(tabMenu.targetIndex())
-        }
-
-        Controls.MenuSeparator {}
-
-        Controls.MenuItem {
-            objectName: "tabContextClose"
-            text: closeTabAction.text
-            icon.name: closeTabAction.icon.name
-            enabled: tabMenu.targetTab !== null && !tabMenu.targetTab.pinned
-            Accessible.description: enabled ? "" : tabMenu.targetTab?.pinned
-                ? KI18n.i18nc("@info:accessibility", "Unpin this tab before closing it.")
-                : KI18n.i18nc("@info:accessibility", "Select a tab before closing it.")
-
-            onTriggered: root.sessionModel.closeTab(tabMenu.targetIndex())
+    PopupLoader {
+        id: tabMenuLoader
+        sourceComponent: TabContextMenu {
+            sessions: root.sessionModel
+            windows: root.windowManager
+            desktop: root.desktopIntegration
+            vertical: root.tabsOnLeft
+            reversed: !vertical && sessionTabs.LayoutMirroring.enabled
+            onRenameRequested: tab => root.showRename(tab)
+            onColorRequested: tab => tabColorLoader.choose(tab)
+            onOrganizeRequested: (tab, editGroup) => root.organizeTabs(tab, editGroup ? "group" : "all")
+            onRecentRequested: root.organizeTabs(null, "recent")
+            onFocusRequested: root.focusTerminal()
+            onFailed: reason => root.showPassiveNotification(reason)
         }
     }
 
@@ -3354,6 +3363,14 @@ Kirigami.ApplicationWindow {
         ColumnLayout {
             Layout.fillWidth: true
 
+            Controls.Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: KI18n.i18nc("@info", "Tab — %1", renameDialog.targetTab?.title ?? "")
+                elide: Text.ElideMiddle
+                font.bold: true
+            }
+
             Controls.TextField {
                 id: renameField
 
@@ -3368,8 +3385,18 @@ Kirigami.ApplicationWindow {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave empty to use the automatic title.")
+                textFormat: Text.PlainText
+                text: KI18n.i18nc("@info", "Leave empty to follow the current pane’s title (%1).", renameDialog.targetTab?.currentSession?.title ?? "")
+                maximumLineCount: 3
+                elide: Text.ElideRight
                 wrapMode: Text.WordWrap
+            }
+        }
+
+        Connections {
+            target: renameDialog.visible ? root.sessionModel : null
+            function onCountChanged(): void {
+                if (root.sessionModel.indexOfTab(renameDialog.targetTab) < 0) renameDialog.reject();
             }
         }
 
@@ -3380,7 +3407,7 @@ Kirigami.ApplicationWindow {
         }
 
         onAccepted: {
-            if (root.sessionModel.indexOfTab(targetTab) >= 0)
+            if (targetTab && root.sessionModel.indexOfTab(targetTab) >= 0)
                 targetTab.customTitle = renameField.text;
         }
 

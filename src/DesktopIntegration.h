@@ -53,6 +53,8 @@ public:
     Q_INVOKABLE void printSelectedText(Kwi::TerminalSession *session, const QString &revision);
     Q_INVOKABLE QString selectionExportRevision(Kwi::TerminalSession *session);
     Q_INVOKABLE void exportOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision);
+    Q_INVOKABLE void dismissAlert(Kwi::TerminalSession *session);
+    Q_INVOKABLE void openTabDirectory(Kwi::TerminalSession *session);
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
     [[nodiscard]] QString errorString() const;
     Q_INVOKABLE void clearError();
