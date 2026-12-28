@@ -20,6 +20,11 @@ foreach(size IN ITEMS 16 22 24 32 48)
         QT_RESOURCE_ALIAS hicolor/${size}x${size}/apps/io.github.snapetech_org.kwing.png)
 endforeach()
 
+qt_add_resources(kwi-core kwi_tab_emblems
+    PREFIX "/icons"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/icons"
+    FILES icons/tab-bell.svg icons/tab-pin.svg)
+
 qt_add_resources(kwi-core kwi_icon_data
     PREFIX "/icons"
     FILES icons/sc-apps-io.github.snapetech_org.kwing.svg icons/index.theme

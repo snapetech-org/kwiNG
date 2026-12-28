@@ -57,6 +57,9 @@ if(BUILD_APP)
     endforeach()
 
     kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons)
+    if(KWI_GHOSTTY_PROGRAM_STATUS_AVAILABLE)
+        target_compile_definitions(windowmanagertest PRIVATE KWI_TEST_PROGRAM_STATUS)
+    endif()
     add_test(NAME windowmanagertest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest>)
     set_tests_properties(windowmanagertest PROPERTIES TIMEOUT 90 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
@@ -69,6 +72,8 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry bellIndicators)
+    add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalTabIcons missingTabIconTheme)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible)
 
@@ -84,7 +89,7 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:clitest>)
     add_test(NAME windowmanager-shortcutRouteDiagnostics COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> shortcutRouteDiagnostics)
-    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-compactTabGeometry windowmanager-applicationMenu
+    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-compactTabGeometry windowmanager-tabIcons windowmanager-applicationMenu
         PROPERTIES TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()

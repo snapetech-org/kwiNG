@@ -21,7 +21,8 @@ AccentedTabButton {
     readonly property string pinDescription: tab?.pinned ? KI18n.i18nc("@info:tooltip", "Pinned tab — unpin to close") : ""
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
-    readonly property string statusIcon: programStatusIcon.length > 0 ? programStatusIcon : (tab?.attention ? "notifications" : (session?.iconName ?? ""))
+    readonly property string statusIcon: !showStatusIcons ? "" : tab?.attention ? "notifications"
+        : programStatusIcon.length > 0 ? programStatusIcon : (session?.iconName ?? "")
     readonly property string statusDescription: [bell.description, programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
     property bool showStatusIcons: true
     property bool draggable: false
@@ -118,17 +119,20 @@ AccentedTabButton {
 
             Kirigami.Icon {
                 objectName: "terminalTabIcon" + control.index
-                visible: !bell.pending && (control.sidebar || (control.showStatusIcons && control.statusIcon.length > 0))
+                visible: !bell.pending && (control.sidebar || control.showStatusIcons)
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                source: control.showStatusIcons && control.statusIcon.length > 0 ? control.statusIcon : "utilities-terminal"
+                source: TabIcons.terminal(control.statusIcon)
+                animated: false
                 Kirigami.Theme.textColor: titleLabel.color
                 Accessible.ignored: true
             }
 
             Kirigami.Icon {
                 visible: control.tab?.pinned ?? false
-                source: "pin"
+                source: visible ? TabIcons.pin() : ""
+                isMask: true
+                color: titleLabel.color
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 Accessible.ignored: true

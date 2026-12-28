@@ -10,6 +10,7 @@
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "TerminalView.h"
+#include "ui/TabIcons.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPresets.h"
@@ -28,6 +29,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QJSValue>
 #include <QLatin1StringView>
 #include <QObject>
@@ -36,6 +38,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QString>
@@ -179,6 +182,8 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
     void bellIndicators();
+    void terminalTabIcons();
+    void missingTabIconTheme();
     void workflowDialogs();
     void privatePaneAutomation();
     void fullWorkspaceHistorySearch();
@@ -384,6 +389,95 @@ void WindowManagerTest::bellIndicators()
     QTRY_VERIFY(!bell->isVisible() && !headerBell->isVisible() && other->isVisible());
     model->activateSession(second);
     QTRY_VERIFY(!other->isVisible());
+}
+
+void WindowManagerTest::terminalTabIcons()
+{
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    fixture.settings.setShowTabStatusIcons(true);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *session = model->currentSession();
+    auto *tab = findVisualItem(window->contentItem(), QStringLiteral("terminalTab0"));
+    QVERIFY(tab);
+    auto *icon = findVisualItem(tab, QStringLiteral("terminalTabIcon0"));
+    auto *label = findVisualItem(tab, QStringLiteral("terminalTabLabel0"));
+    QVERIFY(icon && label);
+    QTRY_VERIFY(icon->isVisible() && icon->width() > 0);
+    const auto image = [icon] {
+        return icon->property("source").value<QIcon>().pixmap(QSize(16, 16), 1).toImage();
+    };
+    const auto normal = image();
+    QVERIFY(!normal.isNull());
+    const auto top = normal.copy(0, 0, 16, 6);
+    const auto titleX = label->x();
+
+    session->setReadOnly(true);
+    QTRY_VERIFY(image() != normal);
+    QCOMPARE(image().copy(0, 0, 16, 6), top);
+    fixture.settings.setShowTabStatusIcons(false);
+    QTRY_COMPARE(image(), normal);
+    QVERIFY(icon->isVisible());
+    QCOMPARE(label->x(), titleX);
+    session->setReadOnly(false);
+    fixture.settings.setShowTabStatusIcons(true);
+
+    for (auto position : {TerminalSettings::Top, TerminalSettings::Bottom, TerminalSettings::Left}) {
+        fixture.settings.setTabBarPosition(position);
+        QTRY_VERIFY(icon->isVisible() && tab->property("sidebar").toBool() == (position == TerminalSettings::Left));
+        QTRY_COMPARE(image(), normal);
+        session->feed("\033]9;4;4;32\033\\");
+        QTRY_VERIFY(image() != normal);
+        QCOMPARE(image().copy(0, 0, 16, 6), top);
+        QVERIFY(!tab->property("progressDescription").toString().isEmpty());
+        session->feed("\033]9;4;0;\033\\");
+        QTRY_COMPARE(image(), normal);
+    }
+
+#ifdef KWI_TEST_PROGRAM_STATUS
+    const auto width = icon->width();
+    QList<QImage> states;
+    for (const auto *state : {"working", "blocked", "done", "error"}) {
+        session->feed(QByteArray("\033]7501;state=") + state + ":app=build\033\\");
+        QTRY_VERIFY(!tab->property("programStatusDescription").toString().isEmpty());
+        const auto marked = image();
+        QCOMPARE(marked.copy(0, 0, 16, 6), top);
+        QVERIFY(marked != normal && !states.contains(marked));
+        states.append(marked);
+        QCOMPARE(icon->width(), width);
+        QCOMPARE(label->x(), titleX);
+    }
+    session->feed("\033]7501;state=clear\033\\");
+    QTRY_COMPARE(image(), normal);
+#endif
+}
+
+void WindowManagerTest::missingTabIconTheme()
+{
+    const auto theme = QIcon::themeName();
+    const auto paths = QIcon::themeSearchPaths();
+    const auto fallback = QIcon::fallbackThemeName();
+    const auto restore = qScopeGuard([&] {
+        QIcon::setThemeSearchPaths(paths);
+        QIcon::setFallbackThemeName(fallback);
+        QIcon::setThemeName(theme);
+    });
+    QIcon::setThemeSearchPaths({QStringLiteral(":/no-such-theme")});
+    QIcon::setFallbackThemeName({});
+    QIcon::setThemeName(QStringLiteral("kwi-missing-test-theme"));
+
+    for (const qreal scale : {1.0, 1.5, 2.0}) {
+        QVERIFY(!TabIcons::bell().pixmap(QSize(16, 16), scale).isNull());
+        QVERIFY(!TabIcons::pin().pixmap(QSize(16, 16), scale).isNull());
+        const auto icon = TabIcons::terminal({}).pixmap(QSize(16, 16), scale);
+        const auto marked = TabIcons::terminal(QStringLiteral("nonexistent-emblem")).pixmap(QSize(16, 16), scale);
+        QCOMPARE(icon.deviceIndependentSize(), QSizeF(16, 16));
+        QVERIFY(icon.toImage().pixelColor(icon.width() / 2, icon.height() / 2).alpha() > 0);
+        QCOMPARE(icon.toImage().copy(0, 0, icon.width(), int(6 * scale)), marked.toImage().copy(0, 0, icon.width(), int(6 * scale)));
+        QVERIFY(icon.toImage() != marked.toImage());
+    }
 }
 
 void WindowManagerTest::workflowDialogs()

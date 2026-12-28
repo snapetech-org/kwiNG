@@ -15,8 +15,7 @@ Kirigami.Icon {
     visible: pending
     Layout.preferredWidth: Kirigami.Units.iconSizes.small
     Layout.preferredHeight: Kirigami.Units.iconSizes.small
-    source: pending ? "notification-active" : ""
-    fallback: "notifications"
+    source: pending ? TabIcons.bell() : ""
     isMask: true
     color: !pending ? "transparent" : selected ? Kirigami.Theme.highlightedTextColor
         : WindowColorSchemes.withContrast(Kirigami.Theme.neutralTextColor, surface, Kirigami.Theme.textColor, 3)

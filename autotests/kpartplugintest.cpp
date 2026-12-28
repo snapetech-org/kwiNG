@@ -26,6 +26,7 @@
 #include <QString>
 #include <QStringList>
 #include <QStringLiteral>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QVBoxLayout>
@@ -45,6 +46,7 @@ public:
 private Q_SLOTS:
     void cleanup();
     void multipleInstancesAndChildTeardown();
+    void tabStatusOverlay();
     void callerOwnedPty();
     void hostShortcutNegotiation();
     void overrideKey(QKeyEvent *, bool &override);
@@ -140,6 +142,31 @@ void KwiPartPluginTest::multipleInstancesAndChildTeardown()
     delete second;
     QTRY_VERIFY_WITH_TIMEOUT(kill(pid_t(secondPid), 0) < 0 && errno == ESRCH, 3000);
     m_children.removeAll(secondPid);
+}
+
+void KwiPartPluginTest::tabStatusOverlay()
+{
+    auto *part = createPart();
+    QVERIFY(part);
+    auto *tabs = qobject_cast<QTabWidget *>(part->widget());
+    auto *terminal = qobject_cast<TerminalInterface *>(part);
+    QVERIFY(tabs && terminal);
+    terminal->startProgram(QStringLiteral("/bin/sh"),
+                           {QStringLiteral("sh"), QStringLiteral("-c"),
+                            QStringLiteral("read first; printf '\\033]9;4;4;32\\033\\\\'; "
+                                           "read second; printf '\\033]9;4;0;0\\033\\\\'; exec sleep 30")});
+    QTRY_VERIFY(terminal->terminalProcessId() > 0);
+    m_children.append(terminal->terminalProcessId());
+    const auto image = [tabs] {
+        return tabs->tabIcon(tabs->currentIndex()).pixmap(QSize(16, 16), 1).toImage();
+    };
+    const auto normal = image();
+    QVERIFY(!normal.isNull());
+    terminal->sendInput(QStringLiteral("pause\n"));
+    QTRY_VERIFY(image() != normal);
+    QCOMPARE(image().copy(0, 0, 16, 6), normal.copy(0, 0, 16, 6));
+    terminal->sendInput(QStringLiteral("clear\n"));
+    QTRY_COMPARE(image(), normal);
 }
 
 // Attaching and deleting a Part preserve the caller's PTY and KWI_SESSION_ID.

@@ -13,6 +13,7 @@
 #include "settings/TerminalSettings.h"
 #include "ui/LinkActions.h"
 #include "ui/SettingsDialog.h"
+#include "ui/TabIcons.h"
 #include "ui/TerminalWidget.h"
 #include "ui/TextFormatting.h"
 #include "ui/WebShortcuts_p.h"
@@ -21,8 +22,6 @@
 #include <KColorScheme>
 #include <KColorUtils>
 #include <KIO/KUriFilterSearchProviderActions>
-#include <KIconColors>
-#include <KIconLoader>
 #include <KLocalizedString>
 #include <KMessageBox>
 #include <KStandardActions>
@@ -405,6 +404,7 @@ void Part::addSessionWidget(TerminalSession *session)
     };
 
     connect(session, &TerminalSession::iconNameChanged, container, updateTab);
+    connect(session, &Session::programStatusChanged, container, updateTab);
     connect(m_settings, &TerminalSettings::showTabStatusIconsChanged, container, updateTab);
     connect(session, &TerminalSession::unreadOutputChanged, container, updateTab);
     connect(session, &TerminalSession::privatePaneChanged, container, updateTab);
@@ -464,19 +464,19 @@ void Part::updateTabAppearance(TerminalSession *session)
 
     QIcon icon;
 
-    const QString name{session->iconName()};
-
     if (session->bellPending()) {
         accessibleName = i18ndc("kwi", "@info:accessibility", "%1, terminal bell", accessibleName);
         statusHints.prepend(i18ndc("kwi", "@info:tooltip", "Terminal bell"));
-        icon = QIcon::fromTheme(QStringLiteral("notification-active"), QIcon::fromTheme(name));
-    } else if (m_settings->showTabStatusIcons() && !name.isEmpty()) {
-        if (color.isValid()) {
-            KIconColors colors;
-            colors.setText(color);
-            icon = KDE::icon(name, colors);
-        } else {
-            icon = QIcon::fromTheme(name);
+        icon = TabIcons::bell();
+    } else if (m_settings->showTabStatusIcons()) {
+        const auto program = session->programStatusIcon();
+        icon = TabIcons::terminal(session->attention() || program.isEmpty() ? session->iconName() : program);
+    }
+    if (m_settings->showTabStatusIcons()) {
+        const auto description = session->programStatusDescription();
+        if (!description.isEmpty()) {
+            statusHints.append(description);
+            accessibleName += QStringLiteral(", ") + description;
         }
     }
 
@@ -484,7 +484,7 @@ void Part::updateTabAppearance(TerminalSession *session)
     m_tabs->setTabIcon(index, icon);
     m_tabs->tabBar()->setTabTextColor(index, color);
     m_tabs->tabBar()->setAccessibleTabName(index, accessibleName);
-    m_tabs->setTabToolTip(index, statusHints.join(QStringLiteral(", ")));
+    m_tabs->setTabToolTip(index, TextFormatting{}.plainTextToHtml(statusHints.join(QStringLiteral(", "))));
 }
 
 void Part::removeSessionWidget(TerminalSession *session)
