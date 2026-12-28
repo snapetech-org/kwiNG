@@ -961,6 +961,30 @@ private Q_SLOTS:
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
     }
 
+    // A large unknown OSC split across feeds closes cleanly and leaves DSR usable.
+    void largeUnknownOscRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1b]999;"));
+
+        const QByteArray payload(256*1024,'x');
+        constexpr qsizetype chunkSize=4096;
+        for(qsizetype offset=0;offset<payload.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,payload.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(payload.constData()+offset,length)));
+        }
+
+        QVERIFY(terminal.feed("\x1b"));
+        QVERIFY(replies.isEmpty());
+        QVERIFY(terminal.feed("\\"));
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {

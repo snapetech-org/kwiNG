@@ -1458,8 +1458,15 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   partial DCS is canceled.
 - A bounded 256-resize stress case varies grid and cell dimensions, then checks
   that a fragmented DSR request still returns the cursor position. The full
-  Release `terminaltest` binary passes **54/54** cases locally. Hosted
-  qualification for this expansion is pending.
+  Release `terminaltest` binary passes **54/54** cases locally. Hosted Linux
+  passed for this fixture set on `a17d059` in
+  [run 52353987512](https://github.com/snapetech-org/kwiNG/actions/runs/52353987512).
+- A new regression streams a 256 KiB unknown OSC in 4 KiB chunks, splits ST
+  across feeds, then verifies a fragmented DSR still returns the cursor
+  position. A real shell PTY also remains interactive after 3,000 output lines
+  and completes a request/reply handshake. The Release `terminaltest` and
+  `sessiontest` binaries pass **55/55** and **18/18** cases locally. Hosted
+  qualification for these additions is pending.
 - K03 remains open for the broader VT/DEC/OSC/DCS inventory, malformed and
   oversized-stream recovery beyond the existing graphics cases, prolonged
   PTY behavior, and native platform coverage.
