@@ -54,6 +54,13 @@ if(TARGET kwing-native-credential)
     target_link_libraries(kwi-core PRIVATE kwing-native-credential)
 endif()
 target_compile_definitions(kwi-core PRIVATE TRANSLATION_DOMAIN="kwi")
+if(KWI_EMBEDDED_CLOUD_WEB)
+    target_compile_definitions(kwi-core PRIVATE KWI_EMBEDDED_CLOUD_WEB)
+endif()
+
+set_target_properties(kwi-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+add_library(kwi-ui STATIC)
 # Release builders can pin the online manual to a published tag or commit.
 set(_kwi_default_guide "main")
 if("$ENV{GITHUB_REF_TYPE}" STREQUAL "tag" AND "$ENV{GITHUB_REF_NAME}" MATCHES "^v[0-9]+[.][0-9]+[.][0-9]+([.-][A-Za-z0-9.-]+)?$")
@@ -63,17 +70,11 @@ set(KWI_GUIDE_REVISION "${_kwi_default_guide}" CACHE STRING "Published revision 
 if(NOT KWI_GUIDE_REVISION MATCHES "^[a-zA-Z0-9._-]+$")
     message(FATAL_ERROR "Invalid guide revision")
 endif()
-target_compile_definitions(kwi-core PRIVATE KWI_GUIDE_REVISION="${KWI_GUIDE_REVISION}")
-if(KWI_EMBEDDED_CLOUD_WEB)
-    target_compile_definitions(kwi-core PRIVATE KWI_EMBEDDED_CLOUD_WEB)
-endif()
-
-set_target_properties(kwi-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-add_library(kwi-ui STATIC)
+target_compile_definitions(kwi-ui PRIVATE KWI_GUIDE_REVISION="${KWI_GUIDE_REVISION}")
 
 set(kwi_qml_files
     declarative/TerminalPane.qml
+    declarative/WorkspaceTextArea.qml
     declarative/TerminalSearchBar.qml
     declarative/TerminalSearchField.qml
     declarative/TerminalKeyToolBar.qml
@@ -121,7 +122,6 @@ if(BUILD_APP)
         declarative/LocalSystemDialog.qml
         declarative/WorkflowHelpDialog.qml
         declarative/WorkspaceList.qml
-        declarative/WorkspaceTextArea.qml
         declarative/TabOrganizer.qml
         declarative/TabContextMenu.qml
         declarative/ManagedTunnelDialog.qml

@@ -140,7 +140,7 @@ Kirigami.ApplicationWindow {
         property TerminalSession sourceSession: null
 
         function load(): var {
-            if (!item?.visible) {
+            if (!(item as T.Popup)?.visible) {
                 invoker = root.activeFocusItem;
                 sourceSession = root.currentSession;
             }
@@ -426,7 +426,7 @@ Kirigami.ApplicationWindow {
     }
 
     readonly property var helpContext: {
-        if (panePickerLoader.showing && panePickerLoader.item?.bellsOnly) return focusToolbarAction;
+        if (panePickerLoader.showing && (panePickerLoader.item as PanePicker)?.bellsOnly) return focusToolbarAction;
         if (findBarLoader.item?.activeFocus && root.terminalActionsEnabled) return selectionModeAction;
         if (localSystemDialog.showing) return localSystemAction;
         if (workflowTransferDialog.showing) return workflowTransferAction;
@@ -458,6 +458,12 @@ Kirigami.ApplicationWindow {
         sequence: "F1"
         enabled: !!root.helpContext && !workflowHelpDialog.showing && !root.desktopIntegration.windowBlocked
         onActivated: root.showWorkflowHelp()
+    }
+
+    // Keep optional tool components lazily loaded. The dialog item exists
+    // only while its own loader has an active instance.
+    function helpTopicFor(tool: var): string {
+        return tool?.helpTopic ?? "";
     }
 
     function showWorkflowHelp(): void {
@@ -497,8 +503,8 @@ Kirigami.ApplicationWindow {
         ];
         const helpDialog = workflowHelpDialog.load();
         helpDialog.guideBase = docsBase;
-        helpDialog.initialTopic = root.helpContext === projectToolsAction ? projectToolsDialog.item.helpTopic
-            : root.helpContext === remoteFilesAction ? remoteFilesDialog.item.helpTopic
+        helpDialog.initialTopic = root.helpContext === projectToolsAction ? helpTopicFor(projectToolsDialog.item)
+            : root.helpContext === remoteFilesAction ? helpTopicFor(remoteFilesDialog.item)
             : root.helpContext === focusToolbarAction ? "bells"
             : root.helpContext === credentialVaultAction ? "vault-paste"
             : root.helpContext === selectionModeAction ? "review"

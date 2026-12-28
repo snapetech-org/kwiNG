@@ -106,6 +106,18 @@ Controls.Dialog {
         onAccepted: { if (dialog.browser.queueUploadTree(selectedFolder)) pages.currentIndex = 1; }
     }
     Controls.Dialog {
+        id: discardQueue
+        modal: true; anchors.centerIn: parent
+        title: KI18n.i18nc("@title:window", "Discard saved queue?")
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Discard
+        Controls.Label {
+            width: Math.min(dialog.width - 48, 420); wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "This removes the damaged local queue record, not existing partial files. Recreate the transfer plan manually.")
+        }
+        onDiscarded: { dialog.browser.discardSavedQueue(true); close(); }
+    }
+
+    Controls.Dialog {
         id: editDialog
         objectName: "remoteTextReview"
         property bool saving: false
@@ -337,17 +349,6 @@ Controls.Dialog {
                     onTriggered: discardQueue.open()
                 }
             ]
-        }
-        Controls.Dialog {
-            id: discardQueue
-            modal: true; anchors.centerIn: parent
-            title: KI18n.i18nc("@title:window", "Discard saved queue?")
-            standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Discard
-            Controls.Label {
-                width: Math.min(dialog.width - 48, 420); wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "This removes the damaged local queue record, not existing partial files. Recreate the transfer plan manually.")
-            }
-            onDiscarded: { dialog.browser.discardSavedQueue(true); close(); }
         }
         Controls.TabBar {
             id: pages

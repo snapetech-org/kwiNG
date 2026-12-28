@@ -79,8 +79,6 @@ Item {
 
             Keys.priority: Keys.BeforeItem
             Keys.onEscapePressed: if (root.returnToPane) root.returnToPane()
-            Controls.ToolTip.text: Accessible.description
-            Controls.ToolTip.visible: activeFocus
             Keys.onLeftPressed: event => {
                 if (horizontal) {
                     control.resizeDivider(-((event.modifiers & Qt.ShiftModifier) ? 64 : 16));
@@ -106,9 +104,7 @@ Item {
                 }
             }
 
-            Controls.ToolTip.text: horizontal
-                ? KI18n.i18nc("@info:tooltip", "Resize panes with the left and right arrow keys; hold Shift for a larger step.")
-                : KI18n.i18nc("@info:tooltip", "Resize panes with the up and down arrow keys; hold Shift for a larger step.")
+            Controls.ToolTip.text: divider.Accessible.description
             Controls.ToolTip.visible: Controls.SplitHandle.hovered || activeFocus
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
