@@ -322,10 +322,36 @@ void ApplicationTest::actionPickerFirstInput()
     QVERIFY(QTest::qWaitForWindowExposed(window));
     window->requestActivate();
     QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *paneActionsLoader = window->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
+    QVERIFY(paneActionsLoader);
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
     auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
     QTRY_VERIFY(picker->property("opened").toBool());
+    QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
+    QVERIFY(paneActionsLoader->property("item").value<QObject *>()->findChild<QObject *>(QStringLiteral("splitRightAction")));
+
+    QVERIFY(QMetaObject::invokeMethod(picker, "close"));
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_COMPARE(fixture.windows.count(), 2);
+    QQuickWindow *secondWindow{};
+    QTRY_VERIFY([&] {
+        for (auto *candidate : QGuiApplication::topLevelWindows()) {
+            auto *quickWindow = qobject_cast<QQuickWindow *>(candidate);
+            if (quickWindow && quickWindow != window && fixture.windows.sessions(quickWindow)) {
+                secondWindow = quickWindow;
+                return true;
+            }
+        }
+        return false;
+    }());
+    auto *secondPaneActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
+    QVERIFY(secondPaneActionsLoader);
+    QVERIFY(secondPaneActionsLoader->property("active").toBool());
+    QVERIFY(secondPaneActionsLoader->property("item").value<QObject *>());
 }
 
 void ApplicationTest::keyToolBarLazyInitialization()

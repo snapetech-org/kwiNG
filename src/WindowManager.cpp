@@ -425,6 +425,7 @@ void WindowManager::initializeActionDefinitions()
         }
     }
     updatePresetActions();
+    Q_EMIT actionDefinitionsReady();
     if (traceStartup) {
         StartupTrace::duration("action-definitions-ready", startupPhase.nsecsElapsed());
     }
@@ -860,6 +861,10 @@ WindowManager::WindowContext *WindowManager::createWindow()
     });
 
     m_windows.append(context);
+
+    if (m_actionDefinitionsLoaded) {
+        Q_EMIT actionDefinitionsReady();
+    }
 
     return context;
 }

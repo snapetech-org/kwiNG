@@ -107,6 +107,7 @@ public:
 Q_SIGNALS:
     void dragChanged();
     void presetActionsChanged();
+    void actionDefinitionsReady();
 
 private:
     class WindowContext;

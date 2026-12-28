@@ -105,6 +105,7 @@ Kirigami.ApplicationWindow {
 
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
+    readonly property var paneActions: paneActionsLoader.item
 
     Instantiator {
         id: presetActions
@@ -353,6 +354,7 @@ Kirigami.ApplicationWindow {
     }
 
     function actionUnavailableReason(action): string {
+        if (!action) return "";
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if ((action === closeTabAction || (action === paneActions.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
@@ -384,13 +386,13 @@ Kirigami.ApplicationWindow {
             if (!root.terminal?.activeFocus)
                 return KI18n.i18nc("@info:status", "Focus the terminal first");
         }
-        if (action === paneActions.focusDivider && root.currentTab?.maximized)
+        if (action === paneActions?.focusDivider && root.currentTab?.maximized)
             return KI18n.i18nc("@info:status", "Restore the split layout before focusing a divider");
-        if ([paneActions.maximize, paneActions.equalize, paneActions.detach, paneActions.moveToTab,
-             paneActions.next, paneActions.previous, paneActions.focusLeft, paneActions.focusRight,
-             paneActions.focusUp, paneActions.focusDown, paneActions.focusDivider,
-             paneActions.resizeLeft, paneActions.resizeRight,
-             paneActions.resizeUp, paneActions.resizeDown].includes(action) && (root.currentTab?.paneCount ?? 0) < 2)
+        if ([paneActions?.maximize, paneActions?.equalize, paneActions?.detach, paneActions?.moveToTab,
+             paneActions?.next, paneActions?.previous, paneActions?.focusLeft, paneActions?.focusRight,
+             paneActions?.focusUp, paneActions?.focusDown, paneActions?.focusDivider,
+             paneActions?.resizeLeft, paneActions?.resizeRight,
+             paneActions?.resizeUp, paneActions?.resizeDown].includes(action) && (root.currentTab?.paneCount ?? 0) < 2)
             return KI18n.i18nc("@info:status", "Requires more than one pane");
         if (action === findNextAction || action === findPreviousAction)
             return KI18n.i18nc("@info:status", "Enter a search in the Find bar first");
@@ -478,7 +480,7 @@ Kirigami.ApplicationWindow {
             [selectionModeAction, KI18n.i18nc("@info", "In keyboard selection mode use the arrows to select, Enter to copy or Escape to cancel. The shell does not receive these keys."), "workspace-tools.md#keyboard-and-accessibility"],
             [focusTabBarAction, KI18n.i18nc("@info", "Use Focus Tab Bar and the arrow keys to choose a tab. Shift+F10 opens its options. Escape returns to the terminal. Focus Toolbar reaches preset, alert and menu controls. Press F1 inside a workspace tool for its help."), "workspace-tools.md#tabs-and-quick-terminal"],
             [quickTerminalAction, KI18n.i18nc("@info", "Assign the command kwing --summon to a desktop keyboard shortcut. It reuses a dedicated shell window and minimizes it when active. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
+            [paneActions?.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [tabOptionsAction, KI18n.i18nc("@info", "Open the active tab’s menu even when the tab bar is hidden. Search Tabs and Organize Tabs also offer options for each result."), "workspace-tools.md#tabs-and-quick-terminal"],
             [tabBarOptionsAction, KI18n.i18nc("@info", "Choose a tab bar position, create a tab or review recently closed layouts, even when the bar is full."), "workspace-tools.md#tabs-and-quick-terminal"],
             [renameTabAction, KI18n.i18nc("@info", "Right-click a tab or double-click its label to rename it. Choose Use Automatic Title to follow the current pane’s title. Right-click empty tab bar space for new tabs and recently closed layouts."), "workspace-tools.md#tabs-and-quick-terminal"],
@@ -554,12 +556,12 @@ Kirigami.ApplicationWindow {
                 renameTabAction, tabOptionsAction, tabBarOptionsAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction].concat(numberedTabActions.actions)],
-            [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
-                paneActions.splitAutomatically, paneActions.close, paneActions.maximize, paneActions.equalize,
-                paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
-                paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
-                paneActions.focusDivider, paneActions.resizeLeft, paneActions.resizeRight,
-                paneActions.resizeUp, paneActions.resizeDown]],
+            [KI18n.i18nc("@title:group", "Panes"), [paneActions?.splitRight, paneActions?.splitBelow,
+                paneActions?.splitAutomatically, paneActions?.close, paneActions?.maximize, paneActions?.equalize,
+                paneActions?.detach, paneActions?.moveToTab, paneActions?.next, paneActions?.previous,
+                paneActions?.focusLeft, paneActions?.focusRight, paneActions?.focusUp, paneActions?.focusDown,
+                paneActions?.focusDivider, paneActions?.resizeLeft, paneActions?.resizeRight,
+                paneActions?.resizeUp, paneActions?.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction,
@@ -774,16 +776,30 @@ Kirigami.ApplicationWindow {
         function onClosed(): void { tabMenuLoader.afterDialog(tabOrganizer); }
     }
 
-    PaneActions {
-        id: paneActions
+    Loader {
+        id: paneActionsLoader
 
-        sessionModel: root.sessionModel
-        windowManager: root.windowManager
-        currentPane: workspace.activePane
-        enabled: root.terminalActionsEnabled
+        objectName: "paneActionsLoader"
+        active: false
+        sourceComponent: Component {
+            PaneActions {
+                sessionModel: root.sessionModel
+                windowManager: root.windowManager
+                currentPane: workspace.activePane
+                enabled: root.terminalActionsEnabled
 
-        onFocusRequested: root.focusTerminal()
-        onFocusDividerRequested: workspace.focusDividerForCurrentPane()
+                onFocusRequested: root.focusTerminal()
+                onFocusDividerRequested: workspace.focusDividerForCurrentPane()
+            }
+        }
+    }
+
+    Connections {
+        target: root.windowManager
+
+        function onActionDefinitionsReady(): void {
+            paneActionsLoader.active = true;
+        }
     }
 
     Kirigami.Action {
@@ -2167,26 +2183,26 @@ Kirigami.ApplicationWindow {
     component PanesCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Panes")
 
-        Controls.MenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
-        Controls.MenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
-        Controls.MenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
+        Controls.MenuItem { action: paneActions?.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitRight) }
+        Controls.MenuItem { action: paneActions?.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitBelow) }
+        Controls.MenuItem { action: paneActions?.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitAutomatically) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
-        Controls.MenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
-        Controls.MenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
+        Controls.MenuItem { action: paneActions?.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.maximize) }
+        Controls.MenuItem { action: paneActions?.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.equalize) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
-        Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
-        Controls.MenuItem { action: paneActions.resizeUp; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeUp) }
-        Controls.MenuItem { action: paneActions.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeDown) }
-        Controls.MenuItem { action: paneActions.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.focusDivider) }
+        Controls.MenuItem { action: paneActions?.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeLeft) }
+        Controls.MenuItem { action: paneActions?.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeRight) }
+        Controls.MenuItem { action: paneActions?.resizeUp; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeUp) }
+        Controls.MenuItem { action: paneActions?.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeDown) }
+        Controls.MenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: groupInputAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(groupInputAction) }
         Controls.MenuItem { action: privatePaneAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(privatePaneAction) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: paneActions.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.moveToTab) }
-        Controls.MenuItem { action: paneActions.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.detach) }
-        Controls.MenuItem { action: paneActions.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.close) }
+        Controls.MenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
+        Controls.MenuItem { action: paneActions?.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.detach) }
+        Controls.MenuItem { action: paneActions?.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.close) }
     }
 
     component OutputCommands: CommandMenu {
@@ -2378,26 +2394,26 @@ Kirigami.ApplicationWindow {
                 title: KI18n.i18nc("@title:menu", "Panes")
                 actions: []
 
-                NativeMenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
-                NativeMenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
-                NativeMenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
+                NativeMenuItem { action: paneActions?.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitRight) }
+                NativeMenuItem { action: paneActions?.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitBelow) }
+                NativeMenuItem { action: paneActions?.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitAutomatically) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
-                NativeMenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
-                NativeMenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
+                NativeMenuItem { action: paneActions?.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.maximize) }
+                NativeMenuItem { action: paneActions?.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.equalize) }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
-                NativeMenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
-                NativeMenuItem { action: paneActions.resizeUp; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeUp) }
-                NativeMenuItem { action: paneActions.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeDown) }
-                NativeMenuItem { action: paneActions.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.focusDivider) }
+                NativeMenuItem { action: paneActions?.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeLeft) }
+                NativeMenuItem { action: paneActions?.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeRight) }
+                NativeMenuItem { action: paneActions?.resizeUp; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeUp) }
+                NativeMenuItem { action: paneActions?.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeDown) }
+                NativeMenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: groupInputAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(groupInputAction) }
                 NativeMenuItem { action: privatePaneAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(privatePaneAction) }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: paneActions.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.moveToTab) }
-                NativeMenuItem { action: paneActions.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.detach) }
-                NativeMenuItem { action: paneActions.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.close) }
+                NativeMenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
+                NativeMenuItem { action: paneActions?.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.detach) }
+                NativeMenuItem { action: paneActions?.close; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.close) }
             }
 
             NativeMenu {
@@ -3063,18 +3079,18 @@ Kirigami.ApplicationWindow {
                         title: KI18n.i18nc("@title:menu", "Pane")
                         onClosed: root.focusTerminal()
 
-                        Controls.MenuItem { action: paneActions.splitRight }
-                        Controls.MenuItem { action: paneActions.splitBelow }
-                        Controls.MenuItem { action: paneActions.splitAutomatically }
+                        Controls.MenuItem { action: paneActions?.splitRight }
+                        Controls.MenuItem { action: paneActions?.splitBelow }
+                        Controls.MenuItem { action: paneActions?.splitAutomatically }
                         Controls.MenuSeparator {}
-                        Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: root.actionUnavailableReason(paneActions.resizeLeft) }
-                        Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: root.actionUnavailableReason(paneActions.resizeRight) }
-                        Controls.MenuItem { action: paneActions.resizeUp; Accessible.description: root.actionUnavailableReason(paneActions.resizeUp) }
-                        Controls.MenuItem { action: paneActions.resizeDown; Accessible.description: root.actionUnavailableReason(paneActions.resizeDown) }
-                        Controls.MenuItem { action: paneActions.focusDivider; Accessible.description: root.actionUnavailableReason(paneActions.focusDivider) }
+                        Controls.MenuItem { action: paneActions?.resizeLeft; Accessible.description: root.actionUnavailableReason(paneActions?.resizeLeft) }
+                        Controls.MenuItem { action: paneActions?.resizeRight; Accessible.description: root.actionUnavailableReason(paneActions?.resizeRight) }
+                        Controls.MenuItem { action: paneActions?.resizeUp; Accessible.description: root.actionUnavailableReason(paneActions?.resizeUp) }
+                        Controls.MenuItem { action: paneActions?.resizeDown; Accessible.description: root.actionUnavailableReason(paneActions?.resizeDown) }
+                        Controls.MenuItem { action: paneActions?.focusDivider; Accessible.description: root.actionUnavailableReason(paneActions?.focusDivider) }
                         Controls.MenuSeparator {}
-                        Controls.MenuItem { action: paneActions.moveToTab; Accessible.description: root.actionUnavailableReason(paneActions.moveToTab) }
-                        Controls.MenuItem { action: paneActions.detach; Accessible.description: root.actionUnavailableReason(paneActions.detach) }
+                        Controls.MenuItem { action: paneActions?.moveToTab; Accessible.description: root.actionUnavailableReason(paneActions?.moveToTab) }
+                        Controls.MenuItem { action: paneActions?.detach; Accessible.description: root.actionUnavailableReason(paneActions?.detach) }
                     }
                 }
 
