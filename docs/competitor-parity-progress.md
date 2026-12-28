@@ -1477,8 +1477,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   [run 52358974258](https://github.com/snapetech-org/kwiNG/actions/runs/52358974258).
 - The overlong unknown DCS probe is split across feeds and followed by ST and
   DSR. The Release `terminaltest` and `sessiontest` binaries pass **58/58** and
-  **18/18** cases locally; hosted qualification for this latest fixture is
-  pending.
+  **18/18** cases locally. Hosted Linux passed the full expanded K03 fixture
+  set on `5b1b0a8` in
+  [run 52360506032](https://github.com/snapetech-org/kwiNG/actions/runs/52360506032).
 - Native PTY qualification on `59b1483` passed Ubuntu and Windows in
   [run 52357373846](https://github.com/snapetech-org/kwiNG/actions/runs/52357373846);
   its macOS job was canceled while queued after 15 minutes, before any step
