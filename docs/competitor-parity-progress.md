@@ -83,7 +83,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K01 | Rendering and process cost | Existing renderer | Reproducible cold-start, idle and throughput benchmarks; profiling and budgets; hardware matrix. |
 | K02 | Text, fonts and input methods | Existing font controls; automated preedit/commit coverage | Real IME composition, grapheme, ligature, bidi, font fallback and keyboard-layout qualification. |
 | K03 | Terminal compatibility and recovery | Existing libghostty-vt | Protocol fixtures, DECRQSS/OSC compatibility, malformed/large stream recovery and long-running PTY tests. |
-| K04 | Accessibility | Accessible labels and standard controls in new dialogs; isolated KWin Wayland menu, action-picker, menu-item role/name, and Escape focus-return checks | Human NVDA/VoiceOver/Orca runs, hamburger-popup row announcements, scaling/high-contrast, and broader focus audits. |
+| K04 | Accessibility | Accessible labels and standard controls in new dialogs; isolated KWin Wayland menu and submenu AT-SPI roles, names and actions; action-picker and Escape focus-return checks | Human NVDA/VoiceOver/Orca runs and announcement quality, scaling/high-contrast, and broader focus audits. |
 | K05 | Input, clipboard and privacy | Reviewed paste, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, clipboard policies, remote consent and platform qualification. |
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
@@ -1521,17 +1521,23 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - The Qt accessibility tree now has regression coverage for named `MenuItem`
   descendants in both the popup window and the nested File submenu. The
   focused `windowPopups` and `applicationMenuStaysVisible` tests pass locally.
-  That confirms the exported Qt tree while leaving the KWin probe discrepancy
-  and manual Orca observation open.
+  That confirmed Qt's direct tree; the live KWin AT-SPI gap was fixed below.
 - A follow-up with `Controls.Popup.Item` in the isolated KWin Wayland session
   kept the hamburger menu visibly open but still returned no accessible menu
   rows, even after keyboard navigation. The popup-type change was reverted;
   `Controls.Popup.Window` remains in use. The regression now checks all 11
   top-level menu item names and roles through Qt's accessibility tree, but this
   does not resolve the KWin AT-SPI discrepancy or replace an Orca observation.
-- `windowmanagertest::windowPopups` now sends Escape to the menu's popup window
-  and verifies that focus returns to the original terminal. The full local
-  window-manager suite passed **33/33** under Xvfb/XCB.
+- The later fix restored `Controls.Popup.Item` and assigned the popup's
+  `ListView` an explicit `Accessible.PopupMenu` role and the name
+  `Application Menu` on open. In a fresh KWin Wayland session, AT-SPI exposed
+  the popup root, all 11 top-level menu items, and the File submenu entries.
+  Pressing the focused `New Tab` item created a second tab. The retained
+  screenshot is in task scratch as `popup-atspi-fixed-20261228.png`; this
+  verifies the AT-SPI tree and action path. The full local `windowmanagertest`
+  suite passed **33/33** on Qt 6.12.1; human Orca announcements remain open.
+- `windowmanagertest::windowPopups` sends Escape through the embedded menu and
+  verifies that focus returns to the original terminal.
 - Screenshots and exact command/session observations were retained in task
   scratch, not committed with the repository ledger.
 

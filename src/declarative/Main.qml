@@ -2508,10 +2508,10 @@ Kirigami.ApplicationWindow {
                             id: applicationMenu
 
                             objectName: "applicationMenu"
-                            popupType: Controls.Popup.Window
+                            popupType: Controls.Popup.Item
 
-                            // Qt positions popup windows within the display, but does not
-                            // shrink them if their contents are taller than the work area.
+                            // Keep the menu viewport within the visible display height as
+                            // the action list grows.
                             height: Math.min(implicitHeight, Math.max(1,
                                 Math.min(menuButton.Screen.height, menuButton.Screen.desktopAvailableHeight)
                                 + Math.min(0, topInset) + Math.min(0, bottomInset)))
@@ -2523,6 +2523,8 @@ Kirigami.ApplicationWindow {
                                 // The menu mixes item and separator heights. Keep its geometry
                                 // stable as rows move in and out of the clipped viewport.
                                 if (menuItems) {
+                                    menuItems.Accessible.role = Accessible.PopupMenu;
+                                    menuItems.Accessible.name = KI18n.i18nc("@title:accessibility", "Application Menu");
                                     menuItems.cacheBuffer = Math.ceil(menuItems.contentHeight);
                                     if (!menuWheelHandler) {
                                         menuWheelHandler = menuWheelHandlerComponent.createObject(menuItems) as WheelHandler;

@@ -1192,11 +1192,13 @@ void WindowManagerTest::windowPopups()
     QVERIFY(menuItems);
     auto *menuWindow = menuItems->window();
     QVERIFY(menuWindow);
-    QVERIFY(menuWindow != window);
+    QCOMPARE(menuWindow, window);
     {
         AccessibleActivation accessibility;
         auto *popupAccessible = QAccessible::queryAccessibleInterface(menuWindow);
         QVERIFY(popupAccessible);
+        auto *accessibleMenu = findAccessibleDescendant(popupAccessible, QStringLiteral("Application Menu"), QAccessible::PopupMenu);
+        QVERIFY(accessibleMenu);
         const QStringList accessibleNames{
             QStringLiteral("Find an Action…"),
             QStringLiteral("File"),
@@ -1279,7 +1281,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(items);
     auto *popupWindow = items->window();
     QVERIFY(popupWindow);
-    QVERIFY(popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
     // The grouped application menu is shorter than the old flat list. A
     // natural-size popup may now fit the terminal; test independent popup and
@@ -1351,7 +1353,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());
     popupWindow = items->window();
-    QVERIFY(popupWindow && popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
 
     // Dispatch File > New Tab through the popup, including the nested menu.
@@ -1377,7 +1379,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());
     popupWindow = items->window();
-    QVERIFY(popupWindow && popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
 
     // Exercise the actual screen-limited viewport. Only constrain menus that
