@@ -525,12 +525,20 @@ Controls.Dialog {
         anchors.centerIn: parent
         modal: true
         title: KI18n.i18nc("@title:window", "Stop active runbook steps?")
+        implicitWidth: Kirigami.Units.gridUnit * 24
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, implicitWidth)
         standardButtons: Controls.Dialog.Yes | Controls.Dialog.No
+        onOpened: standardButton(Controls.Dialog.No)?.forceActiveFocus(Qt.PopupFocusReason)
         onAccepted: runner.stop(true)
-        contentItem: Controls.Label {
-            width: Kirigami.Units.gridUnit * 22
-            wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Stop only the active runner-owned processes and delays. Effects may already have occurred. Review each result before retrying.")
+        implicitHeight: Kirigami.Units.gridUnit * 13
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, implicitHeight)
+        contentItem: Controls.ScrollView {
+            contentWidth: availableWidth
+            Controls.Label {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Stop only the active runner-owned processes and delays. Effects may already have occurred. Review each result before retrying.")
+            }
         }
     }
 }

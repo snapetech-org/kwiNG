@@ -736,6 +736,8 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     QVERIFY(model && model->currentSession());
+    const auto bindings = fixture.manager.appliedShortcutNames();
+    QVERIFY(bindings.value(QStringLiteral("io.github.snapetech_org.kwing.tabs/focus_tabs")).toStringList().contains(QStringLiteral("Ctrl+Shift+F6")));
     auto *hint=findVisualItem(window->contentItem(),QStringLiteral("gettingStartedHint"));
     QVERIFY(hint);
     auto *hintLoader = window->findChild<QObject *>(QStringLiteral("gettingStartedHintLoader"));
@@ -808,6 +810,21 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
         QVERIFY(!window->property("terminalActionsEnabled").toBool());
+        if (item.first == QLatin1String("localFilesAction")) {
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            const QPointer<QQuickItem> invoker = window->activeFocusItem();
+            QVERIFY(invoker);
+            QTest::keyClick(window, Qt::Key_F1);
+            auto *help = window->findChild<QObject *>(QStringLiteral("workflowHelpDialog"));
+            QVERIFY(help);
+            QTRY_VERIFY(help->property("opened").toBool());
+            QVERIFY(help->property("referenceOnly").toBool());
+            QCOMPARE(help->property("initialTopic").toString(), item.first);
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!help->property("visible").toBool());
+            QVERIFY(dialog->property("opened").toBool());
+            QTRY_VERIFY(invoker && invoker->hasActiveFocus());
+        }
         if (item.first == QLatin1String("gettingStartedAction")) {
             QTRY_VERIFY(dialog->property("opened").toBool());
             QTest::keyClick(window, Qt::Key_Space);
@@ -2039,6 +2056,7 @@ int main(int argc, char **argv)
     QQuickWindow::setDefaultAlphaBuffer(true);
     QApplication application{argc, argv};
     KirigamiAppDefaults::apply(&application);
+    application.setOrganizationDomain(QStringLiteral("snapetech_org.github.io"));
     application.setQuitOnLastWindowClosed(false);
     KLocalizedString::setApplicationDomain("kwi");
     DesktopIntegration::initializeApplicationIcon();

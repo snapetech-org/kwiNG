@@ -3926,3 +3926,46 @@ msgstr "Прегледајте излаз терминала"
 msgctxt "@title"
 msgid "Unlock and paste a credential"
 msgstr "Откључајте и налијепите акредитив"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Tab Bar Options…"
+msgstr "Опције траке језичака…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Tab Options…"
+msgstr "Опције језичка…"
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Choose a tab bar position, create a tab or review recently closed layouts, "
+"even when the bar is full."
+msgstr ""
+"Изаберите положај траке језичака, направите језичак или прегледајте недавно "
+"затворене распореде чак и кад је трака пуна."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Open the active tab’s menu even when the tab bar is hidden. Search Tabs and "
+"Organize Tabs also offer options for each result."
+msgstr ""
+"Отворите мени активног језичка чак и кад је трака језичака скривена. При "
+"претрази и организовању језичака доступне су и опције за сваки резултат."
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "tab bar position top bottom left new preset recently closed"
+msgstr ""
+"трака језичака положај горе доље лијево нова поставка недавно затворени"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid ""
+"tab context menu pin rename automatic title colour icon group duplicate "
+"layout move window close other tabs"
+msgstr ""
+"језичак контекстни мени закачи преименуј аутоматски наслов боја иконица "
+"група дуплирај распоред премјести прозор затвори остале језичке"

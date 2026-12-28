@@ -225,12 +225,12 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             text: mux.inputCapabilities.inputOff
                 ? KI18n.i18nc("@info","tmux has disabled input for this pane.")
-                : KI18n.i18nc("@info","Keyboard reporting: %1 · %2", mux.inputCapabilities.keyMode, mux.inputCapabilities.keyFormat || "—")
+                : KI18n.i18nc("@info","Keyboard reporting: %1 · %2", mux.inputCapabilities.keyMode ?? "—", mux.inputCapabilities.keyFormat || "—")
         }
         Controls.Label {
             Layout.fillWidth: true
             visible: mux.active && (mux.inputCapabilities.imageCount ?? 0) > 0
-            text: KI18n.i18nc("@info","%1 live graphics placements. Historical image data is not restored from text captures.",mux.inputCapabilities.imageCount)
+            text: KI18n.i18nc("@info","%1 live graphics placements. Historical image data is not restored from text captures.",mux.inputCapabilities.imageCount ?? 0)
             wrapMode: Text.WordWrap
         }
         RowLayout {

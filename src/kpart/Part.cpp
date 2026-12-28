@@ -36,6 +36,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
@@ -50,6 +52,7 @@
 #include <QPushButton>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextBrowser>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -846,6 +849,55 @@ void Part::setupActions()
         return action;
     };
 
+    auto *selection = add("selection-mode", i18ndc("kwi", "@action", "Keyboard Selection Mode"), "edit-select",
+                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), [this] {
+        if (auto *page = activeWidget()) {
+            page->setFocus(Qt::ShortcutFocusReason);
+            page->terminalView()->toggleSelectionMode();
+            updateActions();
+        }
+    });
+    selection->setCheckable(true);
+    selection->setAutoRepeat(false);
+    selection->setStatusTip(i18ndc("kwi", "@info:status", "Use the arrow keys to select text, Enter to copy or Escape to cancel."));
+
+    add("terminal-help", i18ndc("kwi", "@action", "Terminal Help…"), "help-contents",
+        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F1), [this, collection] {
+        auto *dialog = new QDialog(widget()->window());
+        dialog->setObjectName(QStringLiteral("embeddedTerminalHelp"));
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
+        dialog->setWindowTitle(i18ndc("kwi", "@title:window", "Terminal Help"));
+        auto *layout = new QVBoxLayout(dialog);
+        auto *guide = new QTextBrowser(dialog);
+        guide->setAccessibleName(dialog->windowTitle());
+        guide->setOpenExternalLinks(false);
+        QStringList sections{
+            i18ndc("kwi", "@info", "Press Shift+F10 in the terminal for its menu. Tab Options and Tab Bar Options work even when the bar is hidden."),
+            i18ndc("kwi", "@info", "In keyboard selection mode use the arrows to select, Enter to copy or Escape to cancel. The shell does not receive these keys."),
+            i18ndc("kwi", "@info", "Read-only terminals still receive output. Turn off Read-Only Terminal before typing or pasting. Paste can run commands immediately."),
+            i18ndc("kwi", "@info", "The bell marks tabs that need attention. A dot marks unread output. Pinned tabs must be unpinned before closing."),
+            i18ndc("kwi", "@title", "Terminal shortcuts")
+        };
+        for (const auto &action : collection->actions()) {
+            QStringList keys;
+            for (const auto &key : action->shortcuts()) {
+                if (!key.isEmpty()) keys.append(key.toString(QKeySequence::NativeText));
+            }
+            if (!keys.isEmpty()) {
+                sections.append(action->text().remove(QLatin1Char('&')) + QStringLiteral(" — ") + keys.join(QStringLiteral(", ")));
+            }
+        }
+        guide->setPlainText(sections.join(QStringLiteral("\n\n")));
+        layout->addWidget(guide);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+        connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        layout->addWidget(buttons);
+        dialog->resize(guide->fontMetrics().averageCharWidth() * 65, guide->fontMetrics().height() * 22);
+        dialog->open();
+        guide->setFocus(Qt::PopupFocusReason);
+    })->setAutoRepeat(false);
+
     auto *copy = collection->addAction(KStandardActions::Copy, this, [this] {
         if (activeWidget()) {
             activeWidget()->terminalView()->copy();
@@ -1067,6 +1119,7 @@ void Part::updateActions()
         collection->action(QString::fromLatin1(id))->setEnabled(canScrollHistory);
     }
 
+    collection->action(QStringLiteral("selection-mode"))->setChecked(terminal->keyboardSelectionMode());
     collection->action(QStringLiteral("view-readonly"))->setChecked(session->isReadOnly());
     collection->action(QStringLiteral("monitor-activity"))->setChecked(session->monitorActivity());
     collection->action(QStringLiteral("monitor-silence"))->setChecked(session->monitorSilence());
@@ -1348,6 +1401,7 @@ void Part::contextMenu(QPoint position, const QUrl &link)
     add("copy-output");
     add("edit_paste");
     add("edit_select_all");
+    add("selection-mode");
     menu->addSeparator();
     add("edit_find");
 
@@ -1371,6 +1425,7 @@ void Part::contextMenu(QPoint position, const QUrl &link)
     })->setObjectName(QStringLiteral("tabBarOptionsAction"));
     menu->addSeparator();
     add("options_configure");
+    add("terminal-help");
 
     if (!m_additionalActions.isEmpty()) {
         menu->addSeparator();

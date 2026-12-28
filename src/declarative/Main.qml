@@ -85,6 +85,8 @@ Kirigami.ApplicationWindow {
     Connections {
         target: root.desktopIntegration
 
+        function onContextHelpRequested(): void { root.showWorkflowHelp(); }
+
         function onBareAltReleased(): void {
             // Finish delivering Alt to the current focus item before moving focus.
             Qt.callLater(root.toggleTraditionalMenu);
@@ -356,7 +358,7 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (!action) return "";
         if (action.enabled) return "";
-        if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        if (!root.currentSession || !root.currentTab) return KI18n.i18nc("@info:status", "Open a terminal pane first");
         if ((action === closeTabAction || (action === paneActions?.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
             return KI18n.i18nc("@info", "Unpin this tab before closing it.");
         if (action === moveTabLeftAction || action === moveTabRightAction)
@@ -461,10 +463,10 @@ Kirigami.ApplicationWindow {
         return null;
     }
 
-    Shortcut {
-        sequence: "F1"
-        enabled: !!root.helpContext && !workflowHelpDialog.showing && !root.desktopIntegration.windowBlocked
-        onActivated: root.showWorkflowHelp()
+    Binding {
+        target: root.desktopIntegration
+        property: "contextHelpEnabled"
+        value: !!root.helpContext && !workflowHelpDialog.showing
     }
 
     // Keep optional tool components lazily loaded. The dialog item exists
@@ -3931,8 +3933,8 @@ Kirigami.ApplicationWindow {
             height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 22)
             onOpened: root.currentSession?.refreshProcessInfo()
             onClosed: detailsDialog.restoreInvoker()
-            Controls.ScrollView {
-                anchors.fill: parent
+            contentItem: Controls.ScrollView {
+                implicitHeight: Kirigami.Units.gridUnit * 18
                 WorkspaceTextArea {
                     readOnly: true
                     selectByMouse: true

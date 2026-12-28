@@ -633,7 +633,7 @@ Controls.Dialog {
                         Layout.fillWidth:true; visible:!!wasm.registryInfo.currentRevision&&!wasm.installed
                             && wasm.registryInfo.currentProtocol!==wasm.protocolVersion
                         wrapMode:Text.WordWrap
-                        text:KI18n.i18nc("@info","Capability change: installed protocol %1 → reviewed protocol %2. All grants must be chosen again.",wasm.registryInfo.currentProtocol,wasm.protocolVersion)
+                        text:KI18n.i18nc("@info","Capability change: installed protocol %1 → reviewed protocol %2. All grants must be chosen again.",wasm.registryInfo.currentProtocol ?? "—", wasm.protocolVersion)
                     }
                     Flow {
                         visible:wasm.signedPackage&&wasm.publisherVerified; Layout.fillWidth:true
@@ -660,7 +660,7 @@ Controls.Dialog {
                     Controls.Label {
                         Layout.fillWidth:true; visible:wasm.installed&&!!wasm.registryInfo.previousRevision
                         wrapMode:Text.WordWrap
-                        text:KI18n.i18nc("@info","Previous release uses extension protocol %1.",wasm.registryInfo.previousProtocol)
+                        text:KI18n.i18nc("@info","Previous release uses extension protocol %1.",wasm.registryInfo.previousProtocol ?? "—")
                     }
                     Controls.Button {
                         visible:wasm.installed&&!!wasm.registryInfo.previousRevision

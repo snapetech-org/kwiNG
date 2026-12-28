@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
@@ -33,6 +34,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBrowser>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <cerrno>
@@ -324,6 +326,19 @@ void KwiPartPluginTest::hostShortcutNegotiation()
     QVERIFY(QTest::qWaitForWindowActive(&host));
     auto *focus = part->widget()->focusWidget();
     QVERIFY(focus);
+    focus->setFocus();
+    // Open the embedded guide without leaking any of its shortcuts into the PTY.
+    QTest::keyClick(focus, Qt::Key_F1, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *help = host.findChild<QDialog *>(QStringLiteral("embeddedTerminalHelp"));
+    QVERIFY(help);
+    QTRY_VERIFY(help->isVisible());
+    auto *guide = help->findChild<QTextBrowser *>();
+    QVERIFY(guide && !guide->accessibleName().isEmpty());
+    QVERIFY(guide->toPlainText().contains(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D).toString(QKeySequence::NativeText)));
+    QTest::keyClick(guide, Qt::Key_Escape);
+    QTRY_VERIFY(!host.findChild<QDialog *>(QStringLiteral("embeddedTerminalHelp")));
+    host.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&host));
     focus->setFocus();
     m_allowTerminalShortcut = false;
     QTest::keyClick(focus, Qt::Key_K, Qt::ControlModifier);

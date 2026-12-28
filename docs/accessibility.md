@@ -97,6 +97,27 @@ covers installation channels.
   technology as they change. Search completion, cancellation, and validation
   feedback also request a polite announcement.
 
+## Embedded terminal and Flutter clients
+
+In the KDE terminal part, press Shift+F10 in the terminal to reach **Terminal
+Help** and **Keyboard Selection Mode**. The default shortcuts are Ctrl+Shift+F1
+and Ctrl+Shift+D respectively. The guide lists the current host bindings.
+A focused tab has its own Shift+F10 menu.
+
+The [Flutter client guide](../clients/flutter/README.md) covers the controls
+shared by Linux, macOS, Windows, Android, iOS and web. Run `flutter test` in
+`clients/flutter` for keyboard, focus, semantics, interrupted connection,
+clipboard and large text checks. The tests use simulated sessions.
+
+| Environment | Manual check |
+| --- | --- |
+| Orca on Linux, NVDA on Windows, VoiceOver on macOS | Open and dismiss help, inspect focus return, review retained output, and verify that plain terminal keys reach the shell. |
+| TalkBack on Android and VoiceOver on iOS | Reach Input line, verify the hidden value stays private, check large text with the soft keyboard open and cancel a replacement session. |
+| Android TV and Android-based Fire TV | With only a remote, open actions, navigate with the directional pad, review text, acknowledge a bell and return to input. |
+| Browser with a screen reader | Check initial SSH prompts, gateway validation, restricted clipboard feedback and snapshot search at 200% zoom. |
+
+Platform simulation does not establish device or assistive technology results.
+
 ## Completion and qualification
 
 Run `python3 scripts/action-route-audit.py --check` to validate the action

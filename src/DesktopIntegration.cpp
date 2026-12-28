@@ -160,6 +160,16 @@ bool DesktopIntegration::eventFilter(QObject *object, QEvent *event)
     case QEvent::ShortcutOverride:
     case QEvent::KeyPress: {
         const auto *key = static_cast<QKeyEvent *>(event);
+        // Window shortcuts outside a modal Quick popup are suppressed. Only
+        // claim F1 while the active workspace tool has opted in to help.
+        if (m_contextHelpEnabled && !m_windowBlocked && key->key() == Qt::Key_F1 && key->modifiers() == Qt::NoModifier) {
+            m_bareAltPressed = false;
+            event->accept();
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                Q_EMIT contextHelpRequested();
+            }
+            return true;
+        }
         const bool bareAlt = key->key() == Qt::Key_Alt && !(key->modifiers() & ~Qt::AltModifier);
         if (!bareAlt || (event->type() == QEvent::KeyPress && !key->isAutoRepeat())) {
             m_bareAltPressed = bareAlt;

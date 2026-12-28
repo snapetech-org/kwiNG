@@ -30,6 +30,7 @@ class DesktopIntegration final : public QObject
     QML_UNCREATABLE("Desktop services belong to their window or embedded host.")
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
     Q_PROPERTY(bool windowBlocked READ windowBlocked NOTIFY windowBlockedChanged)
+    Q_PROPERTY(bool contextHelpEnabled MEMBER m_contextHelpEnabled NOTIFY contextHelpEnabledChanged)
 
 public:
     // Call after constructing QGuiApplication and selecting the desktop icon theme.
@@ -62,6 +63,8 @@ public:
 Q_SIGNALS:
     void errorChanged();
     void windowBlockedChanged();
+    void contextHelpEnabledChanged();
+    void contextHelpRequested();
     void bareAltReleased();
     void sessionActivationRequested(Kwi::TerminalSession *session);
 
@@ -83,6 +86,7 @@ private:
     QString m_error{};
     bool m_sessionFocused;
     bool m_windowBlocked{false};
+    bool m_contextHelpEnabled{false};
     bool m_bareAltPressed{false};
 };
 }
