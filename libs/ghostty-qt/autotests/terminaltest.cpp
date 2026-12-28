@@ -905,6 +905,23 @@ private Q_SLOTS:
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
     }
 
+    // Cancelling a probed DCS returns the parser to ground for the next request.
+    void cancelledDcsRecoversForNextDecrqss()
+    {
+        Terminal terminal{30,12};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1bP1"));
+        QVERIFY(terminal.feed("\x18"));
+        QVERIFY(replies.isEmpty());
+
+        const QByteArray request="\x1bP$qm\x1b\\";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {
