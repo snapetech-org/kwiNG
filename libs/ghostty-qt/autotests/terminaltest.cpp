@@ -925,21 +925,23 @@ private Q_SLOTS:
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r2;8r\x1b\\"));
     }
 
-    // Cancelling a probed DCS returns the parser to ground for the next request.
+    // CAN and SUB cancellation return a probed DCS parser to ground.
     void cancelledDcsRecoversForNextDecrqss()
     {
         Terminal terminal{30,12};
         QSignalSpy replies(&terminal,&Terminal::writeRequested);
-        QVERIFY(terminal.feed("\x1bP1"));
-        QVERIFY(terminal.feed("\x18"));
-        QVERIFY(replies.isEmpty());
-
         const QByteArray request="\x1bP$qm\x1b\\";
-        for(qsizetype index=0;index<request.size();++index)
-            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        for(const char cancellation:{'\x18','\x1a'}){
+            QVERIFY(terminal.feed("\x1bP1"));
+            QVERIFY(terminal.feed(QByteArray(1,cancellation)));
+            QVERIFY(replies.isEmpty());
 
-        QCOMPARE(replies.size(),1);
-        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+            for(qsizetype index=0;index<request.size();++index)
+                QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+
+            QCOMPARE(replies.size(),1);
+            QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+        }
     }
 
     // Repeated grid and cell-size changes leave terminal status replies usable.
@@ -978,6 +980,25 @@ private Q_SLOTS:
         QVERIFY(terminal.feed("\x1b"));
         QVERIFY(replies.isEmpty());
         QVERIFY(terminal.feed("\\"));
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // The bounded private-CSI probe releases its state after malformed input.
+    void overlongPrivateCsiRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray malformed="\x1b[?"+QByteArray(512,'9')+'S';
+        constexpr qsizetype chunkSize=31;
+        for(qsizetype offset=0;offset<malformed.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,malformed.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(malformed.constData()+offset,length)));
+        }
+
         const QByteArray request="\x1b[6n";
         for(qsizetype index=0;index<request.size();++index)
             QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
