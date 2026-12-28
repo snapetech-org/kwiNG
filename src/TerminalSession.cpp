@@ -654,6 +654,26 @@ qreal TerminalSession::presetBackgroundOpacity() const
     return m_preset.backgroundOpacity;
 }
 
+bool TerminalSession::backgroundTransparencySuppressed() const
+{
+    return m_backgroundTransparencySuppressed;
+}
+
+void TerminalSession::toggleBackgroundTransparency()
+{
+    if (m_backgroundTransparencySuppressed) {
+        m_backgroundTransparencySuppressed = false;
+        Q_EMIT backgroundTransparencySuppressedChanged();
+        return;
+    }
+
+    const qreal configuredOpacity{m_preset.backgroundOpacity >= 0 ? m_preset.backgroundOpacity : m_settings->backgroundOpacity()};
+    if (configuredOpacity < 1) {
+        m_backgroundTransparencySuppressed = true;
+        Q_EMIT backgroundTransparencySuppressedChanged();
+    }
+}
+
 QString TerminalSession::presetPath() const
 {
     return m_preset.path;

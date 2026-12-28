@@ -37,6 +37,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
+    Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
     Q_PROPERTY(bool hasUnreadOutput READ hasUnreadOutput NOTIFY unreadOutputChanged)
@@ -109,6 +110,8 @@ public:
     [[nodiscard]] QString presetFontFamily() const;
     [[nodiscard]] qreal presetFontPointSize() const;
     [[nodiscard]] qreal presetBackgroundOpacity() const;
+    [[nodiscard]] bool backgroundTransparencySuppressed() const;
+    Q_INVOKABLE void toggleBackgroundTransparency();
     [[nodiscard]] QString presetPath() const;
     [[nodiscard]] LaunchSettings launchSettings() const;
     bool setCurrentPreset(const QString &name);
@@ -138,6 +141,7 @@ Q_SIGNALS:
     void attentionChanged();
     void unreadOutputChanged();
     void currentPresetChanged();
+    void backgroundTransparencySuppressedChanged();
     void privatePaneChanged();
     void onceChanged();
     void recordingChanged();
@@ -171,6 +175,7 @@ private:
     bool m_unreadOutput{false};
     bool m_holdOpen{false};
     bool m_privatePane{false};
+    bool m_backgroundTransparencySuppressed{false};
     std::optional<TerminalLaunch> m_reconnectLaunch;
     QElapsedTimer m_reconnectAge;
     QTimer m_reconnectTimer;

@@ -137,6 +137,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "command_draft"; text: KI18n.i18nc("@action", "Draft Command…"); icon.name: "document-edit" }
         AC.ActionData { name: "session_details"; text: KI18n.i18nc("@action", "Session Details…"); icon.name: "document-properties" }
         AC.ActionData { name: "read_only"; text: KI18n.i18nc("@action", "Read-Only Terminal"); icon.name: "object-locked" }
+        AC.ActionData { name: "toggle_background_opacity"; text: KI18n.i18nc("@action", "Toggle Background Transparency"); icon.name: "visibility" }
         AC.ActionData { name: "monitor_activity"; text: KI18n.i18nc("@action", "Monitor for Activity"); icon.name: "notifications" }
         AC.ActionData { name: "monitor_silence"; text: KI18n.i18nc("@action", "Monitor for Silence"); icon.name: "notifications" }
     }

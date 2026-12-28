@@ -128,6 +128,7 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"BackgroundOpacity") {
+        if (session->backgroundTransparencySuppressed()) return 1.0;
         return session->presetBackgroundOpacity() >= 0 ? session->presetBackgroundOpacity() : settings->backgroundOpacity();
     }
 

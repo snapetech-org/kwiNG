@@ -23,6 +23,7 @@ TerminalComponents.Terminal {
         applicationSession ? (activePane ? KI18n.i18nc("@info:accessibility", "Active pane") : KI18n.i18nc("@info:accessibility", "Inactive pane")) : "",
         applicationSession && applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
         applicationSession && applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : "",
+        applicationSession && applicationSession.backgroundTransparencySuppressed ? KI18n.i18nc("@info:accessibility", "Terminal background transparency is temporarily off.") : "",
         !applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal output and command input.") : "",
         view.inlineGraphicsDescription
     ].filter(text => text.length > 0).join(" ")
@@ -34,7 +35,8 @@ TerminalComponents.Terminal {
     view.colorScheme: applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings ? settings.colorScheme : "system"
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
     view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
-    view.backgroundOpacity: applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
+    view.backgroundOpacity: applicationSession?.backgroundTransparencySuppressed ? 1
+        : applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
         : settings ? settings.backgroundOpacity : 1
     view.padding: settings ? settings.padding : 1
     view.cursorStyle: settings ? settings.cursorStyle : "block"
