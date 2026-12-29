@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QObject>
 #include <QPointF>
@@ -97,6 +98,7 @@ private Q_SLOTS:
     void actionPicker();
     void actionPickerFirstInput();
     void firstInputLatency();
+    void firstShortcutLatency();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -321,6 +323,7 @@ void ApplicationTest::actionPickerFirstInput()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
+    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
 
@@ -337,6 +340,8 @@ void ApplicationTest::actionPickerFirstInput()
 
     auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
     QVERIFY(terminal);
+    QTRY_VERIFY(terminal->inputMethodQuery(Qt::ImEnabled).toBool());
+    QGuiApplication::inputMethod()->reset();
     auto *terminalSession = terminal->session();
     QVERIFY(terminalSession);
     QSignalSpy outputSpy{terminalSession, &Session::outputChunkReceived};
@@ -353,21 +358,29 @@ void ApplicationTest::actionPickerFirstInput()
 
     const QString composedText{QStringLiteral("é")};
     QInputMethodEvent preedit{composedText, {}};
-    QCoreApplication::sendEvent(window, &preedit);
+    QVERIFY(QCoreApplication::sendEvent(window, &preedit));
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
 
     QInputMethodEvent commit;
-    commit.setCommitString(composedText);
-    QCoreApplication::sendEvent(window, &commit);
-    QTRY_VERIFY([&] {
+    commit.setCommitString(QStringLiteral("printf '\\nIME_COMMITTED_é\\n'\n"));
+    QVERIFY(QCoreApplication::sendEvent(window, &commit));
+    const QByteArray committedMarker{QStringLiteral("IME_COMMITTED_é").toUtf8()};
+    const auto observedOutput = [&] {
         QByteArray output;
         for (const auto &arguments : outputSpy) {
             if (arguments.size() == 1)
                 output += arguments.constFirst().toByteArray();
         }
-        return output.contains(composedText.toUtf8());
-    }());
+        return output;
+    };
+    QElapsedTimer echoWait;
+    echoWait.start();
+    while (!observedOutput().contains(committedMarker) && echoWait.elapsed() < 5000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    const auto echoedOutput = observedOutput();
+    QVERIFY2(echoedOutput.contains(committedMarker), qPrintable(QString::fromLatin1(echoedOutput.toHex(' '))));
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
 
@@ -404,6 +417,7 @@ void ApplicationTest::firstInputLatency()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
+    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
 
@@ -447,6 +461,42 @@ void ApplicationTest::firstInputLatency()
     QVERIFY(received);
     if (qEnvironmentVariableIsSet("KWI_FIRST_INPUT_BENCHMARK")) {
         qInfo().noquote() << QStringLiteral("kwing-first-input latency_ms=%1").arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
+    }
+}
+
+// Measure the first shortcut while deferred action setup is held behind the frame callback.
+void ApplicationTest::firstShortcutLatency()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+
+    const QSignalBlocker blockFrameCallback{window};
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+
+    auto *paneActionsLoader = window->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
+    QVERIFY(paneActionsLoader);
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    QElapsedTimer timer;
+    timer.start();
+    QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+
+    QObject *picker{};
+    QTRY_VERIFY([&] {
+        picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+        return picker && picker->property("opened").toBool();
+    }());
+    QTRY_VERIFY(paneActionsLoader->property("active").toBool());
+    QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
+    if (qEnvironmentVariableIsSet("KWI_FIRST_SHORTCUT_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-first-shortcut latency_ms=%1").arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
     }
 }
 
@@ -506,6 +556,7 @@ void ApplicationTest::keyboardTabsAndSearch()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
     QVERIFY(QTest::qWaitForWindowExposed(window));
@@ -618,6 +669,7 @@ void ApplicationTest::keyboardPanes()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
     fixture.settings.setConfirmCloseRunning(false);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
@@ -709,6 +761,7 @@ void ApplicationTest::closePaneButton()
     QFETCH(bool, confirmRunning);
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
     fixture.settings.setConfirmCloseRunning(confirmRunning);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);

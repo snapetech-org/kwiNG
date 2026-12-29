@@ -123,6 +123,16 @@ def first_input_elapsed_ms(output: str) -> float:
     return elapsed_ms
 
 
+def first_shortcut_elapsed_ms(output: str) -> float:
+    matches = re.findall(r"kwing-first-shortcut latency_ms=\s*([0-9]+(?:\.[0-9]+)?)", output)
+    if len(matches) != 1:
+        raise ValueError(f"expected one first-shortcut timing, found {len(matches)}")
+    elapsed_ms = float(matches[0])
+    if elapsed_ms <= 0:
+        raise ValueError("non-positive first-shortcut interval")
+    return elapsed_ms
+
+
 def run_first_input(test_binary: Path, timeout: int) -> dict[str, object]:
     """Run the same frame-held Qt input probe against either build."""
     with tempfile.TemporaryDirectory(prefix="kwing-first-input-") as directory:
@@ -155,6 +165,40 @@ def run_first_input(test_binary: Path, timeout: int) -> dict[str, object]:
             detail = "\n".join(completed.stdout.splitlines()[-30:])
             return {"status": "invalid", "reason": f"{error}: {detail}"}
         return {"status": "ok", "first_input_ms": elapsed_ms}
+
+
+def run_first_shortcut(test_binary: Path, timeout: int) -> dict[str, object]:
+    """Run the same frame-held Qt shortcut probe against either build."""
+    with tempfile.TemporaryDirectory(prefix="kwing-first-shortcut-") as directory:
+        marker = Path(directory)
+        environment = os.environ.copy()
+        environment["KWI_FIRST_SHORTCUT_BENCHMARK"] = "1"
+        for name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
+            path = marker / name.lower()
+            path.mkdir()
+            environment[name] = str(path)
+        try:
+            completed = subprocess.run(
+                [str(test_binary), "firstShortcutLatency"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+                env=environment,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"status": "error", "reason": str(error)}
+        if completed.returncode:
+            detail = "\n".join(completed.stdout.splitlines()[-30:])
+            return {"status": "error", "reason": f"first-shortcut Qt test exited {completed.returncode}: {detail}"}
+        try:
+            elapsed_ms = first_shortcut_elapsed_ms(completed.stdout)
+        except ValueError as error:
+            detail = "\n".join(completed.stdout.splitlines()[-30:])
+            return {"status": "invalid", "reason": f"{error}: {detail}"}
+        return {"status": "ok", "first_shortcut_ms": elapsed_ms}
 
 
 def main() -> int:
@@ -191,6 +235,9 @@ def main() -> int:
     first_input_pairs: list[dict[str, object]] = []
     first_input_warmups: list[dict[str, object]] = []
     first_input_records: list[dict[str, object]] = []
+    first_shortcut_pairs: list[dict[str, object]] = []
+    first_shortcut_warmups: list[dict[str, object]] = []
+    first_shortcut_records: list[dict[str, object]] = []
     warmups: list[dict[str, object]] = []
     failure = False
 
@@ -212,10 +259,16 @@ def main() -> int:
         order = ["before", "after"]
         rng.shuffle(order)
         for label in order:
-            measured = run_first_input(test_binaries[label], options.timeout)
-            first_input_warmups.append({"revision": label, **measured})
-            if measured.get("status") != "ok":
-                failure = True
+            for runner, history in (
+                (run_first_input, first_input_warmups),
+                (run_first_shortcut, first_shortcut_warmups),
+            ):
+                measured = runner(test_binaries[label], options.timeout)
+                history.append({"revision": label, **measured})
+                if measured.get("status") != "ok":
+                    failure = True
+                    break
+            if failure:
                 break
 
     if not failure:
@@ -249,6 +302,22 @@ def main() -> int:
                     if failure:
                         break
                     first_input_pairs.append(input_pair)
+
+                    shortcut_pair: dict[str, object] = {
+                        "iteration": iteration,
+                        "workload": "first-shortcut",
+                        "order": list(order),
+                    }
+                    for label in order:
+                        measured = run_first_shortcut(test_binaries[label], options.timeout)
+                        shortcut_pair[label] = measured
+                        first_shortcut_records.append({"iteration": iteration, "revision": label, **measured})
+                        if measured.get("status") != "ok":
+                            failure = True
+                            break
+                    if failure:
+                        break
+                    first_shortcut_pairs.append(shortcut_pair)
             if failure:
                 break
 
@@ -271,10 +340,20 @@ def main() -> int:
                 seed=options.seed + 300,
             ),
         }
+    if first_shortcut_pairs:
+        summary["first_shortcut"] = {
+            "pairs": len(first_shortcut_pairs),
+            "metric": summarize_metric(
+                [float(pair["before"]["first_shortcut_ms"]) for pair in first_shortcut_pairs],
+                [float(pair["after"]["first_shortcut_ms"]) for pair in first_shortcut_pairs],
+                lower_is_better=True,
+                seed=options.seed + 400,
+            ),
+        }
 
     output = {
-        "protocol": "One excluded randomized warmup per build and workload, plus one excluded first-input warmup per build; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats. The first-input comparison reuses the randomized order for the plain workload's 30 pairs. Both revisions use the same firstInputLatency Qt test source from the recorded harness revision.",
-        "measurement": "Launcher process start to identical child-process start, app-internal process-entry-to-first-frame trace, and first QTest key event to PTY echo while the window's frameSwapped signal is blocked. The first-frame trace follows QQuickWindow::frameSwapped and is not a compositor-present measurement; the input measure exercises WindowManager's deferred-action path but not physical-device, IME or compositor key-to-present latency.",
+        "protocol": "One excluded randomized warmup per build and workload, plus excluded first-input and first-shortcut warmups per build; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats. Input and shortcut comparisons reuse the randomized order for the plain workload's 30 pairs. Both revisions use the same firstInputLatency and firstShortcutLatency Qt test source from the recorded harness revision.",
+        "measurement": "Launcher process start to identical child-process start, app-internal process-entry-to-first-frame trace, first QTest key event to PTY echo, and first QTest shortcut to action-picker open while the window's frameSwapped signal is blocked. The first-frame trace follows QQuickWindow::frameSwapped and is not a compositor-present measurement; input and shortcut measures exercise WindowManager's deferred-action path but not physical-device, IME or compositor key-to-present latency.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
@@ -285,20 +364,26 @@ def main() -> int:
         "before": {"revision": options.before_revision, "path": str(binaries["before"]), "sha256": sha256(binaries["before"])},
         "after": {"revision": options.after_revision, "path": str(binaries["after"]), "sha256": sha256(binaries["after"])},
         "test_harness_revision": options.test_harness_revision,
-        "first_input_tests": {
+        "application_tests": {
             label: {"path": str(binary), "sha256": sha256(binary)} for label, binary in test_binaries.items()
         },
         "warmups": warmups,
         "first_input_warmups": first_input_warmups,
         "first_input_records": first_input_records,
+        "first_shortcut_warmups": first_shortcut_warmups,
+        "first_shortcut_records": first_shortcut_records,
         "records": records,
         "summary": summary,
-        "caveat": "The first-frame metric is app-internal and does not measure compositor presentation or first usable prompt. First-input holds the QQuickWindow frameSwapped callback to exercise input before deferred action setup; it measures QTest event to PTY echo and is not physical keyboard, IME, compositor presentation or first usable prompt latency. CPU/RSS are sampled process-tree observations and can vary with the runner.",
+        "caveat": "The first-frame metric is app-internal and does not measure compositor presentation or first usable prompt. First-input holds the QQuickWindow frameSwapped callback to exercise text input before deferred action setup; it measures QTest event to PTY echo and is not physical keyboard, IME, compositor presentation or first usable prompt latency. First-shortcut holds the same callback and measures QTest shortcut to action-picker open, not first visual presentation. CPU/RSS are sampled process-tree observations and can vary with the runner.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")
     print(json.dumps({"warmups": len(warmups), "completed_pairs": len(flat_pairs), "summary": summary}, indent=2))
-    return 1 if failure or any(len(pairs_by_workload[workload]) != options.repeats for workload in WORKLOADS) else 0
+    if failure or any(len(pairs_by_workload[workload]) != options.repeats for workload in WORKLOADS):
+        return 1
+    if len(first_input_pairs) != options.repeats or len(first_shortcut_pairs) != options.repeats:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
