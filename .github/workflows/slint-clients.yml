@@ -72,6 +72,9 @@ jobs:
       - name: Build browser client
         working-directory: clients/slint
         run: wasm-pack build --target web --release --out-dir web/pkg
+      - name: Test browser review, search and clipboard behavior
+        working-directory: clients/slint
+        run: node tests/web_review.cjs
       - name: Test self-contained TV bundle generation
         run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v
       - name: Upload browser client
