@@ -4,10 +4,12 @@ import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 component PasswordInput inherits Rectangle {
     in-out property <string> text: "";
+    in property <string> input-label: "SSH password";
+    in property <string> input-placeholder: "Password is not saved";
     accessible-role: text-input;
-    accessible-label: "SSH password";
+    accessible-label: root.input-label;
     accessible-value: "";
-    accessible-placeholder-text: "Password is not saved";
+    accessible-placeholder-text: root.input-placeholder;
     accessible-action-set-value(value) => { root.text = value; }
     height: 42px;
     background: #10151c;
@@ -59,6 +61,7 @@ export component MainWindow inherits Window {
     in-out property <string> status: "";
     in-out property <string> session-title: "Local shell";
     in-out property <bool> ssh-supported: false;
+    in-out property <bool> gateway-supported: false;
     in-out property <bool> mobile-input-supported: false;
     in-out property <bool> connection-panel-visible: false;
     in-out property <string> ssh-host: "";
@@ -66,6 +69,8 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-user: "";
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
+    in-out property <string> gateway-url: "";
+    in-out property <string> gateway-token: "";
     in-out property <float> default-font-pt: 10.5;
     in-out property <float> font-pt: root.default-font-pt;
     private property <length> terminal-font: root.font-pt * 96px / 72;
@@ -90,7 +95,7 @@ export component MainWindow inherits Window {
     }
 
     callback send-key(string, bool, bool, bool);
-    callback connect-ssh(string, string, string, string, string);
+    callback connect-ssh(string, string, string, string, string, string, string);
     callback disconnect-session();
 
     VerticalLayout {
@@ -543,6 +548,27 @@ export component MainWindow inherits Window {
                     wrap: word-wrap;
                     max-height: 48px;
                 }
+                Text {
+                    visible: root.gateway-supported;
+                    text: "Browser access needs a trusted HTTPS gateway. The gateway receives the SSH password to open this connection.";
+                    color: #e7bf79;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 44px;
+                }
+                LineEdit {
+                    visible: root.gateway-supported;
+                    text <=> root.gateway-url;
+                    placeholder-text: "HTTPS gateway URL";
+                    accessible-label: "HTTPS gateway URL";
+                    height: 42px;
+                }
+                PasswordInput {
+                    visible: root.gateway-supported;
+                    text <=> root.gateway-token;
+                    input-label: "Gateway access token";
+                    input-placeholder: "Gateway token is not saved";
+                }
                 LineEdit {
                     text <=> root.ssh-host;
                     placeholder-text: "Host name or IP address";
@@ -574,6 +600,7 @@ export component MainWindow inherits Window {
                 }
                 PasswordInput {
                     text <=> root.ssh-password;
+                    input-label: "SSH password";
                 }
                 HorizontalLayout {
                     spacing: 8px;
@@ -582,13 +609,14 @@ export component MainWindow inherits Window {
                         text: "Cancel";
                         clicked => {
                             root.ssh-password = "";
+                            root.gateway-token = "";
                             root.connection-panel-visible = false;
                         }
                     }
                     Button {
                         text: "Connect";
                         clicked => {
-                            root.connect-ssh(root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password);
+                            root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password);
                         }
                     }
                 }

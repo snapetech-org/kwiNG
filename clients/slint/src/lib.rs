@@ -5,7 +5,7 @@ slint::include_modules!();
 mod appearance;
 
 #[cfg(not(target_arch = "wasm32"))]
-mod session;
+pub mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
@@ -20,7 +20,10 @@ pub fn run() {
     window.set_mobile_input_supported(true);
 
     #[cfg(target_arch = "wasm32")]
-    window.set_ssh_supported(false);
+    {
+        window.set_ssh_supported(true);
+        window.set_gateway_supported(true);
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     let _native_session_timer = match run_native_terminal(&window) {
@@ -32,7 +35,7 @@ pub fn run() {
     };
 
     #[cfg(target_arch = "wasm32")]
-    window.set_status("Connect through a user-managed secure gateway".into());
+    let _web_session_timer = run_web_terminal(&window);
 
     if let Err(error) = window.run() {
         eprintln!("kwiNG Slint client stopped: {error}");
@@ -158,14 +161,16 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let connect_label = Arc::clone(&session_label);
     let connect_window = window.as_weak();
     window.on_connect_ssh(
-        move |host, port, username, expected_fingerprint, password| {
+        move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
+            let _ = (gateway_url, gateway_token);
             let port = match port.as_str().parse::<u16>() {
                 Ok(port) if port != 0 => port,
                 _ => {
                     window.set_ssh_password("".into());
+                    window.set_gateway_token("".into());
                     window.set_status("Enter an SSH port from 1 to 65535".into());
                     return;
                 }
@@ -196,11 +201,13 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         window.set_session_title(current_label.clone().into());
                     }
                     window.set_ssh_password("".into());
+                    window.set_gateway_token("".into());
                     window.set_connection_panel_visible(false);
                     window.set_status("SSH · Connecting after host-key verification…".into());
                 }
                 Err(error) => {
                     window.set_ssh_password("".into());
+                    window.set_gateway_token("".into());
                     window.set_status(format!("Could not start SSH session: {error}").into());
                 }
             }
@@ -325,7 +332,6 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     Ok(timer)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
     use slint::Color;
 
@@ -410,7 +416,6 @@ fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
     rows
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
     use slint::Color;
 
@@ -470,7 +475,6 @@ fn update_atomic_usize(value: &std::sync::atomic::AtomicUsize, update: impl Fn(u
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn terminal_key_bytes(text: &str, control: bool, alt: bool, application_cursor: bool) -> Vec<u8> {
     let special = match text {
         "enter" => "\r",
@@ -528,6 +532,473 @@ fn terminal_key_bytes(text: &str, control: bool, alt: bool, application_cursor: 
     }
     bytes.extend_from_slice(special.as_bytes());
     bytes
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_web_terminal(window: &MainWindow) -> slint::Timer {
+    use js_sys::ArrayBuffer;
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::num::NonZeroU16;
+    use std::rc::Rc;
+    use std::time::Duration;
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen_futures::{JsFuture, spawn_local};
+    use web_sys::{
+        BinaryType, CloseEvent, Event, Headers, MessageEvent, Request, RequestInit, Response, Url,
+        WebSocket,
+    };
+    use zeroize::Zeroize;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum BrowserState {
+        Idle,
+        Connecting,
+        Running,
+        Closed,
+        Failed(String),
+    }
+
+    #[derive(serde::Deserialize)]
+    struct GatewayStatus {
+        state: String,
+        #[serde(default)]
+        message: String,
+    }
+
+    struct WebSocketHandlers {
+        _open: Closure<dyn FnMut(Event)>,
+        _message: Closure<dyn FnMut(MessageEvent)>,
+        _close: Closure<dyn FnMut(CloseEvent)>,
+        _error: Closure<dyn FnMut(Event)>,
+    }
+
+    const MAX_QUEUED_OUTPUT: usize = 1024 * 1024;
+    let socket = Rc::new(RefCell::new(None::<WebSocket>));
+    let handlers = Rc::new(RefCell::new(None::<WebSocketHandlers>));
+    let output = Rc::new(RefCell::new(VecDeque::<Vec<u8>>::new()));
+    let queued_bytes = Rc::new(Cell::new(0_usize));
+    let state = Rc::new(RefCell::new(BrowserState::Idle));
+    let session_label = Rc::new(RefCell::new(String::new()));
+    let parser = Rc::new(RefCell::new(vt100::Parser::new(
+        NonZeroU16::new(28).expect("nonzero terminal rows"),
+        NonZeroU16::new(96).expect("nonzero terminal columns"),
+        10_000,
+    )));
+    let application_cursor = Rc::new(Cell::new(false));
+    let alternate_screen = Rc::new(Cell::new(false));
+    let scrollback_offset = Rc::new(Cell::new(0_usize));
+    let scrollback_limit = Rc::new(Cell::new(0_usize));
+    let page_rows = Rc::new(Cell::new(28_usize));
+
+    let key_socket = Rc::clone(&socket);
+    let key_application_cursor = Rc::clone(&application_cursor);
+    let key_alternate_screen = Rc::clone(&alternate_screen);
+    let key_scrollback_offset = Rc::clone(&scrollback_offset);
+    let key_scrollback_limit = Rc::clone(&scrollback_limit);
+    let key_page_rows = Rc::clone(&page_rows);
+    window.on_send_key(move |text, control, alt, shift| {
+        if shift
+            && !key_alternate_screen.get()
+            && (text.as_str() == "page-up" || text.as_str() == "page-down")
+        {
+            let page = key_page_rows.get().max(1);
+            let limit = key_scrollback_limit.get();
+            let current = key_scrollback_offset.get();
+            key_scrollback_offset.set(if text.as_str() == "page-up" {
+                current.saturating_add(page).min(limit)
+            } else {
+                current.saturating_sub(page)
+            });
+            return;
+        }
+        let bytes = terminal_key_bytes(text.as_str(), control, alt, key_application_cursor.get());
+        if !bytes.is_empty()
+            && let Some(socket) = key_socket.borrow().as_ref()
+            && socket.ready_state() == WebSocket::OPEN
+        {
+            let _ = socket.send_with_u8_array(&bytes);
+        }
+    });
+
+    let connect_socket = Rc::clone(&socket);
+    let connect_handlers = Rc::clone(&handlers);
+    let connect_output = Rc::clone(&output);
+    let connect_queued_bytes = Rc::clone(&queued_bytes);
+    let connect_state = Rc::clone(&state);
+    let connect_label = Rc::clone(&session_label);
+    let connect_window = window.as_weak();
+    window.on_connect_ssh(
+        move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
+            let Some(window) = connect_window.upgrade() else {
+                return;
+            };
+            let gateway_url = gateway_url.to_string().trim_end_matches('/').to_owned();
+            let gateway_token = zeroize::Zeroizing::new(gateway_token.to_string());
+            let host = host.to_string();
+            let username = username.to_string();
+            let expected_fingerprint = expected_fingerprint.to_string();
+            let password = zeroize::Zeroizing::new(password.to_string());
+            let port = match port.as_str().parse::<u16>() {
+                Ok(port) if port != 0 => port,
+                _ => {
+                    window.set_ssh_password("".into());
+                    window.set_gateway_token("".into());
+                    window.set_status("Enter an SSH port from 1 to 65535".into());
+                    return;
+                }
+            };
+            let gateway_origin = Url::new(&gateway_url).ok().and_then(|url| {
+                (url.protocol() == "https:"
+                    && url.username().is_empty()
+                    && url.password().is_empty()
+                    && url.pathname() == "/"
+                    && url.search().is_empty()
+                    && url.hash().is_empty())
+                .then(|| url.origin())
+            });
+            let Some(gateway_origin) = gateway_origin else {
+                window.set_ssh_password("".into());
+                window.set_gateway_token("".into());
+                window.set_status(
+                    "Enter the HTTPS gateway origin only, such as https://gateway.example".into(),
+                );
+                return;
+            };
+            if gateway_token.len() < 32 {
+                window.set_ssh_password("".into());
+                window.set_gateway_token("".into());
+                window.set_status("Gateway token must contain at least 32 characters".into());
+                return;
+            }
+            if let Some(old_socket) = connect_socket.borrow_mut().take() {
+                let _ = old_socket.close();
+            }
+            connect_handlers.borrow_mut().take();
+            connect_output.borrow_mut().clear();
+            connect_queued_bytes.set(0);
+            *connect_state.borrow_mut() = BrowserState::Connecting;
+            let label = format!("SSH · {username}@{host}:{port}");
+            *connect_label.borrow_mut() = label.clone();
+            window.set_session_title(label.into());
+            window.set_ssh_password("".into());
+            window.set_gateway_token("".into());
+            window.set_connection_panel_visible(false);
+            window.set_status("Requesting a one-use secure gateway ticket…".into());
+
+            let ticket_window = window.as_weak();
+            let ticket_state = Rc::clone(&connect_state);
+            let ticket_socket = Rc::clone(&connect_socket);
+            let ticket_handlers = Rc::clone(&connect_handlers);
+            let ticket_output = Rc::clone(&connect_output);
+            let ticket_queued_bytes = Rc::clone(&connect_queued_bytes);
+            spawn_local(async move {
+                let ticket_result = async {
+                    let headers = Headers::new()?;
+                    headers.set(
+                        "Authorization",
+                        &format!("Bearer {}", gateway_token.as_str()),
+                    )?;
+                    let options = RequestInit::new();
+                    options.set_method("POST");
+                    options.set_headers(&headers);
+                    let request = Request::new_with_str_and_init(
+                        &format!("{gateway_origin}/api/ticket"),
+                        &options,
+                    )?;
+                    let browser_window = web_sys::window().ok_or_else(|| {
+                        wasm_bindgen::JsValue::from_str("browser window is unavailable")
+                    })?;
+                    let response_value =
+                        JsFuture::from(browser_window.fetch_with_request(&request)).await?;
+                    let response: Response = response_value.dyn_into()?;
+                    if !response.ok() {
+                        return Err(wasm_bindgen::JsValue::from_str(&format!(
+                            "gateway ticket request returned HTTP {}",
+                            response.status()
+                        )));
+                    }
+                    let body = JsFuture::from(response.json()?).await?;
+                    let ticket = js_sys::Reflect::get(&body, &"ticket".into())?
+                        .as_string()
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| {
+                            wasm_bindgen::JsValue::from_str("gateway returned no ticket")
+                        })?;
+                    Ok::<String, wasm_bindgen::JsValue>(ticket)
+                }
+                .await;
+
+                let ticket = match ticket_result {
+                    Ok(ticket) => ticket,
+                    Err(error) => {
+                        *ticket_state.borrow_mut() = BrowserState::Failed(
+                            error
+                                .as_string()
+                                .unwrap_or_else(|| "secure gateway request failed".to_owned()),
+                        );
+                        if let Some(window) = ticket_window.upgrade() {
+                            window.set_status("Could not obtain a secure gateway ticket".into());
+                        }
+                        return;
+                    }
+                };
+
+                let websocket_url = format!(
+                    "wss://{}/ws?ticket={ticket}",
+                    gateway_origin.trim_start_matches("https://")
+                );
+                let ws = match WebSocket::new(&websocket_url) {
+                    Ok(ws) => ws,
+                    Err(_) => {
+                        *ticket_state.borrow_mut() =
+                            BrowserState::Failed("could not open secure gateway socket".to_owned());
+                        if let Some(window) = ticket_window.upgrade() {
+                            window.set_status("Could not open the secure gateway socket".into());
+                        }
+                        return;
+                    }
+                };
+                ws.set_binary_type(BinaryType::Arraybuffer);
+
+                let connect_request = match serde_json::to_string(&serde_json::json!({
+                    "host": host,
+                    "port": port,
+                    "username": username,
+                    "expected_fingerprint": expected_fingerprint,
+                    "password": password.as_str(),
+                    "rows": 28,
+                    "columns": 96
+                })) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        *ticket_state.borrow_mut() = BrowserState::Failed(
+                            "could not encode SSH connection request".to_owned(),
+                        );
+                        return;
+                    }
+                };
+
+                let open_socket = ws.clone();
+                let open_request =
+                    Rc::new(RefCell::new(Some(zeroize::Zeroizing::new(connect_request))));
+                let request_for_open = Rc::clone(&open_request);
+                let open_state = Rc::clone(&ticket_state);
+                let onopen = Closure::<dyn FnMut(Event)>::new(move |_| {
+                    let Some(mut request) = request_for_open.borrow_mut().take() else {
+                        return;
+                    };
+                    if open_socket.send_with_str(request.as_str()).is_err() {
+                        *open_state.borrow_mut() = BrowserState::Failed(
+                            "could not send SSH connection request".to_owned(),
+                        );
+                    }
+                    request.zeroize();
+                });
+
+                let message_state = Rc::clone(&ticket_state);
+                let message_output = Rc::clone(&ticket_output);
+                let message_queued_bytes = Rc::clone(&ticket_queued_bytes);
+                let message_window = ticket_window.clone();
+                let message_socket = ws.clone();
+                let onmessage =
+                    Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+                        if let Some(text) = event.data().as_string() {
+                            if let Ok(status) = serde_json::from_str::<GatewayStatus>(&text) {
+                                match status.state.as_str() {
+                                    "connecting" => {
+                                        *message_state.borrow_mut() = BrowserState::Connecting
+                                    }
+                                    "running" => {
+                                        *message_state.borrow_mut() = BrowserState::Running
+                                    }
+                                    "closed" => *message_state.borrow_mut() = BrowserState::Closed,
+                                    "failed" => {
+                                        *message_state.borrow_mut() =
+                                            BrowserState::Failed(if status.message.is_empty() {
+                                                "SSH connection failed".to_owned()
+                                            } else {
+                                                status.message.clone()
+                                            })
+                                    }
+                                    _ => {}
+                                }
+                                if let Some(window) = message_window.upgrade() {
+                                    if status.state == "running" {
+                                        window.set_status(
+                                            "SSH session connected through the secure gateway"
+                                                .into(),
+                                        );
+                                    } else if status.state == "failed" {
+                                        window.set_status(
+                                            format!("SSH gateway: {}", status.message).into(),
+                                        );
+                                    }
+                                }
+                            }
+                        } else if let Ok(buffer) = event.data().dyn_into::<ArrayBuffer>() {
+                            let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+                            let queued = message_queued_bytes.get();
+                            if queued.saturating_add(bytes.len()) > MAX_QUEUED_OUTPUT {
+                                *message_state.borrow_mut() = BrowserState::Failed(
+                                    "gateway output exceeded the browser buffer limit".to_owned(),
+                                );
+                                let _ = message_socket.close();
+                                if let Some(window) = message_window.upgrade() {
+                                    window.set_status(
+                                        "Gateway output exceeded the browser buffer limit".into(),
+                                    );
+                                }
+                            } else {
+                                message_queued_bytes.set(queued + bytes.len());
+                                message_output.borrow_mut().push_back(bytes);
+                            }
+                        }
+                    });
+
+                let close_state = Rc::clone(&ticket_state);
+                let onclose = Closure::<dyn FnMut(CloseEvent)>::new(move |_| {
+                    *close_state.borrow_mut() = BrowserState::Closed;
+                });
+                let error_state = Rc::clone(&ticket_state);
+                let onerror = Closure::<dyn FnMut(Event)>::new(move |_| {
+                    *error_state.borrow_mut() =
+                        BrowserState::Failed("secure gateway socket failed".to_owned());
+                });
+
+                ws.set_onopen(Some(onopen.as_ref().unchecked_ref()));
+                ws.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
+                ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
+                ws.set_onerror(Some(onerror.as_ref().unchecked_ref()));
+                *ticket_socket.borrow_mut() = Some(ws);
+                *ticket_handlers.borrow_mut() = Some(WebSocketHandlers {
+                    _open: onopen,
+                    _message: onmessage,
+                    _close: onclose,
+                    _error: onerror,
+                });
+            });
+        },
+    );
+
+    let disconnect_socket = Rc::clone(&socket);
+    let disconnect_handlers = Rc::clone(&handlers);
+    let disconnect_state = Rc::clone(&state);
+    let disconnect_window = window.as_weak();
+    window.on_disconnect_session(move || {
+        if let Some(socket) = disconnect_socket.borrow_mut().take() {
+            let _ = socket.close();
+        }
+        disconnect_handlers.borrow_mut().take();
+        *disconnect_state.borrow_mut() = BrowserState::Closed;
+        if let Some(window) = disconnect_window.upgrade() {
+            window.set_session_title("No session".into());
+            window.set_status("Session disconnected".into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let timer_parser = Rc::clone(&parser);
+    let timer_output = Rc::clone(&output);
+    let timer_queued_bytes = Rc::clone(&queued_bytes);
+    let timer_state = Rc::clone(&state);
+    let timer_label = Rc::clone(&session_label);
+    let timer_socket = Rc::clone(&socket);
+    let timer_application_cursor = Rc::clone(&application_cursor);
+    let timer_alternate_screen = Rc::clone(&alternate_screen);
+    let timer_scrollback_offset = Rc::clone(&scrollback_offset);
+    let timer_scrollback_limit = Rc::clone(&scrollback_limit);
+    let timer_page_rows = Rc::clone(&page_rows);
+    let mut previous_state = BrowserState::Idle;
+    let mut previous_size = (28_u16, 96_u16);
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(24),
+        move || {
+            let mut changed = false;
+            let mut parser = timer_parser.borrow_mut();
+            let mut drained = 0_usize;
+            while drained < 256 * 1024 {
+                let chunk = timer_output.borrow_mut().pop_front();
+                let Some(chunk) = chunk else { break };
+                drained += chunk.len();
+                timer_queued_bytes.set(timer_queued_bytes.get().saturating_sub(chunk.len()));
+                parser.process(&chunk);
+                changed = true;
+            }
+
+            if let Some(window) = weak_window.upgrade() {
+                let window_width = window.get_viewport_width();
+                let window_height = window.get_viewport_height();
+                let cols = ((window_width - 56.0) / 8.4).clamp(20.0, 240.0) as u16;
+                let rows = ((window_height - 96.0) / 18.0).clamp(8.0, 100.0) as u16;
+                if (rows, cols) != previous_size {
+                    if let Some(socket) = timer_socket.borrow().as_ref()
+                        && socket.ready_state() == WebSocket::OPEN
+                        && let Ok(message) = serde_json::to_string(&serde_json::json!({
+                            "type": "resize", "rows": rows, "columns": cols
+                        }))
+                    {
+                        let _ = socket.send_with_str(&message);
+                    }
+                    parser.set_size(
+                        NonZeroU16::new(rows).expect("clamped terminal rows"),
+                        NonZeroU16::new(cols).expect("clamped terminal columns"),
+                    );
+                    previous_size = (rows, cols);
+                    changed = true;
+                }
+            }
+
+            let current_state = timer_state.borrow().clone();
+            changed |= current_state != previous_state;
+            previous_state = current_state.clone();
+            timer_application_cursor.set(parser.screen().application_cursor());
+            timer_alternate_screen.set(parser.screen().alternate_screen());
+            let (screen_rows, _) = parser.screen().size();
+            timer_page_rows.set(usize::from(screen_rows.get()));
+            let history_limit = parser.screen().scrollback_len();
+            timer_scrollback_limit.set(history_limit);
+            let requested_scrollback = timer_scrollback_offset.get();
+            let old_scrollback = parser.screen().scrollback();
+            parser
+                .screen_mut()
+                .set_scrollback(requested_scrollback.min(history_limit));
+            let actual_scrollback = parser.screen().scrollback();
+            timer_scrollback_offset.set(actual_scrollback);
+            changed |= actual_scrollback != old_scrollback;
+
+            if changed && let Some(window) = weak_window.upgrade() {
+                window.set_terminal_rows(
+                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen()))).into(),
+                );
+                let label = timer_label.borrow().clone();
+                let status = match &current_state {
+                    BrowserState::Connecting => {
+                        "SSH · Connecting through secure gateway…".to_owned()
+                    }
+                    BrowserState::Running if actual_scrollback == 0 => {
+                        format!("{label} · xterm-256color")
+                    }
+                    BrowserState::Running => {
+                        format!("{label} · scrollback {actual_scrollback}/{history_limit} lines")
+                    }
+                    BrowserState::Closed if label.is_empty() => {
+                        "No session · connect through a secure gateway".to_owned()
+                    }
+                    BrowserState::Closed => format!("{label} · Session closed"),
+                    BrowserState::Failed(error) => format!("{label} · {error}"),
+                    BrowserState::Idle => {
+                        "Connect through a user-managed secure gateway".to_owned()
+                    }
+                };
+                window.set_status(status.into());
+            }
+        },
+    );
+    timer
 }
 
 #[cfg(target_arch = "wasm32")]

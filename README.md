@@ -40,9 +40,10 @@ Scripts and agent harnesses can open or split panes with `kwing`, and discover o
 
 The Slint client is under active development in [`clients/slint`](clients/slint/README.md).
 It starts a native local shell on desktop systems and uses a shared Slint UI
-that can also build for mobile and WebAssembly. Mobile and browser sessions
-need a secure remote gateway; vendor TV packaging and terminal feature parity
-remain active work. See the client’s platform matrix before relying on a target.
+that can also build for mobile and WebAssembly. The browser client can connect
+through an operator-managed secure SSH gateway; mobile clients still connect
+directly to SSH. Vendor TV packaging and terminal feature parity remain active
+work. See the client’s platform matrix before relying on a target.
 
 Use **Find an Action** (Ctrl+Shift+P) to access command drafts, snippets, workspaces, connection and console tools, cross-pane search and group input. See the [workspace tools guide](docs/workspace-tools.md) and [competitor parity tracker](docs/competitor-parity-progress.md).
 

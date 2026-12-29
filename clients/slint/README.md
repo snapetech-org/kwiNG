@@ -40,11 +40,18 @@ password connection form. Enter the server's SHA256 host-key fingerprint from
 a trusted channel; the client checks it before sending the password. For an
 OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
-after each attempt and is not saved. Key-agent, private-key, keyboard-
-interactive and browser gateway connections are not implemented yet.
+after each attempt and is not saved. Key-agent, private-key and
+keyboard-interactive authentication are not implemented yet.
 On Android and iOS builds, the terminal also has a tap-to-type field for touch
 keyboards. It masks text as it is entered and sends characters immediately; a
 small key strip supplies Escape, Tab, Ctrl+C, Ctrl+D and all four arrow keys.
+
+The WebAssembly build connects through the separately hosted gateway in
+[`gateway`](gateway/README.md). The gateway opens SSH after checking the
+manually supplied host-key fingerprint. It receives the SSH password, so only
+use a gateway you operate and trust. The browser requires HTTPS for the ticket
+request and WSS for the terminal stream. The gateway must use TLS, explicit
+browser-origin and SSH-target allowlists, and a strong access token.
 
 The other build entry points are:
 
@@ -66,12 +73,17 @@ cd clients/slint/android && gradle :app:assembleDebug
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 cd clients/slint/ios && xcodegen generate
 xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+# User-managed browser SSH gateway.
+cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 ```
 
 Successful **Slint clients** workflow runs upload the Linux, Windows and macOS
 desktop executable, WebAssembly site, Android debug APK and unsigned iOS
-simulator app as 14-day GitHub Actions artifacts. The mobile artifacts are for
-device qualification; signed store packages are not produced by this workflow.
+simulator app, and Linux gateway executable as 14-day GitHub Actions artifacts.
+The mobile artifacts are for device qualification; signed store packages are
+not produced by this workflow. The gateway artifact is an unsigned server
+binary and still needs an operator-managed TLS proxy and deployment.
 
 ## Current platform status
 
@@ -80,10 +92,10 @@ device qualification; signed store packages are not produced by this workflow.
 | Linux desktop | Slint Winit, X11 or Wayland | Local PTY |
 | Windows desktop | Slint Winit | ConPTY through `portable-pty` |
 | macOS desktop | Slint Winit | Local PTY |
-| BSD desktop | Slint Winit target is unqualified | Local PTY depends on the target toolchain |
+| BSD desktop | Hosted FreeBSD, NetBSD and OpenBSD VM build lanes; compositor and device qualification pending | Local PTY build qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend and HTML host | Authenticated gateway transport is not implemented |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
 | Samsung/LG TVs and Amazon Vega | Vendor packaging and input support unqualified | Not implemented |
 
 Slint supports desktop, mobile, and WebAssembly applications, but that does not

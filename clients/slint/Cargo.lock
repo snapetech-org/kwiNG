@@ -2938,13 +2938,19 @@ name = "kwing-slint-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "js-sys",
  "portable-pty",
  "russh",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "tokio",
  "vt100",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "zeroize",
 ]
 
 [[package]]
