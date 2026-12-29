@@ -54,6 +54,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool commandCompletionWatch READ commandCompletionWatch WRITE setCommandCompletionWatch NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandOutputCapture READ commandOutputCapture NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandTextCapture READ commandTextCapture NOTIFY commandTimelineChanged)
+    Q_PROPERTY(bool canRetryReconnect READ canRetryReconnect NOTIFY reconnectChanged)
     Q_PROPERTY(bool reconnectPending READ reconnectPending NOTIFY reconnectChanged)
     Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectChanged)
     Q_PROPERTY(bool programMarksEnabled READ programMarksEnabled WRITE setProgramMarksEnabled NOTIFY marksChanged)
@@ -74,6 +75,8 @@ public:
     void setSshReconnect(const TerminalLaunch &launch);
     bool reconnectPending() const {return m_reconnectTimer.isActive();}
     QString reconnectStatus() const {return m_reconnectStatus;}
+    [[nodiscard]] bool canRetryReconnect() const;
+    Q_INVOKABLE void retryReconnect();
     Q_INVOKABLE void cancelReconnect();
     [[nodiscard]] bool commandTracking() const { return m_commands.enabled(); }
     [[nodiscard]] bool commandOutputCapture() const { return m_commands.captureOutput(); }
@@ -178,6 +181,8 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
+    void restartSsh();
+    void updateReconnectCountdown();
     void updateCommandCompletionWatch(const QString &previousLatestId);
     void clearOutputRules();
     void resetWatchProgress();
@@ -202,6 +207,7 @@ private:
     QTimer m_reconnectTimer;
     QString m_reconnectStatus;
     int m_reconnectAttempts{};
+    int m_reconnectSeconds{};
     bool m_activityOnce{false};
     bool m_silenceOnce{false};
     std::unique_ptr<RecordingStore::Writer> m_recording;

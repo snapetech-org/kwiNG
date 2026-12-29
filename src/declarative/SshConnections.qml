@@ -239,7 +239,7 @@ Controls.Dialog {
         Controls.Label {
             visible: reconnectShell.visible && reconnectShell.checked
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Requires an already-trusted host and noninteractive key/agent authentication. On SSH status 255 after a sustained connection, open a fresh shell up to three times. Earlier commands and terminal input are never replayed. Use tmux or Mosh to recover remote working state.")
+            text: KI18n.i18nc("@info", "Requires an already-trusted host and noninteractive key/agent authentication. After at least 10 seconds, SSH exit status 255 triggers retries in 2, 4 and 8 seconds. A minute of connection resets the limit. Retry now or disable reconnect from the pane. Earlier commands and terminal input are never replayed. Use tmux or Mosh to recover remote working state.")
         }
         Controls.Label {
             Layout.fillWidth: true

@@ -178,32 +178,59 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             Q_EMIT attentionNotificationRequested(QStringLiteral("process-exit"), title, body);
         }
     });
-    m_reconnectTimer.setSingleShot(true);
-    connect(&m_reconnectTimer,&QTimer::timeout,this,[this]{
-        if(!m_reconnectLaunch||privatePane()||state()!=State::Exited)return;
-        m_reconnectStatus=i18n("Opening a fresh SSH shell; earlier commands are not replayed.");
-        Q_EMIT reconnectChanged();
-        const auto recipe=*m_reconnectLaunch;
-        if(!start(recipe))cancelReconnect();
-    });
-    connect(this,&Session::stateChanged,this,[this]{
-        if(!m_reconnectLaunch)return;
-        if(state()==State::Running){
-            m_reconnectAge.start();
-            m_reconnectStatus=i18n("SSH reconnect armed (%1 attempts left).",3-m_reconnectAttempts);
-            Q_EMIT reconnectChanged();
-        }else if(state()==State::Closing)cancelReconnect();
-    });
-    connect(this,&TerminalSession::privatePaneChanged,this,[this]{if(privatePane())cancelReconnect();});
-    connect(this,&Session::exited,this,[this](int code){
-        if(!m_reconnectLaunch)return;
-        if(privatePane()||state()!=State::Exited||code!=255||m_reconnectAttempts>=3
-            ||(m_reconnectAttempts==0&&(!m_reconnectAge.isValid()||m_reconnectAge.elapsed()<10000))){
-            cancelReconnect();return;
+    m_reconnectTimer.setInterval(1000);
+    m_reconnectTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_reconnectTimer, &QTimer::timeout, this, [this] {
+        if (!canRetryReconnect()) {
+            cancelReconnect();
+        } else if (--m_reconnectSeconds == 0) {
+            restartSsh();
+        } else {
+            updateReconnectCountdown();
         }
-        const int delay=2<<m_reconnectAttempts++;
-        m_reconnectStatus=i18n("SSH exited with connection/error status 255. Fresh shell in %1 seconds (%2 of 3); cancel to keep the pane idle.",delay,m_reconnectAttempts);
-        m_reconnectTimer.start(delay*1000);Q_EMIT reconnectChanged();
+    });
+    connect(this, &Session::stateChanged, this, [this] {
+        if (!m_reconnectLaunch) return;
+        if (state() == State::Starting) {
+            if (executable() != m_reconnectLaunch->program || arguments() != m_reconnectLaunch->arguments) {
+                cancelReconnect();
+                return;
+            }
+            m_reconnectTimer.stop();
+            m_reconnectAge.invalidate();
+            m_reconnectStatus = i18n("Opening a fresh SSH shell. Earlier commands are not replayed.");
+            Q_EMIT reconnectChanged();
+        } else if (state() == State::Running) {
+            m_reconnectAge.start();
+            m_reconnectStatus = i18n("Automatic SSH reconnect is on.");
+            Q_EMIT reconnectChanged();
+        } else if (state() == State::Closing || state() == State::Failed) {
+            cancelReconnect();
+        }
+    });
+    connect(this, &TerminalSession::privatePaneChanged, this, [this] {
+        if (privatePane()) cancelReconnect();
+    });
+    connect(this, &Session::exited, this, [this](int code) {
+        if (!m_reconnectLaunch) return;
+        if (code != 255 || !canRetryReconnect()) {
+            cancelReconnect();
+            return;
+        }
+        const auto elapsed = m_reconnectAge.isValid() ? m_reconnectAge.elapsed() : 0;
+        // A brief failure may be authentication or host policy. Never loop on the initial failure.
+        if (elapsed >= 60000) m_reconnectAttempts = 0;
+        if (m_reconnectAttempts == 0 && elapsed < 10000) {
+            m_reconnectStatus = i18n("SSH exited early (255). Check the host and authentication before retrying.");
+        } else if (m_reconnectAttempts >= 3) {
+            m_reconnectStatus = i18n("SSH reconnect stopped after three attempts. You can retry when the host is available.");
+        } else {
+            m_reconnectSeconds = 2 << m_reconnectAttempts++;
+            m_reconnectTimer.start();
+            updateReconnectCountdown();
+            return;
+        }
+        Q_EMIT reconnectChanged();
     });
     updateTitleFormat();
     m_titleFormatter.setSession(this);
@@ -211,16 +238,51 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
 
 void TerminalSession::setSshReconnect(const TerminalLaunch &launch)
 {
-    if(isActive()||privatePane())return;
-    m_reconnectLaunch=launch;m_reconnectAttempts=0;
-    m_reconnectStatus=i18n("SSH reconnect armed; a fresh shell may open after interruption.");
+    if (isActive() || privatePane()) return;
+    m_reconnectTimer.stop();
+    m_reconnectLaunch = launch;
+    m_reconnectAttempts = 0;
+    m_reconnectStatus = i18n("Automatic SSH reconnect is on.");
     Q_EMIT reconnectChanged();
 }
+
+void TerminalSession::updateReconnectCountdown()
+{
+    m_reconnectStatus = i18np("SSH disconnected (255). Opening a fresh shell in %1 second (attempt %2 of 3).",
+                              "SSH disconnected (255). Opening a fresh shell in %1 seconds (attempt %2 of 3).",
+                              m_reconnectSeconds, m_reconnectAttempts);
+    Q_EMIT reconnectChanged();
+}
+
+bool TerminalSession::canRetryReconnect() const
+{
+    return m_reconnectLaunch && !privatePane() && state() == State::Exited && exitCode() == 255;
+}
+
+void TerminalSession::restartSsh()
+{
+    m_reconnectTimer.stop();
+    if (!canRetryReconnect()) return;
+    const auto recipe = *m_reconnectLaunch;
+    if (!start(recipe)) cancelReconnect();
+}
+
+void TerminalSession::retryReconnect()
+{
+    if (!canRetryReconnect()) return;
+    m_reconnectAttempts = 0;
+    restartSsh();
+}
+
 void TerminalSession::cancelReconnect()
 {
-    if(!m_reconnectLaunch&&!m_reconnectTimer.isActive())return;
-    m_reconnectTimer.stop();m_reconnectLaunch.reset();m_reconnectStatus.clear();Q_EMIT reconnectChanged();
+    if (!m_reconnectLaunch && !m_reconnectTimer.isActive()) return;
+    m_reconnectTimer.stop();
+    m_reconnectLaunch.reset();
+    m_reconnectStatus.clear();
+    Q_EMIT reconnectChanged();
 }
+
 TerminalSession::~TerminalSession()
 {
     if (m_recording) {

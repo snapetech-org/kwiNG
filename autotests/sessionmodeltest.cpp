@@ -2219,6 +2219,26 @@ void TabModelTest::projectIntegrationPolicy()
     QVERIFY(ProjectTools::parseCloudInventory(QByteArray("not JSON"),QStringLiteral("azure"),&inventoryValid).isEmpty());QVERIFY(!inventoryValid);
     QVERIFY(ProjectTools::parseCloudInventory(QByteArray(128*1024+1,'x'),QStringLiteral("kube"),&inventoryValid).isEmpty());QVERIFY(!inventoryValid);
 
+    {
+        TerminalSettings settings;
+        TerminalPresets presets{&settings};
+        TerminalSession shell{&settings, &presets};
+        const TerminalLaunch failed{.program = QStringLiteral("/bin/sh"), .arguments = {QStringLiteral("-c"), QStringLiteral("exit 255")}};
+        shell.setSshReconnect(failed);
+        QSignalSpy exits(&shell, &TerminalSession::exited);
+        QVERIFY(shell.start(failed));
+        QTRY_COMPARE(exits.size(), 1);
+        QVERIFY(shell.canRetryReconnect());
+        QVERIFY(!shell.reconnectPending());
+        shell.retryReconnect();
+        QTRY_COMPARE(exits.size(), 2);
+        QVERIFY(shell.canRetryReconnect());
+        shell.setPrivatePane(true);
+        QVERIFY(!shell.canRetryReconnect());
+        QVERIFY(shell.reconnectStatus().isEmpty());
+        shell.retryReconnect();
+        QCOMPARE(shell.state(), Session::State::Exited);
+    }
     const auto reconnect=WorkflowStore::reconnectingSshCommand(QStringLiteral("user@host"));
     QVERIFY(reconnect.contains(QStringLiteral("BatchMode=yes")));
     QVERIFY(reconnect.contains(QStringLiteral("StrictHostKeyChecking=yes")));
@@ -3211,6 +3231,26 @@ void TabModelTest::liveRemoteWorkflows()
         }
         QVERIFY(session);QVERIFY2(session->historyText().contains(expected),qPrintable(session->historyText().right(2000)));
         QVERIFY(session->send(QByteArray("exit\n")));
+    }
+
+    {
+        TerminalSettings settings;
+        TerminalPresets presets{&settings};
+        TabModel model{&settings, &presets};
+        QVERIFY(model.connectSshWithReconnect(alias));
+        QPointer<TerminalSession> shell{model.currentSession()};
+        QTRY_VERIFY_WITH_TIMEOUT(shell && shell->state() == Session::State::Running, 5000);
+        QVERIFY(shell->send(QByteArray("printf 'BEFORE_%s\\n' RETRY; sleep 11; exit 255\n")));
+        QTRY_VERIFY_WITH_TIMEOUT(shell && shell->reconnectPending(), 20000);
+        QVERIFY(shell->canRetryReconnect());
+        QTRY_VERIFY_WITH_TIMEOUT(shell && shell->state() == Session::State::Running, 6000);
+        QVERIFY(!shell->reconnectPending());
+        QVERIFY(!shell->canRetryReconnect());
+        QVERIFY(shell->send(QByteArray("printf 'AFTER_%s\\n' RETRY; exit 0\n")));
+        QTRY_VERIFY_WITH_TIMEOUT(shell && shell->state() == Session::State::Exited, 10000);
+        QCOMPARE(shell->exitCode(), 0);
+        QVERIFY(shell->reconnectStatus().isEmpty());
+        QCOMPARE(shell->historyText().count(QStringLiteral("AFTER_RETRY")), 1);
     }
 
     RemoteFiles files;

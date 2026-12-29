@@ -2750,6 +2750,7 @@ void TabModel::closeProcesses(const QList<TerminalSession *> &sessions)
     std::ranges::copy(sessions, std::back_inserter(m_closing));
 
     for (auto *session : sessions) {
+        session->cancelReconnect();
         if (session->isActive()) {
             connect(session, &TerminalSession::exited, this, [this, session] {
                 m_closing.removeAll(session);

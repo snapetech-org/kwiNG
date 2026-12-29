@@ -2687,9 +2687,13 @@ Kirigami.AbstractApplicationWindow {
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
                     visible: (root.currentSession?.reconnectStatus.length ?? 0) > 0
-                    type: root.currentSession?.reconnectPending ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                    type: root.currentSession?.canRetryReconnect ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
                     text: root.currentSession?.reconnectStatus ?? ""
                     actions: [Kirigami.Action {
+                        text: KI18n.i18nc("@action", "Retry now")
+                        visible: root.currentSession?.canRetryReconnect ?? false
+                        onTriggered: root.currentSession?.retryReconnect()
+                    }, Kirigami.Action {
                         text: KI18n.i18nc("@action", "Disable reconnect")
                         onTriggered: root.currentSession?.cancelReconnect()
                     }]
