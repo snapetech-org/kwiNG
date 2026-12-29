@@ -2028,3 +2028,51 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   [52622095916](https://github.com/snapetech-org/kwiNG/actions/runs/52622095916)
   completed the 30-pair `9880c34` to `8bb2880` prompt comparison and all other
   paired workloads; results are recorded in the section above.
+
+### December 29 deferred desktop settings view
+
+- `Main.qml` now creates the settings `ConfigurationView` only when settings
+  first opens. Startup tests check the Loader is inactive and has no item,
+  then open a requested settings module through the action picker and verify
+  its initial focus target. The route inventory contains 127 named actions.
+- The headless Release CTest suite passed **62/62** and benchmark analysis
+  passed **49/49**. The hosted comparison in
+  [run 52632278509](https://github.com/snapetech-org/kwiNG/actions/runs/52632278509)
+  completed 120 randomized adjacent startup pairs across four workloads, with
+  an app first-frame trace in all 240 records. Launch-to-child changed
+  **+0.33%** (95% CI **[+0.10%, +0.74%]**) and app `frameSwapped` changed
+  **+0.28%** (**[-0.68%, +1.03%]**); neither reaches the 10% K01 bar.
+- The same run completed 30 randomized prompt pairs and 30 moved-row snapshot
+  pairs. First prompt changed **-0.09%** (**[-0.74%, +1.51%]**); the Wayland
+  frame callback and snapshot timing were neutral. `frameSwapped` measures an
+  app signal and the Wayland callback is compositor pacing acknowledgment,
+  not physical scanout. Exact evidence is retained under
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-lazy-settings-5aa03178-20261229/paired-startup-evidence/`.
+- K01 remains open for its 10% comparative target, named-reference cold and
+  warm launches, first usable prompt, physical presentation, multi-pane and
+  idle behavior, and native hardware qualification.
+
+### December 29 opt-in qmltc build
+
+- `KWI_ENABLE_QMLTC` is an off-by-default build option. On the tested Qt
+  6.12.1 toolchain it compiles `WallpaperBackground.qml` and the desktop
+  `TabCloseButton.qml` to C++; QML with unsupported Controls/Kirigami imports
+  and types inheriting across QML modules stay on qmlcachegen. The generated
+  code uses Qt private headers, so the opt-in target links the matching QML,
+  Quick, Quick Effects and Quick Templates private targets. Qt's private
+  `qqmlcomponent_p.h` uses the `emit` token while this project sets
+  `QT_NO_KEYWORDS`; the opt-in target maps `emit` to `Q_EMIT` for compilation.
+- The full Release build passed. With Qt offscreen and the software renderer,
+  CTest passed **62/62** and benchmark analysis passed **49/49**. The
+  `WallpaperBackground` fallback/reuse and window-manager coverage passed
+  with qmltc enabled.
+- A same-source Release/Xvfb comparison used an isolated D-Bus session and
+  task-local XDG directories. It completed **120 pairs** across four
+  workloads, with all **240** first-frame records present and no failed
+  trials. qmltc changed launch-to-child **+0.81%** (95% CI
+  **[-1.14%, +2.75%]**) and app `frameSwapped` **+0.32%**
+  (**[-1.10%, +1.76%]**). First-input, first-shortcut and second-window
+  results were also below the 10% bar. This does not qualify as a startup
+  performance win; the option remains an opt-in build path while K01 remains
+  open. Full records:
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/paired-qmltc-30-local-20261229.json`.

@@ -194,12 +194,41 @@ foreach(qml_file IN LISTS kwi_qml_files)
     set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${qml_name}")
 endforeach()
 
+set(kwi_qmltc_options)
+if(KWI_ENABLE_QMLTC)
+    # Compile QML types with qmltc when their imports have complete metadata.
+    # Qt Quick Controls and Kirigami expose optional imports that qmltc cannot
+    # process, and qmltc cannot inherit from a QML type in another module.
+    foreach(qml_file IN LISTS kwi_qml_files)
+        file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/${qml_file}" qmltc_unsupported_imports
+            REGEX "^import (QtQuick[.]Controls|org[.]kde[.]kirigami)")
+        if(qmltc_unsupported_imports
+           OR qml_file STREQUAL "declarative/TerminalPane.qml"
+           OR qml_file STREQUAL "declarative/TerminalWorkspace.qml")
+            set_source_files_properties("${qml_file}" PROPERTIES QT_QML_SKIP_TYPE_COMPILER TRUE)
+        endif()
+    endforeach()
+    set_source_files_properties(
+        declarative/+org.kde.desktop/TabCloseButton.qml
+        PROPERTIES QT_QMLTC_FILE_BASENAME desktop_TabCloseButton)
+    set_source_files_properties(
+        declarative/+org.kde.union/TabCloseButton.qml
+        PROPERTIES QT_QMLTC_FILE_BASENAME union_TabCloseButton)
+    set_source_files_properties(
+        declarative/+org.kde.union/TerminalSearchField.qml
+        PROPERTIES QT_QMLTC_FILE_BASENAME union_TerminalSearchField)
+    list(APPEND kwi_qmltc_options
+        ENABLE_TYPE_COMPILER
+        IMPORT_PATH "${CMAKE_BINARY_DIR}/libs/kwi-terminal/src/qml")
+endif()
+
 qt_add_qml_module(kwi-ui
     URI io.github.snapetech_org.kwing
     OUTPUT_TARGETS kwi_ui_generated_targets
     RESOURCE_PREFIX "/qt/qml"
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/io/github/snapetech_org/kwing"
     CLASS_NAME KwiTerminalPlugin
+    ${kwi_qmltc_options}
     QML_FILES ${kwi_qml_files}
     RESOURCES ${kwi_ui_resources}
     DEPENDENCIES TARGET kwi-terminal
@@ -215,6 +244,15 @@ target_link_libraries(kwi-ui INTERFACE kwi-uiplugin)
 target_compile_definitions(kwi-ui PRIVATE TRANSLATION_DOMAIN="kwi")
 target_link_libraries(kwi-ui PUBLIC kwi-core Qt6::Quick
     PRIVATE Qt6::QuickControls2 Qt6::Widgets Qt6::DBus Qt6::GuiPrivate KF6::CoreAddons KF6::GuiAddons KF6::KIOWidgets KF6::I18nQml KF6::Kirigami KF6::KirigamiPlatform KF6::WindowSystem KF6::ColorScheme)
+if(KWI_ENABLE_QMLTC)
+    target_link_libraries(kwi-ui PRIVATE
+        Qt6::QmlPrivate
+        Qt6::QuickPrivate
+        Qt6::QuickEffectsPrivate
+        Qt6::QuickTemplates2Private)
+    # Qt 6.12 private qmltc headers use `emit` even when QT_NO_KEYWORDS is set.
+    target_compile_definitions(kwi-ui PRIVATE emit=Q_EMIT)
+endif()
 target_include_directories(kwi-ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE settings ui)
 
 if(BUILD_APP)

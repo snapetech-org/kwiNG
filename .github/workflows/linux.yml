@@ -140,6 +140,29 @@ jobs:
           path: ${{ runner.temp }}/kwing-artifacts/
           if-no-files-found: error
 
+  qmltc:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install QML compiler dependencies
+        run: |
+          pacman -Syu --needed --noconfirm git cmake ninja python extra-cmake-modules \
+            qt6-base qt6-declarative kconfig kcoreaddons kcolorscheme kdbusaddons \
+            kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
+            kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
+            qqc2-desktop-style
+      - uses: actions/checkout@v4
+      - name: Configure qmltc-enabled Release build
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON -DBUILD_KPART=OFF -DKWI_ENABLE_QMLTC=ON
+      - name: Build qmltc-enabled app and GUI test targets
+        run: cmake --build build --target kwi applicationtest windowmanagertest --parallel 4
+      - name: Exercise qmltc-enabled wallpaper and window components
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir build --output-on-failure -R '^(application-desktopWallpaperFallback|application-desktopWallpaperPreferences|application-desktopWallpaperReuse|windowmanagertest)$'
+
   deb:
     if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'snapetech-org/kwiNG'
     uses: ./.github/workflows/deb.yml

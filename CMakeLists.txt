@@ -29,6 +29,7 @@ include(GenerateExportHeader)
 include(FeatureSummary)
 
 option(BUILD_APP "Build the Kwi application" ON)
+option(KWI_ENABLE_QMLTC "Compile qmltc-supported UI components to C++" OFF)
 option(KWI_EMBEDDED_CLOUD_WEB "Build the optional isolated Qt WebEngine cloud console" OFF)
 if(KWI_EMBEDDED_CLOUD_WEB AND NOT BUILD_APP)
     message(FATAL_ERROR "Embedded cloud web consoles require the desktop application")
@@ -59,6 +60,10 @@ endif()
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core Gui GuiPrivate Quick Qml QmlIntegration QuickControls2 Concurrent DBus Network
     ShaderTools)
+if(KWI_ENABLE_QMLTC)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
+        QmlPrivate QuickPrivate QuickEffectsPrivate QuickTemplates2Private)
+endif()
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
     CoreAddons Config GuiAddons I18n Kirigami)
 if(NOT KWI_NATIVE_PORTABLE_PTY)
