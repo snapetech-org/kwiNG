@@ -235,11 +235,18 @@ void writeJson(const QJsonObject &object)
 int runAutomationQuery(const QCommandLineParser &parser)
 {
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    Q_UNUSED(parser)
+    Kwi::NativeActivation client;
+    const auto operation = parser.isSet(QStringLiteral("list-sessions")) ? QStringLiteral("listSessions") : QStringLiteral("focusSession");
+    if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
+        if (const auto result = client.forwardAutomation(operation, parser.value(QStringLiteral("focus-session")))) {
+            writeJson(*result);
+            return result->value(QStringLiteral("ok")).toBool() ? 0 : 1;
+        }
+    }
     writeJson({{QStringLiteral("schemaVersion"), 1},
                {QStringLiteral("ok"), false},
-               {QStringLiteral("code"), QStringLiteral("unsupported_platform")},
-               {QStringLiteral("message"), QStringLiteral("Session automation is not available on this platform yet.")}});
+               {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+               {QStringLiteral("message"), QStringLiteral("No running kwiNG automation service is available.")}});
     return 1;
 #else
     QDBusInterface automation{QStringLiteral("io.github.snapetech_org.kwing"),
@@ -257,7 +264,7 @@ int runAutomationQuery(const QCommandLineParser &parser)
 
         QJsonArray sessions;
         for (const auto &entry : reply.value()) {
-            const auto session = qdbus_cast<QVariantMap>(entry.value<QDBusArgument>());
+            const auto session = qdbus_cast<QVariantMap>(entry);
             sessions.append(QJsonObject::fromVariantMap(session));
         }
         writeJson({{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), true}, {QStringLiteral("sessions"), sessions}});
@@ -442,8 +449,22 @@ int main(int argc, char **argv)
         }
     }
 
-#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
     Kwi::TerminalAutomation automation{windows};
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    service.setAutomationHandler([&automation](const QString &operation, const QString &sessionId) {
+        if (operation == QLatin1String("listSessions")) {
+            auto result = automation.GetSessionsSnapshot();
+            result.remove(QStringLiteral("privatePanes"));
+            result.remove(QStringLiteral("revision"));
+            result.insert(QStringLiteral("ok"), true);
+            return QJsonObject::fromVariantMap(result);
+        }
+        if (operation == QLatin1String("focusSession")) {
+            return QJsonObject::fromVariantMap(automation.FocusSessionResult(sessionId));
+        }
+        return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), false}, {QStringLiteral("code"), QStringLiteral("invalid_operation")}};
+    });
+#else
     if (service.isRegistered()) {
         automation.exportOnSessionBus();
     }

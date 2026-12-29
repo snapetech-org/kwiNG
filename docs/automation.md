@@ -113,8 +113,8 @@ busctl --user call "$service" "$path" "$interface" GetSessionsSnapshot
 busctl --user call "$service" "$path" "$interface" FocusSessionResult s "$KWI_SESSION_ID"
 ```
 
-The command line provides the same automation contract on desktops that export
-the D-Bus service:
+The command line provides the versioned JSON list and focus contract on all
+desktop platforms:
 
 ```sh
 kwing --list-sessions
@@ -127,6 +127,11 @@ returns the `FocusResult1` fields above. A successful query exits with status 0;
 an unavailable service, invalid ID, or unavailable pane emits a structured
 error result and exits with status 1. These query options cannot be combined
 with terminal launch options and do not start a terminal process.
+
+Linux clients use the D-Bus service. Windows and macOS clients send the same
+requests through kwiNG's per-user native activation socket to the running app.
+Both transports omit private panes and preserve the existing launch-forwarding
+contract. The query returns `service_unavailable` when kwiNG is not running.
 
 The session bus is for applications in the same desktop session. The returned
 fields describe pane positions, selection, and IDs.

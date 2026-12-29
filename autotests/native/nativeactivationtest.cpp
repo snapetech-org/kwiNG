@@ -3,10 +3,14 @@
 #include "NativeActivation.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTest>
 #include <QUuid>
+#include <cstdio>
 using namespace Kwi;
 class ActivationTest : public QObject {
     Q_OBJECT
@@ -25,6 +29,64 @@ private Q_SLOTS:
         QCOMPARE(received,QStringList({QStringLiteral("kwing"),QStringLiteral("a spaced argument"),QStringLiteral("quote\" and \\"),QString{}}));
         QCOMPARE(directory,QDir::currentPath());
     }
+    void automationRoundTrip()
+    {
+        const auto appName = QStringLiteral("kwing-automation-test-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QCoreApplication::setApplicationName(appName);
+        NativeActivation primary;
+        QCOMPARE(primary.prepare(), NativeActivation::Role::Primary);
+        const auto paneId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId) {
+            if (operation == QLatin1String("listSessions"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                                   {QStringLiteral("ok"), true},
+                                   {QStringLiteral("revision"), 7},
+                                   {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}};
+            return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                               {QStringLiteral("ok"), sessionId == paneId},
+                               {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("focused") : QStringLiteral("unavailable")},
+                               {QStringLiteral("sessionId"), sessionId}};
+        });
+
+        QProcess listClient;
+        listClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-sender"), appName, QStringLiteral("listSessions"), QString{}});
+        QTRY_COMPARE_WITH_TIMEOUT(listClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(listClient.exitCode(), 0);
+        const auto listResult = QJsonDocument::fromJson(listClient.readAllStandardOutput()).object();
+        QCOMPARE(listResult.value(QStringLiteral("revision")).toInt(), 7);
+        QCOMPARE(listResult.value(QStringLiteral("sessions")).toArray().size(), 1);
+
+        QProcess focusClient;
+        focusClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), paneId});
+        QTRY_COMPARE_WITH_TIMEOUT(focusClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(focusClient.exitCode(), 0);
+        const auto focusResult = QJsonDocument::fromJson(focusClient.readAllStandardOutput()).object();
+        QCOMPARE(focusResult.value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
+        QCOMPARE(focusResult.value(QStringLiteral("sessionId")).toString(), paneId);
+
+        QProcess unavailableFocusClient;
+        unavailableFocusClient.start(
+            QCoreApplication::applicationFilePath(),
+            {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
+        QTRY_COMPARE_WITH_TIMEOUT(unavailableFocusClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(unavailableFocusClient.exitCode(), 1);
+        const auto unavailableResult = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput()).object();
+        QCOMPARE(unavailableResult.value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
+        QVERIFY(!primary.forwardAutomation(QStringLiteral("unknownOperation")));
+
+        primary.setAutomationHandler([](const QString &, const QString &) {
+            return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                               {QStringLiteral("ok"), true},
+                               {QStringLiteral("payload"), QString(1024 * 1024, QLatin1Char{'x'})}};
+        });
+        QProcess oversizedClient;
+        oversizedClient.start(QCoreApplication::applicationFilePath(),
+                              {QStringLiteral("--automation-sender"), appName, QStringLiteral("listSessions"), QString{}});
+        QTRY_COMPARE_WITH_TIMEOUT(oversizedClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(oversizedClient.exitCode(), 1);
+        const auto oversizedResult = QJsonDocument::fromJson(oversizedClient.readAllStandardOutput()).object();
+        QCOMPARE(oversizedResult.value(QStringLiteral("code")).toString(), QStringLiteral("result_too_large"));
+    }
 };
 int main(int argc,char **argv){
     QCoreApplication app(argc,argv);QStandardPaths::setTestModeEnabled(true);
@@ -33,6 +95,19 @@ int main(int argc,char **argv){
         QCoreApplication::setApplicationName(args[2]);NativeActivation secondary;
         if(secondary.prepare()!=NativeActivation::Role::Secondary)return 9;
         return secondary.forward({QStringLiteral("kwing"),args[3],args[4],args[5]},QDir::currentPath());
+    }
+    if (args.size() == 5 && args[1] == QLatin1String("--automation-sender")) {
+        QCoreApplication::setApplicationName(args[2]);
+        NativeActivation secondary;
+        if (secondary.prepare() != NativeActivation::Role::Secondary)
+            return 9;
+        const auto result = secondary.forwardAutomation(args[3], args[4]);
+        if (!result)
+            return 8;
+        auto output = QJsonDocument(*result).toJson(QJsonDocument::Compact);
+        output.append('\n');
+        std::fwrite(output.constData(), 1, static_cast<size_t>(output.size()), stdout);
+        return result->value(QStringLiteral("ok")).toBool() ? 0 : 1;
     }
     ActivationTest test;return QTest::qExec(&test,argc,argv);
 }

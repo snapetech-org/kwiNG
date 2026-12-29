@@ -19,6 +19,7 @@
 namespace Kwi {
 namespace {
 constexpr qsizetype Limit=64*1024;
+constexpr qsizetype AutomationLimit = 1024 * 1024;
 bool localUser(QLocalSocket *socket){
 #ifdef Q_OS_MACOS
     // macOS does not enforce Unix socket file mode in all circumstances.
@@ -69,6 +70,45 @@ int NativeActivation::forward(const QStringList &arguments,const QString &direct
     if(response=="2")return 2;
     return 1;
 }
+std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &operation, const QString &sessionId)
+{
+    if (m_name.isEmpty() || (operation != QLatin1String("listSessions") && operation != QLatin1String("focusSession")) || sessionId.size() > 128
+        || sessionId.contains(QChar::Null))
+        return std::nullopt;
+    QJsonObject request{{QStringLiteral("version"), 2},
+                        {QStringLiteral("type"), QStringLiteral("automation")},
+                        {QStringLiteral("operation"), operation},
+                        {QStringLiteral("sessionId"), sessionId}};
+    const auto frame = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
+    QLocalSocket socket;
+    for (int i = 0; i < 20; ++i) {
+        socket.abort();
+        socket.connectToServer(m_name);
+        if (socket.waitForConnected(250))
+            break;
+        QThread::msleep(100);
+    }
+    if (socket.state() != QLocalSocket::ConnectedState || !localUser(&socket) || socket.write(frame) != frame.size())
+        return std::nullopt;
+    if (socket.bytesToWrite() && !socket.waitForBytesWritten(3000))
+        return std::nullopt;
+    while (!socket.canReadLine()) {
+        if (socket.bytesAvailable() > AutomationLimit || !socket.waitForReadyRead(10000))
+            return std::nullopt;
+    }
+    const auto line = socket.readLine(AutomationLimit + 1);
+    if (line.size() > AutomationLimit || !line.endsWith('\n'))
+        return std::nullopt;
+    const auto response = QJsonDocument::fromJson(line).object();
+    if (response.value(QStringLiteral("version")).toInt() != 2)
+        return std::nullopt;
+    if (response.value(QStringLiteral("result")).isObject())
+        return response.value(QStringLiteral("result")).toObject();
+    const auto error = response.value(QStringLiteral("error")).toString();
+    if (!error.isEmpty())
+        return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), false}, {QStringLiteral("code"), error}};
+    return std::nullopt;
+}
 void NativeActivation::accept(){
     while(m_server.hasPendingConnections()){
         auto *socket=m_server.nextPendingConnection();
@@ -84,21 +124,42 @@ void NativeActivation::accept(){
             if(socket->property("handled").toBool()){socket->abort();return;}
             socket->setProperty("handled",true);
             const auto line=socket->readLine(Limit+1);
-            int result=2;
+            QByteArray response = QByteArrayLiteral("2\n");
             if(line.size()<=Limit&&line.endsWith('\n')){
                 const auto obj=QJsonDocument::fromJson(line).object();
-                const auto values=obj.value(QStringLiteral("arguments")).toArray();
-                const auto directory=obj.value(QStringLiteral("directory")).toString();
-                QStringList args;
-                bool valid=obj.value(QStringLiteral("version")).toInt()==1&&!values.isEmpty()&&values.size()<=128
-                    &&QDir::isAbsolutePath(directory)&&!directory.contains(QChar::Null);
-                for(const auto &value:values){
-                    if(!value.isString()||value.toString().contains(QChar::Null)){valid=false;break;}
-                    args.append(value.toString());
+                if (obj.value(QStringLiteral("version")).toInt() == 1) {
+                    const auto values = obj.value(QStringLiteral("arguments")).toArray();
+                    const auto directory = obj.value(QStringLiteral("directory")).toString();
+                    QStringList args;
+                    bool valid = !values.isEmpty() && values.size() <= 128 && QDir::isAbsolutePath(directory) && !directory.contains(QChar::Null);
+                    for (const auto &value : values) {
+                        if (!value.isString() || value.toString().contains(QChar::Null)) {
+                            valid = false;
+                            break;
+                        }
+                        args.append(value.toString());
+                    }
+                    const int result = valid && m_handler ? m_handler(args, directory) : 2;
+                    response = QByteArray::number(result) + '\n';
+                } else if (obj.value(QStringLiteral("version")).toInt() == 2 && obj.value(QStringLiteral("type")).toString() == QLatin1String("automation")) {
+                    const auto operation = obj.value(QStringLiteral("operation")).toString();
+                    const auto sessionId = obj.value(QStringLiteral("sessionId")).toString();
+                    const bool valid = (operation == QLatin1String("listSessions") || operation == QLatin1String("focusSession")) && sessionId.size() <= 128
+                        && !sessionId.contains(QChar::Null) && obj.value(QStringLiteral("sessionId")).isString();
+                    if (valid && m_automationHandler) {
+                        const auto result = m_automationHandler(operation, sessionId);
+                        response = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("result"), result}}).toJson(QJsonDocument::Compact)
+                            + '\n';
+                        if (response.size() > AutomationLimit)
+                            response = QByteArrayLiteral("{\"version\":2,\"error\":\"result_too_large\"}\n");
+                    } else {
+                        response = QByteArrayLiteral("{\"version\":2,\"error\":\"automation_unavailable\"}\n");
+                    }
                 }
-                if(valid&&m_handler)result=m_handler(args,directory);
             }
-            socket->write(QByteArray::number(result)+'\n');socket->flush();socket->disconnectFromServer();
+            socket->write(response);
+            socket->flush();
+            socket->disconnectFromServer();
         };
         connect(socket,&QLocalSocket::readyRead,this,handle);
         if(socket->bytesAvailable())handle();
