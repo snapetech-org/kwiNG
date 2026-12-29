@@ -282,6 +282,7 @@ void WindowManagerTest::workflowDialogs()
         {QStringLiteral("organizeTabsAction"), QStringLiteral("tabOrganizer")},
         {QStringLiteral("workflowHelpAction"), QStringLiteral("workflowHelpDialog")},
         {QStringLiteral("groupInputAction"), QStringLiteral("groupInputDialog")},
+        {QStringLiteral("saveRedactedOutputAction"), QStringLiteral("redactedOutputDialog")},
         {QStringLiteral("paneHistoryAction"), QStringLiteral("paneHistorySearch")},
         {QStringLiteral("sessionDetailsAction"), QStringLiteral("sessionDetails")},
         {QStringLiteral("gettingStartedAction"), QStringLiteral("gettingStartedDialog")},
@@ -1231,12 +1232,32 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QVERIFY(exportDir.isValid());
     const auto revision=desktop->selectionExportRevision(a);
     QVERIFY(!revision.isEmpty());
+    const auto preview=desktop->previewRedactedOutput(a,revision,{QStringLiteral("workspace-needle")});
+    QVERIFY(preview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(preview.value(QStringLiteral("replacements")).toInt(),1);
+    QVERIFY(!preview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("workspace-needle")));
+    QVERIFY(!preview.value(QStringLiteral("truncated")).toBool());
+    const auto historyPreview=desktop->previewRedactedOutput(a,{}, {QStringLiteral("unrelated line")});
+    QVERIFY(historyPreview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(historyPreview.value(QStringLiteral("preview")).toString().contains(QStringLiteral("[REDACTED]")));
+    QVERIFY(historyPreview.value(QStringLiteral("truncated")).toBool());
     const auto exportPath=exportDir.filePath(QStringLiteral("selected.jsonl"));
     desktop->exportOutput(QUrl::fromLocalFile(exportPath),a,true,revision);
     QTRY_VERIFY(QFile::exists(exportPath));
     QFile saved(exportPath);
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QVERIFY(saved.readAll().contains("workspace-needle"));
+    const auto redactedPath=exportDir.filePath(QStringLiteral("selected-redacted.jsonl"));
+    desktop->exportRedactedOutput(QUrl::fromLocalFile(redactedPath),a,true,revision,{QStringLiteral("workspace-needle")});
+    QTRY_VERIFY(QFile::exists(redactedPath));
+    QFile redactedFile{redactedPath};
+    QVERIFY(redactedFile.open(QIODevice::ReadOnly));
+    const auto redactedBytes=redactedFile.readAll();
+    QVERIFY(!redactedBytes.contains("workspace-needle"));
+    QVERIFY(redactedBytes.contains("[REDACTED]"));
+    const auto redactedHeader=QJsonDocument::fromJson(redactedBytes.split('\n').constFirst()).object();
+    QCOMPARE(redactedHeader.value(QStringLiteral("version")).toInt(),2);
+    QCOMPARE(redactedHeader.value(QStringLiteral("redactionMethod")).toString(),QStringLiteral("literal-case-sensitive"));
     const auto stalePath=exportDir.filePath(QStringLiteral("stale.txt"));
     desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
     QVERIFY(!QFile::exists(stalePath));
@@ -1252,6 +1273,9 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     // Results disappear immediately on privacy/screen changes, including in
     // another window, and may not be revived by the next native scan tick.
     a->setPrivatePane(true);
+    const auto privatePreview=desktop->previewRedactedOutput(a,{}, {QStringLiteral("workspace-needle")});
+    QVERIFY(!privatePreview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(privatePreview.value(QStringLiteral("error")).toString().contains(QStringLiteral("private"),Qt::CaseInsensitive));
     QCOMPARE(search.hits().size(), 1);
     QVERIFY(!search.selectMatch(aId, true));
     QVERIFY(!fixture.manager.focusHistorySession(aId));

@@ -415,6 +415,93 @@ void DesktopIntegration::exportOutput(const QUrl &url, TerminalSession *session,
     job->start();
 }
 
+QVariantMap DesktopIntegration::previewRedactedOutput(TerminalSession *session, const QString &selectionRevision, const QStringList &terms)
+{
+    const auto reject = [this](const QString &error) {
+        setError(error);
+        return QVariantMap{{QStringLiteral("valid"), false}, {QStringLiteral("error"), error}};
+    };
+
+    if (!session || m_sessions->indexOf(session) < 0) {
+        return reject(i18n("This terminal is no longer available."));
+    }
+    if (session->privatePane()) {
+        return reject(i18n("Redacted export is unavailable in a private pane."));
+    }
+    if (terms.isEmpty() || !OutputSaveJob::validRedactionTerms(terms)) {
+        return reject(i18n("Enter up to 16 unique literal terms, each at most 256 characters."));
+    }
+
+    QByteArray redacted;
+    int replacements{0};
+    bool truncated{false};
+    if (!selectionRevision.isEmpty()) {
+        const auto source = session->selectionText().toUtf8();
+        if (source.isEmpty() || source.size() > 8 * 1024 * 1024
+            || QString::fromLatin1(QCryptographicHash::hash(source, QCryptographicHash::Sha256).toHex()) != selectionRevision) {
+            return reject(i18n("The selected text changed or exceeds the 8 MiB export limit. Review the selection again."));
+        }
+        constexpr qsizetype maximumPreviewBytes{8 * 1024};
+        truncated = source.size() > maximumPreviewBytes;
+        if (!OutputSaveJob::redactPreview(source.left(maximumPreviewBytes), terms, &redacted, &replacements)) {
+            return reject(i18n("Redaction terms are invalid."));
+        }
+    } else {
+        auto *terminal = session->terminal();
+        if (!OutputSaveJob::previewHistory(terminal, terms, &redacted, &replacements, &truncated)) {
+            return reject(i18n("Terminal history changed or could not be read. Preview it again."));
+        }
+    }
+
+    clearError();
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("preview"), QString::fromUtf8(redacted)},
+            {QStringLiteral("replacements"), replacements},
+            {QStringLiteral("truncated"), truncated}};
+}
+
+void DesktopIntegration::exportRedactedOutput(const QUrl &url, TerminalSession *session, bool structured, const QString &selectionRevision, const QStringList &terms)
+{
+    if (!session || m_sessions->indexOf(session) < 0) {
+        setError(i18n("This terminal is no longer available."));
+        return;
+    }
+    if (session->privatePane()) {
+        setError(i18n("Redacted export is unavailable in a private pane."));
+        return;
+    }
+    if (terms.isEmpty() || !OutputSaveJob::validRedactionTerms(terms)) {
+        setError(i18n("Enter up to 16 unique literal terms, each at most 256 characters."));
+        return;
+    }
+    if (!url.isLocalFile() || (!url.host().isEmpty() && url.host() != QLatin1String("localhost")) || !QDir::isAbsolutePath(url.toLocalFile())) {
+        setError(i18n("Choose a local file to save terminal output."));
+        return;
+    }
+
+    const auto format = structured ? OutputSaveJob::Format::JsonLines : OutputSaveJob::Format::Text;
+    OutputSaveJob *job = nullptr;
+    if (!selectionRevision.isEmpty()) {
+        const auto selection = session->selectionText().toUtf8();
+        if (selection.isEmpty() || selection.size() > 8 * 1024 * 1024
+            || QString::fromLatin1(QCryptographicHash::hash(selection, QCryptographicHash::Sha256).toHex()) != selectionRevision) {
+            setError(i18n("The selected text changed before export. Select it again and retry."));
+            return;
+        }
+        job = new OutputSaveJob{selection, url.toLocalFile(), format, terms, this};
+    } else {
+        job = new OutputSaveJob{session->terminal(), url.toLocalFile(), format, terms, this};
+    }
+    clearError();
+
+    connect(job, &KJob::result, this, [this](KJob *finished) {
+        if (finished->error()) {
+            setError(i18n("Could not save redacted terminal output: %1", finished->errorString()));
+        }
+    });
+    job->start();
+}
+
 void DesktopIntegration::openCurrentDirectory(TerminalSession *session)
 {
     if (!session || m_sessions->indexOf(session) < 0) {

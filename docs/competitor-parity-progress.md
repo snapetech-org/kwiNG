@@ -105,7 +105,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
 | K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
 | K24 | Links | Quick Select reviews local file:line references, including quoted/spaced paths and Python traceback lines, then opens them in VS Code, VSCodium, Kate or common JetBrains IDEs; launch rechecks the canonical file and rejects private, SSH and container sessions | Remote/container editor resolution, issue links, broader previews and trust cues; runtime qualification remains outstanding. |
-| K25 | Output export | Reviewed selected/retained plain and JSONL exports, selected-text print, and opt-in timestamped live logs with bounded rotation | Redacted preview, richer incident formats and printer pagination qualification. |
+| K25 | Output export | Reviewed selected/retained plain and JSONL exports, case-sensitive literal redaction preview and export, selected-text print, and opt-in timestamped live logs with bounded rotation | Richer incident formats and printer pagination qualification. |
 | K26 | Media | Bounded Kitty placements, iTerm inline images and static Sixel; all 16 documented VT340 default RGB registers plus opaque black extended registers, private/shared palettes, DECSDM, pending-wrap replay with ordinary and DEC origin/horizontal/vertical margins, unchanged fixed-screen cursor, natural-height scrolling through active margins, and XTerm/RLogin `?8452` cursor-to-right mode with DECRQM; persisted XTerm-style `sixelScrollsRight` setting with live application, active horizontal/vertical margin wrap and scroll | Cross-engine palette/margin/wrap/resize fixtures; broader iTerm image compatibility, diagnostics and accessibility. tmux cannot reconstruct pre-attach graphics from `capture-pane` text/attributes; a provider image-payload API or pre-attach retained stream is required. |
 | K27 | Compose | Reviewed typed template parameters, POSIX argument/path quoting, PowerShell single-quoted literals, host validation, strict ports and integers, bounded enum choices with first-choice defaults, secret/raw controls, exact preview | Broader shell-specific parsing/transformations, richer syntax assistance and command-specific preflight. |
 | K28 | Snippets/bookmarks | Named snippets searchable by name, group and tags; durable metadata in local, portable and team transfer with reviewed conflict/revision checks; typed prompts and bounded enum choices; OS-vault secret parameters loaded into masked fields for reviewed drafts on private panes; reviewed portable import/export | Template versions, host associations, interactive per-provider vault consent/denial and cross-platform qualification. |
@@ -457,12 +457,19 @@ JSON Lines records with a versioned header and UTC export timestamp. The latter
 preserves the same retained text and explicitly labels the timestamp as export
 time, not when each command ran; chunking preserves UTF-8 boundaries. Save Selected
 Text As exports just the acknowledged selection (up to 8 MiB), with a content
-revision check before file creation. Existing destinations survive failed or
-cancelled saves; symlinks and special files are refused and file permissions
-are restricted to the owner. Tests compare a multi-chunk Unicode structured
-export with the original plain-text streamed export and check selection scope
-and stale selection review. Printing and historical per-line times are not
-introduced by this feature.
+revision check before file creation. Save Redacted Output accepts up to 16
+transient, unique, case-sensitive literal terms, previews up to 8 KiB of the
+selected text or retained history, marks a truncated sample, and streams every
+replacement across history chunk boundaries. JSONL redacted exports use schema
+version 2 and record only `redacted` plus the literal matching method; rule
+values are not stored. Redacted export refuses private panes and rechecks the
+selected-text revision. It does not infer passwords or promise to hide unmatched
+secrets. Existing destinations survive failed or cancelled saves; symlinks and
+special files are refused and file permissions are restricted to the owner.
+Tests compare multi-chunk Unicode exports and verify redaction previews,
+overlapping terms, metadata, selection scope, stale review and private-pane
+refusal. Printing and historical per-line times are not introduced by this
+feature.
 
 ### December 24 incremental runtime qualification
 
@@ -476,7 +483,7 @@ introduced by this feature.
 |---|---|---|
 | K08 | Persistent palette pins and real action search; Linux settings and dialog regression passed | Cross-layer shortcut conflict analysis, chord editing and manual AT |
 | K12/K22 | Native full-retained-history literal matches across windows; exact selections, cancellation, live invalidation and privacy tested | Full-history case-sensitive/whole-word/regex modes, arbitrary indexed hit navigation, command-range filters and preview snippets |
-| K25 | Selected text and retained history export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
+| K25 | Selected text and retained history export, redacted literal preview/export, versioned structured records and export-time UTC timestamp | Printing and separately consented timestamped live logging; historical emission times cannot be reconstructed from a retained grid |
 | K33 | Live tmux control-mode authoritative styled snapshots and reviewed literal input/keys, qualified on tmux 3.8a | Continuous raw VT delivery, complete direct keyboard/mouse and graphics/copy-mode integration, other server versions |
 | K37 | Named validated serial framing profiles and explicit device selection; Linux workflow and UI tests passed | Physical serial devices, adapters and native provider interoperability |
 | K41 | Persistent attention-only literal recipes, explicit arm, privacy and revision checks; Linux workflow and UI tests passed | Composable rule conditions and broader capability-reviewed macros |
@@ -625,7 +632,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | K01 | Lazy services, incremental compression, attributable comparative and phase benchmark | Native hardware traces, idle/ten-pane and latency matrix, performance parity; headless CPU and startup remain slower |
 | K08/K09 | Exact/prefix action conflicts, stable edits, route inspection | Global desktop and arbitrary shell/editor routes, native key/AT lab |
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
-| K25 | Reviewed print, selected/retained structured exports and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
+| K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
 | K41 | Reviewed compound watches, portable recipes, explicit local command/delay sequences, dependency order and recoverable compensation checkpoints | Scheduled/conditional orchestration, cross-device recovery and native accessibility qualification |
 | K37/K49 | Native platform/provider code and automated tests | Physical serial, NVDA/VoiceOver/Orca, actual trusted installers and authorized relay deployment |

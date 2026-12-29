@@ -40,6 +40,8 @@ private Q_SLOTS:
     void savesOutput_data();
     void savesOutput();
     void structuredHistoryAndSelection();
+    void redactionTermsAndPreview();
+    void redactedJsonLines();
     void preservesDestinationOnFailure();
     void cancellation();
     void ioErrors();
@@ -137,6 +139,61 @@ void OutputSaveJobTest::structuredHistoryAndSelection()
     QTRY_VERIFY(!sel.isEmpty());
     QCOMPARE(selection.error(),0);
     validate(readFile(selectionPath),QStringLiteral("selection"),selected);
+}
+
+void OutputSaveJobTest::redactionTermsAndPreview()
+{
+    QVERIFY(Kwi::OutputSaveJob::validRedactionTerms({}));
+    QVERIFY(Kwi::OutputSaveJob::validRedactionTerms({QStringLiteral("literal secret")}));
+    QVERIFY(!Kwi::OutputSaveJob::validRedactionTerms({QStringLiteral("duplicate"), QStringLiteral("duplicate")}));
+    QVERIFY(!Kwi::OutputSaveJob::validRedactionTerms({QStringLiteral("two\nlines")}));
+    QVERIFY(!Kwi::OutputSaveJob::validRedactionTerms({QString(257, QLatin1Char('x'))}));
+    QStringList tooMany;
+    for (int i = 0; i < 17; ++i) tooMany.append(QStringLiteral("term-%1").arg(i));
+    QVERIFY(!Kwi::OutputSaveJob::validRedactionTerms(tooMany));
+
+    const QByteArray input = QByteArray(4094, 'x') + QByteArrayLiteral("secret-value") + QByteArray(4200, 'y');
+    QByteArray preview;
+    int replacements = 0;
+    QVERIFY(Kwi::OutputSaveJob::redactPreview(input, {QStringLiteral("secret-value")}, &preview, &replacements));
+    QCOMPARE(replacements, 1);
+    QCOMPARE(preview, QByteArray(4094, 'x') + QByteArrayLiteral("[REDACTED]") + QByteArray(4200, 'y'));
+
+    QVERIFY(Kwi::OutputSaveJob::redactPreview(QByteArrayLiteral("password=long"),
+                                               {QStringLiteral("password"), QStringLiteral("password=long")}, &preview, &replacements));
+    QCOMPARE(replacements, 1);
+    QCOMPARE(preview, QByteArrayLiteral("[REDACTED]"));
+}
+
+void OutputSaveJobTest::redactedJsonLines()
+{
+    GhosttyQt::Terminal terminal{80, 24, GhosttyQt::Terminal::UnlimitedScrollback};
+    QVERIFY(terminal.feed("service replied secret-token ready\r\n"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("redacted.jsonl"));
+    Kwi::OutputSaveJob job{&terminal, path, Kwi::OutputSaveJob::Format::JsonLines, {QStringLiteral("secret-token")}};
+    job.setAutoDelete(false);
+    QSignalSpy result{&job, &KJob::result};
+    job.start();
+    QTRY_VERIFY(!result.isEmpty());
+    QCOMPARE(job.error(), 0);
+
+    const auto content = readFile(path);
+    QVERIFY(!content.contains("secret-token"));
+    const auto lines = content.split('\n');
+    QVERIFY(lines.size() >= 3);
+    const auto header = QJsonDocument::fromJson(lines.constFirst()).object();
+    QCOMPARE(header.value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(header.value(QStringLiteral("redacted")).toBool(), true);
+    QCOMPARE(header.value(QStringLiteral("redactionMethod")).toString(), QStringLiteral("literal-case-sensitive"));
+    QVERIFY(!header.contains(QStringLiteral("redactionTerms")));
+    bool foundReplacement = false;
+    for (qsizetype index = 1; index < lines.size() - 1; ++index) {
+        const auto row = QJsonDocument::fromJson(lines.at(index)).object();
+        if (row.value(QStringLiteral("text")).toString().contains(QStringLiteral("[REDACTED]"))) foundReplacement = true;
+    }
+    QVERIFY(foundReplacement);
 }
 
 // Invalidating the history snapshot makes the save fail and preserves the existing file.

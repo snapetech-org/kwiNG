@@ -67,7 +67,7 @@ Kirigami.ApplicationWindow {
     property bool quickTerminalWindow: false
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
@@ -491,7 +491,7 @@ Kirigami.ApplicationWindow {
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === attentionHistoryAction) return KI18n.i18nc("@info:keywords", "attention alerts notifications bell activity silence output watch process exit history");
-        if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
+        if (action === saveOutputAction || action === saveSelectedOutputAction || action === saveRedactedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export redact sensitive literal output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
         if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
         if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
@@ -532,7 +532,7 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a regular tab");
         if (action === paneActions.duplicate && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a non-private pane");
-        if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction) && root.currentSession.privatePane)
+        if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction || action === saveRedactedOutputAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
         if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
@@ -664,7 +664,7 @@ Kirigami.ApplicationWindow {
                 paneActions.resizeUp, paneActions.resizeDown]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
-                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
+                findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
                 toggleBackgroundOpacityAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, quickSelectAction, quickSelectWordsAction, monitorActivityAction,
@@ -1702,6 +1702,42 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: saveRedactedOutputAction
+        objectName: "saveRedactedOutputAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "save_redacted_output"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
+        onTriggered: {
+            let revision = "";
+            let selectionNote = "";
+            if (root.terminal?.hasSelection) {
+                revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
+                if (revision.length === 0) {
+                    selectionNote = KI18n.i18nc("@info", "The selection could not be reviewed. You can still preview retained history.");
+                    root.desktopIntegration.clearError();
+                }
+            }
+            const dialog = redactedOutputDialog.load();
+            dialog.session = root.currentSession;
+            dialog.selectionRevision = revision;
+            dialog.open();
+            dialog.message = selectionNote;
+        }
+    }
+
+    DialogLoader {
+        id: redactedOutputDialog
+        objectName: "redactedOutputDialogLoader"
+        source: Qt.resolvedUrl("RedactedOutputDialog.qml")
+        initialProperties: ({
+            parent: Controls.Overlay.overlay,
+            desktopIntegration: root.desktopIntegration,
+            session: root.currentSession,
+        })
+        returnFocusOnClose: true
+    }
+
+    Kirigami.Action {
         id: printSelectionAction
         objectName: "printSelectionAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
@@ -2292,6 +2328,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: localFilesAction }
         Controls.MenuItem { action: saveOutputAction }
         Controls.MenuItem { action: saveSelectedOutputAction }
+        Controls.MenuItem { action: saveRedactedOutputAction }
         Controls.MenuItem { action: printSelectionAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: closeTabAction }
@@ -2537,6 +2574,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: localFilesAction }
                 NativeMenuItem { action: saveOutputAction }
                 NativeMenuItem { action: saveSelectedOutputAction }
+                NativeMenuItem { action: saveRedactedOutputAction }
                 NativeMenuItem { action: printSelectionAction }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: closeTabAction }
