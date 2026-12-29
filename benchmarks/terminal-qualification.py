@@ -216,6 +216,7 @@ def main():
     parser.add_argument("--timeout",type=int,default=90)
     parser.add_argument("--out",type=Path,required=True)
     parser.add_argument("--profile-phases",action="store_true",help="Separately sample pre-output, writing and post-writer settled RSS; adds controlled delays")
+    parser.add_argument("--trace-startup",action="store_true",help="Record KwiNG's startup phases and first frame for the kwing adapter")
     parser.add_argument("--workloads",nargs="+",choices=["plain","unicode","styled","rewrite"],default=["plain","unicode","styled","rewrite"])
     options=parser.parse_args()
     if not 1<=options.repeats<=30 or not 1<=options.lines<=2_000_000 or not 5<=options.timeout<=300: parser.error("bounded positive repeat, line and timeout values required")
@@ -230,7 +231,8 @@ def main():
     records=[]
     for app,workload,iteration in tasks:
         row={"app":app,"workload":workload,"iteration":iteration+1}
-        try: row.update(run(app,adapters[app],workload,options.lines,options.timeout,app not in SERVER|custom,options.profile_phases))
+        try: row.update(run(app,adapters[app],workload,options.lines,options.timeout,app not in SERVER|custom,
+                            options.profile_phases,trace_startup=options.trace_startup and app=="kwing"))
         except (OSError,ValueError,subprocess.SubprocessError) as error: row.update(status="error",reason=str(error))
         records.append(row);print(json.dumps(row),flush=True)
     summary=[]
@@ -239,6 +241,7 @@ def main():
             rows=[r for r in records if r["app"]==app and r["workload"]==workload and r["status"]=="ok"]
             aggregate={"app":app,"workload":workload,"successful_trials":len(rows),"requested_trials":options.repeats}
             metrics = ["startup_to_child_ms","writer_ms","writer_mib_s","peak_sampled_tree_rss_mib","sampled_tree_cpu_s"]
+            if options.trace_startup and app=="kwing": metrics.append("first_frame_ms")
             if options.profile_phases:
                 metrics.extend(phase+"_"+stat+"_rss_mib" for phase in ("pre_output","writing","settled") for stat in ("median","peak"))
             for key in metrics:

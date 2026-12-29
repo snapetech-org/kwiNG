@@ -63,12 +63,12 @@ jobs:
           mkdir -m 700 /tmp/kwing-benchmark-runtime
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-            python benchmarks/terminal-qualification.py --apps kwing kitty alacritty konsole xterm --repeats 5 --lines 100000 --out evidence/comparative.json
+            python benchmarks/terminal-qualification.py --apps kwing kitty alacritty konsole xterm --repeats 5 --lines 100000 --trace-startup --out evidence/comparative.json
       - name: Profile startup, idle and settled terminal RSS
         run: |
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-            python benchmarks/terminal-qualification.py --apps kwing --repeats 3 --lines 100000 --profile-phases --out evidence/kwing-phases.json
+            python benchmarks/terminal-qualification.py --apps kwing --repeats 3 --lines 100000 --profile-phases --trace-startup --out evidence/kwing-phases.json
       - name: Exercise ten actual tabs with nine concurrent hidden writers
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \
