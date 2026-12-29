@@ -304,8 +304,8 @@ SettingsPage {
                     Layout.fillWidth: true
                     maximumLength: 64
                     text: root.presetMenuFolder(root.editor.selectedName)
-                    placeholderText: KI18n.i18nc("@info:placeholder", "Top level, or a folder such as Work")
-                    Accessible.description: KI18n.i18nc("@info:accessibility", "Groups this preset in a folder in the New Tab with Preset menu. Clear the field to show it at the top level.")
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Top level, or a path such as Work/Build")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Groups this preset in nested folders in the New Tab with Preset menu. Separate folder names with slashes. Clear the field to show it at the top level.")
 
                     onEditingFinished: {
                         if (root.editor.selectedName.length > 0) {

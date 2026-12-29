@@ -389,7 +389,7 @@ void WindowManagerTest::newTabPresetMenuFolders()
     QVERIFY(originalIndex > 0);
     for (qsizetype index = originalIndex; index > 0; --index)
         QVERIFY(fixture.presets.movePresetMenuEntry(QStringLiteral("Transfer test"), -1));
-    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QStringLiteral("Work")));
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QStringLiteral("Work/Build")));
     QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Work")));
     QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("Transfer test"), true));
     QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("System Shell"), true));
@@ -397,10 +397,21 @@ void WindowManagerTest::newTabPresetMenuFolders()
     auto *button = window->findChild<QObject *>(QStringLiteral("newTabPresetButton"));
     QVERIFY(button);
     QVERIFY(QMetaObject::invokeMethod(button, "openMenu"));
-    auto *folder = window->findChild<QObject *>(QStringLiteral("newTabPresetFolder_Work"));
+    auto *menu = button->findChild<QObject *>(QStringLiteral("newTabPresetMenu"));
+    QTRY_VERIFY(menu);
+    auto *folder = menu->findChild<QObject *>(QStringLiteral("newTabPresetFolder_Work"));
     QTRY_VERIFY(folder);
     QCOMPARE(folder->property("title").toString(), QStringLiteral("Work"));
     QCOMPARE(folder->property("rootMenuIndex").toInt(), 1);
+    QVERIFY(QMetaObject::invokeMethod(folder, "open"));
+    QTRY_COMPARE(folder->property("createdSubmenus").toList().size(), 1);
+    const auto nestedMenus = folder->property("createdSubmenus").toList();
+    QCOMPARE(nestedMenus.size(), 1);
+    auto *nestedFolder = nestedMenus.first().value<QObject *>();
+    QVERIFY(nestedFolder);
+    QCOMPARE(nestedFolder->objectName(), QStringLiteral("newTabPresetFolder_Work_Build"));
+    QCOMPARE(nestedFolder->property("title").toString(), QStringLiteral("Build"));
+    QCOMPARE(nestedFolder->property("rootMenuIndex").toInt(), 0);
     const auto entriesWithIds = fixture.presets.entries();
     QString transferId;
     QString shellId;
@@ -411,7 +422,7 @@ void WindowManagerTest::newTabPresetMenuFolders()
         else if (map.value(QStringLiteral("name")).toString() == QLatin1String("System Shell"))
             shellId = map.value(QStringLiteral("id")).toString();
     }
-    auto *rootSeparator = window->findChild<QObject *>(QStringLiteral("newTabPresetSeparator_") + transferId);
+    auto *rootSeparator = menu->findChild<QObject *>(QStringLiteral("newTabPresetSeparator_") + transferId);
     QVERIFY(rootSeparator);
     QCOMPARE(rootSeparator->property("rootMenuIndex").toInt(), 0);
     auto *folderSeparator = folder->findChild<QObject *>(QStringLiteral("newTabPresetSeparator_") + shellId);

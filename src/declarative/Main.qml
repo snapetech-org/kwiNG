@@ -213,38 +213,49 @@ Kirigami.ApplicationWindow {
 
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
-    readonly property var presetMenuRoots: {
-        const result = [];
-        for (const entry of root.terminalPresets.visibleEntries) {
-            if (entry.menuFolder.length === 0) {
-                if (entry.menuSeparatorBefore)
-                    result.push({kind: "separator", id: entry.id});
-                result.push({kind: "preset", id: entry.id, name: entry.name});
-            } else if (!result.some(item => item.kind === "folder" && item.folder === entry.menuFolder)) {
-                if (entry.menuSeparatorBefore)
-                    result.push({kind: "separator", id: entry.id});
-                result.push({kind: "folder", folder: entry.menuFolder});
+    function buildPresetMenuEntries(presets: var): var {
+        const roots = [];
+        for (const preset of presets) {
+            const segments = preset.menuFolder.length > 0 ? preset.menuFolder.split("/") : [];
+            if (segments.length === 0) {
+                if (preset.menuSeparatorBefore)
+                    roots.push({kind: "separator", id: preset.id});
+                roots.push({kind: "preset", id: preset.id, name: preset.name});
+                continue;
             }
+
+            let siblings = roots;
+            let separatorInserted = false;
+            let folder = null;
+            for (let index = 0; index < segments.length; ++index) {
+                const segment = segments[index];
+                folder = siblings.find(item => item.kind === "folder" && item.name === segment) ?? null;
+                if (!folder) {
+                    if (preset.menuSeparatorBefore && !separatorInserted) {
+                        siblings.push({kind: "separator", id: preset.id});
+                        separatorInserted = true;
+                    }
+                    folder = {kind: "folder", name: segment, path: segments.slice(0, index + 1).join("/"), entries: []};
+                    siblings.push(folder);
+                }
+                siblings = folder.entries;
+            }
+
+            if (preset.menuSeparatorBefore && !separatorInserted && siblings.length > 0)
+                siblings.push({kind: "separator", id: preset.id});
+            siblings.push({kind: "preset", id: preset.id, name: preset.name});
         }
-        return result;
+        return roots;
     }
 
-    function presetFolderMenuEntries(folder: string): var {
-        const result = [];
-        let firstPreset = true;
-        for (const entry of root.terminalPresets.visibleEntries) {
-            if (entry.menuFolder !== folder)
-                continue;
-            if (!firstPreset && entry.menuSeparatorBefore)
-                result.push({kind: "separator", id: entry.id});
-            result.push({kind: "preset", id: entry.id, name: entry.name});
-            firstPreset = false;
-        }
-        return result;
-    }
+    readonly property var presetMenuRoots: root.buildPresetMenuEntries(root.terminalPresets.visibleEntries)
     readonly property real configuredBackgroundOpacity: !currentSession ? 1
         : currentSession.presetBackgroundOpacity >= 0 ? currentSession.presetBackgroundOpacity
         : currentSession.settings.backgroundOpacity
+
+    function presetFolderIndex(entries: var, path: string): int {
+        return entries.findIndex(item => item.kind === "folder" && item.path === path);
+    }
 
     Instantiator {
         id: presetActions
@@ -341,6 +352,86 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Component {
+        id: presetFolderMenuComponent
+
+        Controls.Menu {
+            id: presetFolderMenu
+
+            required property var menuEntry
+            property int rootMenuIndex: -1
+            property var createdSubmenus: []
+
+            objectName: "newTabPresetFolder_" + menuEntry.path.replace(/\//g, "_")
+            title: menuEntry.name
+
+            Instantiator {
+                model: presetFolderMenu.menuEntry.entries.filter(item => item.kind === "preset")
+
+                delegate: Controls.MenuItem {
+                    required property var modelData
+
+                    readonly property int rootMenuIndex: presetFolderMenu.menuEntry.entries
+                        .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+
+                    objectName: "launchPreset_" + modelData.name
+                    action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                }
+
+                onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
+                onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+            }
+
+            Instantiator {
+                model: presetFolderMenu.menuEntry.entries.filter(item => item.kind === "separator")
+
+                delegate: Controls.MenuSeparator {
+                    required property var modelData
+
+                    readonly property int rootMenuIndex: presetFolderMenu.menuEntry.entries
+                        .findIndex(item => item.kind === "separator" && item.id === modelData.id)
+
+                    objectName: "newTabPresetSeparator_" + modelData.id
+                }
+
+                onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
+                onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+            }
+
+            Instantiator {
+                model: presetFolderMenu.menuEntry.entries.filter(item => item.kind === "folder")
+
+                delegate: QtObject {
+                    required property var modelData
+                    property var createdMenu: null
+                }
+
+                onObjectAdded: (index, entry) => Qt.callLater(() => {
+                    if (entry.createdMenu || !presetFolderMenu.menuEntry.entries.some(item => item.kind === "folder" && item.path === entry.modelData.path))
+                        return;
+                    const menu = presetFolderMenuComponent.createObject(presetFolderMenu, {
+                        menuEntry: entry.modelData,
+                        rootMenuIndex: presetFolderMenu.menuEntry.entries.findIndex(item => item.kind === "folder" && item.path === entry.modelData.path)
+                    });
+                    if (menu) {
+                        entry.createdMenu = menu;
+                        const children = presetFolderMenu.createdSubmenus.slice();
+                        children.push(menu);
+                        presetFolderMenu.createdSubmenus = children;
+                        presetFolderMenu.insertMenu(menu.rootMenuIndex, menu);
+                    }
+                })
+                onObjectRemoved: (index, entry) => {
+                    if (entry.createdMenu) {
+                        presetFolderMenu.removeMenu(entry.createdMenu);
+                            presetFolderMenu.createdSubmenus = presetFolderMenu.createdSubmenus.filter(menu => menu !== entry.createdMenu);
+                        entry.createdMenu.destroy();
+                    }
+                }
+            }
+        }
+    }
+
     component NewTabPresetMenu: Controls.Menu {
         id: presetMenu
 
@@ -386,50 +477,85 @@ Kirigami.ApplicationWindow {
             model: root.presetMenuRoots.filter(item => item.kind === "folder")
 
             delegate: Controls.Menu {
-                id: presetFolderMenu
+                id: presetRootFolderMenu
                 required property var modelData
 
-                readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "folder" && item.folder === modelData.folder)
+                readonly property int rootMenuIndex: root.presetFolderIndex(root.presetMenuRoots, modelData.path)
+                property var createdSubmenus: []
 
-                objectName: "newTabPresetFolder_" + modelData.folder
-                title: modelData.folder
+                objectName: "newTabPresetFolder_" + modelData.path.replace(/\//g, "_")
+                title: modelData.name
 
                 Instantiator {
-                    model: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder).filter(item => item.kind === "preset")
+                    model: presetRootFolderMenu.modelData.entries.filter(item => item.kind === "preset")
 
                     delegate: Controls.MenuItem {
                         required property var modelData
 
-                        readonly property int rootMenuIndex: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder)
+                        readonly property int rootMenuIndex: presetRootFolderMenu.modelData.entries
                             .findIndex(item => item.kind === "preset" && item.id === modelData.id)
 
                         objectName: "launchPreset_" + modelData.name
                         action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
                     }
 
-                    onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
-                    onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+                    onObjectAdded: (index, object) => presetRootFolderMenu.insertItem(object.rootMenuIndex, object)
+                    onObjectRemoved: (index, object) => presetRootFolderMenu.removeItem(object)
                 }
 
                 Instantiator {
-                    model: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder).filter(item => item.kind === "separator")
+                    model: presetRootFolderMenu.modelData.entries.filter(item => item.kind === "separator")
 
                     delegate: Controls.MenuSeparator {
                         required property var modelData
 
-                        readonly property int rootMenuIndex: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder)
+                        readonly property int rootMenuIndex: presetRootFolderMenu.modelData.entries
                             .findIndex(item => item.kind === "separator" && item.id === modelData.id)
 
                         objectName: "newTabPresetSeparator_" + modelData.id
                     }
 
-                    onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
-                    onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+                    onObjectAdded: (index, object) => presetRootFolderMenu.insertItem(object.rootMenuIndex, object)
+                    onObjectRemoved: (index, object) => presetRootFolderMenu.removeItem(object)
+                }
+
+                Instantiator {
+                    model: presetRootFolderMenu.modelData.entries.filter(item => item.kind === "folder")
+
+                    delegate: QtObject {
+                        required property var modelData
+                        property var createdMenu: null
+                    }
+
+                    onObjectAdded: (index, entry) => Qt.callLater(() => {
+                        if (entry.createdMenu || !presetRootFolderMenu.modelData.entries.some(item => item.kind === "folder" && item.path === entry.modelData.path))
+                            return;
+                        const menu = presetFolderMenuComponent.createObject(presetRootFolderMenu, {
+                            menuEntry: entry.modelData,
+                            rootMenuIndex: presetRootFolderMenu.modelData.entries.findIndex(item => item.kind === "folder" && item.path === entry.modelData.path)
+                        });
+                        if (menu) {
+                            entry.createdMenu = menu;
+                            const children = presetRootFolderMenu.createdSubmenus.slice();
+                            children.push(menu);
+                            presetRootFolderMenu.createdSubmenus = children;
+                            presetRootFolderMenu.insertMenu(menu.rootMenuIndex, menu);
+                        }
+                    })
+                    onObjectRemoved: (index, entry) => {
+                        if (entry.createdMenu) {
+                            presetRootFolderMenu.removeMenu(entry.createdMenu);
+                            presetRootFolderMenu.createdSubmenus = presetRootFolderMenu.createdSubmenus.filter(menu => menu !== entry.createdMenu);
+                            entry.createdMenu.destroy();
+                        }
+                    }
                 }
             }
 
             onObjectAdded: (index, object) => presetMenu.insertMenu(object.rootMenuIndex, object)
-            onObjectRemoved: (index, object) => presetMenu.removeMenu(object)
+            onObjectRemoved: (index, entry) => {
+                presetMenu.removeMenu(entry)
+            }
         }
 
         Instantiator {
@@ -2762,6 +2888,80 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Component {
+        id: nativePresetFolderMenuComponent
+
+        Platform.Menu {
+            id: nativePresetFolderMenu
+
+            required property var menuEntry
+            property int rootMenuIndex: -1
+
+            objectName: "newTabPresetFolder_" + menuEntry.path.replace(/\//g, "_")
+            title: menuEntry.name
+
+            Instantiator {
+                model: nativePresetFolderMenu.menuEntry.entries.filter(item => item.kind === "preset")
+
+                delegate: NativeMenuItem {
+                    required property var modelData
+
+                    readonly property int rootMenuIndex: nativePresetFolderMenu.menuEntry.entries
+                        .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+
+                    action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                }
+
+                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
+                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
+            }
+
+            Instantiator {
+                model: nativePresetFolderMenu.menuEntry.entries.filter(item => item.kind === "separator")
+
+                delegate: Platform.MenuSeparator {
+                    required property var modelData
+
+                    readonly property int rootMenuIndex: nativePresetFolderMenu.menuEntry.entries
+                        .findIndex(item => item.kind === "separator" && item.id === modelData.id)
+
+                    objectName: "newTabPresetSeparator_" + modelData.id
+                }
+
+                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
+                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
+            }
+
+            Instantiator {
+                model: nativePresetFolderMenu.menuEntry.entries.filter(item => item.kind === "folder")
+
+                delegate: QtObject {
+                    required property var modelData
+                    property var createdMenu: null
+                }
+
+                onObjectAdded: (index, entry) => Qt.callLater(() => {
+                    if (entry.createdMenu || !nativePresetFolderMenu.menuEntry.entries.some(item => item.kind === "folder" && item.path === entry.modelData.path))
+                        return;
+                    const menu = nativePresetFolderMenuComponent.createObject(nativePresetFolderMenu, {
+                        menuEntry: entry.modelData,
+                        rootMenuIndex: nativePresetFolderMenu.menuEntry.entries.findIndex(item => item.kind === "folder" && item.path === entry.modelData.path)
+                    });
+                    if (menu) {
+                        entry.createdMenu = menu;
+                        nativePresetFolderMenu.insertMenu(menu.rootMenuIndex, menu);
+                    }
+                })
+                onObjectRemoved: (index, entry) => {
+                    if (entry.createdMenu) {
+                        nativePresetFolderMenu.removeMenu(entry.createdMenu);
+                        entry.createdMenu.destroy();
+                    }
+                }
+            }
+        }
+    }
+
     Loader {
         active: Kirigami.Settings.hasPlatformMenuBar && !root.focusMode
 
@@ -2811,49 +3011,29 @@ Kirigami.ApplicationWindow {
 
                         model: root.presetMenuRoots.filter(item => item.kind === "folder")
 
-                        delegate: Platform.Menu {
-                            id: nativePresetFolderMenu
+                        delegate: QtObject {
                             required property var modelData
-
-                            readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "folder" && item.folder === modelData.folder)
-
-                            title: modelData.folder
-
-                            Instantiator {
-                                model: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder).filter(item => item.kind === "preset")
-
-                                delegate: NativeMenuItem {
-                                    required property var modelData
-
-                                    readonly property int rootMenuIndex: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder)
-                                        .findIndex(item => item.kind === "preset" && item.id === modelData.id)
-
-                                    action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
-                                }
-
-                                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
-                                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
-                            }
-
-                            Instantiator {
-                                model: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder).filter(item => item.kind === "separator")
-
-                                delegate: Platform.MenuSeparator {
-                                    required property var modelData
-
-                                    readonly property int rootMenuIndex: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder)
-                                        .findIndex(item => item.kind === "separator" && item.id === modelData.id)
-
-                                    objectName: "newTabPresetSeparator_" + modelData.id
-                                }
-
-                                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
-                                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
-                            }
+                            property var createdMenu: null
                         }
 
-                        onObjectAdded: (index, menu) => nativePresetsMenu.insertMenu(menu.rootMenuIndex, menu)
-                        onObjectRemoved: (index, menu) => nativePresetsMenu.removeMenu(menu)
+                        onObjectAdded: (index, entry) => Qt.callLater(() => {
+                            if (entry.createdMenu || !root.presetMenuRoots.some(item => item.kind === "folder" && item.path === entry.modelData.path))
+                                return;
+                            const menu = nativePresetFolderMenuComponent.createObject(nativePresetsMenu, {
+                                menuEntry: entry.modelData,
+                                rootMenuIndex: root.presetFolderIndex(root.presetMenuRoots, entry.modelData.path)
+                            });
+                            if (menu) {
+                                entry.createdMenu = menu;
+                                nativePresetsMenu.insertMenu(menu.rootMenuIndex, menu);
+                            }
+                        })
+                        onObjectRemoved: (index, entry) => {
+                            if (entry.createdMenu) {
+                                nativePresetsMenu.removeMenu(entry.createdMenu);
+                                entry.createdMenu.destroy();
+                            }
+                        }
                     }
 
                     Platform.MenuSeparator {}

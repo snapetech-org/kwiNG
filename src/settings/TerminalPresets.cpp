@@ -2338,9 +2338,12 @@ bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString 
         return setError(i18n("Choose an existing preset before assigning a menu folder."));
 
     const auto normalized = folder.trimmed();
-    if (normalized.size() > 64 || normalized.contains(QLatin1Char('/')) || normalized.contains(QLatin1Char('\\'))
-        || (!normalized.isEmpty() && !validName(normalized))) {
-        return setError(i18n("Enter one menu folder name of at most 64 characters, without a slash."));
+    const auto segments = normalized.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+    const auto invalidSegment = std::any_of(segments.cbegin(), segments.cend(), [](const QString &segment) {
+        return !validName(segment);
+    });
+    if (normalized.size() > 64 || normalized.contains(QLatin1Char('\\')) || (!normalized.isEmpty() && invalidSegment)) {
+        return setError(i18n("Enter a folder path of at most 64 characters with non-empty names separated by slashes."));
     }
 
     const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);

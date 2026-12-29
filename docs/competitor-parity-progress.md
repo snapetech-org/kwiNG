@@ -100,7 +100,7 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 
 ## December 29 preset menu folders and ordering
 
-- Presets can now be assigned to persistent one-level menu folders from
+- Presets can now be assigned to persistent nested menu folders from
   **Manage Presets**. Both the custom New Tab menu and the platform-native menu
   render those folders; ungrouped presets remain at the top level and hidden
   presets remain omitted. Folder metadata is app-wide and does not change the
@@ -116,8 +116,8 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - Windows Terminal documents a configurable new-tab menu with profile,
   folder, separator, match-profile, remaining-profile, and action entries in
   its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
-- Direct `newTabMenu` import, nested folders, profile matching,
-  remaining profiles, custom action entries, and Windows Terminal menu icon
+- Direct `newTabMenu` import, profile matching, remaining profiles, custom
+  action entries, and Windows Terminal menu icon
   options remain gaps.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.

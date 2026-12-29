@@ -116,7 +116,7 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Development")));
     QCOMPARE(presets.menuFolders(), QStringList{QStringLiteral("Development")});
     QCOMPARE(presets.entries().first().toMap().value(QStringLiteral("menuFolder")).toString(), QStringLiteral("Development"));
-    QVERIFY(!presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Bad/Folder")));
+    QVERIFY(!presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Bad//Folder")));
     QCOMPARE(presets.entries().first().toMap().value(QStringLiteral("menuFolder")).toString(), QStringLiteral("Development"));
     TerminalSettings otherSettings;
     TerminalPresets reopened{&otherSettings};
@@ -260,7 +260,7 @@ void TerminalPresetsTest::presetMenuOrdering()
     const auto betaIndex = before.indexOf(QStringLiteral("Order Beta"));
     QVERIFY(betaIndex > 0);
     const auto precedingName = before.at(betaIndex - 1);
-    QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("Order Beta"), QStringLiteral("Zulu")));
+    QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("Order Beta"), QStringLiteral("Zulu/Nested")));
     QVERIFY(presets.setMenuFolderForPreset(precedingName, QStringLiteral("Alpha")));
     QVERIFY(presets.setMenuSeparatorBeforePreset(QStringLiteral("Order Beta"), true));
     const auto betaEntries = presets.entries();
@@ -274,7 +274,7 @@ void TerminalPresetsTest::presetMenuOrdering()
     const auto reordered = names(presets.visibleEntries());
     QCOMPARE(reordered.at(betaIndex - 1), QStringLiteral("Order Beta"));
     QCOMPARE(reordered.at(betaIndex), precedingName);
-    QCOMPARE(presets.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Alpha")}));
+    QCOMPARE(presets.menuFolders(), QStringList({QStringLiteral("Zulu/Nested"), QStringLiteral("Alpha")}));
     QVERIFY(!presets.movePresetMenuEntry(reordered.first(), -1));
 
     QVERIFY(presets.savePreset(QStringLiteral("Order Later"), recipe));
@@ -284,7 +284,7 @@ void TerminalPresetsTest::presetMenuOrdering()
     TerminalSettings reopenedSettings;
     TerminalPresets reopened{&reopenedSettings};
     QCOMPARE(names(reopened.visibleEntries()), afterAdd);
-    QCOMPARE(reopened.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Alpha")}));
+    QCOMPARE(reopened.menuFolders(), QStringList({QStringLiteral("Zulu/Nested"), QStringLiteral("Alpha")}));
     const auto reopenedEntries = reopened.entries();
     const auto reopenedBeta = std::find_if(reopenedEntries.cbegin(), reopenedEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Order Beta");
