@@ -48,6 +48,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QUrl>
 #include <QUuid>
 #include <QSignalSpy>
@@ -61,6 +62,8 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTest>
+#include <QTimer>
+#include <cstdlib>
 #include <memory>
 #include <algorithm>
 #include <signal.h>
@@ -105,6 +108,7 @@ private Q_SLOTS:
     void workflowStoreAndDraftPolicy();
     void sixelPreferenceAppliesToExistingSessions();
     void workspaceReviewAndRestore();
+    void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
     void recordingPrivacyAndReplay();
@@ -1085,6 +1089,73 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(model.currentSession()->isReadOnly());
     QVERIFY(model.removeWorkspace(name, revision));
     QVERIFY(!model.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
+}
+
+void TabModelTest::workspaceCrashRecovery()
+{
+    QTemporaryDir workingDirectory;
+    QVERIFY(workingDirectory.isValid());
+
+    QProcess crashedWindow;
+    crashedWindow.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
+    crashedWindow.start(QCoreApplication::applicationFilePath(),
+                        {QStringLiteral("--write-crash-workspace"), m_shellPreset, workingDirectory.path()});
+    QVERIFY(crashedWindow.waitForStarted(5000));
+
+    const auto dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QDir dataDir(dataDirectory);
+    QTRY_VERIFY_WITH_TIMEOUT(crashedWindow.state() == QProcess::NotRunning
+                                 || !dataDir.entryList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files).isEmpty(),
+                             4000);
+    if (dataDir.entryList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files).isEmpty()) {
+        QVERIFY(crashedWindow.state() == QProcess::NotRunning);
+        QCOMPARE(crashedWindow.exitCode(), 0);
+    }
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(std::ranges::none_of(model.workspaceEntries(), [](const auto &value) {
+        return value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("recovery");
+    }));
+
+    QVERIFY(crashedWindow.waitForFinished(5000));
+    QCOMPARE(crashedWindow.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(crashedWindow.exitCode(), 0);
+    const auto entries = model.workspaceEntries();
+    const auto found = std::ranges::find_if(entries, [](const auto &value) {
+        return value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("recovery");
+    });
+    QVERIFY(found != entries.cend());
+    const auto recovery = found->toMap();
+    const auto recoveryName = recovery.value(QStringLiteral("name")).toString();
+    QVERIFY(workingDirectory.remove());
+    auto review = model.reviewWorkspace(recoveryName);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(review.value(QStringLiteral("needsReplacement")).toBool());
+    QCOMPARE(review.value(QStringLiteral("tabs")).toInt(), 1);
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(!model.restoreWorkspace(recoveryName, revision, false));
+    QCOMPARE(model.count(), 0);
+
+    const QVariantList choices{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")},
+                                           {QStringLiteral("directory"), QDir::tempPath()}}};
+    const auto plan = model.reviewWorkspacePlan(recoveryName, revision, choices);
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!plan.value(QStringLiteral("needsReplacement")).toBool());
+    QVERIFY(model.restoreWorkspacePlan(recoveryName, revision, plan.value(QStringLiteral("planRevision")).toString(), choices, false));
+    QCOMPARE(model.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(model.currentSession()->state(), Session::State::Running, 5000);
+    QTest::qWait(300);
+    QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("RECOVERY_COMMAND_SENTINEL")));
+    QVERIFY(std::ranges::none_of(model.workspaceEntries(), [](const auto &value) {
+        return value.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("recovery");
+    }));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!dataDir.entryList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files).isEmpty(), 3500);
+    model.currentSession()->setPrivatePane(true);
+    QTRY_VERIFY_WITH_TIMEOUT(dataDir.entryList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files).isEmpty(), 1500);
 }
 
 void TabModelTest::teamRelayPolicy()
@@ -3782,6 +3853,7 @@ void TabModelTest::transfersRunningPane()
 
 int main(int argc, char **argv)
 {
+    const bool crashRecoveryChild = argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1String("--write-crash-workspace");
     QTemporaryDir configuration{QDir{QDir::tempPath()}.canonicalPath() + QStringLiteral("/sessionmodeltest-XXXXXX")};
 
     if (!configuration.isValid()) {
@@ -3789,14 +3861,15 @@ int main(int argc, char **argv)
     }
 
     // Optional shared settings directory for the three-process keychain restart fixture only.
-    QString configPath=configuration.path();
+    QString configPath=crashRecoveryChild ? qEnvironmentVariable("XDG_CONFIG_HOME") : configuration.path();
+    if(crashRecoveryChild && (configPath.isEmpty() || !QFileInfo(configPath).isDir() || QFileInfo(configPath).isSymLink()))return 1;
     if(qEnvironmentVariableIsSet("KWI_QUALIFY_KEYCHAIN")&&qEnvironmentVariableIsSet("KWI_REMEMBERED_STAGE")){
         const QFileInfo fixture(qEnvironmentVariable("KWI_TEST_ACCOUNT_CONFIG"));
         if(!fixture.isAbsolute()||!fixture.isDir()||fixture.isSymLink())return 1;
         configPath=fixture.canonicalFilePath();
     }
     qputenv("XDG_CONFIG_HOME", QFile::encodeName(configPath));
-    qputenv("XDG_DATA_HOME", QFile::encodeName(QDir(configPath).filePath(QStringLiteral("data"))));
+    if(!crashRecoveryChild)qputenv("XDG_DATA_HOME", QFile::encodeName(QDir(configPath).filePath(QStringLiteral("data"))));
     qputenv("SHELL", "/bin/sh");
     QGuiApplication application{argc, argv};
     // Match the production application's nonempty organization domain. Qt
@@ -3804,6 +3877,20 @@ int main(int argc, char **argv)
     // are missing, even when a read after write happens to succeed.
     QCoreApplication::setOrganizationDomain(QStringLiteral("snapetech_org.github.io"));
     KLocalizedString::setApplicationDomain("kwi");
+    if (crashRecoveryChild) {
+        TerminalSettings settings;
+        TerminalPresets presets{&settings};
+        const auto preset = QString::fromLocal8Bit(argv[2]);
+        settings.setDefaultPreset(preset);
+        TabModel model{&settings, &presets};
+        if (!model.launchTab({.directory = QString::fromLocal8Bit(argv[3])})) return 2;
+        auto *session = model.currentSession();
+        QTimer::singleShot(700, session, [session] {
+            if (session) session->sendInput(QStringLiteral("printf 'RECOVERY_COMMAND_SENTINEL\\n'\n"));
+        });
+        QTimer::singleShot(3000, &application, [] { std::_Exit(0); });
+        return application.exec();
+    }
     TabModelTest test;
 
     return QTest::qExec(&test, argc, argv);

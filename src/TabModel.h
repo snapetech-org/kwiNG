@@ -7,13 +7,16 @@
 #include <QByteArray>
 #include <QHash>
 #include <QList>
+#include <QLockFile>
 #include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
 #include <QVariantMap>
 #include <QUrl>
+#include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <memory>
 #include <optional>
 
 Q_MOC_INCLUDE("TerminalSession.h")
@@ -56,6 +59,7 @@ public:
     Q_ENUM(CloseScope)
 
     TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject *parent = nullptr);
+    ~TabModel() override;
 
     [[nodiscard]] int rowCount(const QModelIndex &parent = {}) const override;
     [[nodiscard]] QVariant data(const QModelIndex &index, int role) const override;
@@ -203,6 +207,10 @@ Q_SIGNALS:
 
 private:
     bool restorePreparedWorkspace(const QByteArray &bytes, bool allowReplacement);
+    void scheduleRecoverySnapshot();
+    void writeRecoverySnapshot();
+    void removeRecoverySnapshot();
+    [[nodiscard]] QByteArray readWorkspaceSource(const QString &name) const;
     struct CloseRequest {
         quint64 id{0};
         CloseScope scope{CloseScope::Session};
@@ -237,6 +245,9 @@ private:
     QList<TerminalTab *> m_tabs{};
     QList<TerminalTab *> m_activationHistory{};
     QList<QPointer<TerminalSession>> m_closing{};
+    QTimer m_recoveryTimer{};
+    QString m_recoveryPath{};
+    std::unique_ptr<QLockFile> m_recoveryLock{};
     std::optional<CloseRequest> m_pendingClose;
     quint64 m_closeRequestSerial{0};
     int m_currentIndex{-1};

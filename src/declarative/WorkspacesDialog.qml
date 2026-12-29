@@ -38,6 +38,7 @@ Controls.Dialog {
         && (skipPane.checked !== (currentChoice?.skip ?? false) || locateField.text !== (currentChoice?.directory ?? "")
             || (presetBox.currentValue ?? "") !== (currentChoice?.presetId ?? ""))
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
+    readonly property bool selectedIsRecovery: workspaceBox.currentIndex >= 0 && records[workspaceBox.currentIndex]?.kind === "recovery"
 
     objectName: "workspacesDialog"
     modal: true
@@ -54,6 +55,8 @@ Controls.Dialog {
     function refresh(name: string): void {
         records = sessionModel.workspaceEntries();
         workspaceBox.currentIndex = records.findIndex(record => record.name === name);
+        if (workspaceBox.currentIndex < 0 && name.length === 0)
+            workspaceBox.currentIndex = records.findIndex(record => record.kind === "recovery");
         if (workspaceBox.currentIndex < 0 && records.length > 0)
             workspaceBox.currentIndex = 0;
         updateReview();
@@ -169,7 +172,9 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. Opening a workspace adds fresh local shells; it does not restore running processes, input, output or remote sessions.")
+            text: dialog.selectedIsRecovery
+                ? KI18n.i18nc("@info", "This checkpoint came from an uncleanly closed window. Review every pane before opening fresh local shells; running processes, commands, terminal output and remote sessions are never restored.")
+                : KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. Opening a workspace adds fresh local shells; it does not restore running processes, input, output or remote sessions.")
             wrapMode: Text.WordWrap
         }
 
@@ -222,7 +227,8 @@ Controls.Dialog {
                 onClicked: dialog.refresh(dialog.selectedName)
             }
             Controls.Button {
-                text: dialog.deleting ? KI18n.i18nc("@action:button", "Confirm Removal") : KI18n.i18nc("@action:button", "Remove")
+                text: dialog.deleting ? KI18n.i18nc("@action:button", "Confirm Removal")
+                    : dialog.selectedIsRecovery ? KI18n.i18nc("@action:button", "Discard Recovery") : KI18n.i18nc("@action:button", "Remove")
                 enabled: !dialog.importing && dialog.selectedName.length > 0 && !!dialog.review.valid
                 onClicked: {
                     if (!dialog.deleting) {

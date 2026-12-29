@@ -69,6 +69,17 @@ skip panes; review the resulting layout before opening. Import and export
 portable saved layouts separately from launching them. A quick saved layout
 remains available. A marked private pane prevents saving the window.
 
+Each open window also keeps a small rolling crash checkpoint. Up to 16 stale
+checkpoints are retained, with the oldest removed when another is needed. If the
+process exits without closing normally, a checkpoint appears as **Recovered
+workspace** in the workspace picker. Review missing paths and presets, then open
+fresh local shells or discard it. Checkpoints store layout, directory, preset and title
+metadata only; they never store commands, terminal output, process state,
+secrets or a private pane. A private pane immediately deletes that window's
+checkpoint. Cleanly closed windows remove their checkpoint. Recovery currently
+reopens one window at a time; it does not reattach to a persistent multiplexer
+or reconstruct the original multi-window geometry.
+
 In **Behavior**, enable **Restore last saved workspace when kwiNG starts** to
 open the most recently saved quick layout in the initial window. This starts
 fresh shells from the saved profiles and directories; it does not restore

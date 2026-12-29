@@ -31,6 +31,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QLocale>
 #include <cmath>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -51,6 +52,8 @@ constexpr qsizetype MaxLayoutBytes = 256 * 1024;
 constexpr qsizetype MaxLayoutTabs = 128;
 constexpr int MaxLayoutPanes = 256;
 constexpr int MaxLayoutDepth = 32;
+constexpr int MaxRecoverySnapshots = 16;
+const QString RecoveryNamePrefix = QStringLiteral("recovery:");
 
 QString layoutPath(const QString &name = {})
 {
@@ -67,6 +70,39 @@ QString layoutPath(const QString &name = {})
     // A user-visible name is data, never a filesystem path.
     const auto hash = QString::fromLatin1(QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex());
     return QDir(dir).filePath(QStringLiteral("workspace-") + hash + QStringLiteral(".json"));
+}
+
+QString recoveryId(const QString &name)
+{
+    if (!name.startsWith(RecoveryNamePrefix)) return {};
+    const auto id = name.mid(RecoveryNamePrefix.size());
+    const QUuid uuid{id};
+    return !uuid.isNull() && uuid.toString(QUuid::WithoutBraces) == id ? id : QString{};
+}
+
+QString recoveryPath(const QString &id)
+{
+    const QUuid uuid{id};
+    if (id.isEmpty() || uuid.isNull() || uuid.toString(QUuid::WithoutBraces) != id) return {};
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workspace-recovery-") + id + QStringLiteral(".json"));
+}
+
+QByteArray readRecoveryFile(const QString &id)
+{
+    const auto path = recoveryPath(id);
+    QFile file(path);
+    if (path.isEmpty() || !QFileInfo(path).isFile() || QFileInfo(path).isSymLink()
+        || !file.open(QIODevice::ReadOnly) || file.size() > MaxLayoutBytes) return {};
+    const auto bytes = file.read(MaxLayoutBytes + 1);
+    return bytes.size() <= MaxLayoutBytes && file.error() == QFileDevice::NoError ? bytes : QByteArray{};
+}
+
+int savedWorkspaceCount(const QVariantList &entries)
+{
+    return static_cast<int>(std::ranges::count_if(entries, [](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("kind")).toString() != QLatin1String("recovery");
+    }));
 }
 
 QByteArray readLayout(const QString &name)
@@ -494,6 +530,98 @@ TabModel::TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject
 {
     connect(m_containers, &ContainerRegistry::containersChanged, this, &TabModel::availableContainersChanged);
     connect(this, &TabModel::currentSessionChanged, this, &TabModel::clearVisibleUnreadOutput);
+    m_recoveryTimer.setSingleShot(true);
+    m_recoveryTimer.setInterval(1500);
+    connect(&m_recoveryTimer, &QTimer::timeout, this, &TabModel::writeRecoverySnapshot);
+    connect(this, &TabModel::countChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(this, &TabModel::currentIndexChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(this, &TabModel::currentSessionChanged, this, &TabModel::scheduleRecoverySnapshot);
+}
+
+TabModel::~TabModel()
+{
+    m_recoveryTimer.stop();
+    removeRecoverySnapshot();
+}
+
+void TabModel::scheduleRecoverySnapshot()
+{
+    if (m_tabs.isEmpty() || hasPrivatePanes()) {
+        m_recoveryTimer.stop();
+        removeRecoverySnapshot();
+        return;
+    }
+    if (!m_recoveryTimer.isActive()) m_recoveryTimer.start();
+}
+
+void TabModel::removeRecoverySnapshot()
+{
+    // The lock stays held while the window is alive so another instance cannot
+    // mistake an in-progress checkpoint for crash recovery.
+    if (!m_recoveryPath.isEmpty()) QFile::remove(m_recoveryPath);
+}
+
+void TabModel::writeRecoverySnapshot()
+{
+    if (m_tabs.isEmpty() || hasPrivatePanes()) {
+        removeRecoverySnapshot();
+        return;
+    }
+    m_recoveryTimer.start(5000);
+
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (directory.isEmpty() || !QDir().mkpath(directory)) return;
+
+    if (m_recoveryPath.isEmpty()) {
+        QDir dir(directory);
+        const auto existing = dir.entryInfoList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+        int remaining = existing.size();
+        for (auto it = existing.crbegin(); remaining >= MaxRecoverySnapshots && it != existing.crend(); ++it) {
+            const auto path = it->absoluteFilePath();
+            QLockFile lock(path + QStringLiteral(".lock"));
+            if (!lock.tryLock(0)) continue;
+            if (QFile::remove(path)) --remaining;
+        }
+        if (remaining >= MaxRecoverySnapshots) return;
+
+        for (int attempt = 0; attempt < 8 && m_recoveryPath.isEmpty(); ++attempt) {
+            const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            const auto path = recoveryPath(id);
+            auto lock = std::make_unique<QLockFile>(path + QStringLiteral(".lock"));
+            if (!lock->tryLock(0)) continue;
+            m_recoveryPath = path;
+            m_recoveryLock = std::move(lock);
+        }
+        if (m_recoveryPath.isEmpty()) return;
+    }
+
+    QJsonArray tabs;
+    int panes = 0;
+    // exportPane records only launch context and split structure. It never
+    // captures commands, environment, terminal bytes, or process identifiers.
+    for (const auto *tab : m_tabs) {
+        const auto tree = exportPane(tab->root(), m_presets, 0, panes);
+        if (tree.isEmpty()) return;
+        tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
+                                {QStringLiteral("group"), tab->group()},
+                                {QStringLiteral("pinned"), tab->pinned()},
+                                {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
+                                {QStringLiteral("tree"), tree}});
+    }
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), QString{}},
+                                                {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
+                           .toJson(QJsonDocument::Compact);
+    if (bytes.size() > MaxLayoutBytes || !writeLayoutFile(m_recoveryPath, bytes)) return;
+}
+
+QByteArray TabModel::readWorkspaceSource(const QString &name) const
+{
+    const auto id = recoveryId(name);
+    if (id.isEmpty()) return readLayout(name);
+    const auto path = recoveryPath(id);
+    if (path.isEmpty()) return {};
+    QLockFile lock(path + QStringLiteral(".lock"));
+    return lock.tryLock(0) ? readRecoveryFile(id) : QByteArray{};
 }
 
 int TabModel::rowCount(const QModelIndex &parent) const
@@ -1125,12 +1253,33 @@ QVariantList TabModel::workspaceEntries() const
             }
         }
     }
+    const auto snapshots = dir.entryInfoList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files | QDir::NoSymLinks, QDir::Time);
+    int recoveries = 0;
+    for (const auto &file : snapshots) {
+        const auto prefix = QStringLiteral("workspace-recovery-");
+        const auto base = file.completeBaseName();
+        if (!base.startsWith(prefix)) continue;
+        const auto id = base.mid(prefix.size());
+        const auto path = recoveryPath(id);
+        QLockFile lock(path + QStringLiteral(".lock"));
+        if (path.isEmpty() || !lock.tryLock(0)) continue;
+        const auto bytes = readRecoveryFile(id);
+        const auto review = reviewLayout(bytes, {}, m_presets);
+        if (!review.value(QStringLiteral("valid")).toBool()) continue;
+        const auto time = QLocale().toString(file.lastModified().toLocalTime(), QLocale::ShortFormat);
+        result.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("recovery:%1").arg(id)},
+                                  {QStringLiteral("label"), i18nc("@item", "Recovered workspace · %1", time)},
+                                  {QStringLiteral("kind"), QStringLiteral("recovery")}});
+        if (++recoveries >= MaxRecoverySnapshots) break;
+    }
     return result;
 }
 
 QVariantMap TabModel::reviewWorkspace(const QString &name) const
 {
-    return reviewLayout(readLayout(name), name, m_presets);
+    const auto id = recoveryId(name);
+    const auto bytes = readWorkspaceSource(name);
+    return reviewLayout(bytes, id.isEmpty() ? name : QString{}, m_presets);
 }
 
 QStringList TabModel::syncableProfiles() const
@@ -1153,7 +1302,10 @@ QStringList TabModel::teamNames(const QString &kind) const
     else if(kind==QLatin1String("host"))entries=sshHosts();
     else if(kind==QLatin1String("snippet"))entries=snippets();
     else return {};
-    for(const auto &row:entries)names.append(row.toMap().value(QStringLiteral("name")).toString());
+    for(const auto &row:entries) {
+        const auto item=row.toMap();
+        if(item.value(QStringLiteral("kind")).toString()!=QLatin1String("recovery"))names.append(item.value(QStringLiteral("name")).toString());
+    }
     return names;
 }
 QByteArray TabModel::teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance) const
@@ -1162,6 +1314,7 @@ QByteArray TabModel::teamDocument(const QString &kind,const QString &name,bool c
         return WorkflowStore::portableEntry(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,name);
     if(kind==QLatin1String("preset"))return m_presets->portablePreset(name,command,directory,container,appearance);
     if(kind==QLatin1String("workspace")) {
+        if(!recoveryId(name).isEmpty())return {};
         const auto doc=portableLayout(readLayout(name),name);
         return doc?QJsonDocument(*doc).toJson(QJsonDocument::Compact):QByteArray{};
     }
@@ -1183,6 +1336,7 @@ QVariantMap TabModel::teamReview(const QString &kind,const QString &name,const Q
         return review;
     }
     if(kind==QLatin1String("workspace")) {
+        if(!recoveryId(name).isEmpty())return {{QStringLiteral("valid"),false}};
         const auto path=layoutPath(name);
         const auto layout=portableLayout(bytes,name);
         if(path.isEmpty()||!layout||QFileInfo(path).isSymLink()||(QFileInfo::exists(path)&&readLayout(name).isEmpty()))return {{QStringLiteral("valid"),false}};
@@ -1206,11 +1360,12 @@ bool TabModel::teamImport(const QString &kind,const QString &name,const QByteArr
         return WorkflowStore::importBytes(kind==QLatin1String("host")?WorkflowStore::Kind::Hosts:WorkflowStore::Kind::Snippets,bytes,revision,{name},replace);
     if(kind==QLatin1String("preset"))return m_presets->importPortablePreset(bytes,revision,name,command,directory,container,appearance);
     if(kind==QLatin1String("workspace")) {
+        if(!recoveryId(name).isEmpty())return false;
         const auto path=layoutPath(name);
         if(!QDir().mkpath(QFileInfo(path).absolutePath()))return false;
         QLockFile lock(path+QStringLiteral(".lock"));
         if(!lock.tryLock(0)||(QFileInfo::exists(path)&&(!replace||readLayout(name).isEmpty()))
-            ||(!QFileInfo::exists(path)&&workspaceEntries().size()>=MaxLayoutTabs)||workspaceImportRevision(bytes,name)!=revision)return false;
+            ||(!QFileInfo::exists(path)&&savedWorkspaceCount(workspaceEntries())>=MaxLayoutTabs)||workspaceImportRevision(bytes,name)!=revision)return false;
         const auto layout=portableLayout(bytes,name);
         return layout&&writeLayoutFile(path,QJsonDocument(*layout).toJson(QJsonDocument::Compact));
     }
@@ -1219,8 +1374,9 @@ bool TabModel::teamImport(const QString &kind,const QString &name,const QByteArr
 
 bool TabModel::exportWorkspace(const QString &name, const QString &revision, const QUrl &file) const
 {
-    const auto bytes = readLayout(name);
-    const auto layout = portableLayout(bytes, name);
+    const auto id = recoveryId(name);
+    const auto bytes = readWorkspaceSource(name);
+    const auto layout = portableLayout(bytes, id.isEmpty() ? name : QStringLiteral("Recovered workspace"));
     const auto path = externalLayoutPath(file);
     return !revision.isEmpty() && revisionOf(bytes) == revision && layout && writeLayoutFile(path, QJsonDocument(*layout).toJson(QJsonDocument::Compact));
 }
@@ -1230,7 +1386,7 @@ QVariantMap TabModel::reviewWorkspaceImport(const QString &name, const QUrl &fil
     const auto destination = layoutPath(name);
     const auto raw = readPortableLayout(file);
     const auto layout = portableLayout(raw, name);
-    if (name.isEmpty() || destination.isEmpty() || !layout || QFileInfo(destination).isSymLink()
+    if (name.isEmpty() || !recoveryId(name).isEmpty() || destination.isEmpty() || !layout || QFileInfo(destination).isSymLink()
         || (QFileInfo::exists(destination) && readLayout(name).isEmpty())) {
         return {{QStringLiteral("valid"), false}};
     }
@@ -1245,11 +1401,11 @@ QVariantMap TabModel::reviewWorkspaceImport(const QString &name, const QUrl &fil
 bool TabModel::importWorkspace(const QString &name, const QUrl &file, const QString &revision, bool replace) const
 {
     const auto path = layoutPath(name);
-    if (name.isEmpty() || path.isEmpty() || revision.isEmpty() || QFileInfo(path).isSymLink()
+    if (name.isEmpty() || !recoveryId(name).isEmpty() || path.isEmpty() || revision.isEmpty() || QFileInfo(path).isSymLink()
         || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
     QLockFile lock(path + QStringLiteral(".lock"));
     if (!lock.tryLock(0) || (QFileInfo::exists(path) && (!replace || readLayout(name).isEmpty()))
-        || (!QFileInfo::exists(path) && workspaceEntries().size() >= MaxLayoutTabs)) return false;
+        || (!QFileInfo::exists(path) && savedWorkspaceCount(workspaceEntries()) >= MaxLayoutTabs)) return false;
     const auto raw = readPortableLayout(file);
     const auto layout = portableLayout(raw, name);
     if (!layout || workspaceImportRevision(raw, name) != revision) return false;
@@ -1261,6 +1417,15 @@ bool TabModel::removeWorkspace(const QString &name, const QString &revision) con
     if (name.isEmpty() || revision.isEmpty()) {
         return false;
     }
+    const auto id = recoveryId(name);
+    if (!id.isEmpty()) {
+        const auto path = recoveryPath(id);
+        if (path.isEmpty()) return false;
+        QLockFile lock(path + QStringLiteral(".lock"));
+        if (!lock.tryLock(0)) return false;
+        const auto bytes = readRecoveryFile(id);
+        return !bytes.isEmpty() && revisionOf(bytes) == revision && QFile::remove(path);
+    }
     const auto path = layoutPath(name);
     if (path.isEmpty()) return false;
     QLockFile lock(path + QStringLiteral(".lock"));
@@ -1271,7 +1436,7 @@ bool TabModel::removeWorkspace(const QString &name, const QString &revision) con
 
 bool TabModel::saveWorkspace(const QString &name) const
 {
-    if (hasPrivatePanes() || m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
+    if (!recoveryId(name).isEmpty() || hasPrivatePanes() || m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
         return false;
     }
     QJsonArray tabs;
@@ -1290,7 +1455,7 @@ bool TabModel::saveWorkspace(const QString &name) const
                            .toJson(QJsonDocument::Compact);
     const auto path = layoutPath(name);
     if (path.isEmpty() || QFileInfo(path).isSymLink() || bytes.size() > MaxLayoutBytes
-        || (!name.isEmpty() && !QFileInfo::exists(path) && workspaceEntries().size() >= MaxLayoutTabs)
+        || (!name.isEmpty() && !QFileInfo::exists(path) && savedWorkspaceCount(workspaceEntries()) >= MaxLayoutTabs)
         || !QDir().mkpath(QFileInfo(path).absolutePath())) {
         return false;
     }
@@ -1312,32 +1477,51 @@ QVariantList TabModel::workspacePresets() const
 
 QVariantMap TabModel::reviewWorkspacePlan(const QString &name, const QString &sourceRevision, const QVariantList &choices) const
 {
-    const auto source = readLayout(name);
+    const auto id = recoveryId(name);
+    const auto source = readWorkspaceSource(name);
     if (sourceRevision.isEmpty() || revisionOf(source) != sourceRevision) return {{QStringLiteral("valid"), false}};
-    const auto plan = prepareWorkspacePlan(source, name, choices, m_presets);
+    const auto plan = prepareWorkspacePlan(source, id.isEmpty() ? name : QString{}, choices, m_presets);
     return plan ? plan->review : QVariantMap{{QStringLiteral("valid"), false}};
 }
 
 bool TabModel::restoreWorkspacePlan(const QString &name, const QString &sourceRevision, const QString &planRevision,
                                    const QVariantList &choices, bool allowReplacement)
 {
-    const auto source = readLayout(name);
+    const auto id = recoveryId(name);
+    const auto path = recoveryPath(id);
+    std::unique_ptr<QLockFile> recoveryLock;
+    if (!id.isEmpty()) {
+        recoveryLock = std::make_unique<QLockFile>(path + QStringLiteral(".lock"));
+        if (!recoveryLock->tryLock(0)) return false;
+    }
+    const auto source = id.isEmpty() ? readLayout(name) : readRecoveryFile(id);
     if (sourceRevision.isEmpty() || revisionOf(source) != sourceRevision || planRevision.isEmpty()) return false;
-    const auto plan = prepareWorkspacePlan(source, name, choices, m_presets);
+    const auto plan = prepareWorkspacePlan(source, id.isEmpty() ? name : QString{}, choices, m_presets);
     if (!plan || plan->review.value(QStringLiteral("planRevision")).toString() != planRevision
         || (plan->review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) return false;
-    return restorePreparedWorkspace(plan->bytes, allowReplacement);
+    const bool restored = restorePreparedWorkspace(plan->bytes, allowReplacement);
+    if (restored && !id.isEmpty()) QFile::remove(path);
+    return restored;
 }
 
 bool TabModel::restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement)
 {
-    const auto bytes = readLayout(name);
-    const auto review = reviewLayout(bytes, name, m_presets);
+    const auto id = recoveryId(name);
+    const auto path = recoveryPath(id);
+    std::unique_ptr<QLockFile> recoveryLock;
+    if (!id.isEmpty()) {
+        recoveryLock = std::make_unique<QLockFile>(path + QStringLiteral(".lock"));
+        if (!recoveryLock->tryLock(0)) return false;
+    }
+    const auto bytes = id.isEmpty() ? readLayout(name) : readRecoveryFile(id);
+    const auto review = reviewLayout(bytes, id.isEmpty() ? name : QString{}, m_presets);
     if (revision.isEmpty() || revisionOf(bytes) != revision || !review.value(QStringLiteral("valid")).toBool()
         || (review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) {
         return false;
     }
-    return restorePreparedWorkspace(bytes, allowReplacement);
+    const bool restored = restorePreparedWorkspace(bytes, allowReplacement);
+    if (restored && !id.isEmpty()) QFile::remove(path);
+    return restored;
 }
 
 bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowReplacement)
@@ -1458,6 +1642,10 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
             clearVisibleUnreadOutput();
         }
     });
+    connect(tab, &TerminalTab::rootChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(tab, &TerminalTab::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(tab, &TerminalTab::organizationChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(tab, &TerminalTab::currentSessionChanged, this, &TabModel::scheduleRecoverySnapshot);
 
     Q_EMIT countChanged();
     setCurrentIndex(row);
@@ -1471,6 +1659,9 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
 
 void TabModel::watchSession(TerminalSession &session)
 {
+    connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
+    connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
+    connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::exited, this, [this, &session] {
         if (!session.holdOpen() && session.state() != Session::State::Failed
             && (!tabForSession(&session) || !tabForSession(&session)->pinned())) {

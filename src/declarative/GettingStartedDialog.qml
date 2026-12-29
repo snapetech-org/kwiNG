@@ -29,7 +29,7 @@ Controls.Dialog {
         },
         {
             title: KI18n.i18nc("@title", "Review tools and privacy"),
-            details: KI18n.i18nc("@info", "Workspace Tools Help explains connections, file transfers, workflows, sharing, and recovery. Review a command or destination before starting work. Private panes are excluded from cross-pane tools, automatic capture, and saved layouts."),
+            details: KI18n.i18nc("@info", "Workspace Tools Help explains connections, file transfers, workflows, sharing, and recovery. Review a command or destination before starting work. Private panes are excluded from cross-pane tools, automatic capture, saved layouts, and crash checkpoints."),
             documentationUrl: "https://github.com/snapetech-org/kwiNG/blob/main/docs/workspace-tools.md#keyboard-and-accessibility"
         }
     ]
