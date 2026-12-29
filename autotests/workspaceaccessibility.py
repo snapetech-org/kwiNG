@@ -61,6 +61,7 @@ Controls.Dialog {
     function finish(ok:bool) { browser.editing = false; browser.editFinished(ok,"Save failed") }
     function begin() { editDialog.open() }
 """
+wrapper += remote[remote.index("    readonly property bool dirty:"):remote.index("    function reviewClose()")]
 wrapper += remote[start:end] + "\n}"
 (f / "RemoteReview.qml").write_text(
     re.sub(
@@ -369,6 +370,17 @@ key(Qt.Key_A)
 assert local.property("dirty")
 reach("Discard Edits")
 key(Qt.Key_Space)
+QTest.qWait(200)
+assert local.property("dirty") and current_name() == "Keep Editing"
+key(Qt.Key_Escape)
+QTest.qWait(200)
+assert local.property("dirty") and current_name() == "Local text file contents"
+key(Qt.Key_Escape)
+QTest.qWait(200)
+assert current_name() == "Keep Editing"
+reach("Discard Edits")
+key(Qt.Key_Space)
+QTest.qWait(200)
 assert not local.property("dirty") and current_name() == "readme", (
     current_name(),
     warnings,
@@ -393,6 +405,18 @@ QTest.qWait(200)
 editor = find("remoteTextDraft")
 review = find("remoteTextReview")
 editor.setProperty("text", "unsaved")
+assert remote.property("dirty")
+key(Qt.Key_Escape)
+assert review.property("discarding") and current_name() == "Confirm discard"
+key(Qt.Key_Escape)
+assert not review.property("discarding") and editor.property("text") == "unsaved"
+reach("Discard draft")
+key(Qt.Key_Space)
+assert review.property("discarding") and review.property("visible")
+editor.setProperty("text", "unsaved2")
+assert not review.property("discarding")
+editor.setProperty("text", "unsaved")
+editor.forceActiveFocus()
 editor.setProperty("cursorPosition", 7)
 QTest.keyClick(window, Qt.Key_Tab, Qt.ControlModifier)
 wait()

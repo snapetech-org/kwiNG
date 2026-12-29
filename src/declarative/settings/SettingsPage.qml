@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls as Controls
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -62,9 +63,12 @@ Kirigami.ScrollablePage {
         modal: true
         width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 26)
         title: KI18n.i18nc("@title:window", "Restore defaults for %1?", root.title)
-        contentItem: Controls.Label {
-            text: KI18n.i18nc("@info", "This resets all editable settings on this page. Reducing terminal history discards older output.")
-            wrapMode: Text.WordWrap
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "This resets all editable settings on this page. Reducing terminal history discards older output.")
+                wrapMode: Text.WordWrap
+            }
         }
         standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Ok
         onOpened: standardButton(Controls.Dialog.Cancel).forceActiveFocus()

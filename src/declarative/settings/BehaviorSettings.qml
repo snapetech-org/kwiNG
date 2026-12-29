@@ -15,7 +15,6 @@ SettingsPage {
     preferences: appSettings
     property bool showWindowSettings: true
     property size currentGrid: Qt.size(0, 0)
-    property bool gridSaveFailed: false
     readonly property bool gridLocked: appSettings.isWindowColumnsImmutable || appSettings.isWindowRowsImmutable
         || (!appSettings.useCustomWindowSize && appSettings.isUseCustomWindowSizeImmutable)
 
@@ -26,7 +25,7 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetBehaviorDefaults();
-        root.gridSaveFailed = !root.appSettings.saveChanges();
+        root.appSettings.saveChanges();
     }
 
     Forms.Form {
@@ -68,7 +67,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.useCustomWindowSize = checked;
-                        root.gridSaveFailed = !root.appSettings.saveChanges();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -91,7 +90,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.windowColumns = value;
-                        root.gridSaveFailed = !root.appSettings.saveChanges();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -114,7 +113,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.windowRows = value;
-                        root.gridSaveFailed = !root.appSettings.saveChanges();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -132,17 +131,7 @@ SettingsPage {
                     text: KI18n.i18nc("@action:button", "Use Current Grid")
                     enabled: !root.gridLocked && root.currentGrid.width <= 999 && root.currentGrid.height <= 999
                     Accessible.description: KI18n.i18nc("@info:accessibility", "Start new windows with %1 columns and %2 rows.", root.currentGrid.width, root.currentGrid.height)
-                    onClicked: root.gridSaveFailed = !root.appSettings.saveWindowGrid(root.currentGrid.width, root.currentGrid.height)
-                }
-            }
-
-            Forms.FormEntry {
-                fullWidth: true
-                visible: root.gridSaveFailed
-                contentItem: Controls.Label {
-                    text: KI18n.i18nc("@info", "Could not save the window size. Check that your configuration file is writable.")
-                    wrapMode: Text.WordWrap
-                    Accessible.role: Accessible.AlertMessage
+                    onClicked: root.appSettings.saveWindowGrid(root.currentGrid.width, root.currentGrid.height)
                 }
             }
         }
@@ -182,7 +171,7 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     Layout.fillWidth: true
                     objectName: "confirmCloseRunningSetting"
-                    text: KI18n.i18nc("@option:check", "Confirm quit when a command is running") + root.lockSuffix(root.appSettings.isConfirmCloseRunningImmutable)
+                    text: KI18n.i18nc("@option:check", "Confirm closing running commands or windows with pinned tabs") + root.lockSuffix(root.appSettings.isConfirmCloseRunningImmutable)
                     enabled: !root.appSettings.isConfirmCloseRunningImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isConfirmCloseRunningImmutable)
                     checked: root.appSettings.confirmCloseRunning

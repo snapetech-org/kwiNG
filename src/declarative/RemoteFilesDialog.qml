@@ -130,6 +130,31 @@ Controls.Dialog {
         property bool discarding: false
         property bool failed: false
         property string feedback: ""
+        function cancelDiscard(): void {
+            if (discarding) feedback = "";
+            discarding = false;
+        }
+        function requestDiscard(): void {
+            if (saving) return;
+            if (!dialog.dirty) {
+                reject();
+                return;
+            }
+            discarding = true;
+            saveApproved.checked = false;
+            feedback = KI18n.i18nc("@info", "Confirm to discard the unsaved draft. Press Escape to keep editing.");
+            discardDraft.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        Shortcut {
+            sequence: "Escape"
+            enabled: editDialog.opened && !editDialog.saving
+            onActivated: {
+                if (editDialog.discarding) {
+                    editDialog.cancelDiscard();
+                    draft.forceActiveFocus(Qt.OtherFocusReason);
+                } else editDialog.requestDiscard();
+            }
+        }
         onOpened: draft.forceActiveFocus(Qt.PopupFocusReason)
         onClosed: {
             draft.clear();
@@ -185,14 +210,14 @@ Controls.Dialog {
                         objectName: "remoteTextDraft"
                         textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                         selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file draft")
-                        onTextChanged: { saveApproved.checked = false; editDialog.discarding = false; }
+                        onTextChanged: { saveApproved.checked = false; editDialog.cancelDiscard(); }
                     }
                 }
                 Controls.CheckBox {
                     id: replace
                     enabled: !editDialog.saving
                     text: KI18n.i18nc("@option:check", "Replace the original instead of saving a new copy")
-                    onToggled: saveApproved.checked = false
+                    onToggled: { saveApproved.checked = false; editDialog.cancelDiscard(); }
                 }
                 Controls.TextField {
                     id: newName
@@ -200,7 +225,7 @@ Controls.Dialog {
                     visible: !replace.checked; Layout.fillWidth: true
                     placeholderText: KI18n.i18nc("@info:placeholder", "New sibling filename")
                     Accessible.name: placeholderText; maximumLength: 255
-                    onTextChanged: { saveApproved.checked = false; editDialog.discarding = false; }
+                    onTextChanged: { saveApproved.checked = false; editDialog.cancelDiscard(); }
                 }
                 Controls.Label {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -212,6 +237,7 @@ Controls.Dialog {
                     id: saveApproved
                     enabled: !editDialog.saving
                     text: KI18n.i18nc("@option:check", "I reviewed the draft and destination")
+                    onToggled: editDialog.cancelDiscard()
                 }
                 Controls.Label {
                     Layout.fillWidth: true
@@ -227,13 +253,12 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     columns: width > Kirigami.Units.gridUnit * 32 ? 4 : 2
                     Controls.Button {
+                        id: discardDraft
                         text: editDialog.discarding ? KI18n.i18nc("@action:button", "Confirm discard") : KI18n.i18nc("@action:button", "Discard draft")
                         enabled: !editDialog.saving
                         onClicked: {
-                            if (!editDialog.discarding && dialog.dirty) {
-                                editDialog.discarding = true;
-                                editDialog.feedback = KI18n.i18nc("@info", "Confirm to discard the unsaved draft.");
-                            } else editDialog.reject();
+                            if (editDialog.discarding) editDialog.reject();
+                            else editDialog.requestDiscard();
                         }
                     }
                     Controls.Button {
@@ -243,7 +268,7 @@ Controls.Dialog {
                     Controls.Button {
                         visible: replace.checked && !editDialog.saving
                         text: KI18n.i18nc("@action:button", "Save a copy…")
-                        onClicked: { replace.checked = false; saveApproved.checked = false; newName.forceActiveFocus(); newName.selectAll(); }
+                        onClicked: { editDialog.cancelDiscard(); replace.checked = false; saveApproved.checked = false; newName.forceActiveFocus(); newName.selectAll(); }
                     }
                     Controls.Button {
                         objectName: "saveRemoteDraft"

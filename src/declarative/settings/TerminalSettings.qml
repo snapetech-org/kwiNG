@@ -53,11 +53,14 @@ SettingsPage {
         modal: true
         width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 26)
         title: KI18n.i18nc("@title:window", "Reduce terminal history?")
-        contentItem: Controls.Label {
-            text: historyReview.lines === 0
-                ? KI18n.i18nc("@info", "Turning off history discards retained output in open terminals.")
-                : KI18n.i18ncp("@info", "Keep only %1 line? Older output will be lost.", "Keep only %1 lines? Older output will be lost.", historyReview.lines)
-            wrapMode: Text.WordWrap
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: historyReview.lines === 0
+                    ? KI18n.i18nc("@info", "Turning off history discards retained output in open terminals.")
+                    : KI18n.i18ncp("@info", "Keep only %1 line? Older output will be lost.", "Keep only %1 lines? Older output will be lost.", historyReview.lines)
+                wrapMode: Text.WordWrap
+            }
         }
         standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Ok
         onOpened: standardButton(Controls.Dialog.Cancel).forceActiveFocus()

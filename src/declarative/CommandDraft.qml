@@ -72,11 +72,14 @@ Controls.Dialog {
             pending = perform;
             open();
         }
-        contentItem: Controls.Label {
-            wrapMode: Text.WordWrap
-            text: runbook.visible
-                ? KI18n.i18nc("@info", "Keep editing to apply the step or save the runbook.")
-                : KI18n.i18nc("@info", "Discarding clears the draft and any filled parameters.")
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: runbook.visible
+                    ? KI18n.i18nc("@info", "Keep editing to apply the step or save the runbook.")
+                    : KI18n.i18nc("@info", "Discarding clears the draft and any filled parameters.")
+            }
         }
         footer: Controls.DialogButtonBox {
             Controls.Button {

@@ -385,7 +385,8 @@ void TerminalSettings::setFontPointSize(qreal value)
 
 bool TerminalSettings::saveChanges()
 {
-    const bool failed = !save();
+    // Include any deferred KConfig writes when reporting the result of Retry.
+    const bool failed = !save() || !syncConfig(*sharedConfig());
     if (failed != m_saveFailed) {
         m_saveFailed = failed;
         Q_EMIT saveFailedChanged();

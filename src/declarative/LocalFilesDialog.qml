@@ -40,10 +40,19 @@ Controls.Dialog {
         closePolicy: Controls.Popup.CloseOnEscape
         title: KI18n.i18nc("@title:window", "Discard file changes?")
         width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 28)
-        contentItem: Controls.Label {
-            text: KI18n.i18nc("@info", "Keep editing to save the file or copy the text. Discarding loses your changes to %1.", TextFormatting.escapeBidiControls(dialog.selected?.path ?? ""))
-            textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Keep editing to save the file or copy the text. Discarding loses your changes.")
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: TextFormatting.escapeBidiControls(dialog.selected?.path ?? "")
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                Accessible.name: text
+            }
         }
         footer: Controls.DialogButtonBox {
             Controls.Button {
@@ -237,7 +246,10 @@ Controls.Dialog {
                 WorkspaceTextArea {
                     id: fileEditor
                     objectName: "localFileEditor"
-                    Keys.onEscapePressed: dialog.reviewClose()
+                    Keys.onEscapePressed: event => {
+                        event.accepted = dialog.dirty;
+                        if (event.accepted) dialog.reviewClose();
+                    }
                     readOnly: !dialog.editing
                     textFormat: TextEdit.PlainText
                     selectByMouse: true

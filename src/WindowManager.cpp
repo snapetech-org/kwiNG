@@ -652,6 +652,13 @@ void WindowManager::completeDrop(const QString &token)
         return;
     }
 
+    // A cross-window drop of the final tab also disposes its window.
+    // Check again at drop time, after the asynchronous drag has finished.
+    if (source != destination && source->count() == 1 && (!draggingPane || tab->paneCount() == 1)
+        && source->blockUnsavedClose()) {
+        return;
+    }
+
     TerminalTab *destinationTab = nullptr;
 
     if (edge != Qt::Edge{}) {
@@ -1440,6 +1447,9 @@ bool WindowManager::moveTabToWindow(TabModel *source, TerminalTab *tab, const QS
     for (auto *context : std::as_const(m_windows)) {
         if (context->windowId != windowId || context->sessions == source || context->disposeAfterDrag
             || !context->window || !context->sessions->count()) continue;
+        if (source->count() == 1 && source->blockUnsavedClose()) {
+            return false;
+        }
         context->sessions->adoptTab(source->takeTab(source->indexOfTab(tab)));
         activate(context);
         QMetaObject::invokeMethod(context->window, "focusTerminal", Qt::QueuedConnection);
@@ -1452,7 +1462,7 @@ void WindowManager::detach(WindowContext *source, TerminalTab *tab)
 {
     const int index{source->sessions->indexOfTab(tab)};
 
-    if (index < 0) {
+    if (index < 0 || (source->sessions->count() == 1 && source->sessions->blockUnsavedClose())) {
         return;
     }
 

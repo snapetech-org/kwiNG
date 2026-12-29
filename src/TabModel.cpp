@@ -2019,9 +2019,11 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
         return;
     }
 
-    if (doNotAskAgain && request.scope != CloseScope::Tabs) {
+    if (doNotAskAgain && request.scope != CloseScope::Tabs && !m_settings->isConfirmCloseRunningImmutable()) {
         m_settings->setConfirmCloseRunning(false);
-        m_settings->saveChanges();
+        if (!m_settings->saveChanges()) {
+            m_settings->setConfirmCloseRunning(true);
+        }
     }
 
     switch (request.scope) {
@@ -2231,6 +2233,11 @@ void TabModel::eraseTab(TerminalTab *tab)
 
 void TabModel::removeTab(TerminalTab *tab, bool remember)
 {
+    // A close action can outlive its command check. Protect editors that
+    // gained unsaved changes while the confirmation was pending.
+    if (remember && count() == 1 && blockUnsavedClose()) {
+        return;
+    }
     if (remember) rememberClosedTab(tab);
     eraseTab(tab);
     const auto sessions = tab->sessions();
