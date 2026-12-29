@@ -113,6 +113,7 @@ private Q_SLOTS:
     void secondWindowLatency();
     void secondWindowFirstShortcutLatency();
     void secondWindowActionsOnDemand();
+    void presetActionsLoadAfterFirstFrame();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -667,6 +668,10 @@ void ApplicationTest::secondWindowActionsOnDemand()
     QVERIFY(!windowActionsLoader->property("active").toBool());
     QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
     QVERIFY(!secondWindow->findChild<QObject *>(QStringLiteral("switchToTab1Action")));
+    auto *presetActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("presetActionsLoader"));
+    QVERIFY(presetActionsLoader);
+    QVERIFY(!presetActionsLoader->property("active").toBool());
+    QVERIFY(!presetActionsLoader->property("item").value<QObject *>());
     auto *paneActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
     QVERIFY(paneActionsLoader);
     QVERIFY(!paneActionsLoader->property("active").toBool());
@@ -679,6 +684,7 @@ void ApplicationTest::secondWindowActionsOnDemand()
     QTRY_VERIFY(firstPicker && firstPicker->property("opened").toBool());
     QTRY_VERIFY(firstWindowActionsLoader->property("item").value<QObject *>());
     QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!presetActionsLoader->property("item").value<QObject *>());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
 
     QTest::keyClick(firstWindow, Qt::Key_Escape);
@@ -695,6 +701,25 @@ void ApplicationTest::secondWindowActionsOnDemand()
     QVERIFY(windowActions);
     QTRY_VERIFY(windowActions->findChild<QObject *>(QStringLiteral("switchToTab1Action")));
     QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(presetActionsLoader->property("active").toBool());
+    QTRY_VERIFY(presetActionsLoader->property("item").value<QObject *>());
+}
+
+void ApplicationTest::presetActionsLoadAfterFirstFrame()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    auto *presetActionsLoader = window->findChild<QObject *>(QStringLiteral("presetActionsLoader"));
+    QVERIFY(presetActionsLoader);
+    QVERIFY(!presetActionsLoader->property("active").toBool());
+
+    QSignalSpy frameSpy{window, &QQuickWindow::frameSwapped};
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTRY_VERIFY_WITH_TIMEOUT(frameSpy.count() > 0, 5000);
+    QTRY_VERIFY(presetActionsLoader->property("active").toBool());
+    QVERIFY(presetActionsLoader->property("item").value<QObject *>());
 }
 
 void ApplicationTest::keyToolBarLazyInitialization()

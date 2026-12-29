@@ -1063,6 +1063,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
                 if (!m_actionDefinitionsLoaded) {
                     initializeActionDefinitions();
                 }
+                QMetaObject::invokeMethod(context->window, "loadPresetActions");
                 QMetaObject::invokeMethod(context->window,
                                           [window = context->window] {
                                               QMetaObject::invokeMethod(window, "loadWindowActions");
@@ -1289,6 +1290,7 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         if (!m_actionDefinitionsLoaded) {
             initializeActionDefinitions();
         }
+        QMetaObject::invokeMethod(window, "loadPresetActions");
         QMetaObject::invokeMethod(window, "loadWindowActions");
         std::unique_ptr<QEvent> replay{event->clone()};
         if (replay) {

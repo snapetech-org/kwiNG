@@ -62,7 +62,7 @@ if(BUILD_APP)
     foreach(workflow IN ITEMS
             keyboardTabsAndSearch inputMethodComposition actionPicker actionPickerFirstInput
             firstInputLatency firstShortcutLatency secondWindowLatency secondWindowFirstShortcutLatency
-            secondWindowActionsOnDemand keyToolBarLazyInitialization
+            secondWindowActionsOnDemand presetActionsLoadAfterFirstFrame keyToolBarLazyInitialization
             keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback
             desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}

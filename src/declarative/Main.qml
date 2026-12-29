@@ -121,28 +121,46 @@ Kirigami.AbstractApplicationWindow {
         : currentSession.settings.backgroundOpacity
     readonly property var paneActions: paneActionsLoader.item
     readonly property var windowActions: windowActionsLoader.item?.items
+    readonly property var presetActions: ({actions: presetActionsLoader.item?.actions ?? []})
 
-    Instantiator {
-        id: presetActions
+    function loadPresetActions(): void
+    {
+        presetActionsLoader.active = true;
+    }
 
-        readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
+    Loader {
+        id: presetActionsLoader
+        objectName: "presetActionsLoader"
+        active: false
 
-        model: root.terminalPresets.entries
+        sourceComponent: Item {
+            visible: false
+            width: 0
+            height: 0
 
-        delegate: Kirigami.Action {
-            required property var modelData
+            readonly property list<Kirigami.Action> actions: Array.from({length: presetActions.count}, (_, index) => presetActions.objectAt(index))
 
-            objectName: "launchPreset_" + modelData.name
-            readonly property string paletteId: "preset:" + modelData.id
-            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
-            AC.ActionCollection.action: "new_tab_with_preset"
-            enabled: root.terminalActionsEnabled
+            Instantiator {
+                id: presetActions
 
-            onTriggered: {
-                if (root.sessionModel.newTabWithPreset(modelData.name))
-                    root.focusTerminal();
-                else
-                    root.showPassiveNotification(KI18n.i18nc("@info", "The terminal preset is no longer available."));
+                model: root.terminalPresets.entries
+
+                delegate: Kirigami.Action {
+                    required property var modelData
+
+                    objectName: "launchPreset_" + modelData.name
+                    readonly property string paletteId: "preset:" + modelData.id
+                    AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
+                    AC.ActionCollection.action: "new_tab_with_preset"
+                    enabled: root.terminalActionsEnabled
+
+                    onTriggered: {
+                        if (root.sessionModel.newTabWithPreset(modelData.name))
+                            root.focusTerminal();
+                        else
+                            root.showPassiveNotification(KI18n.i18nc("@info", "The terminal preset is no longer available."));
+                    }
+                }
             }
         }
     }
@@ -232,7 +250,10 @@ Kirigami.AbstractApplicationWindow {
     component NewTabPresetMenu: Controls.Menu {
         id: presetMenu
 
-        onAboutToShow: root.sessionModel.refreshContainers()
+        onAboutToShow: {
+            root.loadPresetActions();
+            root.sessionModel.refreshContainers();
+        }
 
         title: KI18n.i18nc("@title:menu", "New Tab with Preset")
 
@@ -793,6 +814,7 @@ Kirigami.AbstractApplicationWindow {
     }
 
     function showActionPicker(): void {
+        root.loadPresetActions();
         const dialog = actionPickerLoader.load() as ActionPicker;
         const bindings = root.windowManager.appliedShortcutNames();
         const groups = [
@@ -1924,6 +1946,7 @@ Kirigami.AbstractApplicationWindow {
                     id: nativePresetsMenu
 
                     title: KI18n.i18nc("@title:menu", "New Tab with Preset")
+                    onAboutToShow: root.loadPresetActions()
 
                     Instantiator {
                         model: presetActions.actions
