@@ -10,6 +10,7 @@
 #include <KConfigGroup>
 #include <KDirWatch>
 #include <KLocalizedString>
+#include <KSharedConfig>
 #include <QColor>
 #include <QDir>
 #include <QCryptographicHash>
@@ -2296,6 +2297,9 @@ QVariantList TerminalPresets::entries() const
 {
     QVariantList result{};
     result.reserve(m_presets.size());
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const KConfigGroup menuOrder{config, QStringLiteral("PresetMenuOrder")};
 
     for (const auto &entry : m_presets) {
         result.append(QVariantMap{{QStringLiteral("id"), entry.id},
@@ -2305,6 +2309,8 @@ QVariantList TerminalPresets::entries() const
                                   {QStringLiteral("path"), entry.path},
                                   {QStringLiteral("icon"), entry.icon},
                                   {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(entry.icon)},
+                                  {QStringLiteral("menuFolder"), menuFolders.readEntry(entry.id, QString{})},
+                                  {QStringLiteral("menuOrder"), menuOrder.readEntry(entry.id, -1)},
                                   {QStringLiteral("hidden"), entry.hidden},
                                   {QStringLiteral("editable"), entry.editable}});
     }
@@ -2312,13 +2318,128 @@ QVariantList TerminalPresets::entries() const
     return result;
 }
 
+QStringList TerminalPresets::menuFolders() const
+{
+    QStringList result{};
+    for (const auto &entry : visibleEntries()) {
+        const auto folder = entry.toMap().value(QStringLiteral("menuFolder")).toString();
+        if (!folder.isEmpty() && !result.contains(folder))
+            result.append(folder);
+    }
+    return result;
+}
+
+bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString &folder)
+{
+    const auto selected = preset(name);
+    if (!selected)
+        return setError(i18n("Choose an existing preset before assigning a menu folder."));
+
+    const auto normalized = folder.trimmed();
+    if (normalized.size() > 64 || normalized.contains(QLatin1Char('/')) || normalized.contains(QLatin1Char('\\'))
+        || (!normalized.isEmpty() && !validName(normalized))) {
+        return setError(i18n("Enter one menu folder name of at most 64 characters, without a slash."));
+    }
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const auto previous = menuFolders.readEntry(selected->id, QString{});
+    if (previous == normalized) {
+        setError({});
+        return true;
+    }
+    if (normalized.isEmpty())
+        menuFolders.deleteEntry(selected->id);
+    else
+        menuFolders.writeEntry(selected->id, normalized);
+    if (!syncConfig(*config)) {
+        if (previous.isEmpty())
+            menuFolders.deleteEntry(selected->id);
+        else
+            menuFolders.writeEntry(selected->id, previous);
+        (void)syncConfig(*config);
+        return setError(i18n("The preset menu folder could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
+bool TerminalPresets::movePresetMenuEntry(const QString &name, int delta)
+{
+    if (delta != -1 && delta != 1)
+        return setError(i18n("Choose whether to move the preset up or down by one position."));
+
+    const auto currentEntries = visibleEntries();
+    qsizetype source = -1;
+    for (qsizetype index = 0; index < currentEntries.size(); ++index) {
+        if (currentEntries.at(index).toMap().value(QStringLiteral("name")).toString() == name) {
+            source = index;
+            break;
+        }
+    }
+    if (source < 0)
+        return setError(i18n("Choose a visible preset to reorder."));
+
+    const auto target = source + delta;
+    if (target < 0 || target >= currentEntries.size()) {
+        setError({});
+        return false;
+    }
+
+    auto reorderedEntries = currentEntries;
+    reorderedEntries.swapItemsAt(source, target);
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup menuOrder{config, QStringLiteral("PresetMenuOrder")};
+    QStringList ids{};
+    QList<int> previousOrders{};
+    ids.reserve(reorderedEntries.size());
+    previousOrders.reserve(reorderedEntries.size());
+    for (const auto &entry : reorderedEntries) {
+        const auto id = entry.toMap().value(QStringLiteral("id")).toString();
+        ids.append(id);
+        previousOrders.append(menuOrder.readEntry(id, -1));
+    }
+    for (qsizetype index = 0; index < ids.size(); ++index)
+        menuOrder.writeEntry(ids.at(index), static_cast<int>(index));
+
+    if (!syncConfig(*config)) {
+        for (qsizetype index = 0; index < ids.size(); ++index) {
+            if (previousOrders.at(index) < 0)
+                menuOrder.deleteEntry(ids.at(index));
+            else
+                menuOrder.writeEntry(ids.at(index), previousOrders.at(index));
+        }
+        (void)syncConfig(*config);
+        return setError(i18n("The new tab menu order could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
 QVariantList TerminalPresets::visibleEntries() const
 {
     QVariantList result{};
-    for (const auto &entry : entries()) {
-        if (!entry.toMap().value(QStringLiteral("hidden")).toBool())
-            result.append(entry);
+    const auto allEntries = entries();
+    QList<QPair<int, QVariantMap>> ordered{};
+    ordered.reserve(allEntries.size());
+    for (qsizetype index = 0; index < allEntries.size(); ++index) {
+        auto entry = allEntries.at(index).toMap();
+        if (entry.value(QStringLiteral("hidden")).toBool())
+            continue;
+        const auto configuredOrder = entry.value(QStringLiteral("menuOrder")).toInt();
+        const auto effectiveOrder = configuredOrder >= 0 ? configuredOrder : 1'000'000 + static_cast<int>(index);
+        ordered.append(qMakePair(effectiveOrder, std::move(entry)));
     }
+    std::stable_sort(ordered.begin(), ordered.end(), [](const auto &left, const auto &right) {
+        return left.first < right.first;
+    });
+    for (auto &entry : ordered)
+        result.append(std::move(entry.second));
     return result;
 }
 

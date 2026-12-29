@@ -9,6 +9,7 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 
 - [Implemented in this series](#implemented-in-this-series)
 - [December 29 appearance parity continuation](#december-29-appearance-parity-continuation)
+- [December 29 preset menu folders and ordering](#december-29-preset-menu-folders-and-ordering)
 - [49-area checklist (original implementation snapshot; continued below)](#49-area-checklist-original-implementation-snapshot-continued-below)
 - [Qualification boundaries](#qualification-boundaries)
 - [December implementation batch: qualification boundary](#december-implementation-batch-qualification-boundary)
@@ -96,6 +97,24 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - The full headless build passed. `terminalpresetstest`,
   `terminalsettingstest`, `application-windowsTerminalPresetImportReview`,
   and `windowmanager-tabRowAcrylicMaterial` passed with Qt offscreen.
+
+## December 29 preset menu folders and ordering
+
+- Presets can now be assigned to persistent one-level menu folders from
+  **Manage Presets**. Both the custom New Tab menu and the platform-native menu
+  render those folders; ungrouped presets remain at the top level and hidden
+  presets remain omitted. Folder metadata is app-wide and does not change the
+  profile's launch recipe.
+- **Move up** and **Move down** set persistent menu order. Existing entries
+  without saved ordering keep their catalog order; newly created presets are
+  appended until the user reorders them. Folder submenu order follows the first
+  visible preset assigned to each folder.
+- Windows Terminal documents a configurable new-tab menu with profile,
+  folder, separator, match-profile, remaining-profile, and action entries in
+  its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
+- Direct `newTabMenu` import, nested folders, separators, profile matching,
+  remaining profiles, custom action entries, and Windows Terminal menu icon
+  options remain gaps.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 

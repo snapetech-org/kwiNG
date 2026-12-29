@@ -715,6 +715,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
     QVERIFY(nameField);
     nameField->setProperty("text", QStringLiteral("Reviewed Windows Preset"));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuFolder")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuMoveUp")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuMoveDown")));
     auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
     QVERIFY(appearance);
     auto *windowImageSetting = page->findChild<QObject *>(QStringLiteral("presetImportWindowImageAcrossPanes"));

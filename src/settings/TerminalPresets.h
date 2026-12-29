@@ -76,6 +76,7 @@ class TerminalPresets : public QObject
     Q_PROPERTY(QStringList names READ names NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(QVariantList visibleEntries READ visibleEntries NOTIFY changed)
+    Q_PROPERTY(QStringList menuFolders READ menuFolders NOTIFY changed)
     Q_PROPERTY(QString defaultPresetName READ defaultPresetName NOTIFY defaultPresetNameChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
 
@@ -89,6 +90,9 @@ public:
     [[nodiscard]] QStringList names() const;
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantList visibleEntries() const;
+    [[nodiscard]] QStringList menuFolders() const;
+    Q_INVOKABLE bool setMenuFolderForPreset(const QString &name, const QString &folder);
+    Q_INVOKABLE bool movePresetMenuEntry(const QString &name, int delta);
     [[nodiscard]] std::optional<TerminalPreset> preset(const QString &name) const;
     [[nodiscard]] std::optional<TerminalPreset> presetById(const QString &id) const;
     [[nodiscard]] QString errorString() const;

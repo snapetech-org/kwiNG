@@ -27,6 +27,15 @@ SettingsPage {
         return entry ? entry.name : id;
     }
 
+    function presetMenuFolder(name: string): string {
+        const entry = root.terminalPresets.entries.find(item => item.name === name);
+        return entry ? entry.menuFolder : "";
+    }
+
+    function presetMenuIndex(name: string): int {
+        return root.terminalPresets.visibleEntries.findIndex(item => item.name === name);
+    }
+
     function acrylicMaterialLabel(value: int, inheritedLabel: string): string {
         if (value === 1)
             return KI18n.i18nc("@info", "Acrylic blur");
@@ -279,6 +288,57 @@ SettingsPage {
                     text: root.editor.name
 
                     onTextEdited: root.editor.name = text
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "New tab menu folder:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetMenuFolder"
+                    Layout.fillWidth: true
+                    maximumLength: 64
+                    text: root.presetMenuFolder(root.editor.selectedName)
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Top level, or a folder such as Work")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Groups this preset in a folder in the New Tab with Preset menu. Clear the field to show it at the top level.")
+
+                    onEditingFinished: {
+                        if (root.editor.selectedName.length > 0) {
+                            root.terminalPresets.setMenuFolderForPreset(root.editor.selectedName, text);
+                            text = root.presetMenuFolder(root.editor.selectedName);
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "New tab menu order:")
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.Button {
+                        objectName: "presetMenuMoveUp"
+                        text: KI18n.i18nc("@action:button", "Move up")
+                        icon.name: "go-up"
+                        enabled: root.presetMenuIndex(root.editor.selectedName) > 0
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Move this preset earlier in the New Tab with Preset menu.")
+
+                        onClicked: root.terminalPresets.movePresetMenuEntry(root.editor.selectedName, -1)
+                    }
+
+                    Controls.Button {
+                        objectName: "presetMenuMoveDown"
+                        text: KI18n.i18nc("@action:button", "Move down")
+                        icon.name: "go-down"
+                        enabled: {
+                            const index = root.presetMenuIndex(root.editor.selectedName);
+                            return index >= 0 && index < root.terminalPresets.visibleEntries.length - 1;
+                        }
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Move this preset later in the New Tab with Preset menu.")
+
+                        onClicked: root.terminalPresets.movePresetMenuEntry(root.editor.selectedName, 1)
+                    }
                 }
             }
 

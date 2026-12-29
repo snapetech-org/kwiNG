@@ -152,6 +152,7 @@ private Q_SLOTS:
     void alwaysOnTopPreferenceAppliesToWindows();
     void activeTerminalWindowTitlePreference();
     void tabRowAcrylicMaterial();
+    void newTabPresetMenuFolders();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -370,6 +371,37 @@ void WindowManagerTest::tabRowAcrylicMaterial()
     QTRY_VERIFY(qAbs(background->property("color").value<QColor>().alphaF() - 1.0) < 0.01);
     QTRY_VERIFY(!window->property("profileBlurState").toMap().value(QStringLiteral("overrideActive")).toBool());
     QTRY_COMPARE(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 0);
+}
+
+void WindowManagerTest::newTabPresetMenuFolders()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    qsizetype originalIndex = -1;
+    const auto entries = fixture.presets.visibleEntries();
+    for (qsizetype index = 0; index < entries.size(); ++index) {
+        if (entries.at(index).toMap().value(QStringLiteral("name")).toString() == QLatin1String("Transfer test")) {
+            originalIndex = index;
+            break;
+        }
+    }
+    QVERIFY(originalIndex > 0);
+    for (qsizetype index = originalIndex; index > 0; --index)
+        QVERIFY(fixture.presets.movePresetMenuEntry(QStringLiteral("Transfer test"), -1));
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QStringLiteral("Work")));
+
+    auto *button = window->findChild<QObject *>(QStringLiteral("newTabPresetButton"));
+    QVERIFY(button);
+    QVERIFY(QMetaObject::invokeMethod(button, "openMenu"));
+    auto *folder = window->findChild<QObject *>(QStringLiteral("newTabPresetFolder_Work"));
+    QTRY_VERIFY(folder);
+    QCOMPARE(folder->property("title").toString(), QStringLiteral("Work"));
+    QCOMPARE(folder->property("rootMenuIndex").toInt(), 0);
+
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QString{}));
+    for (qsizetype index = 0; index < originalIndex; ++index)
+        QVERIFY(fixture.presets.movePresetMenuEntry(QStringLiteral("Transfer test"), 1));
 }
 
 void WindowManagerTest::workflowDialogs()

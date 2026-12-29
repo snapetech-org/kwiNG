@@ -67,10 +67,14 @@ a misleading single-tab visibility change.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files and custom pixel shaders remain migration gaps; the root
-`showTabsInTitlebar`, `disableAnimations`, and nested `newTabMenu` settings are
-not yet implemented. The importer reports `showTabsInTitlebar` and leaves its
-merged native-titlebar behavior unapplied. Desktop wallpaper resolution is
-currently qualified to Plasma desktops.
+`showTabsInTitlebar` and `disableAnimations` settings are not implemented. The
+importer reports `showTabsInTitlebar` and leaves its merged native-titlebar
+behavior unapplied. Windows Terminal's `newTabMenu` JSON is not converted;
+kwiNG provides persistent preset ordering and one-level folders. Remaining
+menu gaps include importing the JSON schema, nested folders, separators,
+`matchProfiles`, `remainingProfiles`, action entries, folder icons and
+`allowEmpty`/`inline`, plus per-entry icon overrides. Desktop wallpaper
+resolution is currently qualified to Plasma desktops.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).

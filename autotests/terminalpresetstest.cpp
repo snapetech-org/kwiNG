@@ -39,6 +39,7 @@ public:
 private Q_SLOTS:
     void init();
     void presetPersistenceAndOwnership();
+    void presetMenuOrdering();
     void rejectsOversizedPresetFiles();
     void reviewedPortablePresets();
     void reviewedWindowsTerminalProfiles();
@@ -112,10 +113,17 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                0));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
+    QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Development")));
+    QCOMPARE(presets.menuFolders(), QStringList{QStringLiteral("Development")});
+    QCOMPARE(presets.entries().first().toMap().value(QStringLiteral("menuFolder")).toString(), QStringLiteral("Development"));
+    QVERIFY(!presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Bad/Folder")));
+    QCOMPARE(presets.entries().first().toMap().value(QStringLiteral("menuFolder")).toString(), QStringLiteral("Development"));
     TerminalSettings otherSettings;
     TerminalPresets reopened{&otherSettings};
     const auto loaded = reopened.preset(QStringLiteral("Shell"));
     QVERIFY(loaded);
+    QCOMPARE(reopened.menuFolders(), QStringList{QStringLiteral("Development")});
+    QCOMPARE(reopened.entries().first().toMap().value(QStringLiteral("menuFolder")).toString(), QStringLiteral("Development"));
     QCOMPARE(loaded->launch, recipe);
     QCOMPARE(loaded->unfocusedColorScheme, QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(loaded->unfocusedLightColorScheme, QStringLiteral("user:Unfocused-Light.colorscheme"));
@@ -232,6 +240,44 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(!presets.removePreset(QStringLiteral("Installed")));
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), original);
+}
+
+void TerminalPresetsTest::presetMenuOrdering()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(QStringLiteral("Order Alpha"), recipe));
+    QVERIFY(presets.savePreset(QStringLiteral("Order Beta"), recipe));
+
+    const auto names = [](const QVariantList &entries) {
+        QStringList result{};
+        for (const auto &entry : entries)
+            result.append(entry.toMap().value(QStringLiteral("name")).toString());
+        return result;
+    };
+    const auto before = names(presets.visibleEntries());
+    const auto betaIndex = before.indexOf(QStringLiteral("Order Beta"));
+    QVERIFY(betaIndex > 0);
+    const auto precedingName = before.at(betaIndex - 1);
+    QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("Order Beta"), QStringLiteral("Zulu")));
+    QVERIFY(presets.setMenuFolderForPreset(precedingName, QStringLiteral("Alpha")));
+
+    QVERIFY(presets.movePresetMenuEntry(QStringLiteral("Order Beta"), -1));
+    const auto reordered = names(presets.visibleEntries());
+    QCOMPARE(reordered.at(betaIndex - 1), QStringLiteral("Order Beta"));
+    QCOMPARE(reordered.at(betaIndex), precedingName);
+    QCOMPARE(presets.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Alpha")}));
+    QVERIFY(!presets.movePresetMenuEntry(reordered.first(), -1));
+
+    QVERIFY(presets.savePreset(QStringLiteral("Order Later"), recipe));
+    const auto afterAdd = names(presets.visibleEntries());
+    QCOMPARE(afterAdd.last(), QStringLiteral("Order Later"));
+
+    TerminalSettings reopenedSettings;
+    TerminalPresets reopened{&reopenedSettings};
+    QCOMPARE(names(reopened.visibleEntries()), afterAdd);
+    QCOMPARE(reopened.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Alpha")}));
 }
 
 // Oversized preset files are excluded from discovery and rejected on import.

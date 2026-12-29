@@ -213,6 +213,17 @@ Kirigami.ApplicationWindow {
 
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
+    readonly property var presetMenuRoots: {
+        const result = [];
+        for (const entry of root.terminalPresets.visibleEntries) {
+            if (entry.menuFolder.length === 0) {
+                result.push({kind: "preset", id: entry.id, name: entry.name});
+            } else if (!result.some(item => item.kind === "folder" && item.folder === entry.menuFolder)) {
+                result.push({kind: "folder", folder: entry.menuFolder});
+            }
+        }
+        return result;
+    }
     readonly property real configuredBackgroundOpacity: !currentSession ? 1
         : currentSession.presetBackgroundOpacity >= 0 ? currentSession.presetBackgroundOpacity
         : currentSession.settings.backgroundOpacity
@@ -230,6 +241,7 @@ Kirigami.ApplicationWindow {
             objectName: "launchPreset_" + modelData.name
             text: modelData.icon && !modelData.iconIsImage ? modelData.icon + " " + modelData.name : modelData.name
             icon.source: modelData.iconIsImage ? modelData.icon : ""
+            readonly property string menuFolder: modelData.menuFolder
             readonly property string paletteId: "preset:" + modelData.id
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
             AC.ActionCollection.action: "new_tab_with_preset"
@@ -313,22 +325,57 @@ Kirigami.ApplicationWindow {
     component NewTabPresetMenu: Controls.Menu {
         id: presetMenu
 
+        objectName: "newTabPresetMenu"
         onAboutToShow: root.sessionModel.refreshContainers()
 
         title: KI18n.i18nc("@title:menu", "New Tab with Preset")
 
         Instantiator {
-            model: presetActions.actions
+            model: root.presetMenuRoots.filter(item => item.kind === "preset")
 
             delegate: Controls.MenuItem {
-                required property Kirigami.Action modelData
+                required property var modelData
 
-                objectName: modelData.objectName
-                action: modelData
+                readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "preset" && item.id === modelData.id)
+
+                objectName: "launchPreset_" + modelData.name
+                action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
             }
 
-            onObjectAdded: (index, object) => presetMenu.insertItem(index, object)
+            onObjectAdded: (index, object) => presetMenu.insertItem(object.rootMenuIndex, object)
             onObjectRemoved: (index, object) => presetMenu.removeItem(object)
+        }
+
+        Instantiator {
+            id: presetFolderMenus
+
+            model: root.presetMenuRoots.filter(item => item.kind === "folder")
+
+            delegate: Controls.Menu {
+                id: presetFolderMenu
+                required property var modelData
+
+                readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "folder" && item.folder === modelData.folder)
+
+                objectName: "newTabPresetFolder_" + modelData.folder
+                title: modelData.folder
+
+                Instantiator {
+                    model: presetActions.actions.filter(action => action.menuFolder === presetFolderMenu.modelData.folder)
+
+                    delegate: Controls.MenuItem {
+                        required property Kirigami.Action modelData
+                        objectName: modelData.objectName
+                        action: modelData
+                    }
+
+                    onObjectAdded: (index, object) => presetFolderMenu.insertItem(index, object)
+                    onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+                }
+            }
+
+            onObjectAdded: (index, object) => presetMenu.insertMenu(object.rootMenuIndex, object)
+            onObjectRemoved: (index, object) => presetMenu.removeMenu(object)
         }
 
         Instantiator {
@@ -351,7 +398,7 @@ Kirigami.ApplicationWindow {
                     onObjectRemoved: (index, item) => containerMenu.removeItem(item)
                 }
             }
-            onObjectAdded: (index, menu) => presetMenu.insertMenu(presetActions.actions.length, menu)
+            onObjectAdded: (index, menu) => presetMenu.insertMenu(root.presetMenuRoots.length + index, menu)
             onObjectRemoved: (index, menu) => presetMenu.removeMenu(menu)
         }
 
@@ -2676,16 +2723,48 @@ Kirigami.ApplicationWindow {
                     title: KI18n.i18nc("@title:menu", "New Tab with Preset")
 
                     Instantiator {
-                        model: presetActions.actions
+                        model: root.presetMenuRoots.filter(item => item.kind === "preset")
 
                         delegate: NativeMenuItem {
-                            required property Kirigami.Action modelData
+                            required property var modelData
 
-                            action: modelData
+                            readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "preset" && item.id === modelData.id)
+
+                            action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
                         }
 
-                        onObjectAdded: (index, object) => nativePresetsMenu.insertItem(index, object)
+                        onObjectAdded: (index, object) => nativePresetsMenu.insertItem(object.rootMenuIndex, object)
                         onObjectRemoved: (index, object) => nativePresetsMenu.removeItem(object)
+                    }
+
+                    Instantiator {
+                        id: nativePresetFolderMenus
+
+                        model: root.presetMenuRoots.filter(item => item.kind === "folder")
+
+                        delegate: Platform.Menu {
+                            id: nativePresetFolderMenu
+                            required property var modelData
+
+                            readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "folder" && item.folder === modelData.folder)
+
+                            title: modelData.folder
+
+                            Instantiator {
+                                model: presetActions.actions.filter(action => action.menuFolder === nativePresetFolderMenu.modelData.folder)
+
+                                delegate: NativeMenuItem {
+                                    required property Kirigami.Action modelData
+                                    action: modelData
+                                }
+
+                                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(index, object)
+                                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
+                            }
+                        }
+
+                        onObjectAdded: (index, menu) => nativePresetsMenu.insertMenu(menu.rootMenuIndex, menu)
+                        onObjectRemoved: (index, menu) => nativePresetsMenu.removeMenu(menu)
                     }
 
                     Platform.MenuSeparator {}
