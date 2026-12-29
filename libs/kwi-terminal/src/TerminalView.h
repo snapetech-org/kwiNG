@@ -475,6 +475,8 @@ public:
      * string calls clearSearch().
      */
     Q_INVOKABLE void find(const QString &text, bool forward = true);
+    /** Search logical lines, optionally restricted to the latest shell-marked command output. */
+    Q_INVOKABLE void findFiltered(const QString &query, bool forward, bool regex, bool caseSensitive, bool wholeWord, bool latestCommand);
     /*!
      * \qmlmethod void TerminalView::clearSearch()
      * Clears the search, match highlighting and terminal selection, and leaves

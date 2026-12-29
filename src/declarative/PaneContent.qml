@@ -17,6 +17,7 @@ FocusScope {
     property TerminalWorkspace workspace: null
     property bool searchVisible: false
     property string searchText
+    property var searchFilters: ({})
     readonly property TerminalTab tab: workspace ? workspace.tab : null
     readonly property alias terminalPane: terminalPane
     readonly property bool selected: content.tab && content.tab.currentSession === session

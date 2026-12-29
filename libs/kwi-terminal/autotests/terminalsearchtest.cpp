@@ -127,6 +127,7 @@ public:
 
 private Q_SLOTS:
     void matchCountLifecycle();
+    void filteredInlineFind();
     void navigationWrapsInBothDirections();
     void initialBackwardSelection();
     void searchCompletesDuringContinuousOutput();
@@ -138,6 +139,40 @@ private Q_SLOTS:
     void resetAndAlternateScreen();
     void querySessionReplacementAndCancellation();
 };
+
+void TerminalSearchTest::filteredInlineFind()
+{
+    Session session;
+    session.resize(40, 8);
+    session.feed("beta BETA alphabet beta22 beta7\r\n");
+    TerminalSearch search;
+    search.setSession(&session);
+    search.findFiltered(QStringLiteral("beta"), true, false, false, true, false);
+    QTRY_COMPARE(search.matchCount(), 2);
+    QCOMPARE(session.selectionText(), QStringLiteral("BETA"));
+    search.findFiltered(QStringLiteral("beta"), true, false, false, true, false);
+    QTRY_COMPARE(session.selectionText(), QStringLiteral("beta"));
+    search.findFiltered(QStringLiteral("beta"), false, false, false, true, false);
+    QTRY_COMPARE(session.selectionText(), QStringLiteral("BETA"));
+    search.findFiltered(QStringLiteral("beta"), true, false, true, true, false);
+    QTRY_COMPARE(search.matchCount(), 1);
+    search.findFiltered(QStringLiteral("beta[0-9]+"), true, true, true, false, false);
+    QTRY_COMPARE(search.matchCount(), 2);
+    QCOMPARE(session.selectionText(), QStringLiteral("beta7"));
+    session.feed("beta123\r\n");
+    QTRY_COMPARE(search.matchCount(), 3);
+    search.findFiltered(QStringLiteral("["), true, true, false, false, false);
+    QVERIFY(!search.isBusy());
+    QCOMPARE(search.matchCount(), -1);
+    QVERIFY(!search.status().isEmpty());
+    search.findFiltered(QStringLiteral("beta"), true, false, false, false, true);
+    QTRY_VERIFY(!search.isBusy());
+    QCOMPARE(search.matchCount(), -1);
+    search.find(QStringLiteral("beta"));
+    QTRY_COMPARE(search.matchCount(), 5);
+    search.clear();
+    QCOMPARE(search.matchCount(), -1);
+}
 
 // Search counts follow asynchronous completion, new output, clearing and session detachment.
 void TerminalSearchTest::matchCountLifecycle()

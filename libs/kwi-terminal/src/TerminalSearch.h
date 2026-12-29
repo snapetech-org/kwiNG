@@ -28,6 +28,8 @@ public:
 
     void setSession(Session *session);
     void find(const QString &query, bool forward = true);
+    /** Search logical lines, optionally restricted to the latest shell-marked command output. */
+    void findFiltered(const QString &query, bool forward, bool regex, bool caseSensitive, bool wholeWord, bool latestCommand);
     void clear();
 
     [[nodiscard]] QString status() const;
@@ -41,6 +43,9 @@ Q_SIGNALS:
     void matchesChanged();
 
 private:
+    struct FilteredSearch;
+    std::unique_ptr<FilteredSearch> m_filtered;
+    void advanceFiltered();
     void requestFeed();
     void advance();
     void reset();

@@ -18,6 +18,18 @@ Controls.ToolBar {
     property bool allowWorkspaceSearch: false
     signal workspaceSearchRequested()
     property alias text: findField.text
+    property var filters: ({})
+    readonly property string activeFilters: [filters.matchCase ? caseOption.text : "",
+        filters.wholeWord ? wordOption.text : "", filters.regex ? patternOption.text : "",
+        filters.latestCommand ? commandOption.text : ""].filter(name => name.length).join(", ")
+    signal filtersEdited(var options)
+
+    function toggleFilter(name: string): void {
+        const next = Object.assign({}, filters);
+        next[name] = !next[name];
+        filtersEdited(next);
+        if (findField.text.length) findTimer.restart();
+    }
 
     signal closeRequested()
     signal queryEdited(string query)
@@ -41,6 +53,8 @@ Controls.ToolBar {
         function onSearchStatusChanged(): void { announceResults.restart(); }
     }
     onVisibleChanged: if (!visible) {
+        filterMenu.close();
+        findTimer.stop();
         announceResults.stop();
         announceResults.spoken = "";
     }
@@ -63,7 +77,10 @@ Controls.ToolBar {
         findTimer.stop();
         queryEdited(findField.text);
 
-        if (terminal && findField.text.length > 0)
+        if (!terminal || !findField.text.length) return;
+        if (activeFilters.length)
+            terminal.findFiltered(findField.text, forward, !!filters.regex, !!filters.matchCase, !!filters.wholeWord, !!filters.latestCommand);
+        else
             terminal.find(findField.text, forward);
     }
 
@@ -100,7 +117,7 @@ Controls.ToolBar {
             Layout.fillWidth: true
             placeholderText: KI18n.i18nc("@info:placeholder", "Find in terminal…")
             Accessible.name: KI18n.i18nc("@label:textbox", "Find in terminal")
-            Accessible.description: [root.terminal ? root.terminal.searchStatus : "",
+            Accessible.description: [root.activeFilters, root.terminal ? root.terminal.searchStatus : "",
                 KI18n.i18nc("@info:accessibility", "Press Enter for the next match, Shift+Enter for the previous match, or Escape to close search.")]
                 .filter(text => text.length > 0).join(" ")
             Accessible.searchEdit: true
@@ -181,6 +198,68 @@ Controls.ToolBar {
                 interval: 120
 
                 onTriggered: root.search(true)
+            }
+        }
+
+        Controls.ToolButton {
+            id: filterButton
+            objectName: "findFilters"
+            icon.name: "view-filter"
+            text: KI18n.i18nc("@action:button", "Find options")
+            display: Controls.AbstractButton.IconOnly
+            highlighted: root.activeFilters.length > 0
+            Accessible.name: text
+            Accessible.description: root.activeFilters
+            Controls.ToolTip.text: root.activeFilters || text
+            Controls.ToolTip.visible: (hovered || activeFocus) && !filterMenu.visible
+            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: filterMenu.open()
+
+            Controls.Menu {
+                id: filterMenu
+                y: filterButton.height
+                onClosed: if (root.visible) findField.forceActiveFocus()
+                Controls.MenuItem {
+                    id: caseOption
+                    objectName: "findMatchCase"
+                    text: KI18n.i18nc("@option:check", "Match case")
+                    checkable: true
+                    checked: !!root.filters.matchCase
+                    onTriggered: root.toggleFilter("matchCase")
+                }
+                Controls.MenuItem {
+                    id: wordOption
+                    objectName: "findWholeWord"
+                    text: KI18n.i18nc("@option:check", "Whole word")
+                    checkable: true
+                    checked: !!root.filters.wholeWord
+                    onTriggered: root.toggleFilter("wholeWord")
+                }
+                Controls.MenuItem {
+                    id: patternOption
+                    objectName: "findRegex"
+                    text: KI18n.i18nc("@option:check", "Regular expression")
+                    checkable: true
+                    checked: !!root.filters.regex
+                    onTriggered: root.toggleFilter("regex")
+                }
+                Controls.MenuItem {
+                    id: commandOption
+                    objectName: "findLatestCommand"
+                    text: KI18n.i18nc("@option:check", "Latest marked command output")
+                    checkable: true
+                    checked: !!root.filters.latestCommand
+                    onTriggered: root.toggleFilter("latestCommand")
+                }
+                Controls.MenuSeparator {}
+                Controls.MenuItem {
+                    text: KI18n.i18nc("@action", "Clear filters")
+                    enabled: root.activeFilters.length > 0
+                    onTriggered: {
+                        root.filtersEdited({});
+                        if (findField.text.length) findTimer.restart();
+                    }
+                }
             }
         }
 

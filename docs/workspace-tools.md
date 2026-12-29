@@ -83,6 +83,8 @@ restore the last window size instead.
 - **Find a Pane** searches titles, hosts and directories across windows in this instance. It lists panes from this window first. A private pane appears only in its own window. Picking a result brings its window forward.
 - **Duplicate Pane** opens a fresh pane using the current launch preset and working-directory context, then focuses it. It does not copy the running process or shell-modified environment. The action is unavailable in a private pane so a private pane is not silently turned into a regular pane.
 - **Session Details** shows the current process, profile, reported directory, grid and local SSH-client metadata. That does not verify the remote server's identity.
+- **Find** searches this pane. Open **Find options** for **Match case**, **Whole word**, **Regular expression** or **Latest marked command output**. The filter button stays highlighted while filters are active. Each pane keeps its own choices. Press Enter to move toward older matches or Shift+Enter for newer matches. Both directions wrap. Escape closes Find. **Find Across Panes** carries the query and filters into full-history search.
+- Filters search logical lines up to 65,536 UTF-16 units, with a 256-character query limit and up to 50,000 matches. The status indicates partial results. When the terminal changes, filtered results refresh after a brief pause in output. The command filter requires shell integration marks. If none are available, clear that filter to search the entire history.
 - **Find Across Panes** defaults to all windows and full retained history. Choose this window, or the smaller recent-output snapshot. Full history supports literal and regular-expression queries, Unicode case and whole-word filters, soft-wrapped logical lines, and preview with exact numbered matches. Select a marked command output range (1 for latest, 2 for previous, up to 100 independently per pane) if shell integration supplied the required marks; unmarked leading history is never substituted. Private and alternate-screen panes are excluded; geometry and incoming output invalidate stale matches. Size, regex and range limits are reported. No query or match is saved or transmitted.
 - **Private Workspace Pane** excludes the marked pane from workspace output searches, saved layouts, group paste and the desktop automation interface. It also stops active recordings and removes this pane’s in-memory bookmarks, output rules, and command timeline. Previously saved recordings remain until deleted. The marker is not a general privacy guarantee: direct user actions, the running shell, clipboard and terminal process retain their normal behavior.
 - **Monitor Next Activity** and **Monitor Next Period of Silence** disarm after one event. The normal monitor actions remain continuous.
@@ -120,6 +122,15 @@ restarts a shell that is already running. Private panes stay in their live
 window and are omitted from the live review. Closing a hidden window still
 closes its sessions normally. **Switch to Previous Workspace** toggles between
 the two most recently active groups and can be assigned a keyboard shortcut.
+
+On the next normal launch, choose **Review recovery** to inspect an interrupted
+workspace. **Later** leaves the checkpoint in Workspaces. Under **Settings →
+Behavior**, turn on **Automatically recover workspaces after a crash** to open
+a single unambiguous local window set or, if there is no set, one local window.
+This takes priority over the last saved layout. Multiple candidates of the same
+kind, missing folders or profiles, remote or container panes and multiplexer
+attachments require review. Launching a command, directory, preset, new tab or
+quick terminal leaves checkpoints alone.
 
 Each open window also keeps a small rolling crash checkpoint. Up to 16 stale
 checkpoints are retained, with the oldest removed when another is needed. If the
@@ -446,7 +457,7 @@ Optional draft suggestions require explicit host approval in the original curren
 
 Opt in before starting a tunnel to retry an *established* forward after interruption using the same private owned OpenSSH master, strict host checking and reviewed endpoints. Three attempts at 2/4/8-second intervals. Initial authentication failures are not retried indefinitely. Stop cancels a pending retry. Shell commands, terminal input and file writes are never replayed; use tmux or Mosh for resumable remote work.
 
-For a normal interactive SSH tab, optionally enable reconnect in Connections. This separate mode requires a trusted host and noninteractive key/agent authentication and disables inherited remote commands, local hooks and forwarding. After a sustained client run, SSH status 255 triggers a fresh interactive shell in the same retained pane, at most three times. Status 255 can also be a remote exit code, not proof of transport failure. The reconnect banner shows the pending attempt and disables it; private-pane activation and close cancel it. The remote command history, environment and application state are not replayed or reconstructed.
+For a normal interactive SSH tab, optionally enable reconnect in Connections. This separate mode requires a trusted host and noninteractive key/agent authentication and disables inherited remote commands, local hooks and forwarding. After the client runs for ten seconds, SSH status 255 triggers up to three retries in the same pane with delays of 2, 4 and 8 seconds. A client run of at least one minute resets the retry budget. A remote program can also return status 255. The banner counts down each attempt. Choose **Retry now** to skip the wait or try again after an early failure or exhausted retries. **Disable reconnect**, switching the pane to private, and closing it cancel pending retries. The remote command history, environment and application state are not replayed or reconstructed.
 
 ## Multiplexers and programmable extensions
 In **Projects, Consoles & Extensions → Multiplexers**, select tmux, Zellij or

@@ -2,12 +2,20 @@
 // SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
 
 #include "TerminalSearch.h"
+#include "HistorySearchHandle.h"
 #include "Session.h"
 #include "SessionEvents_p.h"
 #include <KLocalizedString>
 
 namespace Kwi
 {
+struct TerminalSearch::FilteredSearch {
+    QString query;
+    bool regex, caseSensitive, wholeWord, latestCommand;
+    std::unique_ptr<HistorySearchHandle> scan{};
+    qsizetype index{-1};
+};
+
 TerminalSearch::TerminalSearch(QObject *parent)
     : QObject{parent}
 {
@@ -42,6 +50,7 @@ void TerminalSearch::find(const QString &query, bool forward)
         return;
     }
 
+    if (m_filtered) clear();
     if (!m_search) {
         m_search = m_session->terminal()->createSearch();
     }
@@ -61,6 +70,75 @@ void TerminalSearch::find(const QString &query, bool forward)
     setStatus(m_status, true, m_matchCount);
 }
 
+void TerminalSearch::findFiltered(const QString &query, bool forward, bool regex, bool caseSensitive, bool wholeWord, bool latestCommand)
+{
+    if (query.isEmpty() || !(regex || caseSensitive || wholeWord || latestCommand)) {
+        find(query, forward);
+        return;
+    }
+    if (!m_session || !m_session->terminal()) return;
+    if (!m_filtered || m_filtered->query != query || m_filtered->regex != regex || m_filtered->caseSensitive != caseSensitive
+        || m_filtered->wholeWord != wholeWord || m_filtered->latestCommand != latestCommand) {
+        reset();
+        m_session->terminal()->clearSelection();
+        const auto error = query.size() > 256 ? i18n("Use at most 256 characters")
+                                              : HistorySearchHandle::patternError(query, regex, caseSensitive, wholeWord);
+        if (!error.isEmpty()) {
+            setStatus(query.size() > 256 ? error : i18n("Invalid pattern: %1", error), false);
+            Q_EMIT matchesChanged();
+            return;
+        }
+        m_filtered = std::make_unique<FilteredSearch>(FilteredSearch{query, regex, caseSensitive, wholeWord, latestCommand});
+        setStatus(i18n("Searching…"), true);
+    }
+    m_navigation = forward;
+    m_stepTimer.start(0);
+}
+
+void TerminalSearch::advanceFiltered()
+{
+    auto &filter = *m_filtered;
+    if (!filter.scan) {
+        filter.scan = std::make_unique<HistorySearchHandle>(m_session, filter.query, filter.regex,
+                                                           filter.caseSensitive, filter.wholeWord, filter.latestCommand ? 1 : 0);
+        if (!filter.scan->isValid() && filter.latestCommand) {
+            m_navigation.reset();
+            setStatus(i18n("No marked command output"), false);
+            Q_EMIT matchesChanged();
+            return;
+        }
+    }
+
+    const auto status = filter.scan->tick();
+    if (status == HistorySearchHandle::Status::Error) {
+        fail();
+        return;
+    }
+    if (status != HistorySearchHandle::Status::Complete) {
+        m_stepTimer.start(0);
+        return;
+    }
+
+    const auto count = filter.scan->count();
+    const bool navigate = count && m_navigation.has_value();
+    if (navigate) {
+        // Forward starts at the newest match, consistent with plain Find.
+        filter.index = *m_navigation ? (filter.index < 0 ? count - 1 : (filter.index + count - 1) % count)
+                                     : (filter.index + 1) % count;
+        if (!filter.scan->selectIndex(filter.index) || !filter.scan->applySelection()) {
+            fail();
+            return;
+        }
+    }
+    m_navigation.reset();
+    auto text = !count ? i18n("No matches") : filter.index < 0 ? i18np("%1 match", "%1 matches", count)
+                                                                : i18n("%1 of %2", count - filter.index, count);
+    if (filter.scan->limited()) text = i18n("%1 (partial results)", text);
+    setStatus(text, false, count);
+    if (navigate) Q_EMIT matchApplied();
+    Q_EMIT matchesChanged();
+}
+
 void TerminalSearch::clear()
 {
     reset();
@@ -71,6 +149,8 @@ void TerminalSearch::clear()
 void TerminalSearch::reset()
 {
     m_stepTimer.stop();
+    m_stepTimer.setInterval(0);
+    m_filtered.reset();
     m_search.reset();
     m_navigation.reset();
     m_feedPending = false;
@@ -133,6 +213,16 @@ void TerminalSearch::setStatus(const QString &statusText, bool busy, qsizetype m
 
 void TerminalSearch::requestFeed()
 {
+    if (m_filtered) {
+        // History coordinates may shift on output, reflow or scrollback pruning.
+        // Never navigate stale positions. Refresh counts after a brief quiet period
+        // without jumping away from a manually scrolled viewport.
+        m_filtered->scan.reset();
+        m_filtered->index = -1;
+        m_stepTimer.start(120);
+        setStatus(i18n("Updating…"), true);
+        return;
+    }
     if (!m_search) {
         return;
     }
@@ -152,6 +242,11 @@ void TerminalSearch::advance()
         return;
     }
 
+    if (m_filtered) {
+        advanceFiltered();
+        return;
+    }
+    if (!m_search) return;
     using Status = GhosttyQt::Search::Status;
     auto searchStatus = m_search->results().status;
 

@@ -951,7 +951,13 @@ Kirigami.AbstractApplicationWindow {
 
     function switchTab(offset: int): void {
         if (root.sessionModel.count > 0) {
-            root.sessionModel.currentIndex = (root.sessionModel.currentIndex + offset + root.sessionModel.count) % root.sessionModel.count;
+            const count = root.sessionModel.count;
+            let index = root.sessionModel.currentIndex;
+            for (let i = 0; i < count; ++i) {
+                index = (index + offset + count) % count;
+                if (!sessionTabs.folded[index]) break;
+            }
+            root.sessionModel.currentIndex = index;
             root.focusTerminal();
         }
     }
@@ -1301,6 +1307,7 @@ Kirigami.AbstractApplicationWindow {
                     Qt.callLater(() => {
                         if (workspace.activeContent && root.sessionModel.currentPaneId() === paneId) {
                             workspace.activeContent.searchText = query;
+                            workspace.activeContent.searchFilters = ({});
                             root.showFind();
                             root.search(true);
                         }
@@ -2714,6 +2721,11 @@ Kirigami.AbstractApplicationWindow {
                             width: parent.width
                             terminal: root.terminal
                             text: workspace.activeContent ? workspace.activeContent.searchText : ""
+                            filters: workspace.activeContent?.searchFilters ?? ({})
+                            onFiltersEdited: options => {
+                                if (workspace.activeContent)
+                                    workspace.activeContent.searchFilters = options;
+                            }
                             tabBarAtTop: root.appSettings.tabBarPosition !== AppSettings.Bottom
 
                             onQueryEdited: query => {
@@ -2724,6 +2736,7 @@ Kirigami.AbstractApplicationWindow {
                             onWorkspaceSearchRequested: {
                                 const historyDialog = paneHistoryDialog.load();
                                 historyDialog.initialQuery = text;
+                                historyDialog.initialFilters = filters;
                                 historyDialog.open();
                             }
                             onCloseRequested: root.hideFind()

@@ -16,6 +16,7 @@ Controls.Dialog {
     required property WindowManager windowManager
     property var results: ({})
     property string initialQuery: ""
+    property var initialFilters: null
     property string status: ""
     property bool searchAnnouncementPending: false
     readonly property bool recent: scope.currentIndex === 2
@@ -99,6 +100,14 @@ Controls.Dialog {
     }
 
     onAboutToShow: {
+        if (initialFilters) {
+            if (recent) scope.currentIndex = 1;
+            caseSensitive.checked = !!initialFilters.matchCase;
+            wholeWord.checked = !!initialFilters.wholeWord;
+            regex.checked = !!initialFilters.regex;
+            commandOnly.checked = !!initialFilters.latestCommand;
+            commandOrdinal.value = 1;
+        }
         queryField.text = initialQuery;
         clearResults();
     }
@@ -111,6 +120,7 @@ Controls.Dialog {
         clearResults();
         queryField.clear();
         initialQuery = "";
+        initialFilters = null;
     }
 
     contentItem: ColumnLayout {

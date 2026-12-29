@@ -1683,6 +1683,17 @@ void TerminalView::find(const QString &text, bool forward)
     if (!text.isEmpty() || m_search) ensureSearch()->find(text, forward);
 }
 
+void TerminalView::findFiltered(const QString &query, bool forward, bool regex, bool caseSensitive, bool wholeWord, bool latestCommand)
+{
+    if (!m_session) return;
+    if (query.isEmpty()) {
+        clearSearch();
+        return;
+    }
+    setKeyboardSelectionMode(false);
+    ensureSearch()->findFiltered(query, forward, regex, caseSensitive, wholeWord, latestCommand);
+}
+
 void TerminalView::clearSearch()
 {
     setKeyboardSelectionMode(false);

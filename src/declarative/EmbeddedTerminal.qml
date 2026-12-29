@@ -44,6 +44,7 @@ FocusScope {
             terminal: pane.terminal
             tabBarAtTop: root.session && root.session.settings.tabBarPosition === AppSettings.Top
 
+            onFiltersEdited: options => filters = options
             onCloseRequested: root.hideFind()
         }
 

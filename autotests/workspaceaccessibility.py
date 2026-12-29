@@ -115,6 +115,15 @@ for name in [
         1,
     )
     (f / (name + ".qml")).write_text(s)
+# Keep the real Find controls, field, keyboard handlers and debounce timer.
+(f / "TerminalSearchField.qml").write_text((source / "TerminalSearchField.qml").read_text())
+bar = (source / "TerminalSearchBar.qml").read_text()
+bar = re.sub(r"import (?:org.kde|io.github).*", "", bar)
+bar = re.sub(r"    Binding \{.*?\n    \}", "", bar, flags=re.S)
+bar = re.sub(r"^ +(?:Kirigami\.|palette.base:).*", "", bar, flags=re.M)
+bar = re.sub(r'KI18n.i18nc\("[^"]*", *', "(", bar)
+bar = re.sub(r"Kirigami.Units.[a-zA-Z.]+", "12", bar)
+(f / "TerminalSearchBar.qml").write_text(bar.replace("property TerminalView", "property QtObject"))
 (f / "FakeSearch.qml").write_text("""import QtQuick
 QtObject {
  property bool busy:false
@@ -151,6 +160,23 @@ ApplicationWindow {
     localFilesReady({ok:true, path:path,parent:"/",entries:rows.filter(e=>e.name.includes(filter.toLowerCase())),before:0,after:0,total:2})
   }
   function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,id:"a"},{label:"Shell 2",context:"Host B",eligible:true,id:"b"}]}
+ }
+ TerminalSearchBar {
+  objectName: "inlineFind"
+  width: parent.width
+  visible: false
+  terminal: QtObject {
+   objectName: "findTarget"
+   property bool searchBusy: false
+   property int searchMatchCount: -1
+   property string searchStatus: ""
+   property string recording: ""
+   signal sessionChanged()
+   function findFiltered(...args) {recording = args.join("|")}
+   function find(...args) {recording = args.join("|")}
+   function clearSearch() {recording = ""}
+  }
+  onFiltersEdited: options => filters = options
  }
  GettingStartedDialog {parent:Overlay.overlay}
  RemoteReview {parent:Overlay.overlay}
@@ -520,6 +546,25 @@ for success in (False, True):
     assert editor.property("text") == ("" if success else "unsaved")
     if not success:
         assert editor.hasActiveFocus() and not save.isEnabled()
+
+bar = find("inlineFind")
+bar.setProperty("visible", True)
+bar.focusSearch()
+key(Qt.Key_A)
+QTest.qWait(160)
+assert find("findTarget").property("recording") == "a|true"
+for option in ["findMatchCase", "findWholeWord", "findRegex", "findLatestCommand"]:
+    find("findFilters").click()
+    wait()
+    find(option).click()
+    wait()
+    assert find(option).property("checked")
+QTest.qWait(180)
+assert find("findTarget").property("recording") == "a|true|true|true|true|true"
+QTest.keyClick(window, Qt.Key_Return, Qt.ShiftModifier)
+wait()
+assert find("findTarget").property("recording") == "a|false|true|true|true|true"
+bar.setProperty("visible", False)
 
 assert not warnings, warnings
 print(
