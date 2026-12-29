@@ -53,6 +53,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    readonly property url profileDesktopWallpaperSource: {
+        if (!root.sessionModel.desktopWallpaperRequired || !root.screen)
+            return "";
+        const source = WallpaperCatalog.wallpapers[root.screen.name]?.source ?? "";
+        return source.length > 0 ? Qt.resolvedUrl(source) : "";
+    }
+
     // Kwi provides its own configurable Quit action.
     quitAction.enabled: false
 
@@ -3194,6 +3201,7 @@ Kirigami.ApplicationWindow {
                 tab: root.currentTab
                 windowManager: root.windowManager
                 sessions: root.sessionModel
+                desktopWallpaperSource: root.profileDesktopWallpaperSource
                 dropEnabled: root.terminalActionsEnabled
 
                 onDragPaneRequested: (session, header, hotSpot) => paneDrag.start(session, header as PaneHeader, hotSpot)

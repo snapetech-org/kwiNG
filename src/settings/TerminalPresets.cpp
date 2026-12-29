@@ -137,6 +137,45 @@ bool validWindowsTerminalCursorShape(const QString &shape)
         || shape == QLatin1String("doubleUnderscore");
 }
 
+std::optional<QString> resolveWindowsTerminalAppDataImage(const QString &source, const QString &settingsPath)
+{
+    const QUrl url{source};
+    if (url.scheme() != QLatin1String("ms-appdata") || !url.host().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty()
+        || settingsPath.isEmpty()) {
+        return {};
+    }
+
+    const auto parts = url.path(QUrl::FullyDecoded).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.size() < 2 || (parts.first() != QLatin1String("Local") && parts.first() != QLatin1String("Roaming"))) {
+        return {};
+    }
+
+    const QFileInfo settingsInfo{settingsPath};
+    QDir base{settingsInfo.absolutePath()};
+    if (parts.first() == QLatin1String("Roaming")) {
+        if (base.dirName() == QLatin1String("LocalState")) {
+            base.cdUp();
+        }
+        if (!base.cd(QStringLiteral("RoamingState"))) {
+            return {};
+        }
+    }
+
+    const QString relativePath = parts.sliced(1).join(QLatin1Char('/'));
+    const QString resolvedPath = QDir::cleanPath(base.filePath(relativePath));
+    const QString checkedRelativePath = QDir::cleanPath(base.relativeFilePath(resolvedPath));
+    if (checkedRelativePath == QLatin1String("..") || checkedRelativePath.startsWith(QStringLiteral("../"))
+        || QDir::isAbsolutePath(checkedRelativePath)) {
+        return {};
+    }
+
+    const QFileInfo imageInfo{resolvedPath};
+    if (!imageInfo.isFile()) {
+        return {};
+    }
+    return imageInfo.absoluteFilePath();
+}
+
 bool validAppearance(const QString &colorScheme,
                      const QString &fontFamily,
                      qreal fontPointSize,
@@ -973,7 +1012,11 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                                            && (source.at(2) == QLatin1Char('\\') || source.at(2) == QLatin1Char('/'))};
                 if (source == QLatin1String("desktopWallpaper")) {
                     result.backgroundImage.source = source;
-                    result.omittedFields.append(QStringLiteral("backgroundImage (desktop wallpaper source is not available on this platform)"));
+                } else if (imageUrl.scheme() == QLatin1String("ms-appdata")) {
+                    if (const auto resolved = resolveWindowsTerminalAppDataImage(source, settingsPath))
+                        result.backgroundImage.source = *resolved;
+                    else
+                        result.omittedFields.append(QStringLiteral("backgroundImage (ms-appdata image is missing beside settings.json)"));
                 } else if (imageUrl.isLocalFile()) {
                     result.backgroundImage.source = imageUrl.toLocalFile();
                 } else if (windowsAbsolute || QDir::isAbsolutePath(source)) {
@@ -1148,7 +1191,13 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                             && (source.at(2) == QLatin1Char('/') || source.at(2) == QLatin1Char('\\'));
                         if (source == QLatin1String("desktopWallpaper")) {
                             image.source = source;
-                            result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImage (desktop wallpaper source is not available on this platform)"));
+                        } else if (sourceUrl.scheme() == QLatin1String("ms-appdata")) {
+                            if (const auto resolved = resolveWindowsTerminalAppDataImage(source, settingsPath))
+                                image.source = *resolved;
+                            else {
+                                hasOverride = false;
+                                result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImage (ms-appdata image is missing beside settings.json)"));
+                            }
                         } else if (sourceUrl.isLocalFile()) {
                             image.source = sourceUrl.toLocalFile();
                         } else if (windowsAbsolute || QDir::isAbsolutePath(source)) {

@@ -83,6 +83,7 @@ private Q_SLOTS:
     void closesAsynchronously();
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
+    void desktopWallpaperRequirementTracksPresets();
     void tabOrganizationAndSafeReopen();
     void managedTunnelLifecycle();
     void remoteFileUrlAndQueuePolicy();
@@ -3892,6 +3893,40 @@ void TabModelTest::paneLookupUsesStableIdentity()
     QCOMPARE(model.currentSession(), first);
     QVERIFY(!model.activatePaneId(QStringLiteral("invalid")));
     QCOMPARE(model.currentSession(), first);
+}
+
+void TabModelTest::desktopWallpaperRequirementTracksPresets()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    const TerminalBackgroundImage wallpaper{QStringLiteral("desktopWallpaper")};
+    QVERIFY(presets.savePreset(QStringLiteral("Wallpaper"),
+                               {.command = {QStringLiteral("/bin/sh"), QStringLiteral("-i")}},
+                               false,
+                               {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, wallpaper));
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}, QStringLiteral("Wallpaper")));
+    QTRY_VERIFY(model.desktopWallpaperRequired());
+    auto *wallpaperSession = model.currentSession();
+    QVERIFY(model.currentSession()->presetBackgroundImageUsesDesktopWallpaper());
+    QVERIFY(!model.currentSession()->presetUnfocusedBackgroundImageUsesDesktopWallpaper());
+
+    QSignalSpy changed{&model, &TabModel::desktopWallpaperRequiredChanged};
+    model.currentSession()->setCurrentPreset(QStringLiteral("Test shell"));
+    QTRY_VERIFY(!model.desktopWallpaperRequired());
+    QVERIFY(!changed.isEmpty());
+
+    model.currentSession()->setCurrentPreset(QStringLiteral("Wallpaper"));
+    QTRY_VERIFY(model.desktopWallpaperRequired());
+    settings.setConfirmCloseRunning(false);
+    QVERIFY(model.splitPane(Qt::RightEdge));
+    model.currentSession()->setCurrentPreset(QStringLiteral("Test shell"));
+    QTRY_VERIFY(model.desktopWallpaperRequired());
+    model.closePane(wallpaperSession);
+    QTRY_VERIFY(!model.desktopWallpaperRequired());
+    model.closeAll(true);
+    QVERIFY(!model.desktopWallpaperRequired());
 }
 
 void TabModelTest::holdsExitedSession()

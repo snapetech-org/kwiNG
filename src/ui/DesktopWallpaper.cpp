@@ -99,20 +99,25 @@ QVariantMap wallpaperData(const QVariantMap &settings)
 }
 }
 
-std::shared_ptr<WallpaperCatalog> WallpaperCatalog::acquire()
+WallpaperCatalog *WallpaperCatalog::acquire()
 {
-    static std::weak_ptr<WallpaperCatalog> catalog;
-    auto shared = catalog.lock();
-    if (!shared) {
-        shared = std::make_shared<WallpaperCatalog>();
-        catalog = shared;
-    }
-    return shared;
+    static auto *catalog = new WallpaperCatalog;
+    return catalog;
+}
+
+WallpaperCatalog *WallpaperCatalog::create(QQmlEngine *, QJSEngine *)
+{
+    auto *catalog = acquire();
+    QQmlEngine::setObjectOwnership(catalog, QQmlEngine::CppOwnership);
+    return catalog;
 }
 
 WallpaperCatalog::WallpaperCatalog()
 {
     auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.interface()) {
+        return;
+    }
     m_kwinOwner = bus.interface()->serviceOwner(kwin).value();
     m_hasPlasma = bus.interface()->isServiceRegistered(plasma).value();
     if (m_hasPlasma) {
@@ -248,7 +253,12 @@ DesktopWallpaper::DesktopWallpaper(QQuickItem *parent)
     : QQuickItem(parent)
 {
     auto bus = QDBusConnection::sessionBus();
-    if (!KWindowSystem::isPlatformWayland() || !bus.isConnected()) {
+    if (!bus.isConnected()) {
+        return;
+    }
+
+    m_catalog = WallpaperCatalog::acquire();
+    if (!KWindowSystem::isPlatformWayland()) {
         return;
     }
 
@@ -258,8 +268,7 @@ DesktopWallpaper::DesktopWallpaper(QQuickItem *parent)
         return;
     }
 
-    m_catalog = WallpaperCatalog::acquire();
-    connect(m_catalog.get(), &WallpaperCatalog::compositorChanged, this, [this] {
+    connect(m_catalog, &WallpaperCatalog::compositorChanged, this, [this] {
         m_positionKnown = false;
         Q_EMIT positionedChanged();
         tagWindow();
@@ -278,7 +287,7 @@ DesktopWallpaper::~DesktopWallpaper()
 void DesktopWallpaper::itemChange(ItemChange change, const ItemChangeData &data)
 {
     QQuickItem::itemChange(change, data);
-    if (change == ItemSceneChange && m_catalog) {
+    if (change == ItemSceneChange && !m_path.isEmpty()) {
         trackWindow(data.window);
     }
 }

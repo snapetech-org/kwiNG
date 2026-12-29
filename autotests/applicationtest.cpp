@@ -106,6 +106,7 @@ private Q_SLOTS:
     void groupInputKeyboardBroadcastReview();
     void keyboardRouteInspectorLayers();
     void windowsTerminalPresetImportReview();
+    void windowsTerminalDesktopWallpaperSource();
     void windowsTerminalIntenseTextStyle();
     void windowsTerminalBuiltInPaletteCatalog();
     void terminalThemeImport_data();
@@ -862,6 +863,79 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QVERIFY(dialog->close());
+}
+
+void ApplicationTest::windowsTerminalDesktopWallpaperSource()
+{
+    ApplicationFixture fixture;
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+
+    const QString profileId = QStringLiteral("{77777777-7777-7777-7777-777777777777}");
+    const QJsonObject profile{{QStringLiteral("guid"), profileId},
+                              {QStringLiteral("name"), QStringLiteral("Desktop wallpaper profile")},
+                              {QStringLiteral("backgroundImage"), QStringLiteral("desktopWallpaper")},
+                              {QStringLiteral("unfocusedAppearance"),
+                               QJsonObject{{QStringLiteral("backgroundImage"), QStringLiteral("desktopWallpaper")}}}};
+    const QString localStateDirectory = source.filePath(QStringLiteral("LocalState"));
+    const QString roamingStateDirectory = source.filePath(QStringLiteral("RoamingState"));
+    QVERIFY(QDir().mkpath(localStateDirectory));
+    QVERIFY(QDir().mkpath(roamingStateDirectory));
+    const QString localImagePath = QDir(localStateDirectory).filePath(QStringLiteral("background.png"));
+    const QString roamingImagePath = QDir(roamingStateDirectory).filePath(QStringLiteral("background.png"));
+    for (const auto &path : {localImagePath, roamingImagePath}) {
+        QFile image{path};
+        QVERIFY(image.open(QIODevice::WriteOnly));
+        QCOMPARE(image.write("image"), 5);
+    }
+    const QString appDataProfileId = QStringLiteral("{88888888-8888-8888-8888-888888888888}");
+    const QJsonObject appDataProfile{{QStringLiteral("guid"), appDataProfileId},
+                                     {QStringLiteral("name"), QStringLiteral("App data profile")},
+                                     {QStringLiteral("backgroundImage"), QStringLiteral("ms-appdata:///Local/background.png")},
+                                     {QStringLiteral("unfocusedAppearance"),
+                                      QJsonObject{{QStringLiteral("backgroundImage"), QStringLiteral("ms-appdata:///Roaming/background.png")}}}};
+    const QJsonObject root{{QStringLiteral("profiles"), QJsonObject{{QStringLiteral("list"), QJsonArray{profile, appDataProfile}}}}};
+    const auto settingsPath = QDir(localStateDirectory).filePath(QStringLiteral("settings.json"));
+    QFile settingsFile{settingsPath};
+    QVERIFY(settingsFile.open(QIODevice::WriteOnly));
+    const auto bytes = QJsonDocument(root).toJson();
+    QCOMPARE(settingsFile.write(bytes), bytes.size());
+    settingsFile.close();
+
+    const auto review = fixture.presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(settingsPath), profileId);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("backgroundImageSource")).toString(), QStringLiteral("desktopWallpaper"));
+    QVERIFY(review.value(QStringLiteral("unfocusedBackgroundImageOverride")).toBool());
+    QCOMPARE(review.value(QStringLiteral("unfocusedBackgroundImageSource")).toString(), QStringLiteral("desktopWallpaper"));
+    QVERIFY(!review.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("backgroundImage (desktop wallpaper source is not available on this platform)")));
+    QVERIFY(!review.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage (desktop wallpaper source is not available on this platform)")));
+
+    const auto appDataReview = fixture.presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(settingsPath), appDataProfileId);
+    QVERIFY(appDataReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(appDataReview.value(QStringLiteral("backgroundImageSource")).toString(), localImagePath);
+    QVERIFY(appDataReview.value(QStringLiteral("unfocusedBackgroundImageOverride")).toBool());
+    QCOMPARE(appDataReview.value(QStringLiteral("unfocusedBackgroundImageSource")).toString(), roamingImagePath);
+    const auto appDataOmissions = appDataReview.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(!appDataOmissions.contains(QStringLiteral("backgroundImage (ms-appdata image is missing beside settings.json)")));
+    QVERIFY(!appDataOmissions.contains(QStringLiteral("unfocusedAppearance.backgroundImage (ms-appdata image is missing beside settings.json)")));
+
+    QVERIFY(fixture.prepareShell());
+    const auto shellPreset = fixture.presets.preset(QStringLiteral("Test shell"));
+    QVERIFY(shellPreset);
+    const TerminalBackgroundImage desktopWallpaper{QStringLiteral("desktopWallpaper")};
+    QVERIFY(fixture.presets.savePreset(QStringLiteral("Desktop wallpaper"),
+                                       shellPreset->launch,
+                                       false,
+                                       {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, desktopWallpaper, true, desktopWallpaper));
+    auto options = fixture.shell();
+    options.presetName = QStringLiteral("Desktop wallpaper");
+    QPointer<QQuickWindow> window{fixture.windows.launch(options)};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    QTRY_VERIFY(sessions->desktopWallpaperRequired());
+    QVERIFY(window->property("profileDesktopWallpaperSource").isValid());
 }
 
 void ApplicationTest::windowsTerminalIntenseTextStyle()

@@ -41,6 +41,7 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(bool containersRefreshing READ containersRefreshing NOTIFY availableContainersChanged)
     Q_PROPERTY(QVariantList closedTabs READ closedTabs NOTIFY closedTabsChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(bool desktopWallpaperRequired READ desktopWallpaperRequired NOTIFY desktopWallpaperRequiredChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession NOTIFY currentSessionChanged)
@@ -68,6 +69,7 @@ public:
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
     [[nodiscard]] int count() const;
+    [[nodiscard]] bool desktopWallpaperRequired() const;
     [[nodiscard]] int currentIndex() const;
     void setCurrentIndex(int index);
     [[nodiscard]] TerminalTab *currentTab() const;
@@ -208,6 +210,7 @@ public:
 
 Q_SIGNALS:
     void countChanged();
+    void desktopWallpaperRequiredChanged();
     void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();

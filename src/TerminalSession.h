@@ -57,11 +57,13 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetUnfocusedCursorShape READ presetUnfocusedCursorShape NOTIFY currentPresetChanged)
     Q_PROPERTY(int presetUnfocusedCursorHeight READ presetUnfocusedCursorHeight NOTIFY currentPresetChanged)
     Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
+    Q_PROPERTY(bool presetBackgroundImageUsesDesktopWallpaper READ presetBackgroundImageUsesDesktopWallpaper NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundImageOpacity READ presetBackgroundImageOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetBackgroundImageStretchMode READ presetBackgroundImageStretchMode NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetBackgroundImageAlignment READ presetBackgroundImageAlignment NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetUnfocusedBackgroundImageOverride READ presetUnfocusedBackgroundImageOverride NOTIFY currentPresetChanged)
     Q_PROPERTY(QUrl presetUnfocusedBackgroundImageSource READ presetUnfocusedBackgroundImageSource NOTIFY currentPresetChanged)
+    Q_PROPERTY(bool presetUnfocusedBackgroundImageUsesDesktopWallpaper READ presetUnfocusedBackgroundImageUsesDesktopWallpaper NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetUnfocusedBackgroundImageOpacity READ presetUnfocusedBackgroundImageOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetUnfocusedBackgroundImageStretchMode READ presetUnfocusedBackgroundImageStretchMode NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetUnfocusedBackgroundImageAlignment READ presetUnfocusedBackgroundImageAlignment NOTIFY currentPresetChanged)
@@ -164,11 +166,13 @@ public:
     [[nodiscard]] QString presetUnfocusedCursorShape() const;
     [[nodiscard]] int presetUnfocusedCursorHeight() const;
     [[nodiscard]] QUrl presetBackgroundImageSource() const;
+    [[nodiscard]] bool presetBackgroundImageUsesDesktopWallpaper() const;
     [[nodiscard]] qreal presetBackgroundImageOpacity() const;
     [[nodiscard]] QString presetBackgroundImageStretchMode() const;
     [[nodiscard]] QString presetBackgroundImageAlignment() const;
     [[nodiscard]] bool presetUnfocusedBackgroundImageOverride() const;
     [[nodiscard]] QUrl presetUnfocusedBackgroundImageSource() const;
+    [[nodiscard]] bool presetUnfocusedBackgroundImageUsesDesktopWallpaper() const;
     [[nodiscard]] qreal presetUnfocusedBackgroundImageOpacity() const;
     [[nodiscard]] QString presetUnfocusedBackgroundImageStretchMode() const;
     [[nodiscard]] QString presetUnfocusedBackgroundImageAlignment() const;

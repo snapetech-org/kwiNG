@@ -879,6 +879,11 @@ QUrl TerminalSession::presetBackgroundImageSource() const
     return url.isLocalFile() ? url : QUrl::fromLocalFile(source);
 }
 
+bool TerminalSession::presetBackgroundImageUsesDesktopWallpaper() const
+{
+    return m_preset.backgroundImage.source == QLatin1String("desktopWallpaper");
+}
+
 qreal TerminalSession::presetBackgroundImageOpacity() const
 {
     return m_preset.backgroundImage.opacity;
@@ -906,6 +911,11 @@ QUrl TerminalSession::presetUnfocusedBackgroundImageSource() const
         return {};
     const QUrl url{source};
     return url.isLocalFile() ? url : QUrl::fromLocalFile(source);
+}
+
+bool TerminalSession::presetUnfocusedBackgroundImageUsesDesktopWallpaper() const
+{
+    return m_preset.unfocusedBackgroundImage.source == QLatin1String("desktopWallpaper");
 }
 
 qreal TerminalSession::presetUnfocusedBackgroundImageOpacity() const

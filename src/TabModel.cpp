@@ -727,6 +727,15 @@ int TabModel::count() const
     return m_tabs.size();
 }
 
+bool TabModel::desktopWallpaperRequired() const
+{
+    return std::ranges::any_of(m_tabs, [](const TerminalTab *tab) {
+        return std::ranges::any_of(tab->sessions(), [](const TerminalSession *session) {
+            return session->presetBackgroundImageUsesDesktopWallpaper() || session->presetUnfocusedBackgroundImageUsesDesktopWallpaper();
+        });
+    });
+}
+
 QVariant TabModel::data(const QModelIndex &index, int role) const
 {
     auto *tab = index.isValid() ? tabAt(index.row()) : nullptr;
@@ -2046,6 +2055,7 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
 
 void TabModel::watchSession(TerminalSession &session)
 {
+    connect(&session, &TerminalSession::currentPresetChanged, this, &TabModel::desktopWallpaperRequiredChanged);
     connect(&session, &Session::workingDirectoryChanged, this, [this] { scheduleRecoverySnapshot(); });
     connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
@@ -2061,6 +2071,7 @@ void TabModel::watchSession(TerminalSession &session)
     });
 
     Q_EMIT sessionAdded(&session);
+    Q_EMIT desktopWallpaperRequiredChanged();
 }
 
 void TabModel::clearVisibleUnreadOutput()
@@ -2192,6 +2203,7 @@ PaneNode *TabModel::takePane(TerminalSession *session)
     }
 
     auto *pane = tab->takePane(session);
+    Q_EMIT desktopWallpaperRequiredChanged();
 
     if (tab->paneCount() == 0) {
         tab->deleteLater();
@@ -2581,6 +2593,7 @@ void TabModel::eraseTab(TerminalTab *tab)
         unwatchSession(session);
     }
 
+    Q_EMIT desktopWallpaperRequiredChanged();
     Q_EMIT countChanged();
     Q_EMIT currentIndexChanged();
     Q_EMIT currentSessionChanged();
@@ -2621,6 +2634,7 @@ void TabModel::removeSession(TerminalSession *session, bool remember)
 
     unwatchSession(session);
     auto *pane = tab->takePane(session);
+    Q_EMIT desktopWallpaperRequiredChanged();
     pane->setParent(this);
     session->setParent(this);
     pane->deleteLater();

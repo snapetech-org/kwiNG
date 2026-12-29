@@ -11,6 +11,7 @@ TerminalComponents.Terminal {
 
     property TerminalSession applicationSession: null
     property bool activePane: false
+    property url desktopWallpaperSource: ""
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
 
@@ -21,7 +22,10 @@ TerminalComponents.Terminal {
         : applicationSession?.presetScrollbarState === "hidden" ? true : settings ? settings.autoHideScrollBar : true
     backgroundImageSource: applicationSession && !applicationSession.backgroundTransparencySuppressed
         ? (!activePane && applicationSession.presetUnfocusedBackgroundImageOverride
-            ? applicationSession.presetUnfocusedBackgroundImageSource : applicationSession.presetBackgroundImageSource) : ""
+            ? (applicationSession.presetUnfocusedBackgroundImageUsesDesktopWallpaper
+                ? desktopWallpaperSource : applicationSession.presetUnfocusedBackgroundImageSource)
+            : (applicationSession.presetBackgroundImageUsesDesktopWallpaper
+                ? desktopWallpaperSource : applicationSession.presetBackgroundImageSource)) : ""
     backgroundImageOpacity: applicationSession && !activePane && applicationSession.presetUnfocusedBackgroundImageOverride
         ? applicationSession.presetUnfocusedBackgroundImageOpacity : applicationSession ? applicationSession.presetBackgroundImageOpacity : 1
     backgroundImageStretchMode: applicationSession && !activePane && applicationSession.presetUnfocusedBackgroundImageOverride

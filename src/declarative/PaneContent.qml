@@ -104,6 +104,7 @@ FocusScope {
         anchors.bottom: parent.bottom
         applicationSession: content.session
         activePane: content.selected
+        desktopWallpaperSource: content.workspace?.desktopWallpaperSource ?? ""
 
         onActiveFocusChanged: {
             if (activeFocus && content.workspace && content.tab)

@@ -8,6 +8,8 @@
 #include <QQuickItem>
 #include <QTimer>
 #include <QVariantMap>
+#include <QQmlEngine>
+#include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
 
 namespace Kwi
@@ -15,12 +17,14 @@ namespace Kwi
 class WallpaperCatalog : public QObject
 {
     Q_OBJECT
-    QML_ANONYMOUS
+    QML_ELEMENT
+    QML_SINGLETON
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
     Q_PROPERTY(QVariantList screens READ screens NOTIFY screensChanged)
     Q_PROPERTY(QVariantMap wallpapers READ wallpapers NOTIFY wallpapersChanged)
 public:
-    static std::shared_ptr<WallpaperCatalog> acquire();
+    static WallpaperCatalog *acquire();
+    static WallpaperCatalog *create(QQmlEngine *engine, QJSEngine *scriptEngine);
     WallpaperCatalog();
     void setScreens(const QVariantList &screens, const QString &activity);
     bool available() const
@@ -78,7 +82,7 @@ public:
 
     WallpaperCatalog *catalog() const
     {
-        return m_catalog.get();
+        return m_catalog;
     }
     bool positioned() const
     {
@@ -103,7 +107,7 @@ private:
     void trackWindow(QQuickWindow *window);
     void tagWindow();
 
-    std::shared_ptr<WallpaperCatalog> m_catalog;
+    WallpaperCatalog *m_catalog = nullptr;
     QPointer<QQuickWindow> m_window;
     QString m_path;
     QPointF m_origin;
