@@ -119,6 +119,7 @@ Kirigami.AbstractApplicationWindow {
         : currentSession.presetBackgroundOpacity >= 0 ? currentSession.presetBackgroundOpacity
         : currentSession.settings.backgroundOpacity
     readonly property var paneActions: paneActionsLoader.item
+    readonly property var windowActions: windowActionsLoader.item?.items
 
     Instantiator {
         id: presetActions
@@ -524,45 +525,45 @@ Kirigami.AbstractApplicationWindow {
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
-        if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
-        if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
-        if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
-        if (action === defaultFontSizeAction || action === saveFontSizeAction || action === resetZoomAction)
+        if (action === root.windowActions?.focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
+        if (action === root.windowActions?.quickSelectAction || action === root.windowActions?.quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
+        if (action === root.windowActions?.pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
+        if (action === root.windowActions?.defaultFontSizeAction || action === root.windowActions?.saveFontSizeAction || action === root.windowActions?.resetZoomAction)
             return KI18n.i18nc("@info:keywords", "appearance terminal text font size points zoom default new windows tabs panes");
-        if (action === settingsAction) return KI18n.i18nc("@info:keywords", "preferences appearance behavior default window size rows columns grid font");
-        if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
-        if (action === attentionHistoryAction) return KI18n.i18nc("@info:keywords", "attention alerts notifications bell activity silence output watch process exit history");
-        if (action === saveOutputAction || action === saveSelectedOutputAction || action === saveRedactedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export redact sensitive literal output selected text transcript JSONL timestamp");
-        if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
-        if (action === paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
-        if (action === outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
-        if (action === runMacrosAction) return KI18n.i18nc("@info:keywords", "macro runbook execute command sequence recovery delay retry checkpoint");
-        if (action === draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command macro runbook recovery automation");
-        if (action === workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
-        if (action === remoteFilesAction) return KI18n.i18nc("@info:keywords", "remote file manager sftp download upload queue preview");
-        if (action === localFilesAction) return KI18n.i18nc("@info:keywords", "file manager folder browse preview edit");
-        if (action === remoteSystemAction) return KI18n.i18nc("@info:keywords", "remote server dashboard SSH CPU load memory disk processes monitoring");
-        if (action === localSystemAction) return KI18n.i18nc("@info:keywords", "diagnostics resources memory disk process cpu");
-        if (action === consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
-        if (action === managedTunnelAction) return KI18n.i18nc("@info:keywords", "SSH forward reverse socks tunnel port lifecycle");
-        if (action === sessionShareAction) return KI18n.i18nc("@info:keywords","secure share collaboration invite session viewer SSH");
-        if (action === projectToolsAction) return KI18n.i18nc("@info:keywords","git worktree IDE project tmux panes cloud AWS Azure Kubernetes extensions");
-        if (action === teamTransferAction) return KI18n.i18nc("@info:keywords","encrypted sync team shared folder collaboration export import profile");
-        if (action === credentialVaultAction) return KI18n.i18nc("@info:keywords", "credential vault password keychain secret private paste");
-        if (action === sshAgentAction) return KI18n.i18nc("@info:keywords", "SSH key agent identity fingerprint password passphrase lock unlock lifetime");
-        if (action === sshAction) return KI18n.i18nc("@info:keywords", "ssh sftp hosts server mosh tunnel proxy");
-        if (action === quickTerminalAction) return KI18n.i18nc("@info:keywords", "summon dropdown quick terminal hotkey minimize quake");
-        if (action === tabOptionsAction) return KI18n.i18nc("@info:keywords", "tab context menu pin rename automatic title colour icon group duplicate layout move window close other tabs");
-        if (action === tabBarOptionsAction) return KI18n.i18nc("@info:keywords", "tab bar position top bottom left new preset recently closed");
-        if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs panes splits");
-        if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
-        if (action === previousWorkspaceAction) return KI18n.i18nc("@info:keywords", "workspace switch previous running session group");
-        if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
-        if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
-        if (action === privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
-        if (action === toggleBackgroundOpacityAction) return KI18n.i18nc("@info:keywords", "transparency opaque background opacity profile appearance toggle");
-        if (action === gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
-        if (action === workflowHelpAction) return KI18n.i18nc("@info:keywords", "guide documentation tutorial tips how to");
+        if (action === root.windowActions?.settingsAction) return KI18n.i18nc("@info:keywords", "preferences appearance behavior default window size rows columns grid font");
+        if (action === root.windowActions?.commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
+        if (action === root.windowActions?.attentionHistoryAction) return KI18n.i18nc("@info:keywords", "attention alerts notifications bell activity silence output watch process exit history");
+        if (action === root.windowActions?.saveOutputAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.saveRedactedOutputAction || action === root.windowActions?.printSelectionAction) return KI18n.i18nc("@info:keywords", "save export redact sensitive literal output selected text transcript JSONL timestamp");
+        if (action === root.windowActions?.recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
+        if (action === root.windowActions?.paneMarksAction) return KI18n.i18nc("@info:keywords", "bookmark mark note checkpoint exit status success failure");
+        if (action === root.windowActions?.outputWatchesAction) return KI18n.i18nc("@info:keywords", "rule automation watch match phrase notification");
+        if (action === root.windowActions?.runMacrosAction) return KI18n.i18nc("@info:keywords", "macro runbook execute command sequence recovery delay retry checkpoint");
+        if (action === root.windowActions?.draftAction) return KI18n.i18nc("@info:keywords", "snippet template parameter compose command macro runbook recovery automation");
+        if (action === root.windowActions?.workflowTransferAction) return KI18n.i18nc("@info:keywords", "backup share export import commands hosts");
+        if (action === root.windowActions?.remoteFilesAction) return KI18n.i18nc("@info:keywords", "remote file manager sftp download upload queue preview");
+        if (action === root.windowActions?.localFilesAction) return KI18n.i18nc("@info:keywords", "file manager folder browse preview edit");
+        if (action === root.windowActions?.remoteSystemAction) return KI18n.i18nc("@info:keywords", "remote server dashboard SSH CPU load memory disk processes monitoring");
+        if (action === root.windowActions?.localSystemAction) return KI18n.i18nc("@info:keywords", "diagnostics resources memory disk process cpu");
+        if (action === root.windowActions?.consoleToolsAction) return KI18n.i18nc("@info:keywords", "tmux serial picocom telnet multiplexer");
+        if (action === root.windowActions?.managedTunnelAction) return KI18n.i18nc("@info:keywords", "SSH forward reverse socks tunnel port lifecycle");
+        if (action === root.windowActions?.sessionShareAction) return KI18n.i18nc("@info:keywords","secure share collaboration invite session viewer SSH");
+        if (action === root.windowActions?.projectToolsAction) return KI18n.i18nc("@info:keywords","git worktree IDE project tmux panes cloud AWS Azure Kubernetes extensions");
+        if (action === root.windowActions?.teamTransferAction) return KI18n.i18nc("@info:keywords","encrypted sync team shared folder collaboration export import profile");
+        if (action === root.windowActions?.credentialVaultAction) return KI18n.i18nc("@info:keywords", "credential vault password keychain secret private paste");
+        if (action === root.windowActions?.sshAgentAction) return KI18n.i18nc("@info:keywords", "SSH key agent identity fingerprint password passphrase lock unlock lifetime");
+        if (action === root.windowActions?.sshAction) return KI18n.i18nc("@info:keywords", "ssh sftp hosts server mosh tunnel proxy");
+        if (action === root.windowActions?.quickTerminalAction) return KI18n.i18nc("@info:keywords", "summon dropdown quick terminal hotkey minimize quake");
+        if (action === root.windowActions?.tabOptionsAction) return KI18n.i18nc("@info:keywords", "tab context menu pin rename automatic title colour icon group duplicate layout move window close other tabs");
+        if (action === root.windowActions?.tabBarOptionsAction) return KI18n.i18nc("@info:keywords", "tab bar position top bottom left new preset recently closed");
+        if (action === root.windowActions?.organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs panes splits");
+        if (action === root.windowActions?.workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
+        if (action === root.windowActions?.previousWorkspaceAction) return KI18n.i18nc("@info:keywords", "workspace switch previous running session group");
+        if (action === root.windowActions?.paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
+        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
+        if (action === root.windowActions?.privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
+        if (action === root.windowActions?.toggleBackgroundOpacityAction) return KI18n.i18nc("@info:keywords", "transparency opaque background opacity profile appearance toggle");
+        if (action === root.windowActions?.gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
+        if (action === root.windowActions?.workflowHelpAction) return KI18n.i18nc("@info:keywords", "guide documentation tutorial tips how to");
         return "";
     }
 
@@ -570,40 +571,40 @@ Kirigami.AbstractApplicationWindow {
         if (!action) return "";
         if (action.enabled) return "";
         if (!root.currentSession || !root.currentTab) return KI18n.i18nc("@info:status", "Open a terminal pane first");
-        if (action === pasteHistoryAction && root.currentSession.privatePane)
+        if (action === root.windowActions?.pasteHistoryAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
-        if (action === duplicateTabAction && root.currentSession.privatePane)
+        if (action === root.windowActions?.duplicateTabAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a regular tab");
         if (action === paneActions?.duplicate && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a non-private pane");
-        if (action === saveFontSizeAction && root.appSettings.fontSizeLocked)
+        if (action === root.windowActions?.saveFontSizeAction && root.appSettings.fontSizeLocked)
             return KI18n.i18nc("@info", "The default font size is locked by configuration.");
-        if (action === saveFontSizeAction && !root.appSettings.followsSystemFontSize && root.terminal?.effectiveFontPointSize === root.appSettings.fontPointSize)
+        if (action === root.windowActions?.saveFontSizeAction && !root.appSettings.followsSystemFontSize && root.terminal?.effectiveFontPointSize === root.appSettings.fontPointSize)
             return KI18n.i18nc("@info", "This size is already the default.");
-        if ((action === closeTabAction || (action === paneActions?.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
+        if ((action === root.windowActions?.closeTabAction || (action === paneActions?.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
             return KI18n.i18nc("@info", "Unpin this tab before closing it.");
-        if (action === moveTabLeftAction || action === moveTabRightAction)
+        if (action === root.windowActions?.moveTabLeftAction || action === root.windowActions?.moveTabRightAction)
             return KI18n.i18nc("@info", "Tabs can only move within their pinned or unpinned group.");
-        if (action === runMacrosAction && (root.currentSession.privatePane || root.currentSession.alternateScreen))
+        if (action === root.windowActions?.runMacrosAction && (root.currentSession.privatePane || root.currentSession.alternateScreen))
             return KI18n.i18nc("@info", "Run macros in a non-private pane outside a full-screen program.");
-        if (action === focusTabBarAction && !root.tabBarVisible)
+        if (action === root.windowActions?.focusTabBarAction && !root.tabBarVisible)
             return KI18n.i18nc("@info", "Show the tab bar or open another tab first.");
         const tabActionMatch = /^switchToTab([1-9])Action$/.exec(action.objectName);
         if (tabActionMatch && Number(tabActionMatch[1]) > root.sessionModel.count)
             return KI18n.i18nc("@info:status", "Open tab %1 first", tabActionMatch[1]);
-        if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction || action === saveRedactedOutputAction) && root.currentSession.privatePane)
+        if ((action === root.windowActions?.outputWatchesAction || action === root.windowActions?.paneMarksAction || action === root.windowActions?.commandTimelineAction || action === root.windowActions?.saveRedactedOutputAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
-        if ((action === copyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
+        if ((action === root.windowActions?.copyAction || action === root.windowActions?.saveSelectedOutputAction || action === root.windowActions?.printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
-        if ((action === pasteAction || action === pasteSelectionAction) && root.currentSession.readOnly)
+        if ((action === root.windowActions?.pasteAction || action === root.windowActions?.pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
-        if (action === toggleBackgroundOpacityAction && root.currentSession && !root.currentSession.backgroundTransparencySuppressed)
+        if (action === root.windowActions?.toggleBackgroundOpacityAction && root.currentSession && !root.currentSession.backgroundTransparencySuppressed)
             return KI18n.i18nc("@info:status", "Background opacity is fully opaque; lower it in Appearance or the selected preset first");
-        if ((action === pasteAction || action === pasteSelectionAction || action === activityOnceAction || action === silenceOnceAction) && !root.currentSession.active)
+        if ((action === root.windowActions?.pasteAction || action === root.windowActions?.pasteSelectionAction || action === root.windowActions?.activityOnceAction || action === root.windowActions?.silenceOnceAction) && !root.currentSession.active)
             return KI18n.i18nc("@info:status", "Requires a running process");
-        if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === lastUsedTabReverseAction || action === detachTabAction) && root.sessionModel.count < 2)
+        if ((action === root.windowActions?.nextTabAction || action === root.windowActions?.previousTabAction || action === root.windowActions?.lastUsedTabAction || action === root.windowActions?.lastUsedTabReverseAction || action === root.windowActions?.detachTabAction) && root.sessionModel.count < 2)
             return KI18n.i18nc("@info:status", "Requires more than one tab");
-        if ([scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction].includes(action)) {
+        if ([root.windowActions?.scrollLineUpAction, root.windowActions?.scrollLineDownAction, root.windowActions?.scrollPageUpAction, root.windowActions?.scrollPageDownAction].includes(action)) {
             if (root.currentSession.alternateScreen)
                 return KI18n.i18nc("@info:status", "Unavailable while a full-screen terminal program is active");
             if (root.terminal?.keyboardSelectionMode)
@@ -619,7 +620,7 @@ Kirigami.AbstractApplicationWindow {
              paneActions?.resizeLeft, paneActions?.resizeRight,
              paneActions?.resizeUp, paneActions?.resizeDown].includes(action) && (root.currentTab?.paneCount ?? 0) < 2)
             return KI18n.i18nc("@info:status", "Requires more than one pane");
-        if (action === findNextAction || action === findPreviousAction)
+        if (action === root.windowActions?.findNextAction || action === root.windowActions?.findPreviousAction)
             return KI18n.i18nc("@info:status", "Focus the Find bar and enter a search first");
         return KI18n.i18nc("@info:status", "Unavailable in this context");
     }
@@ -658,31 +659,31 @@ Kirigami.AbstractApplicationWindow {
     }
 
     readonly property var helpContext: {
-        if (panePickerLoader.showing && (panePickerLoader.item as PanePicker)?.bellsOnly) return focusToolbarAction;
-        if (findBarLoader.item?.activeFocus && root.terminalActionsEnabled) return selectionModeAction;
-        if (localSystemDialog.showing) return localSystemAction;
-        if (workflowTransferDialog.showing) return workflowTransferAction;
-        if (outputWatchesDialog.showing) return outputWatchesAction;
-        if (localFilesDialog.showing) return localFilesAction;
-        if (marksDialog.showing) return paneMarksAction;
-        if (recordingDialog.showing) return recordingsAction;
-        if (groupInputDialog.showing) return groupInputAction;
-        if (paneHistoryDialog.showing) return paneHistoryAction;
-        if (workspacesDialog.showing) return workspacesAction;
-        if (consoleToolsDialog.showing) return consoleToolsAction;
-        if (commandTimelineDialog.showing) return commandTimelineAction;
-        if (remoteSystemDialog.showing) return remoteSystemAction;
-        if (remoteFilesDialog.showing) return remoteFilesAction;
-        if (sshAgentDialog.showing) return sshAgentAction;
-        if (credentialVaultDialog.showing) return credentialVaultAction;
-        if (teamTransferDialog.showing) return teamTransferAction;
-        if (projectToolsDialog.showing) return projectToolsAction;
-        if (sessionShareDialog.showing) return sessionShareAction;
-        if (managedTunnelDialog.showing) return managedTunnelAction;
-        if (draftDialog.showing) return draftAction;
-        if (sshDialog.showing) return sshAction;
-        if (tabOrganizer.showing) return organizeTabsAction;
-        if (settingsView.configViewItem) return settingsAction;
+        if (panePickerLoader.showing && (panePickerLoader.item as PanePicker)?.bellsOnly) return root.windowActions?.focusToolbarAction;
+        if (findBarLoader.item?.activeFocus && root.terminalActionsEnabled) return root.windowActions?.selectionModeAction;
+        if (localSystemDialog.showing) return root.windowActions?.localSystemAction;
+        if (workflowTransferDialog.showing) return root.windowActions?.workflowTransferAction;
+        if (outputWatchesDialog.showing) return root.windowActions?.outputWatchesAction;
+        if (localFilesDialog.showing) return root.windowActions?.localFilesAction;
+        if (marksDialog.showing) return root.windowActions?.paneMarksAction;
+        if (recordingDialog.showing) return root.windowActions?.recordingsAction;
+        if (groupInputDialog.showing) return root.windowActions?.groupInputAction;
+        if (paneHistoryDialog.showing) return root.windowActions?.paneHistoryAction;
+        if (workspacesDialog.showing) return root.windowActions?.workspacesAction;
+        if (consoleToolsDialog.showing) return root.windowActions?.consoleToolsAction;
+        if (commandTimelineDialog.showing) return root.windowActions?.commandTimelineAction;
+        if (remoteSystemDialog.showing) return root.windowActions?.remoteSystemAction;
+        if (remoteFilesDialog.showing) return root.windowActions?.remoteFilesAction;
+        if (sshAgentDialog.showing) return root.windowActions?.sshAgentAction;
+        if (credentialVaultDialog.showing) return root.windowActions?.credentialVaultAction;
+        if (teamTransferDialog.showing) return root.windowActions?.teamTransferAction;
+        if (projectToolsDialog.showing) return root.windowActions?.projectToolsAction;
+        if (sessionShareDialog.showing) return root.windowActions?.sessionShareAction;
+        if (managedTunnelDialog.showing) return root.windowActions?.managedTunnelAction;
+        if (draftDialog.showing) return root.windowActions?.draftAction;
+        if (sshDialog.showing) return root.windowActions?.sshAction;
+        if (tabOrganizer.showing) return root.windowActions?.organizeTabsAction;
+        if (settingsView.configViewItem) return root.windowActions?.settingsAction;
         return null;
     }
 
@@ -710,61 +711,61 @@ Kirigami.AbstractApplicationWindow {
         if (workflowHelpDialog.showing) return;
         const docsBase = root.windowManager.guideBase();
         const topics = [
-            [selectionModeAction, KI18n.i18nc("@info", "In keyboard selection mode use the arrows to select, Enter to copy or Escape to cancel. The shell does not receive these keys."), "workspace-tools.md#keyboard-and-accessibility"],
-            [focusTabBarAction, KI18n.i18nc("@info", "Use Focus Tab Bar and the arrow keys to choose a tab. Shift+F10 opens its options. Escape returns to the terminal. Focus Toolbar reaches preset, alert and menu controls. Press F1 inside a workspace tool for its help."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [quickTerminalAction, KI18n.i18nc("@info", "On KDE Plasma, F12 summons or hides the dedicated quick terminal while kwiNG is running and its shortcut can be changed in System Settings. Behavior settings choose its display and size and can hide it when focus leaves. To launch kwiNG when closed, or on another desktop, assign kwing --summon through the desktop's global shortcut settings. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.selectionModeAction, KI18n.i18nc("@info", "In keyboard selection mode use the arrows to select, Enter to copy or Escape to cancel. The shell does not receive these keys."), "workspace-tools.md#keyboard-and-accessibility"],
+            [root.windowActions?.focusTabBarAction, KI18n.i18nc("@info", "Use Focus Tab Bar and the arrow keys to choose a tab. Shift+F10 opens its options. Escape returns to the terminal. Focus Toolbar reaches preset, alert and menu controls. Press F1 inside a workspace tool for its help."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.quickTerminalAction, KI18n.i18nc("@info", "On KDE Plasma, F12 summons or hides the dedicated quick terminal while kwiNG is running and its shortcut can be changed in System Settings. Behavior settings choose its display and size and can hide it when focus leaves. To launch kwiNG when closed, or on another desktop, assign kwing --summon through the desktop's global shortcut settings. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions?.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
             [paneActions?.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
-            [duplicateTabAction, KI18n.i18nc("@info", "Open a fresh tab using the current launch preset, working-directory context and container. The running process and its modified environment are not cloned. Private panes cannot be duplicated into a regular tab."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [tabOptionsAction, KI18n.i18nc("@info", "Open the active tab’s menu even when the tab bar is hidden. Search Tabs and Organize Tabs also offer options for each result."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [tabBarOptionsAction, KI18n.i18nc("@info", "Choose a tab bar position, create a tab or review recently closed layouts, even when the bar is full."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [renameTabAction, KI18n.i18nc("@info", "Right-click a tab or double-click its label to rename it. Choose Use Automatic Title to follow the current pane’s title. Right-click empty tab bar space for new tabs and recently closed layouts."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
-            [workspacesAction, KI18n.i18nc("@info", "Save one-window layouts or named sets of multiple windows. Review missing directories and profiles before opening fresh local shells. Customize pane plans or import and export portable single-window layouts."), "workspace-tools.md#workspace-layouts"],
-            [draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
-            [commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell or Elvish. Move between marked commands, search the timeline, and opt in separately to bounded shell-reported command text or output. Copy a command or insert it as an unsubmitted draft. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
-            [attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
-            [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
-            [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
-            [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
-            [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
-            [recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
-            [paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
-            [outputWatchesAction, KI18n.i18nc("@info", "Watch up to four literal case-sensitive phrases in new stream bytes with any, all or ordered matching. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output."), "workspace-tools.md#output-local-files-and-portability"],
-            [sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
-            [projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
-            [teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
-            [credentialVaultAction, KI18n.i18nc("@info", "Store a credential in the system keychain, or retrieve it for a reviewed private pane. No clipboard or plaintext fallback."), "workspace-tools.md#native-credentials-and-team-workflows"],
-            [sshAgentAction, KI18n.i18nc("@info", "Inspect the existing SSH agent's public fingerprints, then explicitly add/remove a key or lock/unlock the shared agent in a private terminal. kwiNG does not store passphrases or key material."), "workspace-tools.md#native-credentials-and-team-workflows"],
-            [managedTunnelAction, KI18n.i18nc("@info", "Manage a window-owned local, SOCKS or reverse SSH tunnel. Requires a trusted host and noninteractive authentication. Explicit start/stop, diagnostics and forwarding status; no shell command or persistent secret."), "workspace-tools.md#managed-tunnel-reconnection"],
-            [sshAction, KI18n.i18nc("@info", "Choose a destination, terminal, SFTP, Mosh or local tunnel. The installed client owns authentication and verification. Discovered configuration aliases do not prove a server's identity."), "workspace-tools.md#connection-and-console-providers"],
-            [consoleToolsAction, KI18n.i18nc("@info", "Discover tmux sessions or enter a name. Configure recognized serial devices on Linux, macOS or Windows with the installed client, or explicitly opt in to unencrypted Telnet. Install missing providers separately."), "workspace-tools.md#connection-and-console-providers"],
-            [remoteFilesAction, KI18n.i18nc("@info", "Browse explicit SFTP hosts, preview and review UTF-8 text edits, and plan file or directory transfers. Pause or retry interrupted files with verified staging bytes. Unfinished transfers recover when you reconnect to the same endpoint; review them and explicitly start the queue. Final destinations are never silently overwritten."), "workspace-tools.md#integrated-remote-tools"],
-            [localFilesAction, KI18n.i18nc("@info", "Browse the local machine, preview bounded UTF-8 files, copy paths, and open a new local shell in a folder. The inline editor checks whether the original changed before replacing it."), "workspace-tools.md#output-local-files-and-portability"],
-            [remoteSystemAction, KI18n.i18nc("@info", "Request fixed read-only Linux memory, filesystem, load and uptime metrics via trusted noninteractive SSH. Optional remote-user process listing and 15-second refresh stop when closed."), "workspace-tools.md#integrated-remote-tools"],
-            [localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics."), "workspace-tools.md#output-local-files-and-portability"],
-            [workflowTransferAction, KI18n.i18nc("@info", "Export snippets, SSH bookmarks, serial profiles, watches or runbooks as local JSON. Review and select exact additions or replacements. Import does not run commands or arm rules."), "workspace-tools.md#portable-reviewed-workflows"],
-            [paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
-            [groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
-            [privatePaneAction, KI18n.i18nc("@info", "Private panes are excluded from cross-pane tools, automated capture, saved layouts and crash checkpoints. Enabling privacy also clears marks, output rules, the command timeline and captured output, stops recording and sharing, and leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
-            [toggleBackgroundOpacityAction, KI18n.i18nc("@info", "Temporarily make this pane opaque, then restore its launch preset or application opacity. This does not change saved settings."), "workspace-tools.md#output-local-files-and-portability"],
-            [defaultFontSizeAction, KI18n.i18nc("@info", "Choose the default font size for windows, tabs and panes in Appearance. Keep the system font family or choose your own. Use System Size follows desktop size changes again."), "workspace-tools.md#font-and-window-size"],
-            [saveFontSizeAction, KI18n.i18nc("@info", "Save the active pane’s displayed size as the default. Zoom is temporary until you save it. Reset Zoom returns a pane to the saved size."), "workspace-tools.md#font-and-window-size"],
-            [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actions and configured shortcuts with Ctrl+Shift+P or Find an Action, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
+            [root.windowActions?.duplicateTabAction, KI18n.i18nc("@info", "Open a fresh tab using the current launch preset, working-directory context and container. The running process and its modified environment are not cloned. Private panes cannot be duplicated into a regular tab."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.tabOptionsAction, KI18n.i18nc("@info", "Open the active tab’s menu even when the tab bar is hidden. Search Tabs and Organize Tabs also offer options for each result."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.tabBarOptionsAction, KI18n.i18nc("@info", "Choose a tab bar position, create a tab or review recently closed layouts, even when the bar is full."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.renameTabAction, KI18n.i18nc("@info", "Right-click a tab or double-click its label to rename it. Choose Use Automatic Title to follow the current pane’s title. Right-click empty tab bar space for new tabs and recently closed layouts."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
+            [root.windowActions?.workspacesAction, KI18n.i18nc("@info", "Save one-window layouts or named sets of multiple windows. Review missing directories and profiles before opening fresh local shells. Customize pane plans or import and export portable single-window layouts."), "workspace-tools.md#workspace-layouts"],
+            [root.windowActions?.draftAction, KI18n.i18nc("@info", "Review text before paste or copy. Use {{name}} for a quoted POSIX argument, :int for digits, :secret for a masked field and :raw for explicit raw syntax. For common errors, review a redacted non-private output preview and request an offline diagnostic draft. Use Edit macros to create command, delay, draft, note and clipboard steps. Run macros opens a local execution checkpoint; reviewed command steps run in new terminal tabs and stop at failures or manual review. Use explicit prerequisites to block dependent steps when a prerequisite is skipped. Author optional compensation commands; review and run rollback separately. Find named runbooks in the action palette. Recover uncertain steps only after inspecting their effects. The shell may echo pasted values or store them in history."), "workspace-tools.md#runbooks-and-shortcut-conflicts"],
+            [root.windowActions?.commandTimelineAction, KI18n.i18nc("@info", "Use OSC 133 or OSC 633 shell marks from Bash, Zsh, Fish, PowerShell, Nushell or Elvish. Move between marked commands, search the timeline, and opt in separately to bounded shell-reported command text or output. Copy a command or insert it as an unsubmitted draft. Track duration and reported exit status, and arm one-shot failure or command-completion alerts. Shell marks are not verified process results."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.attentionHistoryAction, KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watch matches, process exits, and shell command completion or failure. The per-window history stores event kind and time only, never terminal output, command text or notification bodies. Show an open pane or dismiss individual events."), "workspace-tools.md#attention-history"],
+            [root.windowActions?.quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch up to four literal case-sensitive phrases in new stream bytes with any, all or ordered matching. Save a named recipe or test a sample without arming it. Load and review a saved recipe, then arm once or repeat with a cooldown. Watches never execute commands; recipes never contain sampled output."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
+            [root.windowActions?.projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
+            [root.windowActions?.teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
+            [root.windowActions?.credentialVaultAction, KI18n.i18nc("@info", "Store a credential in the system keychain, or retrieve it for a reviewed private pane. No clipboard or plaintext fallback."), "workspace-tools.md#native-credentials-and-team-workflows"],
+            [root.windowActions?.sshAgentAction, KI18n.i18nc("@info", "Inspect the existing SSH agent's public fingerprints, then explicitly add/remove a key or lock/unlock the shared agent in a private terminal. kwiNG does not store passphrases or key material."), "workspace-tools.md#native-credentials-and-team-workflows"],
+            [root.windowActions?.managedTunnelAction, KI18n.i18nc("@info", "Manage a window-owned local, SOCKS or reverse SSH tunnel. Requires a trusted host and noninteractive authentication. Explicit start/stop, diagnostics and forwarding status; no shell command or persistent secret."), "workspace-tools.md#managed-tunnel-reconnection"],
+            [root.windowActions?.sshAction, KI18n.i18nc("@info", "Choose a destination, terminal, SFTP, Mosh or local tunnel. The installed client owns authentication and verification. Discovered configuration aliases do not prove a server's identity."), "workspace-tools.md#connection-and-console-providers"],
+            [root.windowActions?.consoleToolsAction, KI18n.i18nc("@info", "Discover tmux sessions or enter a name. Configure recognized serial devices on Linux, macOS or Windows with the installed client, or explicitly opt in to unencrypted Telnet. Install missing providers separately."), "workspace-tools.md#connection-and-console-providers"],
+            [root.windowActions?.remoteFilesAction, KI18n.i18nc("@info", "Browse explicit SFTP hosts, preview and review UTF-8 text edits, and plan file or directory transfers. Pause or retry interrupted files with verified staging bytes. Unfinished transfers recover when you reconnect to the same endpoint; review them and explicitly start the queue. Final destinations are never silently overwritten."), "workspace-tools.md#integrated-remote-tools"],
+            [root.windowActions?.localFilesAction, KI18n.i18nc("@info", "Browse the local machine, preview bounded UTF-8 files, copy paths, and open a new local shell in a folder. The inline editor checks whether the original changed before replacing it."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.remoteSystemAction, KI18n.i18nc("@info", "Request fixed read-only Linux memory, filesystem, load and uptime metrics via trusted noninteractive SSH. Optional remote-user process listing and 15-second refresh stop when closed."), "workspace-tools.md#integrated-remote-tools"],
+            [root.windowActions?.localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.workflowTransferAction, KI18n.i18nc("@info", "Export snippets, SSH bookmarks, serial profiles, watches or runbooks as local JSON. Review and select exact additions or replacements. Import does not run commands or arm rules."), "workspace-tools.md#portable-reviewed-workflows"],
+            [root.windowActions?.paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.privatePaneAction, KI18n.i18nc("@info", "Private panes are excluded from cross-pane tools, automated capture, saved layouts and crash checkpoints. Enabling privacy also clears marks, output rules, the command timeline and captured output, stops recording and sharing, and leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.toggleBackgroundOpacityAction, KI18n.i18nc("@info", "Temporarily make this pane opaque, then restore its launch preset or application opacity. This does not change saved settings."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.defaultFontSizeAction, KI18n.i18nc("@info", "Choose the default font size for windows, tabs and panes in Appearance. Keep the system font family or choose your own. Use System Size follows desktop size changes again."), "workspace-tools.md#font-and-window-size"],
+            [root.windowActions?.saveFontSizeAction, KI18n.i18nc("@info", "Save the active pane’s displayed size as the default. Zoom is temporary until you save it. Reset Zoom returns a pane to the saved size."), "workspace-tools.md#font-and-window-size"],
+            [root.windowActions?.settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actions and configured shortcuts with Ctrl+Shift+P or Find an Action, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
         ];
         const helpDialog = workflowHelpDialog.load();
         helpDialog.guideBase = docsBase;
-        helpDialog.initialTopic = root.helpContext === projectToolsAction ? helpTopicFor(projectToolsDialog.item)
-            : root.helpContext === remoteFilesAction ? helpTopicFor(remoteFilesDialog.item)
-            : root.helpContext === focusToolbarAction ? "bells"
-            : root.helpContext === credentialVaultAction ? "vault-paste"
-            : root.helpContext === selectionModeAction ? "review"
+        helpDialog.initialTopic = root.helpContext === root.windowActions?.projectToolsAction ? helpTopicFor(projectToolsDialog.item)
+            : root.helpContext === root.windowActions?.remoteFilesAction ? helpTopicFor(remoteFilesDialog.item)
+            : root.helpContext === root.windowActions?.focusToolbarAction ? "bells"
+            : root.helpContext === root.windowActions?.credentialVaultAction ? "vault-paste"
+            : root.helpContext === root.windowActions?.selectionModeAction ? "review"
             : root.helpContext?.objectName ?? "";
         helpDialog.referenceOnly = !!root.helpContext;
         helpDialog.topics = topics.map(item => ({
             id: item[0].objectName,
-            label: item[0] === privatePaneAction ? KI18n.i18nc("@action", "Review Privacy…")
-                : item[0] === quickTerminalAction || item[0] === selectionModeAction || item[0] === focusTabBarAction || item[0] === paneActions?.focusDivider ? item[0].text : "",
+            label: item[0] === root.windowActions?.privatePaneAction ? KI18n.i18nc("@action", "Review Privacy…")
+                : item[0] === root.windowActions?.quickTerminalAction || item[0] === root.windowActions?.selectionModeAction || item[0] === root.windowActions?.focusTabBarAction || item[0] === paneActions?.focusDivider ? item[0].text : "",
             title: item[0].text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&"),
             details: item[1], action: item[0], keywords: root.actionKeywords(item[0]), available: item[0].enabled,
             reason: root.actionUnavailableReason(item[0]), documentationUrl: docsBase + item[2]
@@ -783,9 +784,9 @@ Kirigami.AbstractApplicationWindow {
         const tour = gettingStartedDialog.load();
         tour.guideBase = root.windowManager.guideBase();
         tour.bindings = {
-            newTab: String(newTabAction.shortcut || ""), tabs: String(searchTabsAction.shortcut || ""),
+            newTab: String(root.windowActions?.newTabAction.shortcut || ""), tabs: String(root.windowActions?.searchTabsAction.shortcut || ""),
             splitRight: String(paneActions?.splitRight.shortcut || ""), splitBelow: String(paneActions?.splitBelow.shortcut || ""),
-            palette: String(actionPickerAction.shortcut || "")
+            palette: String(root.windowActions?.actionPickerAction.shortcut || "")
         };
         tour.open();
     }
@@ -794,27 +795,27 @@ Kirigami.AbstractApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const bindings = root.windowManager.appliedShortcutNames();
         const groups = [
-            [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction, focusTabBarAction, focusToolbarAction,
-                renameTabAction, tabOptionsAction, tabBarOptionsAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, lastUsedTabReverseAction, workspacesAction, previousWorkspaceAction, moveTabLeftAction,
-                moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
-                autoHideTabBarAction, focusModeAction].concat(numberedTabActions.actions)],
+            [KI18n.i18nc("@title:group", "Window and tabs"), [root.windowActions?.newWindowAction, root.windowActions?.quickTerminalAction, root.windowActions?.newTabAction, root.windowActions?.duplicateTabAction, root.windowActions?.closeTabAction, root.windowActions?.focusTabBarAction, root.windowActions?.focusToolbarAction,
+                root.windowActions?.renameTabAction, root.windowActions?.tabOptionsAction, root.windowActions?.tabBarOptionsAction, root.windowActions?.organizeTabsAction, root.windowActions?.nextTabAction, root.windowActions?.previousTabAction, root.windowActions?.lastUsedTabAction, root.windowActions?.lastUsedTabReverseAction, root.windowActions?.workspacesAction, root.windowActions?.previousWorkspaceAction, root.windowActions?.moveTabLeftAction,
+                root.windowActions?.moveTabRightAction, root.windowActions?.detachTabAction, root.windowActions?.searchTabsAction, root.windowActions?.searchPanesAction, root.windowActions?.fullscreenAction,
+                root.windowActions?.autoHideTabBarAction, root.windowActions?.focusModeAction].concat(numberedTabActions.actions)],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions?.splitRight, paneActions?.splitBelow,
                 paneActions?.splitAutomatically, paneActions?.duplicate, paneActions?.close, paneActions?.maximize, paneActions?.equalize,
                 paneActions?.detach, paneActions?.moveToTab, paneActions?.next, paneActions?.previous,
                 paneActions?.focusLeft, paneActions?.focusRight, paneActions?.focusUp, paneActions?.focusDown,
                 paneActions?.focusDivider, paneActions?.resizeLeft, paneActions?.resizeRight,
                 paneActions?.resizeUp, paneActions?.resizeDown]],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
-                selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
-                findPreviousAction, scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction,
-                zoomInAction, zoomOutAction, resetZoomAction, defaultFontSizeAction, saveFontSizeAction,
-                saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction, toggleBackgroundOpacityAction,
-                clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
-                copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, quickSelectAction, quickSelectWordsAction, monitorActivityAction,
-                monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, attentionHistoryAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
+            [KI18n.i18nc("@title:group", "Terminal"), [root.windowActions?.copyAction, root.windowActions?.pasteAction, root.windowActions?.pasteSelectionAction, root.windowActions?.pasteHistoryAction,
+                root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.findAction, root.windowActions?.findNextAction,
+                root.windowActions?.findPreviousAction, root.windowActions?.scrollLineUpAction, root.windowActions?.scrollLineDownAction, root.windowActions?.scrollPageUpAction, root.windowActions?.scrollPageDownAction,
+                root.windowActions?.zoomInAction, root.windowActions?.zoomOutAction, root.windowActions?.resetZoomAction, root.windowActions?.defaultFontSizeAction, root.windowActions?.saveFontSizeAction,
+                root.windowActions?.saveOutputAction, root.windowActions?.saveSelectedOutputAction, root.windowActions?.saveRedactedOutputAction, root.windowActions?.printSelectionAction, root.windowActions?.toggleBackgroundOpacityAction,
+                root.windowActions?.clearHistoryAction, root.windowActions?.resetTerminalAction, root.windowActions?.previousPromptAction, root.windowActions?.nextPromptAction,
+                root.windowActions?.copyCommandOutputAction, root.windowActions?.openDirectoryAction, root.windowActions?.openLinkChooserAction, root.windowActions?.quickSelectAction, root.windowActions?.quickSelectWordsAction, root.windowActions?.monitorActivityAction,
+                root.windowActions?.monitorSilenceAction, root.windowActions?.sessionDetailsAction, root.windowActions?.draftAction, root.windowActions?.runMacrosAction, root.windowActions?.sshAction, root.windowActions?.sshAgentAction, root.windowActions?.credentialVaultAction, root.windowActions?.managedTunnelAction, root.windowActions?.paneHistoryAction, root.windowActions?.privatePaneAction, root.windowActions?.activityOnceAction, root.windowActions?.silenceOnceAction, root.windowActions?.groupInputAction, root.windowActions?.consoleToolsAction, root.windowActions?.recordingsAction, root.windowActions?.commandTimelineAction, root.windowActions?.attentionHistoryAction, root.windowActions?.paneMarksAction, root.windowActions?.localFilesAction, root.windowActions?.remoteFilesAction, root.windowActions?.outputWatchesAction, root.windowActions?.workflowTransferAction, root.windowActions?.teamTransferAction, root.windowActions?.projectToolsAction, root.windowActions?.sessionShareAction, root.windowActions?.localSystemAction, root.windowActions?.remoteSystemAction]],
             [KI18n.i18nc("@title:group", "Presets"), presetActions.actions],
-            [KI18n.i18nc("@title:group", "Application"), [settingsAction, notificationsAction,
-                gettingStartedAction, workflowHelpAction, aboutAction, reportBugAction, applicationQuitAction]]
+            [KI18n.i18nc("@title:group", "Application"), [root.windowActions?.settingsAction, root.windowActions?.notificationsAction,
+                root.windowActions?.gettingStartedAction, root.windowActions?.workflowHelpAction, root.windowActions?.aboutAction, root.windowActions?.reportBugAction, root.windowActions?.applicationQuitAction]]
         ];
         const entries = [];
         for (const group of groups) {
@@ -839,7 +840,7 @@ Kirigami.AbstractApplicationWindow {
             }
         }
         // Named entries are reviewed recipes, never command dispatchers.
-        if (runMacrosAction.enabled) {
+        if (root.windowActions?.runMacrosAction.enabled) {
             for (const recipe of root.sessionModel.macroRecipes()) {
                 entries.push({
                     action: null, macroName: recipe.name, macroRevision: recipe.revision,
@@ -852,9 +853,9 @@ Kirigami.AbstractApplicationWindow {
         // Settings matches open a specific control without changing its value.
         function addSetting(page, control, label, keywords) {
             entries.push({
-                action: settingsAction, page: page, control: control, pinId: "",
+                action: root.windowActions?.settingsAction ?? null, page: page, control: control, pinId: "",
                 label: label, description: KI18n.i18nc("@info", "Settings · %1", pageTitles[page]),
-                keywords: keywords, shortcuts: [], available: settingsAction.enabled
+                keywords: keywords, shortcuts: [], available: root.windowActions?.settingsAction.enabled
             });
         }
         const pageTitles = {
@@ -1058,76 +1059,16 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    Kirigami.Action {
-        id: newWindowAction
-
-        objectName: "newWindowAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "new_window"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.sessionModel.newWindow()
+    Loader {
+        id: windowActionsLoader
+        objectName: "windowActionsLoader"
+        active: false
     }
 
-    Kirigami.Action {
-        id: newTabAction
 
-        objectName: "newTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "new_tab"
-        enabled: root.terminalActionsEnabled
 
-        onTriggered: {
-            root.sessionModel.newTab();
-            root.focusTerminal();
-        }
-    }
 
-    Kirigami.Action {
-        id: duplicateTabAction
 
-        objectName: "duplicateTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "duplicate_tab"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-
-        onTriggered: {
-            root.sessionModel.newTab();
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: closeTabAction
-
-        objectName: "closeTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "close_tab"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 0 && !root.sessionModel.currentTab?.pinned
-
-        onTriggered: root.sessionModel.closeTab(root.sessionModel.currentIndex)
-    }
-
-    Kirigami.Action {
-        id: quickTerminalAction
-        objectName: "quickTerminalAction"
-        text: root.quickTerminalWindow ? KI18n.i18nc("@action:inmenu", "Minimize Quick Terminal") : KI18n.i18nc("@action:inmenu", "Summon Quick Terminal")
-        icon.name: "utilities-terminal"
-        enabled: root.terminalActionsEnabled
-        onTriggered: {
-            if (root.quickTerminalWindow) root.windowManager.minimizeQuickTerminal();
-            else root.windowManager.summonQuickTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: organizeTabsAction
-        objectName: "organizeTabsAction"
-        text: KI18n.i18nc("@action:inmenu", "Organize Tabs…")
-        icon.name: "view-list-details"
-        enabled: root.terminalActionsEnabled
-        onTriggered: root.organizeTabs(root.sessionModel.currentTab, "all")
-    }
 
     DialogLoader {
         id: tabOrganizer
@@ -1169,191 +1110,81 @@ Kirigami.AbstractApplicationWindow {
         target: root.windowManager
 
         function onActionDefinitionsReady(): void {
+            windowActionsLoader.setSource(Qt.resolvedUrl("WindowActions.qml"), {
+                appWindow: root,
+                refs: ({
+                    attentionHistoryDialog: attentionHistoryDialog,
+                    commandTimelineDialog: commandTimelineDialog,
+                    consoleToolsDialog: consoleToolsDialog,
+                    credentialVaultDialog: credentialVaultDialog,
+                    detailsDialog: detailsDialog,
+                    draftDialog: draftDialog,
+                    findBarLoader: findBarLoader,
+                    gettingStartedDialog: gettingStartedDialog,
+                    groupInputDialog: groupInputDialog,
+                    localFilesDialog: localFilesDialog,
+                    localSystemDialog: localSystemDialog,
+                    managedTunnelDialog: managedTunnelDialog,
+                    managedTunnelsComponent: managedTunnelsComponent,
+                    marksDialog: marksDialog,
+                    menuButton: menuButton,
+                    outputWatchesDialog: outputWatchesDialog,
+                    paneHistoryDialog: paneHistoryDialog,
+                    presetMenuButton: presetMenuButton,
+                    projectToolsDialog: projectToolsDialog,
+                    recordingDialog: recordingDialog,
+                    redactedOutputDialog: redactedOutputDialog,
+                    remoteBrowserComponent: remoteBrowserComponent,
+                    remoteFilesDialog: remoteFilesDialog,
+                    remoteSystemDialog: remoteSystemDialog,
+                    sessionShareDialog: sessionShareDialog,
+                    sessionSharingComponent: sessionSharingComponent,
+                    sessionTabs: sessionTabs,
+                    sshAgentDialog: sshAgentDialog,
+                    sshDialog: sshDialog,
+                    stripMenuLoader: stripMenuLoader,
+                    tabMenuLoader: tabMenuLoader,
+                    teamTransferDialog: teamTransferDialog,
+                    terminalToolBar: terminalToolBar,
+                    traditionalMenuLoader: traditionalMenuLoader,
+                    workflowHelpDialog: workflowHelpDialog,
+                    workflowTransferDialog: workflowTransferDialog,
+                    workspacesDialog: workspacesDialog
+                })
+            });
+            windowActionsLoader.active = true;
             paneActionsLoader.active = true;
         }
     }
 
-    Kirigami.Action {
-        id: tabOptionsAction
-        objectName: "tabOptionsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "tab_options"
-        enabled: root.terminalActionsEnabled && !!root.currentTab
-        onTriggered: tabMenuLoader.showFor(root.currentTab, root.tabBarVisible ? sessionTabs.selectedButton : menuButton)
-    }
 
-    Kirigami.Action {
-        id: tabBarOptionsAction
-        objectName: "tabBarOptionsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "tab_bar_options"
-        enabled: root.terminalActionsEnabled
-        onTriggered: (stripMenuLoader.load() as Controls.Menu).popup(menuButton, 0, menuButton.height)
-    }
 
-    Kirigami.Action {
-        id: renameTabAction
 
-        objectName: "renameTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "rename_tab"
-        enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.showRename(root.sessionModel.currentTab)
-    }
 
-    Kirigami.Action {
-        id: nextTabAction
 
-        objectName: "nextTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "next_tab"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
-        onTriggered: root.switchTab(1)
-    }
 
-    Kirigami.Action {
-        id: previousTabAction
-
-        objectName: "previousTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "previous_tab"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
-
-        onTriggered: root.switchTab(-1)
-    }
-
-    Kirigami.Action {
-        id: lastUsedTabAction
-
-        objectName: "lastUsedTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "last_used_tab"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
-
-        onTriggered: {
-            root.sessionModel.activateLastUsed();
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: lastUsedTabReverseAction
-
-        objectName: "lastUsedTabReverseAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "last_used_tab_reverse"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
-
-        onTriggered: {
-            root.sessionModel.activateLastUsed(true);
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: moveTabLeftAction
-
-        objectName: "moveTabLeftAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "move_tab_left"
-        enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex > (root.currentTab?.pinned ? 0 : root.sessionModel.pinnedCount)
-
-        onTriggered: root.sessionModel.moveTab(root.sessionModel.currentIndex, root.sessionModel.currentIndex - 1)
-    }
-
-    Kirigami.Action {
-        id: moveTabRightAction
-
-        objectName: "moveTabRightAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "move_tab_right"
-        enabled: root.terminalActionsEnabled && !!root.currentTab
-                 && root.sessionModel.currentIndex + 1 < (root.currentTab.pinned ? root.sessionModel.pinnedCount : root.sessionModel.count)
-
-        onTriggered: root.sessionModel.moveTab(root.sessionModel.currentIndex, root.sessionModel.currentIndex + 1)
-    }
 
     Binding {
-        target: moveTabLeftAction
+        target: root.windowActions?.moveTabLeftAction ?? null
         property: "text"
         when: root.tabsOnLeft || sessionTabs.reversed
         value: root.tabsOnLeft ? KI18n.i18nc("@action", "Move Tab Up") : KI18n.i18nc("@action", "Move Tab Right")
     }
     Binding {
-        target: moveTabRightAction
+        target: root.windowActions?.moveTabRightAction ?? null
         property: "text"
         when: root.tabsOnLeft || sessionTabs.reversed
         value: root.tabsOnLeft ? KI18n.i18nc("@action", "Move Tab Down") : KI18n.i18nc("@action", "Move Tab Left")
     }
 
-    Kirigami.Action {
-        id: detachTabAction
 
-        objectName: "detachTabAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "detach_tab"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
 
-        onTriggered: root.sessionModel.detachTab(root.sessionModel.currentIndex)
-    }
 
-    Kirigami.Action {
-        id: focusTabBarAction
-        objectName: "focusTabBarAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "focus_tabs"
-        enabled: root.terminalActionsEnabled && root.tabBarVisible
-        onTriggered: sessionTabs.focusCurrentTab()
-    }
 
-    Kirigami.Action {
-        id: focusToolbarAction
-        objectName: "focusToolbarAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "focus_toolbar"
-        enabled: root.terminalActionsEnabled && terminalToolBar.visible
-        onTriggered: presetMenuButton.forceActiveFocus(Qt.ShortcutFocusReason)
-    }
 
-    Kirigami.Action {
-        id: searchTabsAction
 
-        objectName: "searchTabsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "search_tabs"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.showChooser(false)
-    }
-
-    Kirigami.Action {
-        id: actionPickerAction
-        objectName: "actionPickerAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "action_picker"
-        enabled: root.terminalActionsEnabled
-        onTriggered: root.showActionPicker()
-    }
-
-    Kirigami.Action {
-        id: searchPanesAction
-        objectName: "searchPanesAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "search_panes"
-        enabled: root.terminalActionsEnabled
-        onTriggered: root.showPanePicker(false)
-    }
-
-    Kirigami.Action {
-        id: localSystemAction
-        objectName: "localSystemAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "local_system"
-        enabled: root.terminalActionsEnabled
-        onTriggered: localSystemDialog.load().open()
-    }
 
     DialogLoader {
         id: localSystemDialog
@@ -1365,14 +1196,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: workflowTransferAction
-        objectName: "workflowTransferAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "workflow_transfer"
-        enabled: root.terminalActionsEnabled
-        onTriggered: workflowTransferDialog.load().open()
-    }
 
     DialogLoader {
         id: workflowTransferDialog
@@ -1384,14 +1207,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: outputWatchesAction
-        objectName: "outputWatchesAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "output_watches"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-        onTriggered: outputWatchesDialog.load().open()
-    }
 
     DialogLoader {
         id: outputWatchesDialog
@@ -1406,14 +1221,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: localFilesAction
-        objectName: "localFilesAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "local_files"
-        enabled: root.terminalActionsEnabled
-        onTriggered: localFilesDialog.load().open()
-    }
 
     DialogLoader {
         id: localFilesDialog
@@ -1425,14 +1232,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: paneMarksAction
-        objectName: "paneMarksAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "pane_marks"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-        onTriggered: marksDialog.load().open()
-    }
 
     DialogLoader {
         id: marksDialog
@@ -1447,14 +1246,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: recordingsAction
-        objectName: "recordingsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "recordings"
-        enabled: root.terminalActionsEnabled
-        onTriggered: recordingDialog.load().open()
-    }
 
     DialogLoader {
         id: recordingDialog
@@ -1469,14 +1260,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: groupInputAction
-        objectName: "groupInputAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
-        AC.ActionCollection.action: "group_input"
-        enabled: root.terminalActionsEnabled && !!root.currentSession
-        onTriggered: groupInputDialog.load().open()
-    }
 
     DialogLoader {
         id: groupInputDialog
@@ -1488,52 +1271,9 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: paneHistoryAction
-        objectName: "paneHistoryAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "pane_history_search"
-        enabled: root.terminalActionsEnabled
-        onTriggered: {
-            const historyDialog = paneHistoryDialog.load();
-            historyDialog.initialQuery = "";
-            historyDialog.open();
-        }
-    }
 
-    Kirigami.Action {
-        id: privatePaneAction
-        objectName: "privatePaneAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "private_pane"
-        enabled: root.terminalActionsEnabled && !!root.currentSession
-        checkable: true
-        checked: root.currentSession?.privatePane ?? false
-        onTriggered: {
-            checked = Qt.binding(() => root.currentSession?.privatePane ?? false);
-            root.reviewPane("privacy");
-        }
-    }
 
-    Kirigami.Action {
-        id: activityOnceAction
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "activity_once"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && root.currentSession.active && !root.currentSession.finished
-        checkable: true
-        checked: root.currentSession?.activityOnce ?? false
-        onTriggered: root.currentSession.activityOnce = !root.currentSession.activityOnce
-    }
 
-    Kirigami.Action {
-        id: silenceOnceAction
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "silence_once"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && root.currentSession.active && !root.currentSession.finished
-        checkable: true
-        checked: root.currentSession?.silenceOnce ?? false
-        onTriggered: root.currentSession.silenceOnce = !root.currentSession.silenceOnce
-    }
 
     DialogLoader {
         id: paneHistoryDialog
@@ -1566,41 +1306,9 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    Kirigami.Action {
-        id: draftAction
-        objectName: "draftAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "command_draft"
-        enabled: root.terminalActionsEnabled && !!root.currentSession
-        onTriggered: draftDialog.load().open()
-    }
 
-    Kirigami.Action {
-        id: runMacrosAction
-        objectName: "runMacrosAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "run_macros"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane && !root.currentSession.alternateScreen
-        onTriggered: (draftDialog.load()).openExecution()
-    }
 
-    Kirigami.Action {
-        id: workspacesAction
-        objectName: "workspacesAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "workspaces"
-        enabled: root.terminalActionsEnabled
-        onTriggered: (workspacesDialog.load()).openWorkspace("")
-    }
 
-    Kirigami.Action {
-        id: previousWorkspaceAction
-        objectName: "previousWorkspaceAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "previous_workspace"
-        enabled: root.terminalActionsEnabled
-        onTriggered: root.windowManager.switchPreviousWorkspace()
-    }
 
     DialogLoader {
         id: workspacesDialog
@@ -1613,14 +1321,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: consoleToolsAction
-        objectName: "consoleToolsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "console_tools"
-        enabled: root.terminalActionsEnabled
-        onTriggered: consoleToolsDialog.load().open()
-    }
 
     DialogLoader {
         id: consoleToolsDialog
@@ -1632,18 +1332,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: commandTimelineAction
-        objectName: "commandTimelineAction"
-        text: KI18n.i18nc("@action:inmenu", "Command Timeline…")
-        icon.name: "view-history"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-        onTriggered: {
-            const timelineDialog = commandTimelineDialog.load();
-            timelineDialog.session = root.currentSession;
-            timelineDialog.open();
-        }
-    }
     DialogLoader {
         id: commandTimelineDialog
         source: Qt.resolvedUrl("CommandTimelineDialog.qml")
@@ -1654,14 +1342,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: attentionHistoryAction
-        objectName: "attentionHistoryAction"
-        text: KI18n.i18nc("@action:inmenu", "Attention History…")
-        icon.name: "notifications"
-        enabled: !root.desktopIntegration.windowBlocked && !attentionHistoryDialog.showing && root.desktopIntegration.attentionHistory.length > 0
-        onTriggered: attentionHistoryDialog.load().open()
-    }
     DialogLoader {
         id: attentionHistoryDialog
         objectName: "attentionHistoryDialogLoader"
@@ -1673,14 +1353,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: remoteSystemAction
-        objectName: "remoteSystemAction"
-        text: KI18n.i18nc("@action:inmenu", "Remote Linux System…")
-        icon.name: "network-server"
-        enabled: root.terminalActionsEnabled
-        onTriggered: remoteSystemDialog.load().open()
-    }
     DialogLoader {
         id: remoteSystemDialog
         source: Qt.resolvedUrl("RemoteSystemDialog.qml")
@@ -1693,18 +1365,6 @@ Kirigami.AbstractApplicationWindow {
 
     property RemoteFiles remoteBrowser: null
     Component { id: remoteBrowserComponent; RemoteFiles { objectName: "remoteFilesService" } }
-    Kirigami.Action {
-        id: remoteFilesAction
-        objectName: "remoteFilesAction"
-        icon.name: "folder-remote"
-        text: root.remoteBrowser?.transferring ? KI18n.i18nc("@action:inmenu", "Remote Files (transferring)…")
-            : KI18n.i18nc("@action:inmenu", "Remote Files (SFTP)…")
-        enabled: root.terminalActionsEnabled
-        onTriggered: {
-            if (!root.remoteBrowser) root.remoteBrowser = remoteBrowserComponent.createObject(root) as RemoteFiles;
-            if (root.remoteBrowser) remoteFilesDialog.load().open();
-        }
-    }
     DialogLoader {
         id: remoteFilesDialog
         source: Qt.resolvedUrl("RemoteFilesDialog.qml")
@@ -1720,14 +1380,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: sshAgentAction
-        objectName: "sshAgentAction"
-        text: KI18n.i18nc("@action:inmenu", "SSH Key Agent…")
-        icon.name: "dialog-password"
-        enabled: root.terminalActionsEnabled
-        onTriggered: sshAgentDialog.load().open()
-    }
     DialogLoader {
         id: sshAgentDialog
         source: Qt.resolvedUrl("SshAgentDialog.qml")
@@ -1738,14 +1390,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: credentialVaultAction
-        objectName: "credentialVaultAction"
-        text: KI18n.i18nc("@action:inmenu", "Credential Vault…")
-        icon.name: "password-show-off"
-        enabled: root.terminalActionsEnabled
-        onTriggered: credentialVaultDialog.load().open()
-    }
     DialogLoader {
         id: credentialVaultDialog
         source: Qt.resolvedUrl("CredentialVaultDialog.qml")
@@ -1756,14 +1400,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: teamTransferAction
-        objectName: "teamTransferAction"
-        text: root.continuousProfileSync.active || root.accountProfileSync.active ? KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows (sync active)…") : KI18n.i18nc("@action:inmenu", "Encrypted Team Workflows…")
-        icon.name: "document-encrypt"
-        enabled: root.terminalActionsEnabled
-        onTriggered: teamTransferDialog.load().open()
-    }
     required property ProfileSync continuousProfileSync
     required property AccountProfileSync accountProfileSync
     DialogLoader {
@@ -1784,14 +1420,6 @@ Kirigami.AbstractApplicationWindow {
         }
         returnFocusOnClose: true
     }
-    Kirigami.Action {
-        id: projectToolsAction
-        objectName: "projectToolsAction"
-        text: KI18n.i18nc("@action:inmenu", "Projects, Consoles & Extensions…")
-        icon.name: "folder-development"
-        enabled: root.terminalActionsEnabled
-        onTriggered: projectToolsDialog.load().open()
-    }
     DialogLoader {
         id: projectToolsDialog
         source: Qt.resolvedUrl("ProjectToolsDialog.qml")
@@ -1803,17 +1431,6 @@ Kirigami.AbstractApplicationWindow {
     }
     property SessionShare sessionSharing: null
     Component { id: sessionSharingComponent; SessionShare { objectName: "sessionSharingService" } }
-    Kirigami.Action {
-        id: sessionShareAction
-        objectName: "sessionShareAction"
-        text: root.sessionSharing?.hosting || root.sessionSharing?.joining ? KI18n.i18nc("@action:inmenu", "Session Sharing (active)…") : KI18n.i18nc("@action:inmenu", "Secure Session Sharing…")
-        icon.name: "network-workgroup"
-        enabled: root.terminalActionsEnabled
-        onTriggered: {
-            if (!root.sessionSharing) root.sessionSharing = sessionSharingComponent.createObject(root) as SessionShare;
-            if (root.sessionSharing) sessionShareDialog.load().open();
-        }
-    }
     DialogLoader {
         id: sessionShareDialog
         source: Qt.resolvedUrl("SessionShareDialog.qml")
@@ -1830,18 +1447,6 @@ Kirigami.AbstractApplicationWindow {
     }
     property ManagedTunnels managedTunnels: null
     Component { id: managedTunnelsComponent; ManagedTunnels { objectName: "managedTunnelService" } }
-    Kirigami.Action {
-        id: managedTunnelAction
-        objectName: "managedTunnelAction"
-        icon.name: "network-connect"
-        text: (root.managedTunnels?.activeCount ?? 0) > 0 ? KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels (%1 active)…", root.managedTunnels.activeCount)
-            : KI18n.i18nc("@action:inmenu", "Managed SSH Tunnels…")
-        enabled: root.terminalActionsEnabled
-        onTriggered: {
-            if (!root.managedTunnels) root.managedTunnels = managedTunnelsComponent.createObject(root) as ManagedTunnels;
-            if (root.managedTunnels) managedTunnelDialog.load().open();
-        }
-    }
     DialogLoader {
         id: managedTunnelDialog
         source: Qt.resolvedUrl("ManagedTunnelDialog.qml")
@@ -1857,14 +1462,6 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: sshAction
-        objectName: "sshAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "ssh_connections"
-        enabled: root.terminalActionsEnabled
-        onTriggered: sshDialog.load().open()
-    }
 
     DialogLoader {
         id: draftDialog
@@ -1886,143 +1483,15 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: sessionDetailsAction
-        objectName: "sessionDetailsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "session_details"
-        enabled: root.terminalActionsEnabled && !!root.currentSession
-        onTriggered: detailsDialog.load().open()
-    }
 
-    Kirigami.Action {
-        id: copyAction
 
-        objectName: "copyAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "copy"
-        enabled: root.terminalActionsEnabled && root.terminal.hasSelection
 
-        onTriggered: root.terminal.copy()
-    }
 
-    Kirigami.Action {
-        id: pasteAction
 
-        objectName: "pasteAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "paste"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly
 
-        onTriggered: root.terminal.paste()
-    }
 
-    Kirigami.Action {
-        id: pasteSelectionAction
 
-        objectName: "pasteSelectionAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "paste_selection"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly
 
-        onTriggered: root.terminal.pasteSelection()
-    }
-
-    Kirigami.Action {
-        id: pasteHistoryAction
-
-        objectName: "pasteHistoryAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "paste_history"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-
-        onTriggered: root.showClipboardHistory()
-    }
-
-    Kirigami.Action {
-        id: selectAllAction
-
-        objectName: "selectAllAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "select_all"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.terminal.selectAll()
-    }
-
-    Kirigami.Action {
-        id: selectionModeAction
-
-        objectName: "selectionModeAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "selection_mode"
-        enabled: root.terminalActionsEnabled
-        checkable: true
-        checked: root.terminal && root.terminal.keyboardSelectionMode
-
-        onTriggered: {
-            root.terminal.toggleSelectionMode();
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: saveOutputAction
-
-        objectName: "saveOutputAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "save_output"
-        enabled: root.terminalActionsEnabled && root.currentSession
-
-        onTriggered: {
-            const saveDialog = root.outputSaveDialog();
-            if (!saveDialog) return;
-            saveDialog.targetSession = root.currentSession;
-            saveDialog.selectionRevision = "";
-            saveDialog.open();
-        }
-    }
-
-    Kirigami.Action {
-        id: saveSelectedOutputAction
-        objectName: "saveSelectedOutputAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "save_selected_output"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !!root.terminal?.hasSelection
-        onTriggered: {
-            const revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
-            if (revision.length === 0) return;
-            const saveDialog = root.outputSaveDialog();
-            if (!saveDialog) return;
-            saveDialog.targetSession = root.currentSession;
-            saveDialog.selectionRevision = revision;
-            saveDialog.open();
-        }
-    }
-
-    Kirigami.Action {
-        id: saveRedactedOutputAction
-        objectName: "saveRedactedOutputAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "save_redacted_output"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane
-        onTriggered: {
-            let revision = "";
-            let selectionNote = "";
-            if (root.terminal?.hasSelection) {
-                revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
-                if (revision.length === 0) {
-                    selectionNote = KI18n.i18nc("@info", "The selection could not be reviewed. You can still preview retained history.");
-                    root.desktopIntegration.clearError();
-                }
-            }
-            const dialog = redactedOutputDialog.load();
-            dialog.session = root.currentSession;
-            dialog.selectionRevision = revision;
-            dialog.open();
-            dialog.message = selectionNote;
-        }
-    }
 
     DialogLoader {
         id: redactedOutputDialog
@@ -2036,445 +1505,42 @@ Kirigami.AbstractApplicationWindow {
         returnFocusOnClose: true
     }
 
-    Kirigami.Action {
-        id: printSelectionAction
-        objectName: "printSelectionAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "print_selection"
-        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.privatePane && !!root.terminal?.hasSelection
-        onTriggered: {
-            const revision = root.desktopIntegration.selectionExportRevision(root.currentSession);
-            if (revision.length > 0) root.desktopIntegration.printSelectedText(root.currentSession, revision);
-            root.focusTerminal();
-        }
-    }
 
-    Kirigami.Action {
-        id: clearHistoryAction
 
-        objectName: "clearHistoryAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "clear_history"
-        enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.reviewPane("clear")
-    }
 
-    Kirigami.Action {
-        id: resetTerminalAction
 
-        objectName: "resetTerminalAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "reset_terminal"
-        enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.reviewPane("reset")
-    }
 
-    Kirigami.Action {
-        id: findAction
 
-        objectName: "findAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "find"
-        enabled: root.terminalActionsEnabled
 
-        onTriggered: root.showFind()
-    }
-
-    Kirigami.Action {
-        id: findNextAction
 
-        objectName: "findNextAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "edit_find_next"
-        enabled: root.terminalActionsEnabled && root.findVisible && findBarLoader.item?.activeFocus && (findBarLoader.item?.text.length ?? 0) > 0
-
-        onTriggered: root.search(true)
-    }
 
-    Kirigami.Action {
-        id: findPreviousAction
 
-        objectName: "findPreviousAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "edit_find_prev"
-        enabled: root.terminalActionsEnabled && root.findVisible && findBarLoader.item?.activeFocus && (findBarLoader.item?.text.length ?? 0) > 0
 
-        onTriggered: root.search(false)
-    }
 
-    Kirigami.Action {
-        id: scrollLineUpAction
 
-        objectName: "scrollLineUpAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "scroll_line_up"
-        enabled: root.historyScrollActionsEnabled
 
-        onTriggered: root.terminal.scrollLines(-1)
-    }
 
-    Kirigami.Action {
-        id: scrollLineDownAction
 
-        objectName: "scrollLineDownAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "scroll_line_down"
-        enabled: root.historyScrollActionsEnabled
 
-        onTriggered: root.terminal.scrollLines(1)
-    }
 
-    Kirigami.Action {
-        id: scrollPageUpAction
 
-        objectName: "scrollPageUpAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "scroll_page_up"
-        enabled: root.historyScrollActionsEnabled
 
-        onTriggered: root.terminal.scrollPages(-1)
-    }
 
-    Kirigami.Action {
-        id: scrollPageDownAction
 
-        objectName: "scrollPageDownAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "scroll_page_down"
-        enabled: root.historyScrollActionsEnabled
 
-        onTriggered: root.terminal.scrollPages(1)
-    }
 
-    Kirigami.Action {
-        id: previousPromptAction
 
-        objectName: "previousPromptAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "previous_prompt"
-        enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.currentSession.scrollPrompt(-1)
-    }
 
-    Kirigami.Action {
-        id: nextPromptAction
 
-        objectName: "nextPromptAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "next_prompt"
-        enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.currentSession.scrollPrompt(1)
-    }
 
-    Kirigami.Action {
-        id: copyCommandOutputAction
 
-        objectName: "copyCommandOutputAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "copy_command_output"
-        enabled: root.terminalActionsEnabled && root.currentSession
-
-        onTriggered: {
-            if (!root.terminal.copyCommandOutput())
-                root.showPassiveNotification(KI18n.i18nc("@info", "No command output is marked by the shell in retained history."));
-        }
-    }
 
-    Kirigami.Action {
-        id: openDirectoryAction
 
-        objectName: "openDirectoryAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "open_directory"
-        enabled: root.terminalActionsEnabled && root.currentSession
 
-        onTriggered: root.desktopIntegration.openCurrentDirectory(root.currentSession)
-    }
-
-    Kirigami.Action {
-        id: openLinkChooserAction
-
-        objectName: "openLinkChooserAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "open_link_chooser"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.showChooser(true)
-    }
-
-    Kirigami.Action {
-        id: quickSelectAction
-
-        objectName: "quickSelectAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "quick_select_text"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.showQuickSelect(false)
-    }
-
-    Kirigami.Action {
-        id: quickSelectWordsAction
-
-        objectName: "quickSelectWordsAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "quick_select_words"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.showQuickSelect(true)
-    }
-
-    Kirigami.Action {
-        id: readOnlyAction
-
-        objectName: "readOnlyAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "read_only"
-        enabled: root.terminalActionsEnabled && root.currentSession
-        checkable: true
-        checked: root.currentSession ? root.currentSession.readOnly : false
-
-        onTriggered: root.currentSession.readOnly = !root.currentSession.readOnly
-    }
-
-    Kirigami.Action {
-        id: toggleBackgroundOpacityAction
-
-        objectName: "toggleBackgroundOpacityAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "toggle_background_opacity"
-        enabled: root.terminalActionsEnabled && root.currentSession
-            && (root.currentSession.backgroundTransparencySuppressed || root.configuredBackgroundOpacity < 1)
-        checkable: true
-        checked: root.currentSession && !root.currentSession.backgroundTransparencySuppressed && root.configuredBackgroundOpacity < 1
-
-        onTriggered: root.currentSession.toggleBackgroundTransparency()
-    }
-
-    Kirigami.Action {
-        id: monitorActivityAction
-
-        objectName: "monitorActivityAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "monitor_activity"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active
-        checkable: true
-        checked: root.currentSession ? root.currentSession.monitorActivity : false
-
-        onTriggered: root.currentSession.monitorActivity = !root.currentSession.monitorActivity
-    }
-
-    Kirigami.Action {
-        id: monitorSilenceAction
-
-        objectName: "monitorSilenceAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "monitor_silence"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active
-        checkable: true
-        checked: root.currentSession ? root.currentSession.monitorSilence : false
-
-        onTriggered: root.currentSession.monitorSilence = !root.currentSession.monitorSilence
-    }
-
-    Kirigami.Action {
-        id: fullscreenAction
-
-        objectName: "fullscreenAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "fullscreen"
-        enabled: root.terminalActionsEnabled
-        checkable: true
-        checked: root.visibility === Window.FullScreen
-
-        onTriggered: root.desktopIntegration.toggleFullScreen()
-    }
-
-    Kirigami.Action {
-        id: focusModeAction
-
-        objectName: "focusModeAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "focus_mode"
-        enabled: root.terminalActionsEnabled
-        checkable: true
-        checked: root.focusMode
-
-        onTriggered: {
-            root.focusMode = checked;
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: zoomInAction
-
-        objectName: "zoomInAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "view_zoom_in"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.terminal.zoomIn()
-    }
-
-    Kirigami.Action {
-        id: zoomOutAction
-
-        objectName: "zoomOutAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "view_zoom_out"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.terminal.zoomOut()
-    }
-
-    Kirigami.Action {
-        id: resetZoomAction
-
-        objectName: "resetZoomAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "reset_zoom"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.terminal.resetZoom()
-    }
-
-    Kirigami.Action {
-        id: defaultFontSizeAction
-        objectName: "defaultFontSizeAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "default_font_size"
-        enabled: root.terminalActionsEnabled
-        onTriggered: {
-            root.settingsTarget = "fontSizeSetting";
-            root.openSettings("appearance");
-        }
-    }
-
-    Kirigami.Action {
-        id: saveFontSizeAction
-        objectName: "saveFontSizeAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
-        AC.ActionCollection.action: "save_font_size"
-        enabled: root.terminalActionsEnabled && !root.appSettings.fontSizeLocked
-            && (root.appSettings.followsSystemFontSize || root.terminal.effectiveFontPointSize !== root.appSettings.fontPointSize)
-
-        onTriggered: {
-            const points = root.terminal.effectiveFontPointSize;
-            if (root.appSettings.saveFontSize(points)) {
-                root.showPassiveNotification(KI18n.i18nc("@info", "Default font size saved: %1 pt", points.toLocaleString(Qt.locale(), 'f', 1)));
-            } else {
-                root.showPassiveNotification(KI18n.i18nc("@info", "Could not save the default font size. Check your configuration file permissions."));
-            }
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: autoHideTabBarAction
-
-        objectName: "autoHideTabBarAction"
-        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-        AC.ActionCollection.action: "auto_hide_tab_bar"
-        enabled: root.terminalActionsEnabled && !root.appSettings.isAutoHideTabBarImmutable
-        checkable: true
-        checked: root.appSettings.autoHideTabBar
-
-        onTriggered: {
-            root.appSettings.autoHideTabBar = checked;
-            root.appSettings.saveChanges();
-            root.focusTerminal();
-        }
-    }
-
-    Kirigami.Action {
-        id: settingsAction
-
-        objectName: "settingsAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: AC.StandardActionData.Preferences
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.openSettings("")
-    }
-
-    Kirigami.Action {
-        id: notificationsAction
-
-        objectName: "notificationsAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: "options_configure_notifications"
-        // Remove these suppressions when KNotifications adds qmltypes for this singleton.
-        enabled: root.terminalActionsEnabled && KNotification.NotificationConfiguration.isAvailable // qmllint disable unresolved-type missing-property
-
-        onTriggered: KNotification.NotificationConfiguration.show() // qmllint disable unresolved-type missing-property
-    }
-
-    Kirigami.Action {
-        id: menuAction
-
-        objectName: "menuAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: "menu"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: {
-            if (root.useLocalMenuBar) {
-                root.revealTraditionalMenu();
-                const menuBar = traditionalMenuLoader.item as TraditionalMenuBar;
-                menuBar?.fileMenu.open();
-            } else {
-                menuButton.openMenu();
-            }
-        }
-    }
-
-    Kirigami.Action {
-        id: applicationQuitAction
-
-        objectName: "quitAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: "quit"
-        enabled: root.terminalActionsEnabled
-
-        onTriggered: root.sessionModel.closeApplication()
-    }
-
-    Kirigami.Action {
-        objectName: "findActionAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: "FindAction"
-        enabled: root.terminalActionsEnabled
-    }
-
-    Kirigami.Action {
-        objectName: "configureShortcutsAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: AC.StandardActionData.KeyBindings
-        enabled: root.terminalActionsEnabled
-    }
-
-    Kirigami.Action {
-        id: workflowHelpAction
-        objectName: "workflowHelpAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: "workflow_help"
-        enabled: !root.desktopIntegration.windowBlocked && !workflowHelpDialog.showing
-        onTriggered: root.showWorkflowHelp()
-    }
-
-    Kirigami.Action {
-        id: gettingStartedAction
-        objectName: "gettingStartedAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: "getting_started"
-        enabled: !root.desktopIntegration.windowBlocked && !gettingStartedDialog.showing
-        onTriggered: root.showGettingStarted()
-    }
 
     DialogLoader {
         id: gettingStartedDialog
@@ -2525,28 +1591,8 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    Kirigami.Action {
-        id: aboutAction
 
-        objectName: "aboutAction"
-        AC.ActionCollection.collection: "org.kde.globalactions"
-        AC.ActionCollection.action: AC.StandardActionData.AboutApp
-    }
 
-    Kirigami.Action {
-        id: reportBugAction
-
-        objectName: "reportBugAction"
-        text: KI18n.i18nc("@action:inmenu", "Report a kwiNG Issue…")
-        icon.name: "tools-report-bug"
-        onTriggered: Qt.openUrlExternally(KCoreAddons.AboutData.bugAddress)
-    }
-
-    Kirigami.Action {
-        id: menuSeparator
-
-        separator: true
-    }
 
     function saveTerminalLayout(): void {
         if (!root.sessionModel.saveLayout())
@@ -2638,13 +1684,13 @@ Kirigami.AbstractApplicationWindow {
     component FileCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "File")
 
-        Controls.MenuItem { action: newTabAction }
+        Controls.MenuItem { action: root.windowActions?.newTabAction ?? null }
         NewTabPresetMenu {}
-        Controls.MenuItem { action: newWindowAction }
-        Controls.MenuItem { action: quickTerminalAction }
+        Controls.MenuItem { action: root.windowActions?.newWindowAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.quickTerminalAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: workspacesAction }
-        Controls.MenuItem { action: previousWorkspaceAction }
+        Controls.MenuItem { action: root.windowActions?.workspacesAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.previousWorkspaceAction ?? null }
         Controls.MenuItem {
             text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
             enabled: root.sessionModel.count > 0
@@ -2655,72 +1701,72 @@ Kirigami.AbstractApplicationWindow {
             onTriggered: root.restoreTerminalLayout()
         }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: openDirectoryAction }
-        Controls.MenuItem { action: localFilesAction }
-        Controls.MenuItem { action: saveOutputAction }
-        Controls.MenuItem { action: saveSelectedOutputAction }
-        Controls.MenuItem { action: saveRedactedOutputAction }
-        Controls.MenuItem { action: printSelectionAction }
+        Controls.MenuItem { action: root.windowActions?.openDirectoryAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.localFilesAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.saveOutputAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.saveSelectedOutputAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.saveRedactedOutputAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.printSelectionAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: closeTabAction }
+        Controls.MenuItem { action: root.windowActions?.closeTabAction ?? null }
     }
 
     component EditCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Edit")
 
-        Controls.MenuItem { action: copyAction }
-        Controls.MenuItem { action: pasteAction }
-        Controls.MenuItem { action: pasteSelectionAction }
-        Controls.MenuItem { action: pasteHistoryAction }
-        Controls.MenuItem { action: draftAction }
-        Controls.MenuItem { action: runMacrosAction }
+        Controls.MenuItem { action: root.windowActions?.copyAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.pasteAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.pasteSelectionAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.pasteHistoryAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.draftAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.runMacrosAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: selectAllAction }
-        Controls.MenuItem { action: selectionModeAction }
-        Controls.MenuItem { action: readOnlyAction }
+        Controls.MenuItem { action: root.windowActions?.selectAllAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.selectionModeAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.readOnlyAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: findAction }
-        Controls.MenuItem { action: findNextAction }
-        Controls.MenuItem { action: findPreviousAction }
-        Controls.MenuItem { action: paneHistoryAction }
+        Controls.MenuItem { action: root.windowActions?.findAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.findNextAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.findPreviousAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.paneHistoryAction ?? null }
     }
 
     component ViewCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "View")
 
-        Controls.MenuItem { action: zoomInAction }
-        Controls.MenuItem { action: zoomOutAction }
-        Controls.MenuItem { action: resetZoomAction }
-        Controls.MenuItem { action: toggleBackgroundOpacityAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(toggleBackgroundOpacityAction) }
-        Controls.MenuItem { action: defaultFontSizeAction }
-        Controls.MenuItem { action: saveFontSizeAction }
+        Controls.MenuItem { action: root.windowActions?.zoomInAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.zoomOutAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.resetZoomAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.toggleBackgroundOpacityAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.toggleBackgroundOpacityAction) }
+        Controls.MenuItem { action: root.windowActions?.defaultFontSizeAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.saveFontSizeAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: fullscreenAction }
-        Controls.MenuItem { action: autoHideTabBarAction }
-        Controls.MenuItem { action: focusModeAction }
+        Controls.MenuItem { action: root.windowActions?.fullscreenAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.autoHideTabBarAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.focusModeAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: sessionDetailsAction }
-        Controls.MenuItem { action: localSystemAction }
+        Controls.MenuItem { action: root.windowActions?.sessionDetailsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.localSystemAction ?? null }
     }
 
     component TabsCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Tabs")
 
-        Controls.MenuItem { action: duplicateTabAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(duplicateTabAction) }
+        Controls.MenuItem { action: root.windowActions?.duplicateTabAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.duplicateTabAction) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: renameTabAction }
-        Controls.MenuItem { action: tabOptionsAction }
-        Controls.MenuItem { action: tabBarOptionsAction }
-        Controls.MenuItem { action: organizeTabsAction }
-        Controls.MenuItem { action: searchTabsAction }
+        Controls.MenuItem { action: root.windowActions?.renameTabAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.tabOptionsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.tabBarOptionsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.organizeTabsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.searchTabsAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: nextTabAction }
-        Controls.MenuItem { action: previousTabAction }
-        Controls.MenuItem { action: lastUsedTabAction }
+        Controls.MenuItem { action: root.windowActions?.nextTabAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.previousTabAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.lastUsedTabAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: moveTabLeftAction }
-        Controls.MenuItem { action: moveTabRightAction }
-        Controls.MenuItem { action: detachTabAction }
+        Controls.MenuItem { action: root.windowActions?.moveTabLeftAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.moveTabRightAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.detachTabAction ?? null }
     }
 
     component PanesCommands: CommandMenu {
@@ -2731,7 +1777,7 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: paneActions?.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitAutomatically) }
         Controls.MenuItem { action: paneActions?.duplicate; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.duplicate) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
+        Controls.MenuItem { action: root.windowActions?.searchPanesAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.searchPanesAction) }
         Controls.MenuItem { action: paneActions?.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.maximize) }
         Controls.MenuItem { action: paneActions?.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.equalize) }
         Controls.MenuSeparator {}
@@ -2741,8 +1787,8 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: paneActions?.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeDown) }
         Controls.MenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: groupInputAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(groupInputAction) }
-        Controls.MenuItem { action: privatePaneAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(privatePaneAction) }
+        Controls.MenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+        Controls.MenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
         Controls.MenuItem { action: paneActions?.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.detach) }
@@ -2752,63 +1798,63 @@ Kirigami.AbstractApplicationWindow {
     component OutputCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Output")
 
-        Controls.MenuItem { action: recordingsAction }
-        Controls.MenuItem { action: commandTimelineAction }
-        Controls.MenuItem { action: attentionHistoryAction }
-        Controls.MenuItem { action: paneMarksAction }
-        Controls.MenuItem { action: outputWatchesAction }
+        Controls.MenuItem { action: root.windowActions?.recordingsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.commandTimelineAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.attentionHistoryAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.paneMarksAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.outputWatchesAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: previousPromptAction }
-        Controls.MenuItem { action: nextPromptAction }
-        Controls.MenuItem { action: copyCommandOutputAction }
-        Controls.MenuItem { action: openLinkChooserAction }
-        Controls.MenuItem { action: quickSelectAction }
-        Controls.MenuItem { action: quickSelectWordsAction }
+        Controls.MenuItem { action: root.windowActions?.previousPromptAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.nextPromptAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.copyCommandOutputAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.openLinkChooserAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.quickSelectAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.quickSelectWordsAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: monitorActivityAction }
-        Controls.MenuItem { action: monitorSilenceAction }
-        Controls.MenuItem { action: activityOnceAction }
-        Controls.MenuItem { action: silenceOnceAction }
+        Controls.MenuItem { action: root.windowActions?.monitorActivityAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.monitorSilenceAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.activityOnceAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.silenceOnceAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: clearHistoryAction }
-        Controls.MenuItem { action: resetTerminalAction }
+        Controls.MenuItem { action: root.windowActions?.clearHistoryAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.resetTerminalAction ?? null }
     }
 
     component ToolsCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Tools")
 
-        Controls.MenuItem { action: sshAction }
-        Controls.MenuItem { action: managedTunnelAction }
-        Controls.MenuItem { action: remoteFilesAction }
-        Controls.MenuItem { action: remoteSystemAction }
+        Controls.MenuItem { action: root.windowActions?.sshAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.managedTunnelAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.remoteFilesAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.remoteSystemAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: consoleToolsAction }
-        Controls.MenuItem { action: projectToolsAction }
+        Controls.MenuItem { action: root.windowActions?.consoleToolsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.projectToolsAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: sessionShareAction }
-        Controls.MenuItem { action: teamTransferAction }
-        Controls.MenuItem { action: workflowTransferAction }
+        Controls.MenuItem { action: root.windowActions?.sessionShareAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.teamTransferAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.workflowTransferAction ?? null }
     }
 
     component SettingsCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Settings")
 
-        Controls.MenuItem { action: settingsAction }
-        Controls.MenuItem { action: notificationsAction }
+        Controls.MenuItem { action: root.windowActions?.settingsAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.notificationsAction ?? null }
         Controls.MenuSeparator {}
-        Controls.MenuItem { action: sshAgentAction }
-        Controls.MenuItem { action: credentialVaultAction }
+        Controls.MenuItem { action: root.windowActions?.sshAgentAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.credentialVaultAction ?? null }
     }
 
     component HelpCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Help")
 
-        Controls.MenuItem { action: focusTabBarAction }
-        Controls.MenuItem { action: focusToolbarAction }
-        Controls.MenuItem { action: gettingStartedAction }
-        Controls.MenuItem { action: workflowHelpAction }
-        Controls.MenuItem { action: reportBugAction }
-        Controls.MenuItem { action: aboutAction }
+        Controls.MenuItem { action: root.windowActions?.focusTabBarAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.focusToolbarAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.gettingStartedAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.workflowHelpAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.reportBugAction ?? null }
+        Controls.MenuItem { action: root.windowActions?.aboutAction ?? null }
     }
 
     component TraditionalMenuBar: Controls.MenuBar {
@@ -2825,7 +1871,7 @@ Kirigami.AbstractApplicationWindow {
         FileCommands {
             id: traditionalFileMenu
             title: KI18n.i18nc("@title:menu", "&File")
-            Controls.MenuItem { action: applicationQuitAction }
+            Controls.MenuItem { action: root.windowActions?.applicationQuitAction ?? null }
         }
         EditCommands {
             title: KI18n.i18nc("@title:menu", "&Edit")
@@ -2851,7 +1897,7 @@ Kirigami.AbstractApplicationWindow {
         HelpCommands {
             title: KI18n.i18nc("@title:menu", "&Help")
             Controls.MenuSeparator {}
-            Controls.MenuItem { action: actionPickerAction }
+            Controls.MenuItem { action: root.windowActions?.actionPickerAction ?? null }
         }
     }
 
@@ -2863,7 +1909,7 @@ Kirigami.AbstractApplicationWindow {
 
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "File")
-                NativeMenuItem { action: newTabAction }
+                NativeMenuItem { action: root.windowActions?.newTabAction ?? null }
                 Platform.Menu {
                     id: nativePresetsMenu
 
@@ -2892,11 +1938,11 @@ Kirigami.AbstractApplicationWindow {
                         onTriggered: root.openSettings("presets")
                     }
                 }
-                NativeMenuItem { action: newWindowAction }
-                NativeMenuItem { action: quickTerminalAction }
+                NativeMenuItem { action: root.windowActions?.newWindowAction ?? null }
+                NativeMenuItem { action: root.windowActions?.quickTerminalAction ?? null }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: workspacesAction }
-                NativeMenuItem { action: previousWorkspaceAction }
+                NativeMenuItem { action: root.windowActions?.workspacesAction ?? null }
+                NativeMenuItem { action: root.windowActions?.previousWorkspaceAction ?? null }
                 Platform.MenuItem {
                     text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
                     enabled: root.sessionModel.count > 0
@@ -2907,36 +1953,36 @@ Kirigami.AbstractApplicationWindow {
                     onTriggered: root.restoreTerminalLayout()
                 }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: openDirectoryAction }
-                NativeMenuItem { action: localFilesAction }
-                NativeMenuItem { action: saveOutputAction }
-                NativeMenuItem { action: saveSelectedOutputAction }
-                NativeMenuItem { action: saveRedactedOutputAction }
-                NativeMenuItem { action: printSelectionAction }
+                NativeMenuItem { action: root.windowActions?.openDirectoryAction ?? null }
+                NativeMenuItem { action: root.windowActions?.localFilesAction ?? null }
+                NativeMenuItem { action: root.windowActions?.saveOutputAction ?? null }
+                NativeMenuItem { action: root.windowActions?.saveSelectedOutputAction ?? null }
+                NativeMenuItem { action: root.windowActions?.saveRedactedOutputAction ?? null }
+                NativeMenuItem { action: root.windowActions?.printSelectionAction ?? null }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: closeTabAction }
-                NativeMenuItem { action: applicationQuitAction; role: Platform.MenuItem.QuitRole }
+                NativeMenuItem { action: root.windowActions?.closeTabAction ?? null }
+                NativeMenuItem { action: root.windowActions?.applicationQuitAction ?? null; role: Platform.MenuItem.QuitRole }
             }
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
-                          selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
-                          findAction, findNextAction, findPreviousAction, paneHistoryAction]
+                actions: [root.windowActions?.copyAction, root.windowActions?.pasteAction, root.windowActions?.pasteSelectionAction, root.windowActions?.pasteHistoryAction, root.windowActions?.draftAction, root.windowActions?.runMacrosAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.selectAllAction, root.windowActions?.selectionModeAction, root.windowActions?.readOnlyAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.findAction, root.windowActions?.findNextAction, root.windowActions?.findPreviousAction, root.windowActions?.paneHistoryAction]
             }
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "View")
-                actions: [zoomInAction, zoomOutAction, resetZoomAction, toggleBackgroundOpacityAction, defaultFontSizeAction, saveFontSizeAction, menuSeparator,
-                          fullscreenAction, autoHideTabBarAction, focusModeAction, menuSeparator,
-                          sessionDetailsAction, localSystemAction]
+                actions: [root.windowActions?.zoomInAction, root.windowActions?.zoomOutAction, root.windowActions?.resetZoomAction, root.windowActions?.toggleBackgroundOpacityAction, root.windowActions?.defaultFontSizeAction, root.windowActions?.saveFontSizeAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.fullscreenAction, root.windowActions?.autoHideTabBarAction, root.windowActions?.focusModeAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.sessionDetailsAction, root.windowActions?.localSystemAction]
             }
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Tabs")
-                actions: [duplicateTabAction, renameTabAction, tabOptionsAction, tabBarOptionsAction, organizeTabsAction, searchTabsAction, menuSeparator,
-                          nextTabAction, previousTabAction, lastUsedTabAction, menuSeparator,
-                          moveTabLeftAction, moveTabRightAction, detachTabAction]
+                actions: [root.windowActions?.duplicateTabAction, root.windowActions?.renameTabAction, root.windowActions?.tabOptionsAction, root.windowActions?.tabBarOptionsAction, root.windowActions?.organizeTabsAction, root.windowActions?.searchTabsAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.nextTabAction, root.windowActions?.previousTabAction, root.windowActions?.lastUsedTabAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.moveTabLeftAction, root.windowActions?.moveTabRightAction, root.windowActions?.detachTabAction]
             }
 
             NativeMenu {
@@ -2948,7 +1994,7 @@ Kirigami.AbstractApplicationWindow {
                 NativeMenuItem { action: paneActions?.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.splitAutomatically) }
                 NativeMenuItem { action: paneActions?.duplicate; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.duplicate) }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
+                NativeMenuItem { action: root.windowActions?.searchPanesAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.searchPanesAction) }
                 NativeMenuItem { action: paneActions?.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.maximize) }
                 NativeMenuItem { action: paneActions?.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.equalize) }
                 Platform.MenuSeparator {}
@@ -2958,8 +2004,8 @@ Kirigami.AbstractApplicationWindow {
                 NativeMenuItem { action: paneActions?.resizeDown; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.resizeDown) }
                 NativeMenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: groupInputAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(groupInputAction) }
-                NativeMenuItem { action: privatePaneAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(privatePaneAction) }
+                NativeMenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+                NativeMenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
                 NativeMenuItem { action: paneActions?.detach; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.detach) }
@@ -2968,37 +2014,37 @@ Kirigami.AbstractApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Output")
-                actions: [recordingsAction, commandTimelineAction, attentionHistoryAction, paneMarksAction, outputWatchesAction, menuSeparator,
-                          previousPromptAction, nextPromptAction, copyCommandOutputAction, openLinkChooserAction, quickSelectAction, quickSelectWordsAction, menuSeparator,
-                          monitorActivityAction, monitorSilenceAction, activityOnceAction, silenceOnceAction, menuSeparator,
-                          clearHistoryAction, resetTerminalAction]
+                actions: [root.windowActions?.recordingsAction, root.windowActions?.commandTimelineAction, root.windowActions?.attentionHistoryAction, root.windowActions?.paneMarksAction, root.windowActions?.outputWatchesAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.previousPromptAction, root.windowActions?.nextPromptAction, root.windowActions?.copyCommandOutputAction, root.windowActions?.openLinkChooserAction, root.windowActions?.quickSelectAction, root.windowActions?.quickSelectWordsAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.monitorActivityAction, root.windowActions?.monitorSilenceAction, root.windowActions?.activityOnceAction, root.windowActions?.silenceOnceAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.clearHistoryAction, root.windowActions?.resetTerminalAction]
             }
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Tools")
-                actions: [sshAction, managedTunnelAction, remoteFilesAction, remoteSystemAction, menuSeparator,
-                          consoleToolsAction, projectToolsAction, menuSeparator,
-                          sessionShareAction, teamTransferAction, workflowTransferAction]
+                actions: [root.windowActions?.sshAction, root.windowActions?.managedTunnelAction, root.windowActions?.remoteFilesAction, root.windowActions?.remoteSystemAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.consoleToolsAction, root.windowActions?.projectToolsAction, root.windowActions?.menuSeparator,
+                          root.windowActions?.sessionShareAction, root.windowActions?.teamTransferAction, root.windowActions?.workflowTransferAction]
             }
 
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Settings")
-                NativeMenuItem { action: settingsAction; role: Platform.MenuItem.PreferencesRole }
-                NativeMenuItem { action: notificationsAction }
+                NativeMenuItem { action: root.windowActions?.settingsAction ?? null; role: Platform.MenuItem.PreferencesRole }
+                NativeMenuItem { action: root.windowActions?.notificationsAction ?? null }
                 Platform.MenuSeparator {}
-                NativeMenuItem { action: sshAgentAction }
-                NativeMenuItem { action: credentialVaultAction }
+                NativeMenuItem { action: root.windowActions?.sshAgentAction ?? null }
+                NativeMenuItem { action: root.windowActions?.credentialVaultAction ?? null }
             }
 
             Platform.Menu {
                 title: KI18n.i18nc("@title:menu", "Help")
-                NativeMenuItem { action: actionPickerAction }
-                NativeMenuItem { action: focusTabBarAction }
-                NativeMenuItem { action: focusToolbarAction }
-                NativeMenuItem { action: gettingStartedAction }
-                NativeMenuItem { action: workflowHelpAction }
-                NativeMenuItem { action: reportBugAction }
-                NativeMenuItem { action: aboutAction; role: Platform.MenuItem.AboutRole }
+                NativeMenuItem { action: root.windowActions?.actionPickerAction ?? null }
+                NativeMenuItem { action: root.windowActions?.focusTabBarAction ?? null }
+                NativeMenuItem { action: root.windowActions?.focusToolbarAction ?? null }
+                NativeMenuItem { action: root.windowActions?.gettingStartedAction ?? null }
+                NativeMenuItem { action: root.windowActions?.workflowHelpAction ?? null }
+                NativeMenuItem { action: root.windowActions?.reportBugAction ?? null }
+                NativeMenuItem { action: root.windowActions?.aboutAction ?? null; role: Platform.MenuItem.AboutRole }
             }
         }
     }
@@ -3112,7 +2158,7 @@ Kirigami.AbstractApplicationWindow {
                     appSettings: root.appSettings,
                     focusSetting: root.settingsPage === "appearance" ? root.settingsTarget : "",
                     terminalPalettes: root.terminalPalettes,
-                    autoHideTabBarAction: autoHideTabBarAction,
+                    autoHideTabBarAction: root.windowActions?.autoHideTabBarAction,
                     desktopWallpaperAvailable: Qt.binding(() => !!wallpaperLoader.item?.available),
                     desktopWallpaperReady: Qt.binding(() => !!wallpaperLoader.item?.ready)
                 })
@@ -3260,7 +2306,7 @@ Kirigami.AbstractApplicationWindow {
                     spacing: Kirigami.Units.smallSpacing / 2
 
                     Controls.ToolButton {
-                        action: newTabAction
+                        action: root.windowActions?.newTabAction ?? null
                         objectName: "newTabButton"
 
                         // Terminal Alt keys are reserved for explicitly configured shortcuts.
@@ -3268,7 +2314,7 @@ Kirigami.AbstractApplicationWindow {
                         display: Controls.AbstractButton.IconOnly
                         icon.width: Kirigami.Units.iconSizes.small
                         icon.height: Kirigami.Units.iconSizes.small
-                        Controls.ToolTip.text: newTabAction.text + (newTabAction.shortcut ? " (" + newTabAction.shortcut + ")" : "")
+                        Controls.ToolTip.text: root.windowActions?.newTabAction.text + (root.windowActions?.newTabAction.shortcut ? " (" + root.windowActions?.newTabAction.shortcut + ")" : "")
                         Controls.ToolTip.visible: hovered || activeFocus
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
@@ -3343,7 +2389,7 @@ Kirigami.AbstractApplicationWindow {
                         objectName: "applicationMenuButton"
                         icon.name: "application-menu"
                         text: KI18n.i18nc("@action:button", "Application Menu")
-                        Controls.ToolTip.text: !root.useLocalMenuBar && menuAction.shortcut ? text + " (" + menuAction.shortcut + ")" : text
+                        Controls.ToolTip.text: !root.useLocalMenuBar && root.windowActions?.menuAction.shortcut ? text + " (" + root.windowActions?.menuAction.shortcut + ")" : text
 
                         menuComponent: Controls.Menu {
                             id: applicationMenu
@@ -3431,7 +2477,7 @@ Kirigami.AbstractApplicationWindow {
                             modal: false
                             dim: false
 
-                            Controls.MenuItem { action: actionPickerAction }
+                            Controls.MenuItem { action: root.windowActions?.actionPickerAction ?? null }
                             Controls.MenuSeparator {}
                             FileCommands {}
                             EditCommands {}
@@ -3443,7 +2489,7 @@ Kirigami.AbstractApplicationWindow {
                             SettingsCommands {}
                             HelpCommands {}
                             Controls.MenuSeparator {}
-                            Controls.MenuItem { action: applicationQuitAction }
+                            Controls.MenuItem { action: root.windowActions?.applicationQuitAction ?? null }
                         }
                     }
                 }
@@ -3452,7 +2498,7 @@ Kirigami.AbstractApplicationWindow {
             // Use the same tab strip and actions in the toolbar and sidebar.
             TerminalTabs {
                 id: sessionTabs
-                renameShortcut: String(renameTabAction.shortcut || "")
+                renameShortcut: String(root.windowActions?.renameTabAction.shortcut || "")
                 onTerminalFocusRequested: root.focusTerminal()
 
                 parent: root.tabsOnLeft ? sideTabRail : toolbarTabSlot
@@ -3467,7 +2513,7 @@ Kirigami.AbstractApplicationWindow {
                 outerPadding: root.tabsOnLeft || root.visibility === Window.FullScreen ? 0 : tabFrame.height
                 showStatusIcons: root.appSettings.showTabStatusIcons
 
-                onNewTabRequested: newTabAction.trigger()
+                onNewTabRequested: root.windowActions?.newTabAction.trigger()
                 onActivated: index => {
                     root.sessionModel.currentIndex = index;
                     root.focusTerminal();
@@ -3823,25 +2869,25 @@ Kirigami.AbstractApplicationWindow {
                     }
 
                     Controls.MenuItem {
-                        action: copyAction
+                        action: root.windowActions?.copyAction ?? null
                     }
 
                     Controls.MenuItem {
-                        action: copyCommandOutputAction
+                        action: root.windowActions?.copyCommandOutputAction ?? null
                     }
 
                     Controls.MenuItem {
-                        action: pasteAction
+                        action: root.windowActions?.pasteAction ?? null
                     }
 
                     Controls.MenuItem {
-                        action: selectAllAction
+                        action: root.windowActions?.selectAllAction ?? null
                     }
 
                     Controls.MenuSeparator {}
 
                     Controls.MenuItem {
-                        action: findAction
+                        action: root.windowActions?.findAction ?? null
                     }
 
                     Instantiator {
@@ -3860,18 +2906,18 @@ Kirigami.AbstractApplicationWindow {
                     Controls.MenuSeparator {}
 
                     Controls.MenuItem {
-                        action: openDirectoryAction
+                        action: root.windowActions?.openDirectoryAction ?? null
                     }
 
                     Controls.MenuItem {
-                        action: tabOptionsAction
+                        action: root.windowActions?.tabOptionsAction ?? null
                         visible: !root.tabBarVisible
                         enabled: visible && action.enabled
                         height: visible ? implicitHeight : 0
                     }
 
                     Controls.MenuItem {
-                        action: tabBarOptionsAction
+                        action: root.windowActions?.tabBarOptionsAction ?? null
                         visible: !root.tabBarVisible
                         enabled: visible && action.enabled
                         height: visible ? implicitHeight : 0
@@ -3881,17 +2927,17 @@ Kirigami.AbstractApplicationWindow {
 
                     Controls.Menu {
                         title: KI18n.i18nc("@title:menu", "Font Size")
-                        Controls.MenuItem { action: zoomInAction }
-                        Controls.MenuItem { action: zoomOutAction }
-                        Controls.MenuItem { action: resetZoomAction }
+                        Controls.MenuItem { action: root.windowActions?.zoomInAction ?? null }
+                        Controls.MenuItem { action: root.windowActions?.zoomOutAction ?? null }
+                        Controls.MenuItem { action: root.windowActions?.resetZoomAction ?? null }
                         Controls.MenuSeparator {}
-                        Controls.MenuItem { action: defaultFontSizeAction }
-                        Controls.MenuItem { action: saveFontSizeAction }
+                        Controls.MenuItem { action: root.windowActions?.defaultFontSizeAction ?? null }
+                        Controls.MenuItem { action: root.windowActions?.saveFontSizeAction ?? null }
                     }
 
                     Controls.MenuItem {
                         objectName: "contextConfigureAction"
-                        action: settingsAction
+                        action: root.windowActions?.settingsAction ?? null
                     }
                 }
             }
@@ -4308,7 +3354,7 @@ Kirigami.AbstractApplicationWindow {
         sourceComponent: TabPopupMenu {
             objectName: "tabStripContextMenu"
             title: KI18n.i18nc("@title:menu", "Tab Bar")
-            Controls.MenuItem { action: newTabAction }
+            Controls.MenuItem { action: root.windowActions?.newTabAction ?? null }
             NewTabPresetMenu {}
             Controls.MenuItem {
                 text: KI18n.i18nc("@action:inmenu", "Recently Closed Tabs and Panes…")
@@ -4317,8 +3363,8 @@ Kirigami.AbstractApplicationWindow {
                 onTriggered: root.organizeTabs(null, "recent")
             }
             Controls.MenuSeparator {}
-            Controls.MenuItem { action: searchTabsAction }
-            Controls.MenuItem { action: organizeTabsAction }
+            Controls.MenuItem { action: root.windowActions?.searchTabsAction ?? null }
+            Controls.MenuItem { action: root.windowActions?.organizeTabsAction ?? null }
             Controls.Menu {
                 id: positionMenu
                 title: KI18n.i18nc("@title:menu", "Tab Bar Position")
@@ -4342,7 +3388,7 @@ Kirigami.AbstractApplicationWindow {
                     onObjectRemoved: (index, item) => positionMenu.removeItem(item)
                 }
             }
-            Controls.MenuItem { action: autoHideTabBarAction }
+            Controls.MenuItem { action: root.windowActions?.autoHideTabBarAction ?? null }
         }
     }
 
@@ -4698,13 +3744,13 @@ Kirigami.AbstractApplicationWindow {
             Qt.callLater(() => {
                 if (!macro && !action) return;
                 if (!source || root.currentSession !== source || !root.terminalActionsEnabled || (macro
-                    ? !runMacrosAction.enabled || root.sessionModel.currentPaneId() !== macro.pane : !action.enabled)) {
+                    ? !root.windowActions?.runMacrosAction.enabled || root.sessionModel.currentPaneId() !== macro.pane : !action.enabled)) {
                     const blocker = source && source === root.currentSession && root.terminalActionsEnabled
-                        ? root.actionUnavailableReason(macro ? runMacrosAction : action) : "";
+                        ? root.actionUnavailableReason(macro ? root.windowActions?.runMacrosAction : action) : "";
                     root.showPassiveNotification(blocker || KI18n.i18nc("@info", "The action or pane changed. Open Find an Action and choose again."));
                     return;
                 }
-                if (macro && root.terminalActionsEnabled && runMacrosAction.enabled && root.sessionModel.currentPaneId() === macro.pane) {
+                if (macro && root.terminalActionsEnabled && root.windowActions?.runMacrosAction.enabled && root.sessionModel.currentPaneId() === macro.pane) {
                     const current = root.sessionModel.macroRecipes().find(row => row.name === macro.name && row.revision === macro.revision);
                     if (!current) {
                         root.showPassiveNotification(KI18n.i18nc("@info","Runbook changed; reopen the action palette to review it."));

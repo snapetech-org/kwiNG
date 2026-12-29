@@ -114,7 +114,7 @@ def property_value(block: str, name: str) -> str:
 
 def read_actions() -> list[Action]:
     actions: list[Action] = []
-    for path in (QML / "Main.qml", QML / "PaneActions.qml"):
+    for path in (QML / "Main.qml", QML / "WindowActions.qml", QML / "PaneActions.qml"):
         text = path.read_text(encoding="utf-8")
         for start, _, block in qml_objects(text, "Kirigami.Action"):
             name_match = re.search(r'\bobjectName\s*:\s*"([A-Za-z0-9_]+Action)"', block)
@@ -124,6 +124,8 @@ def read_actions() -> list[Action]:
                 continue
             if id_match:
                 reference = id_match.group(1)
+                if path.name == "WindowActions.qml":
+                    reference = f"windowActions.{reference}"
             else:
                 prefix = text[max(0, start - 160) : start]
                 property_match = re.search(

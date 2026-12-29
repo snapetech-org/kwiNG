@@ -38,59 +38,99 @@ FocusScope {
         terminalPane.terminal.forceActiveFocus();
     }
 
-    PaneHeader {
-        id: header
+    Loader {
+        id: headerLoader
 
+        objectName: "paneHeaderLoader"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: visible ? implicitHeight : 0
-        visible: content.tab && content.tab.paneCount > 1 && content.session.settings.showPaneHeaders
-        session: content.session
-        tab: content.tab
-        active: content.selected
+        height: item ? item.implicitHeight : 0
+        active: !!content.tab && content.tab.paneCount > 1 && content.session.settings.showPaneHeaders
+        sourceComponent: Component {
+            PaneHeader {
+                id: header
 
-        onFocusRequested: content.activate()
-        onCloseRequested: content.workspace.closePaneRequested(content.session)
-        onMenuRequested: position => content.workspace.paneMenuRequested(header.mapToItem(content.workspace, position))
-        onDragRequested: hotSpot => content.workspace.dragPaneRequested(content.session, header, hotSpot)
+                session: content.session
+                tab: content.tab
+                active: content.selected
+
+                onFocusRequested: content.activate()
+                onCloseRequested: content.workspace.closePaneRequested(content.session)
+                onMenuRequested: position => content.workspace.paneMenuRequested(mapToItem(content.workspace, position))
+                onDragRequested: hotSpot => content.workspace.dragPaneRequested(content.session, header, hotSpot)
+            }
+        }
     }
 
-    ColumnLayout {
+    Loader {
         id: messages
+        objectName: "sessionStatusMessagesLoader"
 
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: header.bottom
-        spacing: 0
+        anchors.top: headerLoader.bottom
+        active: !!content.session && (content.session.errorString.length > 0 || content.session.finished)
+        sourceComponent: Component {
+            ColumnLayout {
+                spacing: 0
 
-        Kirigami.InlineMessage {
-            objectName: "sessionErrorMessage"
-            readonly property string accessibleStatus: content.session ? content.session.errorString : ""
-            Layout.fillWidth: true
-            position: Kirigami.InlineMessage.Position.Header
-            visible: accessibleStatus.length > 0
-            type: Kirigami.MessageType.Error
-            text: TextFormatting.plainTextToHtml(accessibleStatus)
-            Accessible.role: Accessible.StatusBar
-            Accessible.name: accessibleStatus
-            onAccessibleStatusChanged: if (accessibleStatus.length > 0) Accessible.announce(accessibleStatus, Accessible.Polite)
-        }
+                Kirigami.InlineMessage {
+                    objectName: "sessionErrorMessage"
+                    readonly property string accessibleStatus: content.session ? content.session.errorString : ""
+                    property string lastAnnouncedStatus: ""
+                    Layout.fillWidth: true
+                    position: Kirigami.InlineMessage.Position.Header
+                    visible: accessibleStatus.length > 0
+                    type: Kirigami.MessageType.Error
+                    text: TextFormatting.plainTextToHtml(accessibleStatus)
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: accessibleStatus
+                    Component.onCompleted: announceStatus()
+                    onAccessibleStatusChanged: announceStatus()
 
-        Kirigami.InlineMessage {
-            readonly property string accessibleStatus: !content.session || !content.session.finished || content.session.errorString
-                ? ""
-                : content.session.exitCode !== 0
-                    ? KI18n.i18nc("@info", "Process exited with status %1.", content.session.exitCode)
-                    : KI18n.i18nc("@info", "Process finished.")
-            Layout.fillWidth: true
-            position: Kirigami.InlineMessage.Position.Header
-            visible: accessibleStatus.length > 0
-            type: content.session && content.session.exitCode !== 0 ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
-            text: accessibleStatus
-            Accessible.role: Accessible.StatusBar
-            Accessible.name: accessibleStatus
-            onAccessibleStatusChanged: if (accessibleStatus.length > 0) Accessible.announce(accessibleStatus, Accessible.Polite)
+                    function announceStatus(): void {
+                        if (accessibleStatus.length === 0) {
+                            lastAnnouncedStatus = "";
+                            return;
+                        }
+                        if (accessibleStatus === lastAnnouncedStatus)
+                            return;
+                        lastAnnouncedStatus = accessibleStatus;
+                        Accessible.announce(accessibleStatus, Accessible.Polite);
+                    }
+                }
+
+                Kirigami.InlineMessage {
+                    objectName: "sessionExitMessage"
+                    readonly property string accessibleStatus: !content.session || !content.session.finished || content.session.errorString
+                        ? ""
+                        : content.session.exitCode !== 0
+                            ? KI18n.i18nc("@info", "Process exited with status %1.", content.session.exitCode)
+                            : KI18n.i18nc("@info", "Process finished.")
+                    property string lastAnnouncedStatus: ""
+                    Layout.fillWidth: true
+                    position: Kirigami.InlineMessage.Position.Header
+                    visible: accessibleStatus.length > 0
+                    type: content.session && content.session.exitCode !== 0 ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                    text: accessibleStatus
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: accessibleStatus
+                    Component.onCompleted: announceStatus()
+                    onAccessibleStatusChanged: announceStatus()
+
+                    function announceStatus(): void {
+                        if (accessibleStatus.length === 0) {
+                            lastAnnouncedStatus = "";
+                            return;
+                        }
+                        if (accessibleStatus === lastAnnouncedStatus)
+                            return;
+                        lastAnnouncedStatus = accessibleStatus;
+                        Accessible.announce(accessibleStatus, Accessible.Polite);
+                    }
+                }
+            }
         }
     }
 

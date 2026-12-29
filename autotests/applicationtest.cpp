@@ -348,6 +348,10 @@ void ApplicationTest::actionPickerFirstInput()
     QVERIFY(paneActionsLoader);
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+    auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(windowActionsLoader);
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
 
     auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
     QVERIFY(terminal);
@@ -366,12 +370,16 @@ void ApplicationTest::actionPickerFirstInput()
     }());
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
 
     const QString composedText{QStringLiteral("é")};
     QInputMethodEvent preedit{composedText, {}};
     QVERIFY(QCoreApplication::sendEvent(window, &preedit));
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
 
     QInputMethodEvent commit;
     commit.setCommitString(QStringLiteral("printf '\\nIME_COMMITTED_é\\n'\n"));
@@ -401,6 +409,9 @@ void ApplicationTest::actionPickerFirstInput()
     QTRY_VERIFY(picker->property("opened").toBool());
     QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
     QVERIFY(paneActionsLoader->property("item").value<QObject *>()->findChild<QObject *>(QStringLiteral("splitRightAction")));
+    QTRY_VERIFY(windowActionsLoader->property("active").toBool());
+    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(windowActionsLoader->property("item").value<QObject *>()->findChild<QObject *>(QStringLiteral("newTabAction")));
 
     QVERIFY(QMetaObject::invokeMethod(picker, "close"));
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
@@ -549,6 +560,9 @@ void ApplicationTest::gettingStartedTour()
     QTRY_VERIFY(hint->property("visible").toBool());
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     QVERIFY(!window->findChild<QObject *>(QStringLiteral("gettingStartedDialog")));
+    auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(windowActionsLoader);
+    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
     auto *action = window->findChild<QObject *>(QStringLiteral("gettingStartedAction"));
     QVERIFY(action);
     QVERIFY(QMetaObject::invokeMethod(action, "trigger"));

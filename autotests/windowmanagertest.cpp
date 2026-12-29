@@ -227,6 +227,7 @@ private Q_SLOTS:
     void splitTargetsPane();
     void splitLaunchOptions_data();
     void splitLaunchOptions();
+    void deferredPaneChromeAndStatusMessages();
     void missingSplitTargets();
     void windowPopups();
     void traditionalMenuAutoHides();
@@ -2924,6 +2925,50 @@ void WindowManagerTest::splitLaunchOptions()
     QCOMPARE(created->currentPresetName(), explicitPreset ? QStringLiteral("Split task") : target->currentPresetName());
     QCOMPARE(fixture.manager.launch({.splitEdge = Qt::BottomEdge, .targetId = created->id()}), window);
     QCOMPARE(model->currentTab()->paneCount(), 3);
+}
+
+// Single-pane startup skips hidden pane chrome and status messages until needed.
+void WindowManagerTest::deferredPaneChromeAndStatusMessages()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *target = model->currentSession();
+    QVERIFY(target);
+    auto *targetContent = fixture.manager.paneContent(model->currentTab()->paneForSession(target));
+    QVERIFY(targetContent);
+    auto *headerLoader = targetContent->findChild<QObject *>(QStringLiteral("paneHeaderLoader"));
+    QVERIFY(headerLoader);
+    QVERIFY(!headerLoader->property("active").toBool());
+    QVERIFY(!headerLoader->property("item").value<QObject *>());
+    auto *statusLoader = targetContent->findChild<QObject *>(QStringLiteral("sessionStatusMessagesLoader"));
+    QVERIFY(statusLoader);
+    QVERIFY(!statusLoader->property("active").toBool());
+    QVERIFY(!statusLoader->property("item").value<QObject *>());
+
+    const LaunchOptions options{
+        .launch = {.command = QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exit 9")}},
+        .splitEdge = Qt::RightEdge,
+        .targetId = target->id(),
+        .hold = true};
+    QCOMPARE(fixture.manager.launch(options), window);
+    auto *exited = model->currentSession();
+    QVERIFY(exited && exited != target);
+    QTRY_COMPARE(exited->state(), Session::State::Exited);
+    QCOMPARE(exited->exitCode(), 9);
+
+    QTRY_VERIFY(headerLoader->property("active").toBool());
+    QTRY_VERIFY(headerLoader->property("item").value<QObject *>());
+    auto *exitedContent = fixture.manager.paneContent(model->currentTab()->paneForSession(exited));
+    QVERIFY(exitedContent);
+    auto *exitStatusLoader = exitedContent->findChild<QObject *>(QStringLiteral("sessionStatusMessagesLoader"));
+    QVERIFY(exitStatusLoader);
+    QTRY_VERIFY(exitStatusLoader->property("active").toBool());
+    auto *exitMessage = exitStatusLoader->findChild<QObject *>(QStringLiteral("sessionExitMessage"));
+    QVERIFY(exitMessage);
+    QTRY_VERIFY(exitMessage->property("visible").toBool());
+    QVERIFY(exitMessage->property("text").toString().contains(QStringLiteral("9")));
 }
 
 // Missing or closed split targets leave existing tabs and processes unchanged.
