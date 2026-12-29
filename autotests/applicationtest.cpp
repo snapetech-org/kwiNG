@@ -591,6 +591,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                                              {QStringLiteral("axes"), QJsonObject{{QStringLiteral("wght"), 650}, {QStringLiteral("wdth"), 95}}}}},
         {QStringLiteral("opacity"), 78},
         {QStringLiteral("useAcrylic"), true},
+        {QStringLiteral("experimental"), QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}},
         {QStringLiteral("backgroundImage"), QStringLiteral("background.png")},
         {QStringLiteral("backgroundImageOpacity"), 0.35},
         {QStringLiteral("backgroundImageAlignment"), QStringLiteral("bottomRight")},
@@ -615,6 +616,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
          QJsonObject{{QStringLiteral("foreground"), QStringLiteral("#aabbcc")}, {QStringLiteral("background"), QStringLiteral("#0a0b0c")},
                      {QStringLiteral("opacity"), 50},
                      {QStringLiteral("useAcrylic"), false},
+                     {QStringLiteral("experimental"), QJsonObject{{QStringLiteral("retroTerminalEffect"), false}}},
                      {QStringLiteral("backgroundImage"), QStringLiteral("unfocused-background.png")},
                      {QStringLiteral("backgroundImageOpacity"), 0.65},
                      {QStringLiteral("backgroundImageAlignment"), QStringLiteral("topLeft")},
@@ -638,7 +640,11 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                                      {QStringLiteral("name"), QStringLiteral("Windows Terminal Default")}};
     const QJsonObject root{
         {QStringLiteral("profiles"),
-         QJsonObject{{QStringLiteral("defaults"), QJsonObject{}},
+         QJsonObject{{QStringLiteral("defaults"), QJsonObject{{QStringLiteral("experimental"),
+                                           QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}},
+                                          {QStringLiteral("unfocusedAppearance"),
+                                           QJsonObject{{QStringLiteral("experimental"),
+                                                        QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}}}}}},
                      {QStringLiteral("list"), QJsonArray{profile, builtInProfile, builtInPairProfile, defaultOverrideProfile, defaultProfile}}}},
         {QStringLiteral("schemes"), QJsonArray{palette}}};
     const auto filePath = source.filePath(QStringLiteral("settings.json"));
@@ -673,6 +679,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("🧭"));
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("useAcrylic")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 0);
     const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
         fileUrl, QStringLiteral("{33333333-3333-3333-3333-333333333333}"));
     QCOMPARE(imageIconReview.value(QStringLiteral("icon")).toString(), source.filePath(QStringLiteral("icons/shell.png")));
@@ -727,6 +735,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->icon, QStringLiteral("🧭"));
     QCOMPARE(imported->useAcrylic, 1);
     QCOMPARE(imported->unfocusedUseAcrylic, 0);
+    QCOMPARE(imported->retroTerminalEffect, 1);
+    QCOMPARE(imported->unfocusedRetroTerminalEffect, 0);
     const auto visiblePresetEntries = fixture.presets.visibleEntries();
     QVERIFY(std::none_of(visiblePresetEntries.cbegin(), visiblePresetEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Reviewed Windows Preset");
@@ -771,6 +781,12 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *unfocusedAcrylicMaterial = page->findChild<QObject *>(QStringLiteral("presetUnfocusedAcrylicMaterial"));
     QVERIFY(unfocusedAcrylicMaterial);
     QCOMPARE(unfocusedAcrylicMaterial->property("currentIndex").toInt(), 2);
+    auto *retroEffect = page->findChild<QObject *>(QStringLiteral("presetRetroTerminalEffect"));
+    QVERIFY(retroEffect);
+    QCOMPARE(retroEffect->property("currentIndex").toInt(), 1);
+    auto *unfocusedRetroEffect = page->findChild<QObject *>(QStringLiteral("presetUnfocusedRetroTerminalEffect"));
+    QVERIFY(unfocusedRetroEffect);
+    QCOMPARE(unfocusedRetroEffect->property("currentIndex").toInt(), 2);
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));
@@ -888,11 +904,15 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     const auto defaultOverrideReview = review->property("review").toMap();
     QCOMPARE(defaultOverrideReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("default")).toString(),
              QStringLiteral("Campbell"));
+    QCOMPARE(defaultOverrideReview.value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
+    QCOMPARE(defaultOverrideReview.value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 1);
     nameField->setProperty("text", QStringLiteral("Reviewed Windows Default Override"));
     appearance->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     const auto importedDefaultOverride = fixture.presets.preset(QStringLiteral("Reviewed Windows Default Override"));
     QVERIFY(importedDefaultOverride);
+    QCOMPARE(importedDefaultOverride->retroTerminalEffect, 1);
+    QCOMPARE(importedDefaultOverride->unfocusedRetroTerminalEffect, 1);
     QVERIFY(importedDefaultOverride->colorScheme.startsWith(QStringLiteral("user:")));
     const auto defaultOverrideColors = fixture.palettes.schemeData(importedDefaultOverride->colorScheme);
     const auto stockCampbell = fixture.palettes.schemeData(QStringLiteral("konsole:WindowsTerminal-Campbell.colorscheme"));

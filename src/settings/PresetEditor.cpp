@@ -150,6 +150,10 @@ int PresetEditor::useAcrylic() const { return m_useAcrylic; }
 
 int PresetEditor::unfocusedUseAcrylic() const { return m_unfocusedUseAcrylic; }
 
+int PresetEditor::retroTerminalEffect() const { return m_retroTerminalEffect; }
+
+int PresetEditor::unfocusedRetroTerminalEffect() const { return m_unfocusedRetroTerminalEffect; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -207,6 +211,7 @@ bool PresetEditor::isDirty() const
         || m_tabColor != m_savedTabColor
         || m_tabTitle != m_savedTabTitle || m_suppressApplicationTitle != m_savedSuppressApplicationTitle || m_hidden != m_savedHidden
         || m_icon != m_savedIcon || m_useAcrylic != m_savedUseAcrylic || m_unfocusedUseAcrylic != m_savedUnfocusedUseAcrylic
+        || m_retroTerminalEffect != m_savedRetroTerminalEffect || m_unfocusedRetroTerminalEffect != m_savedUnfocusedRetroTerminalEffect
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -595,6 +600,22 @@ void PresetEditor::setUnfocusedUseAcrylic(int value)
     Q_EMIT changed();
 }
 
+void PresetEditor::setRetroTerminalEffect(int value)
+{
+    if (value < -1 || value > 1 || m_retroTerminalEffect == value)
+        return;
+    m_retroTerminalEffect = value;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedRetroTerminalEffect(int value)
+{
+    if (value < -1 || value > 1 || m_unfocusedRetroTerminalEffect == value)
+        return;
+    m_unfocusedRetroTerminalEffect = value;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -755,6 +776,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedUseAcrylic = m_useAcrylic;
     m_unfocusedUseAcrylic = preset->unfocusedUseAcrylic;
     m_savedUnfocusedUseAcrylic = m_unfocusedUseAcrylic;
+    m_retroTerminalEffect = preset->retroTerminalEffect;
+    m_savedRetroTerminalEffect = m_retroTerminalEffect;
+    m_unfocusedRetroTerminalEffect = preset->unfocusedRetroTerminalEffect;
+    m_savedUnfocusedRetroTerminalEffect = m_unfocusedRetroTerminalEffect;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -884,7 +909,9 @@ bool PresetEditor::save()
                                                                    m_hidden,
                                                                    m_icon,
                                                                    m_useAcrylic,
-                                                                   m_unfocusedUseAcrylic)
+                                                                   m_unfocusedUseAcrylic,
+                                                                   m_retroTerminalEffect,
+                                                                   m_unfocusedRetroTerminalEffect)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -917,7 +944,9 @@ bool PresetEditor::save()
                                                                  m_hidden,
                                                                  m_icon,
                                                                  m_useAcrylic,
-                                                                 m_unfocusedUseAcrylic)};
+                                                                 m_unfocusedUseAcrylic,
+                                                                 m_retroTerminalEffect,
+                                                                 m_unfocusedRetroTerminalEffect)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

@@ -14,6 +14,15 @@ TerminalComponents.Terminal {
     property url desktopWallpaperSource: ""
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
+    retroTerminalEffect: {
+        if (!applicationSession)
+            return false;
+        if (applicationSession.retroTerminalEffectOverride >= 0)
+            return applicationSession.retroTerminalEffectOverride === 1;
+        const focused = applicationSession.presetRetroTerminalEffect;
+        const unfocused = applicationSession.presetUnfocusedRetroTerminalEffect;
+        return !activePane && unfocused >= 0 ? unfocused === 1 : focused === 1;
+    }
 
     session: applicationSession
     showScrollBar: applicationSession?.presetScrollbarState.length

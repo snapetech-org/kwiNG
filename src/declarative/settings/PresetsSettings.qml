@@ -34,6 +34,14 @@ SettingsPage {
             return KI18n.i18nc("@info", "Plain transparency");
         return inheritedLabel;
     }
+
+    function retroEffectLabel(value: int, inheritedLabel: string): string {
+        if (value === 1)
+            return KI18n.i18nc("@info", "CRT scanlines on");
+        if (value === 0)
+            return KI18n.i18nc("@info", "CRT scanlines off");
+        return inheritedLabel;
+    }
     readonly property var presetFontFamilies: [{family: "", label: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(
         root.appSettings.fixedWidthFonts.map(family => ({family: family, label: family})))
 
@@ -736,6 +744,24 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:combo", "CRT scanlines:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetRetroTerminalEffect"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item:inlistbox", "Follow application"), value: -1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "On"), value: 1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "Off"), value: 0 }
+                    ]
+                    currentIndex: indexOfValue(root.editor.retroTerminalEffect)
+                    onActivated: index => root.editor.retroTerminalEffect = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:slider", "Unfocused opacity:")
 
                 contentItem: ColumnLayout {
@@ -784,6 +810,24 @@ SettingsPage {
                     ]
                     currentIndex: indexOfValue(root.editor.unfocusedUseAcrylic)
                     onActivated: index => root.editor.unfocusedUseAcrylic = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:combo", "Unfocused CRT scanlines:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedRetroTerminalEffect"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item:inlistbox", "Follow focused pane"), value: -1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "On"), value: 1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "Off"), value: 0 }
+                    ]
+                    currentIndex: indexOfValue(root.editor.unfocusedRetroTerminalEffect)
+                    onActivated: index => root.editor.unfocusedRetroTerminalEffect = model[index].value
                 }
             }
 
@@ -1625,6 +1669,8 @@ SettingsPage {
                            transferReview.review.icon ? KI18n.i18nc("@info", "Profile icon: %1", transferReview.review.icon) : KI18n.i18nc("@info", "No profile icon"),
                            root.acrylicMaterialLabel(transferReview.review.useAcrylic, KI18n.i18nc("@info", "Application background material")),
                            root.acrylicMaterialLabel(transferReview.review.unfocusedUseAcrylic, KI18n.i18nc("@info", "Unfocused material follows focused")),
+                           root.retroEffectLabel(transferReview.review.retroTerminalEffect, KI18n.i18nc("@info", "Application CRT effect")),
+                           root.retroEffectLabel(transferReview.review.unfocusedRetroTerminalEffect, KI18n.i18nc("@info", "Unfocused CRT effect follows focused")),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1660,6 +1706,8 @@ SettingsPage {
                            transferReview.review.icon ? KI18n.i18nc("@info", "Profile icon: %1", transferReview.review.icon) : KI18n.i18nc("@info", "No profile icon"),
                            root.acrylicMaterialLabel(transferReview.review.useAcrylic, KI18n.i18nc("@info", "Application background material")),
                            root.acrylicMaterialLabel(transferReview.review.unfocusedUseAcrylic, KI18n.i18nc("@info", "Unfocused material follows focused")),
+                           root.retroEffectLabel(transferReview.review.retroTerminalEffect, KI18n.i18nc("@info", "Application CRT effect")),
+                           root.retroEffectLabel(transferReview.review.unfocusedRetroTerminalEffect, KI18n.i18nc("@info", "Unfocused CRT effect follows focused")),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),

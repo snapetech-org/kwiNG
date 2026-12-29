@@ -2008,6 +2008,8 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     editor->setBackgroundOpacity(0.75);
     editor->setUseAcrylic(1);
     editor->setUnfocusedUseAcrylic(-1);
+    editor->setRetroTerminalEffect(1);
+    editor->setUnfocusedRetroTerminalEffect(0);
     QVERIFY(editor->save());
 
     const auto visibleEntries = fixture.presets.visibleEntries();
@@ -2024,6 +2026,22 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     QVERIFY(!model->currentSession()->presetIconIsImage());
     QCOMPARE(model->currentSession()->presetUseAcrylic(), 1);
     QCOMPARE(model->currentSession()->presetUnfocusedUseAcrylic(), -1);
+    QCOMPARE(model->currentSession()->presetRetroTerminalEffect(), 1);
+    QCOMPARE(model->currentSession()->presetUnfocusedRetroTerminalEffect(), 0);
+    auto *scanlines = findVisualItem(window->contentItem(), QStringLiteral("retroScanlinesOverlay"));
+    QVERIFY(scanlines);
+    QTRY_VERIFY_WITH_TIMEOUT(scanlines->isVisible(), 5000);
+    auto *retroEffectAction = window->findChild<QObject *>(QStringLiteral("toggleRetroEffectAction"));
+    QVERIFY(retroEffectAction && retroEffectAction->property("enabled").toBool());
+    QVERIFY(retroEffectAction->property("checked").toBool());
+    QVERIFY(QMetaObject::invokeMethod(retroEffectAction, "trigger"));
+    QCOMPARE(model->currentSession()->retroTerminalEffectOverride(), 0);
+    QVERIFY(!retroEffectAction->property("checked").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(!scanlines->isVisible(), 5000);
+    QVERIFY(QMetaObject::invokeMethod(retroEffectAction, "trigger"));
+    QCOMPARE(model->currentSession()->retroTerminalEffectOverride(), -1);
+    QVERIFY(retroEffectAction->property("checked").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(scanlines->isVisible(), 5000);
     QTRY_VERIFY_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("overrideActive")).toBool(), 5000);
     QTRY_COMPARE_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 1, 5000);
     LaunchOptions plainSplit;

@@ -908,6 +908,34 @@ int TerminalSession::presetUnfocusedUseAcrylic() const
     return m_preset.unfocusedUseAcrylic;
 }
 
+int TerminalSession::presetRetroTerminalEffect() const
+{
+    return m_preset.retroTerminalEffect;
+}
+
+int TerminalSession::presetUnfocusedRetroTerminalEffect() const
+{
+    return m_preset.unfocusedRetroTerminalEffect;
+}
+
+int TerminalSession::retroTerminalEffectOverride() const
+{
+    return m_retroTerminalEffectOverride;
+}
+
+void TerminalSession::toggleRetroTerminalEffect()
+{
+    const bool configured{m_preset.retroTerminalEffect == 1};
+    const bool enabled{m_retroTerminalEffectOverride >= 0 ? m_retroTerminalEffectOverride == 1 : configured};
+    const bool nextEnabled{!enabled};
+    const int nextOverride{nextEnabled == configured ? -1 : (nextEnabled ? 1 : 0)};
+    if (nextOverride == m_retroTerminalEffectOverride)
+        return;
+
+    m_retroTerminalEffectOverride = nextOverride;
+    Q_EMIT retroTerminalEffectOverrideChanged();
+}
+
 bool TerminalSession::suppressApplicationTitle() const
 {
     return m_suppressApplicationTitleOverride.value_or(m_preset.suppressApplicationTitle);
@@ -1042,6 +1070,9 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
+    const bool retroEffectProfileChanged{m_preset.id != preset.id
+                                         || m_preset.retroTerminalEffect != preset.retroTerminalEffect
+                                         || m_preset.unfocusedRetroTerminalEffect != preset.unfocusedRetroTerminalEffect};
     const bool titleChanged{m_preset.name != preset.name || m_preset.tabTitle != preset.tabTitle
                             || m_preset.suppressApplicationTitle != preset.suppressApplicationTitle};
     const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme || m_preset.lightColorScheme != preset.lightColorScheme
@@ -1063,8 +1094,15 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.backgroundImage != preset.backgroundImage
                        || m_preset.unfocusedBackgroundImageOverride != preset.unfocusedBackgroundImageOverride
                        || m_preset.unfocusedBackgroundImage != preset.unfocusedBackgroundImage
-                       || m_preset.useAcrylic != preset.useAcrylic || m_preset.unfocusedUseAcrylic != preset.unfocusedUseAcrylic};
+                       || m_preset.useAcrylic != preset.useAcrylic || m_preset.unfocusedUseAcrylic != preset.unfocusedUseAcrylic
+                       || m_preset.retroTerminalEffect != preset.retroTerminalEffect
+                       || m_preset.unfocusedRetroTerminalEffect != preset.unfocusedRetroTerminalEffect};
     m_preset = std::move(preset);
+
+    if (retroEffectProfileChanged && m_retroTerminalEffectOverride != -1) {
+        m_retroTerminalEffectOverride = -1;
+        Q_EMIT retroTerminalEffectOverrideChanged();
+    }
 
     if (changed) {
         Q_EMIT currentPresetChanged();

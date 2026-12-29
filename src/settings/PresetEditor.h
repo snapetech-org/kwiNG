@@ -59,6 +59,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString icon READ icon WRITE setIcon NOTIFY changed)
     Q_PROPERTY(int useAcrylic READ useAcrylic WRITE setUseAcrylic NOTIFY changed)
     Q_PROPERTY(int unfocusedUseAcrylic READ unfocusedUseAcrylic WRITE setUnfocusedUseAcrylic NOTIFY changed)
+    Q_PROPERTY(int retroTerminalEffect READ retroTerminalEffect WRITE setRetroTerminalEffect NOTIFY changed)
+    Q_PROPERTY(int unfocusedRetroTerminalEffect READ unfocusedRetroTerminalEffect WRITE setUnfocusedRetroTerminalEffect NOTIFY changed)
     Q_PROPERTY(bool unfocusedBackgroundImageOverride READ unfocusedBackgroundImageOverride WRITE setUnfocusedBackgroundImageOverride NOTIFY changed)
     Q_PROPERTY(QString unfocusedBackgroundImageSource READ unfocusedBackgroundImageSource WRITE setUnfocusedBackgroundImageSource NOTIFY changed)
     Q_PROPERTY(qreal unfocusedBackgroundImageOpacity READ unfocusedBackgroundImageOpacity WRITE setUnfocusedBackgroundImageOpacity NOTIFY changed)
@@ -110,6 +112,8 @@ public:
     [[nodiscard]] QString icon() const;
     [[nodiscard]] int useAcrylic() const;
     [[nodiscard]] int unfocusedUseAcrylic() const;
+    [[nodiscard]] int retroTerminalEffect() const;
+    [[nodiscard]] int unfocusedRetroTerminalEffect() const;
     [[nodiscard]] bool unfocusedBackgroundImageOverride() const;
     [[nodiscard]] QString unfocusedBackgroundImageSource() const;
     [[nodiscard]] qreal unfocusedBackgroundImageOpacity() const;
@@ -157,6 +161,8 @@ public:
     void setIcon(const QString &icon);
     void setUseAcrylic(int value);
     void setUnfocusedUseAcrylic(int value);
+    void setRetroTerminalEffect(int value);
+    void setUnfocusedRetroTerminalEffect(int value);
     void setUnfocusedBackgroundImageOverride(bool enabled);
     void setUnfocusedBackgroundImageSource(const QString &source);
     void setUnfocusedBackgroundImageOpacity(qreal opacity);
@@ -257,6 +263,10 @@ private:
     int m_savedUseAcrylic{-1};
     int m_unfocusedUseAcrylic{-1};
     int m_savedUnfocusedUseAcrylic{-1};
+    int m_retroTerminalEffect{-1};
+    int m_savedRetroTerminalEffect{-1};
+    int m_unfocusedRetroTerminalEffect{-1};
+    int m_savedUnfocusedRetroTerminalEffect{-1};
     bool m_unfocusedBackgroundImageOverride{false};
     bool m_savedUnfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage m_unfocusedBackgroundImage{};

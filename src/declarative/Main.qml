@@ -581,6 +581,7 @@ Kirigami.ApplicationWindow {
         if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals pause exclude emergency stop");
         if (action === privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
         if (action === toggleBackgroundOpacityAction) return KI18n.i18nc("@info:keywords", "transparency opaque background opacity profile appearance toggle");
+        if (action === toggleRetroEffectAction) return KI18n.i18nc("@info:keywords", "CRT scanlines shader display retro effect profile appearance toggle");
         if (action === gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
         if (action === workflowHelpAction) return KI18n.i18nc("@info:keywords", "guide documentation tutorial tips how to");
         return "";
@@ -689,6 +690,7 @@ Kirigami.ApplicationWindow {
             [groupInputAction, KI18n.i18nc("@info", "Select eligible local idle shells for one-shot paste, reviewed command submission, or a separately confirmed live keyboard broadcast with pause, exclusions and emergency stop. Private, remote, read-only or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
             [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture, saved layouts and crash checkpoints. The marker does not clear shell history, clipboard or already-saved recordings."), "workspace-tools.md#search-and-pane-privacy"],
             [toggleBackgroundOpacityAction, KI18n.i18nc("@info", "Temporarily make this pane opaque, then restore its launch preset or application opacity. This does not change saved settings."), "workspace-tools.md#output-local-files-and-portability"],
+            [toggleRetroEffectAction, KI18n.i18nc("@info", "Temporarily toggle the built-in CRT scanline and soft-focus effect for this pane. A second toggle restores the preset choice; changing its preset also clears the temporary override. Custom Windows HLSL shaders are not supported."), "workspace-tools.md#output-local-files-and-portability"],
             [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actual actions and configured shortcuts with Ctrl+Shift+P, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
         ];
         const helpDialog = workflowHelpDialog.load();
@@ -728,7 +730,7 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
-                toggleBackgroundOpacityAction,
+                toggleBackgroundOpacityAction, toggleRetroEffectAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, quickSelectAction, quickSelectWordsAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, attentionHistoryAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
@@ -2020,6 +2022,20 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: toggleRetroEffectAction
+
+        objectName: "toggleRetroEffectAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "toggle_retro_effect"
+        enabled: root.terminalActionsEnabled && root.currentSession
+        checkable: true
+        checked: root.currentSession && (root.currentSession.retroTerminalEffectOverride >= 0
+            ? root.currentSession.retroTerminalEffectOverride === 1 : root.currentSession.presetRetroTerminalEffect === 1)
+
+        onTriggered: root.currentSession.toggleRetroTerminalEffect()
+    }
+
+    Kirigami.Action {
         id: monitorActivityAction
 
         objectName: "monitorActivityAction"
@@ -2424,6 +2440,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: zoomOutAction }
         Controls.MenuItem { action: resetZoomAction }
         Controls.MenuItem { action: toggleBackgroundOpacityAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(toggleBackgroundOpacityAction) }
+        Controls.MenuItem { action: toggleRetroEffectAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: fullscreenAction }
         Controls.MenuItem { action: autoHideTabBarAction }
@@ -2653,7 +2670,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "View")
-                actions: [zoomInAction, zoomOutAction, resetZoomAction, toggleBackgroundOpacityAction, menuSeparator,
+                actions: [zoomInAction, zoomOutAction, resetZoomAction, toggleBackgroundOpacityAction, toggleRetroEffectAction, menuSeparator,
                           fullscreenAction, autoHideTabBarAction, focusModeAction, menuSeparator,
                           sessionDetailsAction, localSystemAction]
             }

@@ -244,7 +244,9 @@ bool validAppearance(const QString &colorScheme,
                      const QString &unfocusedCursorShape = {},
                      int unfocusedCursorHeight = 0,
                      int useAcrylic = -1,
-                     int unfocusedUseAcrylic = -1)
+                     int unfocusedUseAcrylic = -1,
+                     int retroTerminalEffect = -1,
+                     int unfocusedRetroTerminalEffect = -1)
 {
     const auto hasUnsafeCharacter = [](const QString &value) {
         return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
@@ -267,6 +269,7 @@ bool validAppearance(const QString &colorScheme,
         || !validWindowsTerminalCursorShape(cursorShape) || cursorHeight < 0 || cursorHeight > 100
         || !validWindowsTerminalCursorShape(unfocusedCursorShape) || unfocusedCursorHeight < 0 || unfocusedCursorHeight > 100
         || useAcrylic < -1 || useAcrylic > 1 || unfocusedUseAcrylic < -1 || unfocusedUseAcrylic > 1
+        || retroTerminalEffect < -1 || retroTerminalEffect > 1 || unfocusedRetroTerminalEffect < -1 || unfocusedRetroTerminalEffect > 1
         || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme) || !validPaletteReference(unfocusedColorScheme)
         || !validPaletteReference(unfocusedLightColorScheme) || !validPaletteReference(unfocusedDarkColorScheme)) {
         return false;
@@ -289,7 +292,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 16)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 17)) {
         return {};
     }
 
@@ -376,6 +379,10 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.useAcrylic = appearance.readEntry("UseAcrylic", -1);
             preset.unfocusedUseAcrylic = appearance.readEntry("UnfocusedUseAcrylic", -1);
         }
+        if (version >= 17) {
+            preset.retroTerminalEffect = appearance.readEntry("RetroTerminalEffect", -1);
+            preset.unfocusedRetroTerminalEffect = appearance.readEntry("UnfocusedRetroTerminalEffect", -1);
+        }
         if (!validWindowsTerminalTabColor(preset.tabColor) || !validWindowsTerminalTabTitle(preset.tabTitle))
             return {};
         if (!validWindowsTerminalIcon(preset.icon))
@@ -408,7 +415,9 @@ std::optional<TerminalPreset> readPreset(const QString &path)
                              preset.unfocusedCursorShape,
                              preset.unfocusedCursorHeight,
                              preset.useAcrylic,
-                             preset.unfocusedUseAcrylic))
+                             preset.unfocusedUseAcrylic,
+                             preset.retroTerminalEffect,
+                             preset.unfocusedRetroTerminalEffect))
             return {};
     }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
@@ -458,7 +467,9 @@ bool writePreset(const QString &path,
                  bool hidden = false,
                  const QString &icon = {},
                  int useAcrylic = -1,
-                 int unfocusedUseAcrylic = -1)
+                 int unfocusedUseAcrylic = -1,
+                 int retroTerminalEffect = -1,
+                 int unfocusedRetroTerminalEffect = -1)
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme,
@@ -485,7 +496,9 @@ bool writePreset(const QString &path,
                             unfocusedCursorShape,
                             unfocusedCursorHeight,
                             useAcrylic,
-                            unfocusedUseAcrylic)
+                            unfocusedUseAcrylic,
+                            retroTerminalEffect,
+                            unfocusedRetroTerminalEffect)
         || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle) || !validWindowsTerminalIcon(icon))
         return false;
     QTemporaryFile scratch;
@@ -496,7 +509,7 @@ bool writePreset(const QString &path,
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 16);
+    general.writeEntry("Version", 17);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -545,6 +558,8 @@ bool writePreset(const QString &path,
     appearance.writeEntry("Icon", icon);
     appearance.writeEntry("UseAcrylic", useAcrylic);
     appearance.writeEntry("UnfocusedUseAcrylic", unfocusedUseAcrylic);
+    appearance.writeEntry("RetroTerminalEffect", retroTerminalEffect);
+    appearance.writeEntry("UnfocusedRetroTerminalEffect", unfocusedRetroTerminalEffect);
 
     if (!syncConfig(config))
         return false;
@@ -686,6 +701,8 @@ struct Import {
     QString icon;
     int useAcrylic{-1};
     int unfocusedUseAcrylic{-1};
+    int retroTerminalEffect{-1};
+    int unfocusedRetroTerminalEffect{-1};
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -747,6 +764,15 @@ QJsonObject mergedWindowsTerminalProfile(const QJsonObject &profiles, const QJso
         for (auto it = profileUnfocused.begin(); it != profileUnfocused.end(); ++it)
             unfocused.insert(it.key(), it.value());
         merged.insert(QStringLiteral("unfocusedAppearance"), unfocused);
+    }
+    const auto defaultExperimental = profiles.value(QStringLiteral("defaults")).toObject().value(QStringLiteral("experimental")).toObject();
+    const auto profileExperimentalValue = profile.value(QStringLiteral("experimental"));
+    if (!defaultExperimental.isEmpty() && (profileExperimentalValue.isUndefined() || profileExperimentalValue.isObject())) {
+        auto experimental = defaultExperimental;
+        const auto profileExperimental = profileExperimentalValue.toObject();
+        for (auto it = profileExperimental.begin(); it != profileExperimental.end(); ++it)
+            experimental.insert(it.key(), it.value());
+        merged.insert(QStringLiteral("experimental"), experimental);
     }
     return merged;
 }
@@ -1053,6 +1079,26 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             else
                 result.omittedFields.append(QStringLiteral("useAcrylic (unsupported value)"));
         }
+        const auto experimentalValue = profile.value(QStringLiteral("experimental"));
+        if (!experimentalValue.isUndefined() && !experimentalValue.isNull() && !experimentalValue.isObject())
+            result.omittedFields.append(QStringLiteral("experimental (unsupported value)"));
+        const auto experimental = experimentalValue.toObject();
+        const auto retroEffect = experimental.value(QStringLiteral("retroTerminalEffect"));
+        if (!retroEffect.isUndefined()) {
+            if (retroEffect.isBool())
+                result.retroTerminalEffect = retroEffect.toBool() ? 1 : 0;
+            else
+                result.omittedFields.append(QStringLiteral("experimental.retroTerminalEffect (expected true or false)"));
+        }
+        if (result.retroTerminalEffect == 1
+            && (experimental.contains(QStringLiteral("pixelShaderPath")) || experimental.contains(QStringLiteral("pixelShaderImagePath")))) {
+            result.retroTerminalEffect = -1;
+            result.omittedFields.append(QStringLiteral("experimental.retroTerminalEffect (overridden by an unsupported pixel shader)"));
+        }
+        for (auto it = experimental.begin(); it != experimental.end(); ++it) {
+            if (it.key() != QLatin1String("retroTerminalEffect"))
+                result.omittedFields.append(QStringLiteral("experimental.%1").arg(it.key()));
+        }
         const auto paddingValue = profile.value(QStringLiteral("padding"));
         if (!paddingValue.isUndefined()) {
             QString sourcePadding;
@@ -1316,6 +1362,27 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                 else
                     result.omittedFields.append(QStringLiteral("unfocusedAppearance.useAcrylic (unsupported value)"));
             }
+            const auto unfocusedExperimentalValue = unfocused.value(QStringLiteral("experimental"));
+            if (!unfocusedExperimentalValue.isUndefined() && !unfocusedExperimentalValue.isNull() && !unfocusedExperimentalValue.isObject())
+                result.omittedFields.append(QStringLiteral("unfocusedAppearance.experimental (unsupported value)"));
+            const auto unfocusedExperimental = unfocusedExperimentalValue.toObject();
+            const auto unfocusedRetroEffect = unfocusedExperimental.value(QStringLiteral("retroTerminalEffect"));
+            if (!unfocusedRetroEffect.isUndefined()) {
+                if (unfocusedRetroEffect.isBool())
+                    result.unfocusedRetroTerminalEffect = unfocusedRetroEffect.toBool() ? 1 : 0;
+                else
+                    result.omittedFields.append(QStringLiteral("unfocusedAppearance.experimental.retroTerminalEffect (expected true or false)"));
+            }
+            if (result.unfocusedRetroTerminalEffect == 1
+                && (unfocusedExperimental.contains(QStringLiteral("pixelShaderPath"))
+                    || unfocusedExperimental.contains(QStringLiteral("pixelShaderImagePath")))) {
+                result.unfocusedRetroTerminalEffect = -1;
+                result.omittedFields.append(QStringLiteral("unfocusedAppearance.experimental.retroTerminalEffect (overridden by an unsupported pixel shader)"));
+            }
+            for (auto it = unfocusedExperimental.begin(); it != unfocusedExperimental.end(); ++it) {
+                if (it.key() != QLatin1String("retroTerminalEffect"))
+                    result.omittedFields.append(QStringLiteral("unfocusedAppearance.experimental.%1").arg(it.key()));
+            }
             const auto unfocusedCursorShape = unfocused.value(QStringLiteral("cursorShape"));
             if (!unfocusedCursorShape.isUndefined()) {
                 const QString shape{unfocusedCursorShape.toString()};
@@ -1454,7 +1521,8 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             for (auto it = unfocused.begin(); it != unfocused.end(); ++it) {
                 if (it.key() != QLatin1String("colorScheme") && it.key() != QLatin1String("foreground") && it.key() != QLatin1String("background")
                     && it.key() != QLatin1String("selectionBackground") && it.key() != QLatin1String("cursorColor"))
-                    if (it.key() != QLatin1String("opacity") && it.key() != QLatin1String("useAcrylic") && it.key() != QLatin1String("cursorShape")
+                    if (it.key() != QLatin1String("opacity") && it.key() != QLatin1String("useAcrylic") && it.key() != QLatin1String("experimental")
+                        && it.key() != QLatin1String("cursorShape")
                         && it.key() != QLatin1String("cursorHeight") && it.key() != QLatin1String("backgroundImage")
                         && it.key() != QLatin1String("backgroundImageOpacity") && it.key() != QLatin1String("backgroundImageAlignment")
                         && it.key() != QLatin1String("backgroundImageStretchMode"))
@@ -1495,6 +1563,7 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                                        QStringLiteral("opacity"),
                                        QStringLiteral("acrylicOpacity"),
                                        QStringLiteral("useAcrylic"),
+                                       QStringLiteral("experimental"),
                                        QStringLiteral("environment"),
                                        QStringLiteral("icon"),
                                        QStringLiteral("tabTitle"),
@@ -1517,7 +1586,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 16) return std::nullopt;
+        if (version < 1 || version > 17) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -1679,6 +1748,17 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                 result.useAcrylic = acrylicValue.toInt();
                 result.unfocusedUseAcrylic = unfocusedAcrylicValue.toInt();
             }
+            if (version >= 17) {
+                const auto retroValue = appearance.value(QStringLiteral("retroTerminalEffect"));
+                const auto unfocusedRetroValue = appearance.value(QStringLiteral("unfocusedRetroTerminalEffect"));
+                if (!retroValue.isDouble() || std::floor(retroValue.toDouble()) != retroValue.toDouble()
+                    || retroValue.toInt() < -1 || retroValue.toInt() > 1 || !unfocusedRetroValue.isDouble()
+                    || std::floor(unfocusedRetroValue.toDouble()) != unfocusedRetroValue.toDouble()
+                    || unfocusedRetroValue.toInt() < -1 || unfocusedRetroValue.toInt() > 1)
+                    return std::nullopt;
+                result.retroTerminalEffect = retroValue.toInt();
+                result.unfocusedRetroTerminalEffect = unfocusedRetroValue.toInt();
+            }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
                                  result.fontPointSize,
@@ -1703,7 +1783,9 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                                  result.unfocusedCursorShape,
                                  result.unfocusedCursorHeight,
                                  result.useAcrylic,
-                                 result.unfocusedUseAcrylic)
+                                 result.unfocusedUseAcrylic,
+                                 result.retroTerminalEffect,
+                                 result.unfocusedRetroTerminalEffect)
                 || !validWindowsTerminalTabColor(result.tabColor) || !validWindowsTerminalTabTitle(result.tabTitle))
                 return std::nullopt;
         }
@@ -1750,6 +1832,8 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     result.icon = preset->icon;
     result.useAcrylic = preset->useAcrylic;
     result.unfocusedUseAcrylic = preset->unfocusedUseAcrylic;
+    result.retroTerminalEffect = preset->retroTerminalEffect;
+    result.unfocusedRetroTerminalEffect = preset->unfocusedRetroTerminalEffect;
     result.backgroundImage = preset->backgroundImage;
     result.unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     result.unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -1808,7 +1892,9 @@ QVariantMap summary(const QString &name,
                     bool suppressApplicationTitle = false,
                     bool hidden = false,
                     int useAcrylic = -1,
-                    int unfocusedUseAcrylic = -1)
+                    int unfocusedUseAcrylic = -1,
+                    int retroTerminalEffect = -1,
+                    int unfocusedRetroTerminalEffect = -1)
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true},
@@ -1853,6 +1939,8 @@ QVariantMap summary(const QString &name,
             {QStringLiteral("hidden"), hidden},
             {QStringLiteral("useAcrylic"), useAcrylic},
             {QStringLiteral("unfocusedUseAcrylic"), unfocusedUseAcrylic},
+            {QStringLiteral("retroTerminalEffect"), retroTerminalEffect},
+            {QStringLiteral("unfocusedRetroTerminalEffect"), unfocusedRetroTerminalEffect},
             {QStringLiteral("hasAppearance"),
              !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0 || !lightColorScheme.isEmpty()
                  || !darkColorScheme.isEmpty() || !unfocusedColorScheme.isEmpty() || !unfocusedLightColorScheme.isEmpty() || !unfocusedDarkColorScheme.isEmpty()
@@ -1864,6 +1952,7 @@ QVariantMap summary(const QString &name,
                  || !cursorShape.isEmpty() || cursorHeight > 0 || !unfocusedCursorShape.isEmpty() || unfocusedCursorHeight > 0
                  || !tabColor.isEmpty()
                  || !tabTitle.isEmpty() || suppressApplicationTitle || hidden || useAcrylic >= 0 || unfocusedUseAcrylic >= 0
+                 || retroTerminalEffect >= 0 || unfocusedRetroTerminalEffect >= 0
                  || !windowsTerminalPalettes.isEmpty() || !windowsTerminalPaletteOverrides.isEmpty()},
             {QStringLiteral("omittedEnvironment"), ignoredEnvironment},
             {QStringLiteral("sourceFormat"), sourceFormat},
@@ -1901,6 +1990,8 @@ struct AppearanceSettings {
     QString icon;
     int useAcrylic{-1};
     int unfocusedUseAcrylic{-1};
+    int retroTerminalEffect{-1};
+    int unfocusedRetroTerminalEffect{-1};
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -1934,6 +2025,8 @@ AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include
                                         source.icon,
                                         source.useAcrylic,
                                         source.unfocusedUseAcrylic,
+                                        source.retroTerminalEffect,
+                                        source.unfocusedRetroTerminalEffect,
                                         source.backgroundImage,
                                         source.unfocusedBackgroundImageOverride,
                                         source.unfocusedBackgroundImage}
@@ -1970,7 +2063,9 @@ QByteArray portable(const QString &name,
                     bool hidden = false,
                     const QString &icon = {},
                     int useAcrylic = -1,
-                    int unfocusedUseAcrylic = -1)
+                    int unfocusedUseAcrylic = -1,
+                    int retroTerminalEffect = -1,
+                    int unfocusedRetroTerminalEffect = -1)
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
                                    {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)},
@@ -2012,8 +2107,10 @@ QByteArray portable(const QString &name,
                                        {QStringLiteral("hidden"), hidden},
                                        {QStringLiteral("icon"), icon},
                                        {QStringLiteral("useAcrylic"), useAcrylic},
-                                       {QStringLiteral("unfocusedUseAcrylic"), unfocusedUseAcrylic}};
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 16},
+                                       {QStringLiteral("unfocusedUseAcrylic"), unfocusedUseAcrylic},
+                                       {QStringLiteral("retroTerminalEffect"), retroTerminalEffect},
+                                       {QStringLiteral("unfocusedRetroTerminalEffect"), unfocusedRetroTerminalEffect}};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 17},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObject}})
         .toJson(QJsonDocument::Indented);
@@ -2221,7 +2318,9 @@ bool TerminalPresets::savePreset(const QString &name,
                                  bool hidden,
                                  const QString &icon,
                                  int useAcrylic,
-                                 int unfocusedUseAcrylic)
+                                 int unfocusedUseAcrylic,
+                                 int retroTerminalEffect,
+                                 int unfocusedRetroTerminalEffect)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -2255,7 +2354,9 @@ bool TerminalPresets::savePreset(const QString &name,
                             unfocusedCursorShape,
                             unfocusedCursorHeight,
                             useAcrylic,
-                            unfocusedUseAcrylic)
+                            unfocusedUseAcrylic,
+                            retroTerminalEffect,
+                            unfocusedRetroTerminalEffect)
         || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle) || !validWindowsTerminalIcon(icon)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
@@ -2311,7 +2412,9 @@ bool TerminalPresets::savePreset(const QString &name,
                      hidden,
                      icon,
                      useAcrylic,
-                     unfocusedUseAcrylic)) {
+                     unfocusedUseAcrylic,
+                     retroTerminalEffect,
+                     unfocusedRetroTerminalEffect)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -2353,7 +2456,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                                    bool hidden,
                                    const QString &icon,
                                    int useAcrylic,
-                                   int unfocusedUseAcrylic)
+                                   int unfocusedUseAcrylic,
+                                   int retroTerminalEffect,
+                                   int unfocusedRetroTerminalEffect)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0))
@@ -2392,7 +2497,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                             unfocusedCursorShape,
                             unfocusedCursorHeight,
                             useAcrylic,
-                            unfocusedUseAcrylic)
+                            unfocusedUseAcrylic,
+                            retroTerminalEffect,
+                            unfocusedRetroTerminalEffect)
         || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle) || !validWindowsTerminalIcon(icon)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
@@ -2431,7 +2538,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                      hidden,
                      icon,
                      useAcrylic,
-                     unfocusedUseAcrylic)) {
+                     unfocusedUseAcrylic,
+                     retroTerminalEffect,
+                     unfocusedRetroTerminalEffect)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -2517,10 +2626,14 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                           incoming->suppressApplicationTitle,
                           incoming->hidden,
                           incoming->useAcrylic,
-                          incoming->unfocusedUseAcrylic);
+                          incoming->unfocusedUseAcrylic,
+                          incoming->retroTerminalEffect,
+                          incoming->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("icon"), incoming->icon);
     review.insert(QStringLiteral("useAcrylic"), incoming->useAcrylic);
     review.insert(QStringLiteral("unfocusedUseAcrylic"), incoming->unfocusedUseAcrylic);
+    review.insert(QStringLiteral("retroTerminalEffect"), incoming->retroTerminalEffect);
+    review.insert(QStringLiteral("unfocusedRetroTerminalEffect"), incoming->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
     if (!incoming->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -2555,10 +2668,13 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
                           imported->unfocusedBackgroundImageOverride, imported->unfocusedBackgroundImage, imported->intenseTextStyle,
                           imported->cursorShape, imported->cursorHeight, imported->unfocusedCursorShape, imported->unfocusedCursorHeight,
                           imported->tabColor, imported->tabTitle, imported->suppressApplicationTitle, imported->hidden,
-                          imported->useAcrylic, imported->unfocusedUseAcrylic);
+                          imported->useAcrylic, imported->unfocusedUseAcrylic,
+                          imported->retroTerminalEffect, imported->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("icon"), imported->icon);
     review.insert(QStringLiteral("useAcrylic"), imported->useAcrylic);
     review.insert(QStringLiteral("unfocusedUseAcrylic"), imported->unfocusedUseAcrylic);
+    review.insert(QStringLiteral("retroTerminalEffect"), imported->retroTerminalEffect);
+    review.insert(QStringLiteral("unfocusedRetroTerminalEffect"), imported->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
     if (!imported->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -2615,6 +2731,8 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                     appearance ? imported->icon : QString{},
                                     appearance ? imported->useAcrylic : -1,
                                     appearance ? imported->unfocusedUseAcrylic : -1,
+                                    appearance ? imported->retroTerminalEffect : -1,
+                                    appearance ? imported->unfocusedRetroTerminalEffect : -1,
                                     appearance ? imported->backgroundImage : TerminalBackgroundImage{},
                                     appearance && imported->unfocusedBackgroundImageOverride,
                                     appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
@@ -2650,7 +2768,9 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                       visual.hidden,
                       visual.icon,
                       visual.useAcrylic,
-                      visual.unfocusedUseAcrylic);
+                      visual.unfocusedUseAcrylic,
+                      visual.retroTerminalEffect,
+                      visual.unfocusedRetroTerminalEffect);
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                                                            const QString &revision,
@@ -2707,7 +2827,9 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance && imported->hidden,
                       appearance ? imported->icon : QString{},
                       appearance ? imported->useAcrylic : -1,
-                      appearance ? imported->unfocusedUseAcrylic : -1);
+                      appearance ? imported->unfocusedUseAcrylic : -1,
+                      appearance ? imported->retroTerminalEffect : -1,
+                      appearance ? imported->unfocusedRetroTerminalEffect : -1);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -2752,7 +2874,9 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                           visual.suppressApplicationTitle,
                           visual.hidden,
                           visual.useAcrylic,
-                          visual.unfocusedUseAcrylic);
+                          visual.unfocusedUseAcrylic,
+                          visual.retroTerminalEffect,
+                          visual.unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("icon"), visual.icon);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(visual.icon));
     if (!visual.icon.isEmpty())
@@ -2789,7 +2913,9 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                 visual.hidden,
                                 visual.icon,
                                 visual.useAcrylic,
-                                visual.unfocusedUseAcrylic)));
+                                visual.unfocusedUseAcrylic,
+                                visual.retroTerminalEffect,
+                                visual.unfocusedRetroTerminalEffect)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -2829,7 +2955,9 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
                     visual.hidden,
                     visual.icon,
                     visual.useAcrylic,
-                    visual.unfocusedUseAcrylic);
+                    visual.unfocusedUseAcrylic,
+                    visual.retroTerminalEffect,
+                    visual.unfocusedRetroTerminalEffect);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -2876,10 +3004,14 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
                           incoming->suppressApplicationTitle,
                           incoming->hidden,
                           incoming->useAcrylic,
-                          incoming->unfocusedUseAcrylic);
+                          incoming->unfocusedUseAcrylic,
+                          incoming->retroTerminalEffect,
+                          incoming->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("icon"), incoming->icon);
     review.insert(QStringLiteral("useAcrylic"), incoming->useAcrylic);
     review.insert(QStringLiteral("unfocusedUseAcrylic"), incoming->unfocusedUseAcrylic);
+    review.insert(QStringLiteral("retroTerminalEffect"), incoming->retroTerminalEffect);
+    review.insert(QStringLiteral("unfocusedRetroTerminalEffect"), incoming->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
     if (!incoming->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -2930,6 +3062,8 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                     appearance ? imported->icon : QString{},
                                     appearance ? imported->useAcrylic : -1,
                                     appearance ? imported->unfocusedUseAcrylic : -1,
+                                    appearance ? imported->retroTerminalEffect : -1,
+                                    appearance ? imported->unfocusedRetroTerminalEffect : -1,
                                     appearance ? imported->backgroundImage : TerminalBackgroundImage{},
                                     appearance && imported->unfocusedBackgroundImageOverride,
                                     appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
@@ -2965,7 +3099,9 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.hidden,
                       visual.icon,
                       visual.useAcrylic,
-                      visual.unfocusedUseAcrylic);
+                      visual.unfocusedUseAcrylic,
+                      visual.retroTerminalEffect,
+                      visual.unfocusedRetroTerminalEffect);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &expected, const QByteArray &incoming)
@@ -3010,7 +3146,9 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                             decoded->unfocusedCursorShape,
                             decoded->unfocusedCursorHeight,
                             decoded->useAcrylic,
-                            decoded->unfocusedUseAcrylic)
+                            decoded->unfocusedUseAcrylic,
+                            decoded->retroTerminalEffect,
+                            decoded->unfocusedRetroTerminalEffect)
         || !validWindowsTerminalTabColor(decoded->tabColor)
         || !validWindowsTerminalTabTitle(decoded->tabTitle)
         || !validWindowsTerminalIcon(decoded->icon)
@@ -3046,7 +3184,9 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                         decoded->hidden,
                         decoded->icon,
                         decoded->useAcrylic,
-                        decoded->unfocusedUseAcrylic))
+                        decoded->unfocusedUseAcrylic,
+                        decoded->retroTerminalEffect,
+                        decoded->unfocusedRetroTerminalEffect))
         return false;
     refresh();
     return true;
@@ -3067,7 +3207,8 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
                                 visual.backgroundImage, visual.unfocusedBackgroundImageOverride, visual.unfocusedBackgroundImage, visual.intenseTextStyle,
                                 visual.cursorShape, visual.cursorHeight, visual.unfocusedCursorShape, visual.unfocusedCursorHeight, visual.tabColor,
                                 visual.tabTitle, visual.suppressApplicationTitle, visual.hidden, visual.icon,
-                                visual.useAcrylic, visual.unfocusedUseAcrylic);
+                                visual.useAcrylic, visual.unfocusedUseAcrylic,
+                                visual.retroTerminalEffect, visual.unfocusedRetroTerminalEffect);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

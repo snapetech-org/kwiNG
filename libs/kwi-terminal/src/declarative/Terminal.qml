@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Effects
 import org.kde.kirigami as Kirigami
 import org.kde.ki18n
 import io.github.snapetech_org.kwing.terminal
@@ -66,6 +67,8 @@ FocusScope {
     property string backgroundImageStretchMode: "uniformToFill"
     /*! Windows Terminal compatible image alignment. */
     property string backgroundImageAlignment: "center"
+    /*! Apply the low-cost CRT scanline and soft-focus treatment. */
+    property bool retroTerminalEffect: false
 
     // Announce only the transition from no visible graphics to graphics. The
     // accessible description reports count changes without repeating an
@@ -133,6 +136,13 @@ FocusScope {
         anchors.fill: parent
         anchors.rightMargin: scrollbar.width
         backgroundImageVisible: backgroundImage.status === Image.Ready && root.backgroundImageOpacity > 0
+        layer.enabled: root.retroTerminalEffect
+        layer.effect: MultiEffect {
+            blurEnabled: root.retroTerminalEffect
+            blur: root.retroTerminalEffect ? 0.08 : 0
+            blurMax: 1
+            autoPaddingEnabled: false
+        }
         focus: true
         Accessible.role: Accessible.EditableText
         Accessible.name: session ? translations.i18nc("@info:accessibility", "Terminal: %1", (session.applicationTitle || session.launchedProgramName)) : translations.i18nc("@info:accessibility", "Terminal")
@@ -153,6 +163,28 @@ FocusScope {
                 InputMethod.show();
             }
         }
+    }
+
+    Canvas {
+        objectName: "retroScanlinesOverlay"
+        x: terminal.x
+        y: terminal.y
+        width: terminal.width
+        height: terminal.height
+        visible: root.retroTerminalEffect
+        enabled: false
+        Accessible.ignored: true
+
+        onPaint: {
+            const context = getContext("2d");
+            context.clearRect(0, 0, width, height);
+            context.fillStyle = "rgba(0, 0, 0, 0.12)";
+            for (let y = 2; y < height; y += 4)
+                context.fillRect(0, y, width, 1);
+        }
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onVisibleChanged: requestPaint()
     }
 
     Rectangle {

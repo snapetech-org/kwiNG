@@ -107,6 +107,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                true,
                                QStringLiteral("🧭"),
                                1,
+                               0,
+                               1,
                                0));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
@@ -137,17 +139,21 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->icon, QStringLiteral("🧭"));
     QCOMPARE(loaded->useAcrylic, 1);
     QCOMPARE(loaded->unfocusedUseAcrylic, 0);
+    QCOMPARE(loaded->retroTerminalEffect, 1);
+    QCOMPARE(loaded->unfocusedRetroTerminalEffect, 0);
     QCOMPARE(QJsonDocument::fromJson(presets.portablePreset(QStringLiteral("Shell"), true, true, true, true)).object()
                  .value(QStringLiteral("appearance")).toObject().value(QStringLiteral("hidden")).toBool(), true);
     QVERIFY(loaded->unfocusedBackgroundImageOverride);
     QCOMPARE(loaded->unfocusedBackgroundImage, unfocusedBackgroundImage);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 16);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 17);
     auto version14 = QJsonDocument::fromJson(portable).object();
     auto version14Appearance = version14.value(QStringLiteral("appearance")).toObject();
     version14Appearance.remove(QStringLiteral("icon"));
     version14Appearance.remove(QStringLiteral("useAcrylic"));
     version14Appearance.remove(QStringLiteral("unfocusedUseAcrylic"));
+    version14Appearance.remove(QStringLiteral("retroTerminalEffect"));
+    version14Appearance.remove(QStringLiteral("unfocusedRetroTerminalEffect"));
     version14.insert(QStringLiteral("appearance"), version14Appearance);
     version14.insert(QStringLiteral("version"), 14);
     const auto oldPortableReview = presets.reviewPortablePreset(QJsonDocument(version14).toJson());
@@ -155,6 +161,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(oldPortableReview.value(QStringLiteral("icon")).toString().isEmpty());
     QCOMPARE(oldPortableReview.value(QStringLiteral("useAcrylic")).toInt(), -1);
     QCOMPARE(oldPortableReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), -1);
+    QCOMPARE(oldPortableReview.value(QStringLiteral("retroTerminalEffect")).toInt(), -1);
+    QCOMPARE(oldPortableReview.value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), -1);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
@@ -183,6 +191,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(portableReview.value(QStringLiteral("icon")).toString(), QStringLiteral("🧭"));
     QCOMPARE(portableReview.value(QStringLiteral("useAcrylic")).toInt(), 1);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
+    QCOMPARE(portableReview.value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
+    QCOMPARE(portableReview.value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 0);
     const auto visibleEntries = presets.visibleEntries();
     QVERIFY(std::none_of(visibleEntries.cbegin(), visibleEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Shell");
@@ -202,6 +212,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->icon, QStringLiteral("🧭"));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->useAcrylic, 1);
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedUseAcrylic, 0);
+    QCOMPARE(presets.preset(QStringLiteral("Image copy"))->retroTerminalEffect, 1);
+    QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedRetroTerminalEffect, 0);
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));
@@ -319,7 +331,9 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
       "padding": 8,
       "scrollbarState": "always",
       "colorScheme": "Campbell",
-      "unfocusedAppearance": { "background": "#222222", "useAcrylic": true, },
+      "experimental": { "retroTerminalEffect": true, },
+      "unfocusedAppearance": { "background": "#222222", "useAcrylic": true,
+        "experimental": { "retroTerminalEffect": true, }, },
     },
     "list": [
       {
@@ -337,12 +351,14 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
         "background": "#234567",
         "selectionBackground": "#345678",
         "cursorColor": "#456789",
-        "unfocusedAppearance": { "foreground": "#654321", "cursorColor": "#fedcba", "opacity": 50, "useAcrylic": false, },
+        "unfocusedAppearance": { "foreground": "#654321", "cursorColor": "#fedcba", "opacity": 50, "useAcrylic": false,
+          "experimental": { "retroTerminalEffect": false, }, },
         "useAcrylic": true,
-        "experimental": { "useAtlasEngine": true, },
+        "experimental": { "retroTerminalEffect": true, "useAtlasEngine": true, },
       },
       { "name": "Default Command", "colorScheme": { "light": "Test Scheme", "dark": "Test Scheme" }, },
       { "name": "Terminal Default" },
+      { "name": "Shader Profile", "experimental": { "retroTerminalEffect": true, "pixelShaderPath": "shader.hlsl" } },
     ],
   },
   "schemes": [
@@ -370,7 +386,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(!selection.value(QStringLiteral("valid")).toBool());
     QCOMPARE(selection.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
     const auto profiles = selection.value(QStringLiteral("profiles")).toList();
-    QCOMPARE(profiles.size(), 3);
+    QCOMPARE(profiles.size(), 4);
     const auto shellId = profiles.first().toMap().value(QStringLiteral("id")).toString();
     const auto review = presets.reviewWindowsTerminalProfile(file, shellId);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
@@ -388,13 +404,15 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(review.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.5);
     QCOMPARE(review.value(QStringLiteral("useAcrylic")).toInt(), 1);
     QCOMPARE(review.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
+    QCOMPARE(review.value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("padding")).toString(), QStringLiteral("1, 2, 3, 4"));
     QCOMPARE(review.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("hidden"));
     QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
     const auto omitted = review.value(QStringLiteral("omittedFields")).toStringList();
     QVERIFY(!omitted.contains(QStringLiteral("useAcrylic")));
     QVERIFY(!omitted.contains(QStringLiteral("unfocusedAppearance.useAcrylic")));
-    QVERIFY(omitted.contains(QStringLiteral("experimental")));
+    QVERIFY(omitted.contains(QStringLiteral("experimental.useAtlasEngine")));
     const auto palettes = review.value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(palettes.contains(QStringLiteral("default")));
     const auto focused = palettes.value(QStringLiteral("default")).toMap();
@@ -435,6 +453,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(imported->unfocusedBackgroundOpacity, 0.5);
     QCOMPARE(imported->useAcrylic, 1);
     QCOMPARE(imported->unfocusedUseAcrylic, 0);
+    QCOMPARE(imported->retroTerminalEffect, 1);
+    QCOMPARE(imported->unfocusedRetroTerminalEffect, 0);
     QCOMPARE(imported->padding, QStringLiteral("1, 2, 3, 4"));
     QCOMPARE(imported->scrollbarState, QStringLiteral("hidden"));
     QVERIFY(imported->colorScheme.isEmpty());
@@ -448,16 +468,27 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(defaultReview.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.65);
     QCOMPARE(defaultReview.value(QStringLiteral("useAcrylic")).toInt(), 1);
     QCOMPARE(defaultReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 1);
+    QCOMPARE(defaultReview.value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
+    QCOMPARE(defaultReview.value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 1);
     QCOMPARE(defaultReview.value(QStringLiteral("padding")).toString(), QStringLiteral("8, 8, 8, 8"));
     QCOMPARE(defaultReview.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("always"));
     const auto pairedPalettes = defaultReview.value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(pairedPalettes.contains(QStringLiteral("light")));
     QVERIFY(pairedPalettes.contains(QStringLiteral("dark")));
 
-    const auto terminalDefaultId = profiles.last().toMap().value(QStringLiteral("id")).toString();
+    const auto terminalDefaultId = profiles.at(2).toMap().value(QStringLiteral("id")).toString();
     const auto terminalDefaultReview = presets.reviewWindowsTerminalProfile(file, terminalDefaultId);
     QCOMPARE(terminalDefaultReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("default")).toString(),
              QStringLiteral("Campbell"));
+
+    const auto shaderReview = presets.reviewWindowsTerminalProfile(
+        file, profiles.at(3).toMap().value(QStringLiteral("id")).toString());
+    QCOMPARE(shaderReview.value(QStringLiteral("retroTerminalEffect")).toInt(), -1);
+    const auto shaderOmissions = shaderReview.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(shaderOmissions.contains(QStringLiteral("experimental.pixelShaderPath")));
+    QVERIFY(std::any_of(shaderOmissions.cbegin(), shaderOmissions.cend(), [](const QString &field) {
+        return field.startsWith(QStringLiteral("experimental.retroTerminalEffect (overridden"));
+    }));
 
     auto malformedCommand = QJsonDocument(QJsonArray{QStringLiteral("\"unterminated")}).toJson(QJsonDocument::Compact).mid(1);
     malformedCommand.chop(1);

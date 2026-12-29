@@ -63,6 +63,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool presetIconIsImage READ presetIconIsImage NOTIFY currentPresetChanged)
     Q_PROPERTY(int presetUseAcrylic READ presetUseAcrylic NOTIFY currentPresetChanged)
     Q_PROPERTY(int presetUnfocusedUseAcrylic READ presetUnfocusedUseAcrylic NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetRetroTerminalEffect READ presetRetroTerminalEffect NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetUnfocusedRetroTerminalEffect READ presetUnfocusedRetroTerminalEffect NOTIFY currentPresetChanged)
+    Q_PROPERTY(int retroTerminalEffectOverride READ retroTerminalEffectOverride NOTIFY retroTerminalEffectOverrideChanged)
     Q_PROPERTY(bool suppressApplicationTitle READ suppressApplicationTitle NOTIFY titleChanged)
     Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetBackgroundImageUsesDesktopWallpaper READ presetBackgroundImageUsesDesktopWallpaper NOTIFY currentPresetChanged)
@@ -180,6 +183,10 @@ public:
     [[nodiscard]] bool presetIconIsImage() const;
     [[nodiscard]] int presetUseAcrylic() const;
     [[nodiscard]] int presetUnfocusedUseAcrylic() const;
+    [[nodiscard]] int presetRetroTerminalEffect() const;
+    [[nodiscard]] int presetUnfocusedRetroTerminalEffect() const;
+    [[nodiscard]] int retroTerminalEffectOverride() const;
+    Q_INVOKABLE void toggleRetroTerminalEffect();
     [[nodiscard]] bool suppressApplicationTitle() const;
     void setSuppressApplicationTitleOverride(std::optional<bool> suppress);
     [[nodiscard]] QUrl presetBackgroundImageSource() const;
@@ -224,6 +231,7 @@ Q_SIGNALS:
     void attentionChanged();
     void unreadOutputChanged();
     void currentPresetChanged();
+    void retroTerminalEffectOverrideChanged();
     void backgroundTransparencySuppressedChanged();
     void privatePaneChanged();
     void onceChanged();
@@ -262,6 +270,7 @@ private:
     bool m_holdOpen{false};
     bool m_privatePane{false};
     bool m_backgroundTransparencySuppressed{false};
+    int m_retroTerminalEffectOverride{-1};
     std::optional<TerminalLaunch> m_reconnectLaunch;
     QElapsedTimer m_reconnectAge;
     QTimer m_reconnectTimer;

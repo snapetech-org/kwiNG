@@ -1788,6 +1788,8 @@ void TabModelTest::continuousProfileSync()
     legacyAppearance.remove(QStringLiteral("icon"));
     legacyAppearance.remove(QStringLiteral("useAcrylic"));
     legacyAppearance.remove(QStringLiteral("unfocusedUseAcrylic"));
+    legacyAppearance.remove(QStringLiteral("retroTerminalEffect"));
+    legacyAppearance.remove(QStringLiteral("unfocusedRetroTerminalEffect"));
     legacyDocument.insert(QStringLiteral("appearance"),legacyAppearance);
     legacyDocument.insert(QStringLiteral("version"),14);
     const auto legacyDirectory=QDir(dir.path()).filePath(QStringLiteral("profile-sync-v14"));
@@ -1802,7 +1804,7 @@ void TabModelTest::continuousProfileSync()
             current->padding,current->scrollbarState,current->backgroundImage,current->unfocusedBackgroundImageOverride,current->unfocusedBackgroundImage,
             current->intenseTextStyle,current->cursorShape,current->cursorHeight,current->unfocusedCursorShape,current->unfocusedCursorHeight,
             current->tabColor,current->tabTitle,current->suppressApplicationTitle,current->hidden,current->icon,
-            current->useAcrylic,current->unfocusedUseAcrylic);
+            current->useAcrylic,current->unfocusedUseAcrylic,current->retroTerminalEffect,current->unfocusedRetroTerminalEffect);
     };
     QVERIFY(sync.start(&model,QUrl::fromLocalFile(dir.path()),channel,name,QString::fromLatin1(pass),true));
     QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
@@ -1831,6 +1833,8 @@ void TabModelTest::continuousProfileSync()
     appearance.insert(QStringLiteral("icon"),QStringLiteral("🧭"));
     appearance.insert(QStringLiteral("useAcrylic"),1);
     appearance.insert(QStringLiteral("unfocusedUseAcrylic"),0);
+    appearance.insert(QStringLiteral("retroTerminalEffect"),1);
+    appearance.insert(QStringLiteral("unfocusedRetroTerminalEffect"),0);
     remote.insert(QStringLiteral("appearance"),appearance);
     ProfileSync::Node branch{QStringLiteral("11111111111111111111111111111111"),{id},remote,{}};
     QVERIFY(ProfileSync::writeNode(dir.path(),channel,name,branch,pass));
@@ -1846,7 +1850,7 @@ void TabModelTest::continuousProfileSync()
         localPreset->unfocusedBackgroundImageOverride,localPreset->unfocusedBackgroundImage,localPreset->intenseTextStyle,
         localPreset->cursorShape,localPreset->cursorHeight,localPreset->unfocusedCursorShape,localPreset->unfocusedCursorHeight,
         localPreset->tabColor,localPreset->tabTitle,localPreset->suppressApplicationTitle,localPreset->hidden,localPreset->icon,
-        localPreset->useAcrylic,localPreset->unfocusedUseAcrylic));
+        localPreset->useAcrylic,localPreset->unfocusedUseAcrylic,localPreset->retroTerminalEffect,localPreset->unfocusedRetroTerminalEffect));
     sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
     // A published merge and local update must both have completed.
     QVERIFY2(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,qPrintable(sync.message()));
@@ -1876,6 +1880,8 @@ void TabModelTest::continuousProfileSync()
     QCOMPARE(presets.preset(name)->icon,QStringLiteral("🧭"));
     QCOMPARE(presets.preset(name)->useAcrylic,1);
     QCOMPARE(presets.preset(name)->unfocusedUseAcrylic,0);
+    QCOMPARE(presets.preset(name)->retroTerminalEffect,1);
+    QCOMPARE(presets.preset(name)->unfocusedRetroTerminalEffect,0);
     graph=ProfileSync::readGraph(dir.path(),channel,name,pass);QVERIFY2(graph.ok,qPrintable(graph.error));
     QCOMPARE(graph.nodes.size(),3);id=ProfileSync::heads(graph.nodes).first();
     remote=graph.nodes.value(id).document;launch=remote.value(QStringLiteral("launch")).toObject();

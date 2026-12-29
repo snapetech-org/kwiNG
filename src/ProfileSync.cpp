@@ -62,7 +62,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>16)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>17)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -183,7 +183,7 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("unfocusedCursorHeight")).isDouble()
         &&appearance.value(QStringLiteral("tabColor")).isString();
     const bool v13Appearance=((version==13&&appearance.size()==32)||(version==14&&appearance.size()==33)||(version==15&&appearance.size()==34)
-        ||(version==16&&appearance.size()==36))
+        ||(version==16&&appearance.size()==36)||(version==17&&appearance.size()==38))
         &&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
         &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
         &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
@@ -211,7 +211,9 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&(version<14||appearance.value(QStringLiteral("hidden")).isBool())
         &&(version<15||(appearance.value(QStringLiteral("icon")).isString()&&validIcon(appearance.value(QStringLiteral("icon")).toString())))
         &&(version<16||(validAcrylic(appearance.value(QStringLiteral("useAcrylic")))
-            &&validAcrylic(appearance.value(QStringLiteral("unfocusedUseAcrylic")))));
+            &&validAcrylic(appearance.value(QStringLiteral("unfocusedUseAcrylic")))))
+        &&(version<17||(validAcrylic(appearance.value(QStringLiteral("retroTerminalEffect")))
+            &&validAcrylic(appearance.value(QStringLiteral("unfocusedRetroTerminalEffect")))));
     return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance||v11Appearance||v12Appearance||v13Appearance)
         &&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
@@ -221,6 +223,8 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&(version<15||(appearance.value(QStringLiteral("icon")).isString()&&validIcon(appearance.value(QStringLiteral("icon")).toString())))
         &&(version<16||(validAcrylic(appearance.value(QStringLiteral("useAcrylic")))
             &&validAcrylic(appearance.value(QStringLiteral("unfocusedUseAcrylic")))))
+        &&(version<17||(validAcrylic(appearance.value(QStringLiteral("retroTerminalEffect")))
+            &&validAcrylic(appearance.value(QStringLiteral("unfocusedRetroTerminalEffect")))))
         &&bytes(obj).size()<=MaxPlain;
 }
 QJsonObject normalizeDocument(QJsonObject obj){
@@ -243,7 +247,8 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("unfocusedCursorShape"),QString{}},{QStringLiteral("unfocusedCursorHeight"),0},
             {QStringLiteral("tabColor"),QString{}},{QStringLiteral("tabTitle"),QString{}},
             {QStringLiteral("suppressApplicationTitle"),false},{QStringLiteral("hidden"),false},{QStringLiteral("icon"),QString{}},
-            {QStringLiteral("useAcrylic"),-1},{QStringLiteral("unfocusedUseAcrylic"),-1}});
+            {QStringLiteral("useAcrylic"),-1},{QStringLiteral("unfocusedUseAcrylic"),-1},
+            {QStringLiteral("retroTerminalEffect"),-1},{QStringLiteral("unfocusedRetroTerminalEffect"),-1}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
@@ -269,9 +274,10 @@ QJsonObject normalizeDocument(QJsonObject obj){
         if(version<14)appearance.insert(QStringLiteral("hidden"),false);
         if(version<15)appearance.insert(QStringLiteral("icon"),QString{});
         if(version<16){appearance.insert(QStringLiteral("useAcrylic"),-1);appearance.insert(QStringLiteral("unfocusedUseAcrylic"),-1);}
+        if(version<17){appearance.insert(QStringLiteral("retroTerminalEffect"),-1);appearance.insert(QStringLiteral("unfocusedRetroTerminalEffect"),-1);}
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<16)obj.insert(QStringLiteral("version"),16);
+    if(version<17)obj.insert(QStringLiteral("version"),17);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -319,7 +325,8 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("unfocusedCursorShape"),QStringLiteral("unfocusedCursorHeight")},
         {QStringLiteral("tabColor")},
         {QStringLiteral("tabTitle"),QStringLiteral("suppressApplicationTitle")},
-        {QStringLiteral("hidden")},{QStringLiteral("icon")},{QStringLiteral("useAcrylic")},{QStringLiteral("unfocusedUseAcrylic")}};
+        {QStringLiteral("hidden")},{QStringLiteral("icon")},{QStringLiteral("useAcrylic")},{QStringLiteral("unfocusedUseAcrylic")},
+        {QStringLiteral("retroTerminalEffect")},{QStringLiteral("unfocusedRetroTerminalEffect")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){
