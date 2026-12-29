@@ -61,7 +61,8 @@ jobs:
             ftp -o /tmp/xcomp.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xcomp.tar.xz
             tar -xJpf /tmp/xbase.tar.xz -C /
             tar -xJpf /tmp/xcomp.tar.xz -C /
-            /usr/sbin/pkg_add -u rust-bin pkgconf fontconfig freetype2 libX11 libXcursor libxkbcommon wayland
+            # The NetBSD X11 base/development sets above provide libX11 and its headers.
+            /usr/sbin/pkg_add -u rust-bin pkgconf fontconfig freetype2 libXcursor libxkbcommon wayland
           run: |
             set -eu
             rustc --version
