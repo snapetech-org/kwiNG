@@ -27,6 +27,7 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -116,9 +117,10 @@ namespace
 
     const bool listSessions{parser.isSet(QStringLiteral("list-sessions"))};
     const bool focusSession{parser.isSet(QStringLiteral("focus-session"))};
-    if (listSessions || focusSession) {
-        if (listSessions && focusSession) {
-            return i18n("--list-sessions and --focus-session cannot be combined.");
+    const bool watchSessions{parser.isSet(QStringLiteral("watch-sessions"))};
+    if (listSessions || focusSession || watchSessions) {
+        if (static_cast<int>(listSessions) + static_cast<int>(focusSession) + static_cast<int>(watchSessions) > 1) {
+            return i18n("--list-sessions, --focus-session, and --watch-sessions cannot be combined.");
         }
         if (!command.isEmpty() || parser.isSet(QStringLiteral("execute")) || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset"))
             || parser.isSet(QStringLiteral("hold")) || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
@@ -232,10 +234,112 @@ void writeJson(const QJsonObject &object)
     std::fflush(stdout);
 }
 
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+QVariantList decodeSessionRows(const QVariant &value)
+{
+    if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+        return qdbus_cast<QVariantList>(value.value<QDBusArgument>());
+    }
+    return value.toList();
+}
+
+QVariantMap decodeSessionRow(const QVariant &value)
+{
+    if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+        return qdbus_cast<QVariantMap>(value.value<QDBusArgument>());
+    }
+    return value.toMap();
+}
+
+QJsonObject sessionSnapshotJson(quint64 revision, const QVariantList &rows)
+{
+    QJsonArray sessions;
+    for (const auto &row : rows) {
+        sessions.append(QJsonObject::fromVariantMap(decodeSessionRow(row)));
+    }
+    return {{QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
+            {QStringLiteral("revision"), static_cast<qint64>(revision)},
+            {QStringLiteral("sessions"), sessions}};
+}
+
+class SessionChangeReceiver final : public QObject
+{
+    Q_OBJECT
+
+public:
+    void arm(quint64 revision)
+    {
+        m_revision = revision;
+        m_armed = true;
+        QList<QVariantMap> pending;
+        pending.swap(m_pending);
+        for (const auto &event : pending) {
+            deliver(event);
+        }
+    }
+
+public Q_SLOTS:
+    void capture(QVariantMap event)
+    {
+        if (m_armed) {
+            deliver(event);
+        } else {
+            m_pending.append(std::move(event));
+        }
+    }
+
+private:
+    void deliver(const QVariantMap &event)
+    {
+        const auto revision = event.value(QStringLiteral("revision")).toULongLong();
+        if (revision <= m_revision) {
+            return;
+        }
+        m_revision = revision;
+        writeJson(sessionSnapshotJson(revision, decodeSessionRows(event.value(QStringLiteral("sessions")))));
+    }
+
+    quint64 m_revision{0};
+    bool m_armed{false};
+    QList<QVariantMap> m_pending;
+};
+#endif
+
 int runAutomationQuery(const QCommandLineParser &parser)
 {
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     Kwi::NativeActivation client;
+    if (parser.isSet(QStringLiteral("watch-sessions"))) {
+        if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
+            QLocalSocket socket;
+            if (const auto snapshot = client.subscribeAutomationSessions(socket)) {
+                writeJson(*snapshot);
+                while (socket.state() == QLocalSocket::ConnectedState) {
+                    if (!socket.canReadLine() && !socket.waitForReadyRead(-1)) {
+                        break;
+                    }
+                    const auto line = socket.readLine(1024 * 1024 + 1);
+                    if (line.size() > 1024 * 1024 || !line.endsWith('\n')) {
+                        return 1;
+                    }
+                    const auto frame = QJsonDocument::fromJson(line).object();
+                    const auto event = frame.value(QStringLiteral("event"));
+                    if (frame.value(QStringLiteral("version")).toInt() != 2 || frame.value(QStringLiteral("type")).toString() != QLatin1String("event")
+                        || !event.isObject()) {
+                        return 1;
+                    }
+                    writeJson(event.toObject());
+                }
+                return 0;
+            }
+        }
+        writeJson({{QStringLiteral("schemaVersion"), 1},
+                   {QStringLiteral("ok"), false},
+                   {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                   {QStringLiteral("message"), QStringLiteral("No running kwiNG automation service is available.")}});
+        return 1;
+    }
     const auto operation = parser.isSet(QStringLiteral("list-sessions")) ? QStringLiteral("listSessions") : QStringLiteral("focusSession");
     if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
         if (const auto result = client.forwardAutomation(operation, parser.value(QStringLiteral("focus-session")))) {
@@ -252,35 +356,102 @@ int runAutomationQuery(const QCommandLineParser &parser)
     QDBusInterface automation{QStringLiteral("io.github.snapetech_org.kwing"),
                               QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
                               QStringLiteral("io.github.snapetech_org.kwing.Automation1")};
-    if (parser.isSet(QStringLiteral("list-sessions"))) {
-        const QDBusReply<QVariantList> reply{automation.call(QStringLiteral("ListSessions"))};
-        if (!reply.isValid()) {
+    if (parser.isSet(QStringLiteral("watch-sessions"))) {
+        const auto service = QStringLiteral("io.github.snapetech_org.kwing");
+        const auto path = QStringLiteral("/io/github/snapetech_org/kwing/Automation");
+        const auto interface = QStringLiteral("io.github.snapetech_org.kwing.Automation1");
+        SessionChangeReceiver receiver;
+        auto bus = QDBusConnection::sessionBus();
+        if (!bus.connect(service, path, interface, QStringLiteral("SessionsChanged"), &receiver, SLOT(capture(QVariantMap)))) {
             writeJson({{QStringLiteral("schemaVersion"), 1},
                        {QStringLiteral("ok"), false},
                        {QStringLiteral("code"), QStringLiteral("service_unavailable")},
-                       {QStringLiteral("message"), reply.error().message()}});
+                       {QStringLiteral("message"), bus.lastError().message()}});
             return 1;
         }
 
-        QJsonArray sessions;
-        for (const auto &entry : reply.value()) {
-            const auto session = qdbus_cast<QVariantMap>(entry);
-            sessions.append(QJsonObject::fromVariantMap(session));
+        const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
+        const QDBusReply<QVariantList> legacy{automation.call(QStringLiteral("ListSessions"))};
+        if (!snapshot.isValid() || !legacy.isValid()) {
+            writeJson({{QStringLiteral("schemaVersion"), 1},
+                       {QStringLiteral("ok"), false},
+                       {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                       {QStringLiteral("message"), snapshot.isValid() ? legacy.error().message() : snapshot.error().message()}});
+            return 1;
         }
-        writeJson({{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), true}, {QStringLiteral("sessions"), sessions}});
+
+        const auto revision = snapshot.value().value(QStringLiteral("revision")).toULongLong();
+        writeJson(sessionSnapshotJson(revision, legacy.value()));
+        QEventLoop loop;
+        receiver.arm(revision);
+        return loop.exec();
+    }
+    if (parser.isSet(QStringLiteral("list-sessions"))) {
+        QJsonArray sessions;
+        qint64 revision = 0;
+        const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
+        if (snapshot.isValid()) {
+            revision = snapshot.value().value(QStringLiteral("revision")).toLongLong();
+        }
+
+        // The legacy method has a flat array-of-maps signature that Qt decodes
+        // consistently. Keep using it for rows; the snapshot supplies revision.
+        const QDBusReply<QVariantList> legacy{automation.call(QStringLiteral("ListSessions"))};
+        if (!legacy.isValid()) {
+            writeJson({{QStringLiteral("schemaVersion"), 1},
+                       {QStringLiteral("ok"), false},
+                       {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                       {QStringLiteral("message"), legacy.error().message()}});
+            return 1;
+        }
+        for (const auto &entry : legacy.value()) {
+            sessions.append(QJsonObject::fromVariantMap(qdbus_cast<QVariantMap>(entry)));
+        }
+
+        writeJson({{QStringLiteral("schemaVersion"), 1},
+                   {QStringLiteral("ok"), true},
+                   {QStringLiteral("revision"), revision},
+                   {QStringLiteral("sessions"), sessions}});
         return 0;
     }
 
-    const QDBusReply<QVariantMap> reply{automation.call(QStringLiteral("FocusSessionResult"), parser.value(QStringLiteral("focus-session")))};
-    if (!reply.isValid()) {
+    const auto requestedId = parser.value(QStringLiteral("focus-session"));
+    const QUuid parsedId{requestedId};
+    if (parsedId.isNull()) {
+        writeJson({{QStringLiteral("schemaVersion"), 1},
+                   {QStringLiteral("ok"), false},
+                   {QStringLiteral("code"), QStringLiteral("invalid_id")},
+                   {QStringLiteral("sessionId"), QString{}}});
+        return 1;
+    }
+    const auto stableId = parsedId.toString(QUuid::WithoutBraces);
+    const QDBusReply<QVariantMap> reply{automation.call(QStringLiteral("FocusSessionResult"), stableId)};
+    if (reply.isValid()) {
+        writeJson(QJsonObject::fromVariantMap(reply.value()));
+        return reply.value().value(QStringLiteral("ok")).toBool() ? 0 : 1;
+    }
+
+    // Preserve the versioned CLI contract when it talks to an older running instance.
+    const QDBusReply<bool> legacy{automation.call(QStringLiteral("FocusSession"), stableId)};
+    if (!legacy.isValid()) {
         writeJson({{QStringLiteral("schemaVersion"), 1},
                    {QStringLiteral("ok"), false},
                    {QStringLiteral("code"), QStringLiteral("service_unavailable")},
-                   {QStringLiteral("message"), reply.error().message()}});
+                   {QStringLiteral("message"), legacy.error().message()}});
         return 1;
     }
-    writeJson(QJsonObject::fromVariantMap(reply.value()));
-    return reply.value().value(QStringLiteral("ok")).toBool() ? 0 : 1;
+
+    const bool focused = legacy.value();
+    writeJson(
+        {{QStringLiteral("schemaVersion"), 1},
+         {QStringLiteral("ok"), focused},
+         {QStringLiteral("code"), focused ? QStringLiteral("focused") : QStringLiteral("unavailable")},
+         {QStringLiteral("sessionId"), stableId},
+         {QStringLiteral("paneSelected"), focused},
+         {QStringLiteral("windowActivationRequested"), focused},
+         {QStringLiteral("message"),
+          focused ? QStringLiteral("Pane selected; window activation requested.") : QStringLiteral("Pane is unavailable, private, or no longer exists.")}});
+    return focused ? 0 : 1;
 #endif
 }
 }
@@ -370,6 +541,7 @@ int main(int argc, char **argv)
                       i18n("Target the pane identified by %1.", QStringLiteral("KWI_SESSION_ID")),
                       i18nc("@info:shell command-line argument", "id")});
     parser.addOption({QStringLiteral("list-sessions"), i18n("Print a versioned JSON snapshot of public panes and exit.")});
+    parser.addOption({QStringLiteral("watch-sessions"), i18n("Print the current public panes and stream changes as JSON lines.")});
     parser.addOption({QStringLiteral("focus-session"),
                       i18n("Focus a pane by session ID and print the versioned JSON result."),
                       i18nc("@info:shell command-line argument", "id")});
@@ -390,7 +562,7 @@ int main(int argc, char **argv)
         QCommandLineParser::showMessageAndExit(QCommandLineParser::MessageType::Error, error + QLatin1Char{'\n'}, 2);
     }
 
-    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session"))) {
+    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))) {
         return runAutomationQuery(parser);
     }
 
@@ -459,10 +631,19 @@ int main(int argc, char **argv)
             result.insert(QStringLiteral("ok"), true);
             return QJsonObject::fromVariantMap(result);
         }
+        if (operation == QLatin1String("subscribeSessions")) {
+            auto result = automation.GetSessionsSnapshot();
+            result.remove(QStringLiteral("privatePanes"));
+            result.insert(QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged"));
+            return QJsonObject::fromVariantMap(result);
+        }
         if (operation == QLatin1String("focusSession")) {
             return QJsonObject::fromVariantMap(automation.FocusSessionResult(sessionId));
         }
         return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), false}, {QStringLiteral("code"), QStringLiteral("invalid_operation")}};
+    });
+    QObject::connect(&automation, &Kwi::TerminalAutomation::SessionsChanged, &service, [&service](const QVariantMap &event) {
+        service.publishAutomationEvent(QJsonObject::fromVariantMap(event));
     });
 #else
     if (service.isRegistered()) {
@@ -473,3 +654,7 @@ int main(int argc, char **argv)
     traceStartup("event-loop-start");
     return app.exec();
 }
+
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+#include "main.moc"
+#endif

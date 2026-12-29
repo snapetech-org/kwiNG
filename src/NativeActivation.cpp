@@ -109,13 +109,64 @@ std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &op
         return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), false}, {QStringLiteral("code"), error}};
     return std::nullopt;
 }
+std::optional<QJsonObject> NativeActivation::subscribeAutomationSessions(QLocalSocket &socket)
+{
+    if (m_name.isEmpty())
+        return std::nullopt;
+    socket.abort();
+    socket.connectToServer(m_name);
+    if (!socket.waitForConnected(3000) || !localUser(&socket))
+        return std::nullopt;
+    const auto frame = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2},
+                                                 {QStringLiteral("type"), QStringLiteral("automation")},
+                                                 {QStringLiteral("operation"), QStringLiteral("subscribeSessions")},
+                                                 {QStringLiteral("sessionId"), QString{}}})
+                           .toJson(QJsonDocument::Compact)
+        + '\n';
+    if (socket.write(frame) != frame.size() || (socket.bytesToWrite() && !socket.waitForBytesWritten(3000)))
+        return std::nullopt;
+    while (!socket.canReadLine()) {
+        if (socket.bytesAvailable() > AutomationLimit || !socket.waitForReadyRead(10000))
+            return std::nullopt;
+    }
+    const auto line = socket.readLine(AutomationLimit + 1);
+    if (line.size() > AutomationLimit || !line.endsWith('\n'))
+        return std::nullopt;
+    const auto response = QJsonDocument::fromJson(line).object();
+    if (response.value(QStringLiteral("version")).toInt() != 2 || response.value(QStringLiteral("type")).toString() != QLatin1String("snapshot")
+        || !response.value(QStringLiteral("event")).isObject())
+        return std::nullopt;
+    return response.value(QStringLiteral("event")).toObject();
+}
+
+void NativeActivation::publishAutomationEvent(const QJsonObject &event)
+{
+    auto line = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("type"), QStringLiteral("event")}, {QStringLiteral("event"), event}})
+                    .toJson(QJsonDocument::Compact);
+    line.append('\n');
+    for (auto it = m_sessionSubscribers.begin(); it != m_sessionSubscribers.end();) {
+        auto *socket = *it;
+        if (!socket || socket->state() != QLocalSocket::ConnectedState || line.size() > AutomationLimit
+            || socket->bytesToWrite() + line.size() > AutomationLimit || socket->write(line) != line.size()) {
+            if (socket)
+                socket->abort();
+            it = m_sessionSubscribers.erase(it);
+            continue;
+        }
+        ++it;
+    }
+}
+
 void NativeActivation::accept(){
     while(m_server.hasPendingConnections()){
         auto *socket=m_server.nextPendingConnection();
         if(!localUser(socket)){socket->abort();socket->deleteLater();continue;}
         socket->setReadBufferSize(Limit+1);
         connect(socket,&QLocalSocket::disconnected,socket,&QObject::deleteLater);
-        QTimer::singleShot(4000,socket,[socket]{if(socket->state()!=QLocalSocket::UnconnectedState)socket->abort();});
+        QTimer::singleShot(4000, socket, [socket] {
+            if (!socket->property("subscribed").toBool() && socket->state() != QLocalSocket::UnconnectedState)
+                socket->abort();
+        });
         const auto handle=[this,socket]{
             if(!socket->canReadLine()){
                 if(socket->bytesAvailable()>=Limit)socket->abort();
@@ -125,6 +176,7 @@ void NativeActivation::accept(){
             socket->setProperty("handled",true);
             const auto line=socket->readLine(Limit+1);
             QByteArray response = QByteArrayLiteral("2\n");
+            bool keepOpen = false;
             if(line.size()<=Limit&&line.endsWith('\n')){
                 const auto obj=QJsonDocument::fromJson(line).object();
                 if (obj.value(QStringLiteral("version")).toInt() == 1) {
@@ -144,14 +196,36 @@ void NativeActivation::accept(){
                 } else if (obj.value(QStringLiteral("version")).toInt() == 2 && obj.value(QStringLiteral("type")).toString() == QLatin1String("automation")) {
                     const auto operation = obj.value(QStringLiteral("operation")).toString();
                     const auto sessionId = obj.value(QStringLiteral("sessionId")).toString();
-                    const bool valid = (operation == QLatin1String("listSessions") || operation == QLatin1String("focusSession")) && sessionId.size() <= 128
-                        && !sessionId.contains(QChar::Null) && obj.value(QStringLiteral("sessionId")).isString();
+                    const bool subscription = operation == QLatin1String("subscribeSessions") && sessionId.isEmpty();
+                    const bool request = operation == QLatin1String("listSessions") || operation == QLatin1String("focusSession");
+                    const bool valid = (subscription || request) && sessionId.size() <= 128 && !sessionId.contains(QChar::Null)
+                        && obj.value(QStringLiteral("sessionId")).isString();
                     if (valid && m_automationHandler) {
-                        const auto result = m_automationHandler(operation, sessionId);
-                        response = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("result"), result}}).toJson(QJsonDocument::Compact)
-                            + '\n';
-                        if (response.size() > AutomationLimit)
-                            response = QByteArrayLiteral("{\"version\":2,\"error\":\"result_too_large\"}\n");
+                        if (subscription) {
+                            const auto event = m_automationHandler(operation, sessionId);
+                            response = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2},
+                                                                 {QStringLiteral("type"), QStringLiteral("snapshot")},
+                                                                 {QStringLiteral("event"), event}})
+                                           .toJson(QJsonDocument::Compact)
+                                + '\n';
+                            if (response.size() > AutomationLimit) {
+                                response = QByteArrayLiteral("{\"version\":2,\"error\":\"result_too_large\"}\n");
+                            } else {
+                                keepOpen = true;
+                                socket->setProperty("subscribed", true);
+                                m_sessionSubscribers.append(socket);
+                                connect(socket, &QLocalSocket::disconnected, this, [this, socket] {
+                                    m_sessionSubscribers.removeAll(socket);
+                                });
+                            }
+                        } else {
+                            const auto result = m_automationHandler(operation, sessionId);
+                            response =
+                                QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("result"), result}}).toJson(QJsonDocument::Compact)
+                                + '\n';
+                            if (response.size() > AutomationLimit)
+                                response = QByteArrayLiteral("{\"version\":2,\"error\":\"result_too_large\"}\n");
+                        }
                     } else {
                         response = QByteArrayLiteral("{\"version\":2,\"error\":\"automation_unavailable\"}\n");
                     }
@@ -159,7 +233,8 @@ void NativeActivation::accept(){
             }
             socket->write(response);
             socket->flush();
-            socket->disconnectFromServer();
+            if (!keepOpen)
+                socket->disconnectFromServer();
         };
         connect(socket,&QLocalSocket::readyRead,this,handle);
         if(socket->bytesAvailable())handle();

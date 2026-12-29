@@ -121,6 +121,12 @@ kwing --list-sessions
 kwing --focus-session "$KWI_SESSION_ID"
 ```
 
+`kwing --watch-sessions` prints an initial revisioned snapshot and then one
+JSON snapshot per line when public panes or selection change. Leave it running
+to keep the subscription; terminating the client disconnects and unsubscribes.
+On Linux it listens to `SessionsChanged`; Windows and macOS use the native
+activation socket's streaming subscription.
+
 Both commands print one compact JSON object with `schemaVersion: 1`. Listing
 returns `ok` and a `sessions` array with the same public fields as D-Bus. Focus
 returns the `FocusResult1` fields above. A successful query exits with status 0;
@@ -132,6 +138,9 @@ Linux clients use the D-Bus service. Windows and macOS clients send the same
 requests through kwiNG's per-user native activation socket to the running app.
 Both transports omit private panes and preserve the existing launch-forwarding
 contract. The query returns `service_unavailable` when kwiNG is not running.
+Native clients can request `subscribeSessions` over the version 2 socket
+protocol; the server sends an initial revisioned snapshot followed by change
+events until the client disconnects.
 
 The session bus is for applications in the same desktop session. The returned
 fields describe pane positions, selection, and IDs.

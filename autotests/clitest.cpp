@@ -7,17 +7,19 @@
 #include <KConfigGroup>
 #include <QByteArray>
 #include <QDBusArgument>
+#include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDir>
 #include <QFile>
+#include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QIODevice>
 #include <QObject>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -28,6 +30,7 @@
 #include <QUuid>
 #include <QVariantMap>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -77,6 +80,36 @@ public Q_SLOTS:
 public:
     int count{0};
     QVariantMap last;
+};
+
+class LegacyAutomation final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "io.github.snapetech_org.kwing.Automation1")
+
+public:
+    explicit LegacyAutomation(QString sessionId)
+        : m_sessionId{std::move(sessionId)}
+    {
+    }
+
+public Q_SLOTS:
+    Q_SCRIPTABLE QVariantList ListSessions() const
+    {
+        return {QVariantMap{{QStringLiteral("sessionId"), m_sessionId},
+                            {QStringLiteral("windowIndex"), 0},
+                            {QStringLiteral("tabIndex"), 0},
+                            {QStringLiteral("paneIndex"), 0},
+                            {QStringLiteral("selected"), true}}};
+    }
+
+    Q_SCRIPTABLE bool FocusSession(const QString &sessionId) const
+    {
+        return sessionId == m_sessionId;
+    }
+
+private:
+    QString m_sessionId;
 };
 
 class CliTest : public QObject
@@ -324,6 +357,15 @@ void CliTest::splitWithoutInstance()
     QCOMPARE(unavailableDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(unavailableDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
 
+    QProcess watchClient;
+    prepare(watchClient);
+    watchClient.setArguments({QStringLiteral("--watch-sessions")});
+    watchClient.start();
+    QVERIFY2(watchClient.waitForFinished(10000), qPrintable(watchClient.errorString()));
+    QCOMPARE(watchClient.exitCode(), 1);
+    const auto unavailableWatch = QJsonDocument::fromJson(watchClient.readAllStandardOutput()).object();
+    QCOMPARE(unavailableWatch.value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
+
     QProcess conflictingClient;
     prepare(conflictingClient);
     conflictingClient.setArguments({QStringLiteral("--list-sessions"), QStringLiteral("--execute"), QStringLiteral("/bin/true")});
@@ -331,6 +373,50 @@ void CliTest::splitWithoutInstance()
     QVERIFY2(conflictingClient.waitForFinished(10000), qPrintable(conflictingClient.errorString()));
     QCOMPARE(conflictingClient.exitCode(), 2);
     QVERIFY(conflictingClient.readAllStandardError().contains("cannot be combined"));
+
+    QProcess conflictingWatchClient;
+    prepare(conflictingWatchClient);
+    conflictingWatchClient.setArguments({QStringLiteral("--watch-sessions"), QStringLiteral("--list-sessions")});
+    conflictingWatchClient.start();
+    QVERIFY2(conflictingWatchClient.waitForFinished(10000), qPrintable(conflictingWatchClient.errorString()));
+    QCOMPARE(conflictingWatchClient.exitCode(), 2);
+    QVERIFY(conflictingWatchClient.readAllStandardError().contains("cannot be combined"));
+
+    const QString legacyId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
+    LegacyAutomation legacy{legacyId};
+    auto bus = QDBusConnection::sessionBus();
+    const QString serviceName{QStringLiteral("io.github.snapetech_org.kwing")};
+    const QString objectPath{QStringLiteral("/io/github/snapetech_org/kwing/Automation")};
+    QVERIFY(bus.registerService(serviceName));
+    const auto releaseService = qScopeGuard([&] {
+        bus.unregisterService(serviceName);
+    });
+    QVERIFY(bus.registerObject(objectPath, &legacy, QDBusConnection::ExportScriptableSlots));
+    const auto releaseObject = qScopeGuard([&] {
+        bus.unregisterObject(objectPath);
+    });
+
+    QProcess legacyListClient;
+    prepare(legacyListClient);
+    legacyListClient.setArguments({QStringLiteral("--list-sessions")});
+    legacyListClient.start();
+    QTRY_COMPARE_WITH_TIMEOUT(legacyListClient.state(), QProcess::NotRunning, 10000);
+    QCOMPARE(legacyListClient.exitCode(), 0);
+    const auto legacyList = QJsonDocument::fromJson(legacyListClient.readAllStandardOutput()).object();
+    QCOMPARE(legacyList.value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(legacyList.value(QStringLiteral("revision")).toInt(), 0);
+    QCOMPARE(legacyList.value(QStringLiteral("sessions")).toArray().size(), 1);
+    QCOMPARE(legacyList.value(QStringLiteral("sessions")).toArray().at(0).toObject().value(QStringLiteral("sessionId")).toString(), legacyId);
+
+    QProcess legacyFocusClient;
+    prepare(legacyFocusClient);
+    legacyFocusClient.setArguments({QStringLiteral("--focus-session"), legacyId});
+    legacyFocusClient.start();
+    QTRY_COMPARE_WITH_TIMEOUT(legacyFocusClient.state(), QProcess::NotRunning, 10000);
+    QCOMPARE(legacyFocusClient.exitCode(), 0);
+    const auto legacyFocus = QJsonDocument::fromJson(legacyFocusClient.readAllStandardOutput()).object();
+    QCOMPARE(legacyFocus.value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
+    QCOMPARE(legacyFocus.value(QStringLiteral("sessionId")).toString(), legacyId);
 }
 
 // Forwarded split requests to an existing instance preserve their target, arguments and caller directory.
@@ -367,6 +453,17 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(initial.value(QStringLiteral("selected")), QVariant{true});
     QCOMPARE(initial.size(), 5);
 
+    QProcess watchClient;
+    prepare(watchClient);
+    watchClient.setArguments({QStringLiteral("--watch-sessions")});
+    watchClient.start();
+    QTRY_VERIFY_WITH_TIMEOUT(watchClient.canReadLine(), 10000);
+    const auto initialWatch = QJsonDocument::fromJson(watchClient.readLine()).object();
+    QCOMPARE(initialWatch.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
+    QCOMPARE(initialWatch.value(QStringLiteral("revision")).toInt(), 0);
+    QCOMPARE(initialWatch.value(QStringLiteral("sessions")).toArray().size(), 1);
+    QCOMPARE(initialWatch.value(QStringLiteral("sessions")).toArray().at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
+
     QProcess listClient;
     prepare(listClient);
     listClient.setArguments({QStringLiteral("--list-sessions")});
@@ -377,6 +474,7 @@ void CliTest::forwardsSplitRequests()
     QVERIFY(listDocument.isObject());
     QCOMPARE(listDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QVERIFY(listDocument.object().value(QStringLiteral("ok")).toBool());
+    QCOMPARE(listDocument.object().value(QStringLiteral("revision")).toInt(), 0);
     const auto cliSessions = listDocument.object().value(QStringLiteral("sessions")).toArray();
     QCOMPARE(cliSessions.size(), 1);
     QCOMPARE(cliSessions.at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
@@ -390,6 +488,7 @@ void CliTest::forwardsSplitRequests()
     const auto cliContract = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("cli")).value<QDBusArgument>());
     QCOMPARE(cliContract.value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(cliContract.value(QStringLiteral("encoding")).toString(), QStringLiteral("JSON"));
+    QCOMPARE(cliContract.value(QStringLiteral("watchSessions")).toString(), QStringLiteral("kwing --watch-sessions"));
     const auto events = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("events")).value<QDBusArgument>());
     QCOMPARE(events.value(QStringLiteral("subscriptions")).toBool(), true);
     QCOMPARE(events.value(QStringLiteral("signal")).toString(), QStringLiteral("SessionsChanged(a{sv})"));
@@ -488,6 +587,13 @@ void CliTest::forwardsSplitRequests()
             QCOMPARE(eventReceiver.last.value(QStringLiteral("revision")).toULongLong(), 1ULL);
             const auto eventSessions = qdbus_cast<QVariantList>(eventReceiver.last.value(QStringLiteral("sessions")).value<QDBusArgument>());
             QCOMPARE(eventSessions.size(), 2);
+            QTRY_VERIFY_WITH_TIMEOUT(watchClient.canReadLine(), 10000);
+            const auto liveWatch = QJsonDocument::fromJson(watchClient.readLine()).object();
+            QCOMPARE(liveWatch.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
+            QCOMPARE(liveWatch.value(QStringLiteral("revision")).toInt(), 1);
+            QCOMPARE(liveWatch.value(QStringLiteral("sessions")).toArray().size(), 2);
+            watchClient.terminate();
+            QVERIFY(watchClient.waitForFinished(5000));
             QVERIFY(bus.disconnect(QStringLiteral("io.github.snapetech_org.kwing"),
                                    QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
                                    QStringLiteral("io.github.snapetech_org.kwing.Automation1"),

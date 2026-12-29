@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalSocket>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTest>
@@ -42,6 +43,11 @@ private Q_SLOTS:
                                    {QStringLiteral("ok"), true},
                                    {QStringLiteral("revision"), 7},
                                    {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}};
+            if (operation == QLatin1String("subscribeSessions"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                                   {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
+                                   {QStringLiteral("revision"), 7},
+                                   {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}};
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), sessionId == paneId},
                                {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("focused") : QStringLiteral("unavailable")},
@@ -73,6 +79,21 @@ private Q_SLOTS:
         const auto unavailableResult = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput()).object();
         QCOMPARE(unavailableResult.value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
         QVERIFY(!primary.forwardAutomation(QStringLiteral("unknownOperation")));
+
+        QProcess eventClient;
+        eventClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-subscriber"), appName});
+        QTRY_VERIFY_WITH_TIMEOUT(eventClient.canReadLine(), 15000);
+        const auto initialSnapshot = QJsonDocument::fromJson(eventClient.readLine()).object();
+        QCOMPARE(initialSnapshot.value(QStringLiteral("revision")).toInt(), 7);
+        primary.publishAutomationEvent(QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                                                   {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
+                                                   {QStringLiteral("revision"), 8},
+                                                   {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}});
+        QTRY_COMPARE_WITH_TIMEOUT(eventClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(eventClient.exitCode(), 0);
+        const auto eventFrame = QJsonDocument::fromJson(eventClient.readAllStandardOutput()).object();
+        QCOMPARE(eventFrame.value(QStringLiteral("type")).toString(), QStringLiteral("event"));
+        QCOMPARE(eventFrame.value(QStringLiteral("event")).toObject().value(QStringLiteral("revision")).toInt(), 8);
 
         primary.setAutomationHandler([](const QString &, const QString &) {
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
@@ -108,6 +129,26 @@ int main(int argc,char **argv){
         output.append('\n');
         std::fwrite(output.constData(), 1, static_cast<size_t>(output.size()), stdout);
         return result->value(QStringLiteral("ok")).toBool() ? 0 : 1;
+    }
+    if (args.size() == 3 && args[1] == QLatin1String("--automation-subscriber")) {
+        QCoreApplication::setApplicationName(args[2]);
+        NativeActivation secondary;
+        if (secondary.prepare() != NativeActivation::Role::Secondary)
+            return 9;
+        QLocalSocket subscription;
+        const auto snapshot = secondary.subscribeAutomationSessions(subscription);
+        if (!snapshot)
+            return 8;
+        auto initial = QJsonDocument(*snapshot).toJson(QJsonDocument::Compact);
+        initial.append('\n');
+        std::fwrite(initial.constData(), 1, static_cast<size_t>(initial.size()), stdout);
+        std::fflush(stdout);
+        if (!subscription.waitForReadyRead(10000))
+            return 7;
+        const auto event = subscription.readLine();
+        std::fwrite(event.constData(), 1, static_cast<size_t>(event.size()), stdout);
+        std::fflush(stdout);
+        return event.isEmpty() ? 6 : 0;
     }
     ActivationTest test;return QTest::qExec(&test,argc,argv);
 }

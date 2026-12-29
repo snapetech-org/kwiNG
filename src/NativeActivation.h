@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
 #include <QJsonObject>
+#include <QList>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QLockFile>
 #include <QObject>
 #include <QStringList>
@@ -20,6 +22,8 @@ public:
     int forward(const QStringList &arguments,const QString &directory);
     void setHandler(std::function<int(const QStringList &,const QString &)> handler){m_handler=std::move(handler);}
     [[nodiscard]] std::optional<QJsonObject> forwardAutomation(const QString &operation, const QString &sessionId = {});
+    [[nodiscard]] std::optional<QJsonObject> subscribeAutomationSessions(QLocalSocket &socket);
+    void publishAutomationEvent(const QJsonObject &event);
     void setAutomationHandler(std::function<QJsonObject(const QString &, const QString &)> handler)
     {
         m_automationHandler = std::move(handler);
@@ -32,5 +36,6 @@ private:
     QLocalServer m_server;
     std::function<int(const QStringList &,const QString &)> m_handler;
     std::function<QJsonObject(const QString &, const QString &)> m_automationHandler;
+    QList<QLocalSocket *> m_sessionSubscribers;
 };
 }
