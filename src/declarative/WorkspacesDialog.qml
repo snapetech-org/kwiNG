@@ -30,6 +30,8 @@ Controls.Dialog {
     property bool editingChoices: false
     property var choices: []
     property var selectedPane: null
+    property string requestedMuxPane: ""
+    property string discoveredMuxPaneTarget: ""
     property var presetRecords: []
     property var muxProviderRecords: [{id: "tmux", label: "tmux"}, {id: "zellij", label: "Zellij"}]
     property var planReview: ({})
@@ -45,6 +47,7 @@ Controls.Dialog {
             || (attachMux.checked ? (muxSessionBox.currentValue ?? "") : "") !== (currentChoice?.muxSession ?? ""))
     readonly property var selectedMuxSessions: muxProviderBox.currentValue === "zellij" ? muxProbe.zellijSessions : muxProbe.sessions
     readonly property var selectedMuxRecord: selectedMuxSessions.find(session => session.name === muxSessionBox.currentValue) ?? null
+    readonly property var selectedMuxPaneRecord: muxProbe.panes.find(pane => pane.id === muxPaneBox.currentValue) ?? null
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
     readonly property bool selectedIsRecovery: workspaceBox.currentIndex >= 0 && records[workspaceBox.currentIndex]?.kind === "recovery"
 
@@ -57,7 +60,20 @@ Controls.Dialog {
         function onChanged(): void {
             if (!dialog.selectedPane || dialog.requestedMuxSession.length === 0) return;
             const index = dialog.selectedMuxSessions.findIndex(session => session.name === dialog.requestedMuxSession);
-            if (index >= 0) muxSessionBox.currentIndex = index;
+            if (index < 0) return;
+            if (muxSessionBox.currentIndex !== index) muxSessionBox.currentIndex = index;
+            const paneTarget = muxProviderBox.currentValue + ":" + dialog.requestedMuxSession;
+            if (dialog.discoveredMuxPaneTarget !== paneTarget && !muxProbe.busy) {
+                dialog.discoverMuxPanes();
+                return;
+            }
+            if (muxProbe.panes.length === 0) return;
+            const paneIndex = dialog.requestedMuxPane.length > 0
+                ? muxProbe.panes.findIndex(pane => pane.id === dialog.requestedMuxPane)
+                : muxProbe.panes.findIndex(pane => pane.focused);
+            const selectedIndex = paneIndex >= 0 ? paneIndex : 0;
+            muxPaneBox.currentIndex = selectedIndex;
+            dialog.requestedMuxPane = muxProbe.panes[selectedIndex].id;
         }
     }
 
@@ -88,8 +104,19 @@ Controls.Dialog {
     }
 
     function discoverMux(): void {
+        discoveredMuxPaneTarget = "";
+        requestedMuxPane = "";
         if (muxProviderBox.currentValue === "zellij") muxProbe.discoverZellij();
         else muxProbe.discoverTmux();
+    }
+
+    function discoverMuxPanes(): void {
+        const sessionName = muxSessionBox.currentValue ?? "";
+        if (sessionName.length === 0) return;
+        discoveredMuxPaneTarget = muxProviderBox.currentValue + ":" + sessionName;
+        requestedMuxPane = "";
+        if (muxProviderBox.currentValue === "zellij") muxProbe.discoverZellijPanes(sessionName);
+        else muxProbe.discoverTmuxPanes(sessionName);
     }
 
     function resetPlan(): void {
@@ -97,6 +124,8 @@ Controls.Dialog {
         editingChoices = false;
         choices = [];
         selectedPane = null;
+        requestedMuxPane = "";
+        discoveredMuxPaneTarget = "";
         requestedMuxSession = "";
         presetRecords = [];
         planReview = ({});
@@ -121,6 +150,8 @@ Controls.Dialog {
         }
         selectedPane = row;
         muxProbe.clearPreview();
+        requestedMuxPane = "";
+        discoveredMuxPaneTarget = "";
         const choice = choices.find(item => item.key === row.key);
         skipPane.checked = choice?.skip ?? false;
         locateField.text = choice?.directory ?? "";
@@ -850,7 +881,14 @@ Controls.Dialog {
                     textRole: "label"
                     valueRole: "id"
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Local multiplexer")
-                    onActivated: { muxProbe.clearPreview(); dialog.discoverMux(); }
+                    onActivated: {
+                        muxProbe.clearPreview();
+                        dialog.requestedMuxSession = "";
+                        dialog.requestedMuxPane = "";
+                        dialog.discoveredMuxPaneTarget = "";
+                        muxSessionBox.currentIndex = -1;
+                        dialog.discoverMux();
+                    }
                 }
                 Controls.ComboBox {
                     id: muxSessionBox
@@ -861,7 +899,12 @@ Controls.Dialog {
                     textRole: "label"
                     valueRole: "name"
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Discovered local multiplexer session")
-                    onActivated: { muxProbe.clearPreview(); dialog.requestedMuxSession = currentValue ?? ""; }
+                    onActivated: {
+                        dialog.requestedMuxSession = currentValue ?? "";
+                        dialog.discoveredMuxPaneTarget = "";
+                        dialog.requestedMuxPane = "";
+                        dialog.discoverMuxPanes();
+                    }
                 }
                 Controls.Button {
                     objectName: "discoverWorkspaceMux"
@@ -880,12 +923,36 @@ Controls.Dialog {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
+            Controls.ComboBox {
+                id: muxPaneBox
+                objectName: "workspaceMuxPane"
+                Layout.fillWidth: true
+                visible: attachMux.checked && !!dialog.selectedMuxRecord && muxProbe.panes.length > 0
+                enabled: !muxProbe.busy
+                model: muxProbe.panes
+                textRole: "label"
+                valueRole: "id"
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Preview pane in selected multiplexer session")
+                onActivated: {
+                    dialog.requestedMuxPane = currentValue ?? "";
+                    muxProbe.clearPreview();
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: attachMux.checked && !!dialog.selectedMuxRecord && !muxProbe.busy
+                    && dialog.discoveredMuxPaneTarget === (muxProviderBox.currentValue + ":" + muxSessionBox.currentValue)
+                    && muxProbe.panes.length === 0 && muxProbe.message.length > 0
+                text: muxProbe.message
+                wrapMode: Text.WordWrap
+            }
             RowLayout {
                 Layout.fillWidth: true
                 visible: attachMux.checked
                 Controls.Button {
                     objectName: "previewWorkspaceMuxSession"
-                    visible: !!dialog.selectedMuxRecord && (muxProviderBox.currentValue !== "zellij" || !dialog.selectedMuxRecord.exited)
+                    visible: !!dialog.selectedMuxRecord && !!dialog.selectedMuxPaneRecord
+                        && (muxProviderBox.currentValue !== "zellij" || !dialog.selectedMuxRecord.exited)
                     enabled: !muxProbe.busy
                     text: muxProbe.previewReady ? KI18n.i18nc("@action:button", "Hide Session Preview")
                         : muxProbe.busy ? KI18n.i18nc("@action:button", "Reading Session…")
@@ -893,8 +960,8 @@ Controls.Dialog {
                     Accessible.description: KI18n.i18nc("@info", "Reads up to 16 KiB from the selected live multiplexer pane. It may contain sensitive text and is kept in memory only.")
                     onClicked: {
                         if (muxProbe.previewReady) muxProbe.clearPreview();
-                        else if (muxProviderBox.currentValue === "zellij") muxProbe.previewZellijSession(muxSessionBox.currentValue);
-                        else muxProbe.previewTmuxSession(muxSessionBox.currentValue);
+                        else if (muxProviderBox.currentValue === "zellij") muxProbe.previewZellijPane(muxSessionBox.currentValue, muxPaneBox.currentValue);
+                        else muxProbe.previewTmuxPane(muxSessionBox.currentValue, muxPaneBox.currentValue);
                     }
                 }
                 Controls.Label {
@@ -914,7 +981,7 @@ Controls.Dialog {
                 wrapMode: TextEdit.Wrap
                 textFormat: Text.PlainText
                 text: muxProbe.previewText
-                Accessible.name: KI18n.i18nc("@info:accessibility", "Selected multiplexer session output preview")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Selected multiplexer pane output preview")
             }
             RowLayout {
                 Layout.fillWidth: true

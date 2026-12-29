@@ -5,6 +5,10 @@
 #include <KLocalizedString>
 #include <QStandardPaths>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 
 namespace Kwi
 {
@@ -16,6 +20,8 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
         m_aborted = true;
         m_message = m_tmuxPreviewProbe ? i18n("tmux preview timed out.")
             : m_zellijPreviewProbe ? i18n("Zellij preview timed out.")
+            : m_panesProbe && m_zellijProbe ? i18n("Zellij pane discovery timed out.")
+            : m_panesProbe ? i18n("tmux pane discovery timed out.")
             : m_zellijProbe ? i18n("Zellij discovery timed out.") : i18n("tmux discovery timed out.");
         m_process.kill();
     });
@@ -27,6 +33,8 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
             m_aborted = true;
             m_message = m_tmuxPreviewProbe ? i18n("tmux preview exceeded its output limit.")
                 : m_zellijPreviewProbe ? i18n("Zellij preview exceeded its output limit.")
+                : m_panesProbe && m_zellijProbe ? i18n("Zellij pane discovery exceeded its output limit.")
+                : m_panesProbe ? i18n("tmux pane discovery exceeded its output limit.")
                 : m_zellijProbe ? i18n("Zellij discovery exceeded its output limit.")
                                       : i18n("tmux discovery exceeded its output limit.");
             m_bytes.clear();
@@ -44,6 +52,48 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
                 m_previewText = QString::fromUtf8(m_bytes);
                 m_previewReady = true;
                 m_message.clear();
+            } else if (m_panesProbe && m_zellijProbe) {
+                const auto document = QJsonDocument::fromJson(m_bytes);
+                if (document.isArray()) {
+                    m_panes.clear();
+                    for (const auto &value : document.array()) {
+                        const auto pane = value.toObject();
+                        if (pane.value(QStringLiteral("is_plugin")).toBool()) continue;
+                        const auto id = pane.value(QStringLiteral("id")).toVariant().toString();
+                        if (!QRegularExpression(QStringLiteral("^[0-9]+$")).match(id).hasMatch()) continue;
+                        const auto tabId = pane.value(QStringLiteral("tab_id")).toInt();
+                        const auto tabName = pane.value(QStringLiteral("tab_name")).toString();
+                        const auto title = pane.value(QStringLiteral("title")).toString();
+                        const auto command = pane.value(QStringLiteral("pane_command")).toString();
+                        auto label = tabName.isEmpty() ? i18n("Tab %1", tabId + 1) : tabName;
+                        if (!title.isEmpty()) label += QStringLiteral(" — ") + title;
+                        else if (!command.isEmpty()) label += QStringLiteral(" — ") + command;
+                        m_panes.push_back(QVariantMap{{QStringLiteral("id"), id},
+                                                     {QStringLiteral("label"), label},
+                                                     {QStringLiteral("focused"), pane.value(QStringLiteral("is_focused")).toBool()},
+                                                     {QStringLiteral("exited"), pane.value(QStringLiteral("exited")).toBool()}});
+                    }
+                } else {
+                    m_message = i18n("Could not read the Zellij pane list.");
+                }
+                if (m_message.isEmpty()) m_message = m_panes.isEmpty() ? i18n("No previewable Zellij panes found.") : QString{};
+            } else if (m_panesProbe) {
+                m_panes.clear();
+                const auto lines = m_bytes.split('\n');
+                static const QRegularExpression tmuxPaneId(QStringLiteral("^%[0-9]+$"));
+                for (const auto &rawLine : lines) {
+                    const auto fields = rawLine.split('|');
+                    if (fields.size() != 4 || !tmuxPaneId.match(QString::fromUtf8(fields.at(0))).hasMatch()) continue;
+                    bool windowOk{false};
+                    bool paneOk{false};
+                    const auto windowIndex = fields.at(1).toInt(&windowOk);
+                    const auto paneIndex = fields.at(2).toInt(&paneOk);
+                    if (!windowOk || !paneOk) continue;
+                    m_panes.push_back(QVariantMap{{QStringLiteral("id"), QString::fromUtf8(fields.at(0))},
+                                                 {QStringLiteral("label"), i18n("Window %1 · pane %2", windowIndex, paneIndex)},
+                                                 {QStringLiteral("focused"), fields.at(3) == "1"}});
+                }
+                m_message = m_panes.isEmpty() ? i18n("No supported local tmux panes found.") : QString{};
             } else if (m_zellijProbe) {
                 m_zellijSessions = WorkflowStore::parseZellijSessions(m_bytes);
                 m_message = m_zellijSessions.isEmpty() ? i18n("No supported local Zellij session names found.") : QString{};
@@ -54,10 +104,13 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
         } else if (!m_aborted) {
             m_message = m_tmuxPreviewProbe ? i18n("Could not read the tmux session preview.")
                 : m_zellijPreviewProbe ? i18n("Could not read the Zellij session preview.")
+                : m_panesProbe && m_zellijProbe ? i18n("Could not read the Zellij pane list.")
+                : m_panesProbe ? i18n("Could not read the tmux pane list.")
                 : m_zellijProbe ? i18n("No Zellij session is reachable, or discovery failed.")
                                       : i18n("No tmux server is reachable, or discovery failed.");
         }
         m_bytes.clear();
+        m_panesProbe = false;
         m_tmuxPreviewProbe = false;
         m_zellijPreviewProbe = false;
         m_aborted = false;
@@ -69,7 +122,10 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
             m_busy = false;
             m_message = m_tmuxPreviewProbe ? i18n("Could not start the tmux preview.")
                 : m_zellijPreviewProbe ? i18n("Could not start the Zellij preview.")
+                : m_panesProbe && m_zellijProbe ? i18n("Could not start Zellij pane discovery.")
+                : m_panesProbe ? i18n("Could not start tmux pane discovery.")
                 : m_zellijProbe ? i18n("Could not start Zellij.") : i18n("Could not start tmux.");
+            m_panesProbe = false;
             m_tmuxPreviewProbe = false;
             m_zellijPreviewProbe = false;
             Q_EMIT changed();
@@ -82,10 +138,12 @@ void ConsoleProbe::discoverTmux()
 {
     if (m_busy || m_process.state() != QProcess::NotRunning) return;
     m_zellijProbe = false;
+    m_panesProbe = false;
     m_tmuxPreviewProbe = false;
     m_zellijPreviewProbe = false;
     m_timeout.setInterval(1500);
     m_sessions.clear();
+    m_panes.clear();
     m_message.clear();
     m_bytes.clear();
     m_aborted = false;
@@ -108,10 +166,12 @@ void ConsoleProbe::discoverZellij()
 {
     if (m_busy || m_process.state() != QProcess::NotRunning) return;
     m_zellijProbe = true;
+    m_panesProbe = false;
     m_tmuxPreviewProbe = false;
     m_zellijPreviewProbe = false;
     m_timeout.setInterval(1500);
     m_zellijSessions.clear();
+    m_panes.clear();
     m_message.clear();
     m_bytes.clear();
     m_aborted = false;
@@ -129,7 +189,76 @@ void ConsoleProbe::discoverZellij()
     Q_EMIT changed();
 }
 
-void ConsoleProbe::previewZellijSession(const QString &name)
+void ConsoleProbe::discoverTmuxPanes(const QString &name)
+{
+    if (m_busy || m_process.state() != QProcess::NotRunning) return;
+    m_panes.clear();
+    clearPreview();
+    m_zellijProbe = false;
+    m_panesProbe = true;
+    m_tmuxPreviewProbe = false;
+    m_zellijPreviewProbe = false;
+    m_message.clear();
+    m_bytes.clear();
+    m_aborted = false;
+    if (WorkflowStore::muxCommand(name, false).isEmpty()) {
+        m_panesProbe = false;
+        m_message = i18n("The tmux session name is invalid.");
+        Q_EMIT changed();
+        return;
+    }
+    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
+    if (binary.isEmpty()) {
+        m_panesProbe = false;
+        m_message = i18n("tmux is not installed.");
+        Q_EMIT changed();
+        return;
+    }
+    m_busy = true;
+    m_process.setProgram(binary);
+    m_process.setArguments({QStringLiteral("list-panes"), QStringLiteral("-s"), QStringLiteral("-t"), QStringLiteral("=") + name,
+                            QStringLiteral("-F"), QStringLiteral("#{pane_id}|#{window_index}|#{pane_index}|#{pane_active}")});
+    m_timeout.setInterval(1500);
+    m_timeout.start();
+    m_process.start(QIODevice::ReadOnly);
+    Q_EMIT changed();
+}
+
+void ConsoleProbe::discoverZellijPanes(const QString &name)
+{
+    if (m_busy || m_process.state() != QProcess::NotRunning) return;
+    m_panes.clear();
+    clearPreview();
+    m_zellijProbe = true;
+    m_panesProbe = true;
+    m_tmuxPreviewProbe = false;
+    m_zellijPreviewProbe = false;
+    m_message.clear();
+    m_bytes.clear();
+    m_aborted = false;
+    if (WorkflowStore::zellijCommand(name).isEmpty()) {
+        m_panesProbe = false;
+        m_message = i18n("The Zellij session name is invalid.");
+        Q_EMIT changed();
+        return;
+    }
+    const auto binary = QStandardPaths::findExecutable(QStringLiteral("zellij"));
+    if (binary.isEmpty()) {
+        m_panesProbe = false;
+        m_message = i18n("Zellij is not installed.");
+        Q_EMIT changed();
+        return;
+    }
+    m_busy = true;
+    m_process.setProgram(binary);
+    m_process.setArguments({QStringLiteral("--session"), name, QStringLiteral("action"), QStringLiteral("list-panes"), QStringLiteral("--all"), QStringLiteral("--json")});
+    m_timeout.setInterval(1500);
+    m_timeout.start();
+    m_process.start(QIODevice::ReadOnly);
+    Q_EMIT changed();
+}
+
+void ConsoleProbe::previewZellijPane(const QString &name, const QString &paneId)
 {
     if (m_busy || m_process.state() != QProcess::NotRunning) return;
     clearPreview();
@@ -139,7 +268,7 @@ void ConsoleProbe::previewZellijSession(const QString &name)
     m_message.clear();
     m_bytes.clear();
     m_aborted = false;
-    if (WorkflowStore::zellijCommand(name).isEmpty()) {
+    if (WorkflowStore::zellijCommand(name).isEmpty() || !QRegularExpression(QStringLiteral("^[0-9]+$")).match(paneId).hasMatch()) {
         m_zellijPreviewProbe = false;
         m_message = i18n("The Zellij session name is invalid.");
         Q_EMIT changed();
@@ -154,14 +283,15 @@ void ConsoleProbe::previewZellijSession(const QString &name)
     }
     m_busy = true;
     m_process.setProgram(binary);
-    m_process.setArguments({QStringLiteral("--session"), name, QStringLiteral("action"), QStringLiteral("dump-screen")});
+    m_process.setArguments({QStringLiteral("--session"), name, QStringLiteral("action"), QStringLiteral("dump-screen"),
+                            QStringLiteral("--pane-id"), paneId});
     m_timeout.setInterval(1000);
     m_timeout.start();
     m_process.start(QIODevice::ReadOnly);
     Q_EMIT changed();
 }
 
-void ConsoleProbe::previewTmuxSession(const QString &name)
+void ConsoleProbe::previewTmuxPane(const QString &name, const QString &paneId)
 {
     if (m_busy || m_process.state() != QProcess::NotRunning) return;
     clearPreview();
@@ -171,7 +301,7 @@ void ConsoleProbe::previewTmuxSession(const QString &name)
     m_message.clear();
     m_bytes.clear();
     m_aborted = false;
-    if (WorkflowStore::muxCommand(name, false).isEmpty()) {
+    if (WorkflowStore::muxCommand(name, false).isEmpty() || !QRegularExpression(QStringLiteral("^%[0-9]+$")).match(paneId).hasMatch()) {
         m_tmuxPreviewProbe = false;
         m_message = i18n("The tmux session name is invalid.");
         Q_EMIT changed();
@@ -186,7 +316,7 @@ void ConsoleProbe::previewTmuxSession(const QString &name)
     }
     m_busy = true;
     m_process.setProgram(binary);
-    m_process.setArguments({QStringLiteral("capture-pane"), QStringLiteral("-p"), QStringLiteral("-t"), QStringLiteral("=") + name});
+    m_process.setArguments({QStringLiteral("capture-pane"), QStringLiteral("-p"), QStringLiteral("-t"), paneId});
     m_timeout.setInterval(1000);
     m_timeout.start();
     m_process.start(QIODevice::ReadOnly);
@@ -211,6 +341,7 @@ void ConsoleProbe::cancel()
     m_aborted = true;
     m_sessions.clear();
     m_zellijSessions.clear();
+    m_panes.clear();
     m_previewText.clear();
     m_previewReady = false;
     m_message.clear();

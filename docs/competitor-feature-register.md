@@ -180,18 +180,19 @@ missing during preflight rejects the restore without adding panes. Attaching to
 tmux keeps its existing panes and processes. Zellij can restore an exited
 session's layout and commands; kwiNG leaves Zellij's default Enter confirmation
 in place and never passes `--force-run-commands`. A selected live tmux or Zellij
-session also offers a user-triggered, read-only viewport snapshot capped at
-16 KiB; it stays in memory and clears when the selection changes or the dialog
-closes. tmux captures its visible pane contents; Zellij dumps the focused
-pane's viewport. This is a point-in-time preview, without a live multi-pane
-view or interactive input. Exited Zellij session screen previews remain
-unavailable. Portable workspace import remains data-only and cannot request a
-multiplexer command. Remote WezTerm mux domains, Screen reattachment,
-interactive cross-session preview and switching, mux server
-lifecycle management, and recovery from a session exit after preflight remain
-open K29 gaps. [tmux `capture-pane`](https://man.openbsd.org/tmux.1#capture-pane),
-[Zellij CLI actions](https://zellij.dev/documentation/cli-actions), [Zellij
-session resurrection](https://zellij.dev/documentation/session-resurrection)
+session also offers a navigable list of its terminal panes and a user-triggered,
+read-only viewport snapshot capped at 16 KiB. The text stays in memory and
+clears when the selection changes or the dialog closes. tmux captures a pane's
+visible contents; Zellij lists panes across tabs and dumps the selected pane's
+viewport. This is a point-in-time view without live refresh or interactive
+input. Exited Zellij session screen previews remain unavailable. Portable
+workspace import remains data-only and cannot request a multiplexer command.
+Remote WezTerm mux domains, Screen reattachment, live pane streams, interactive
+cross-session preview and switching, mux server lifecycle management, and
+recovery from a session exit after preflight remain open K29 gaps. [tmux
+`list-panes` and `capture-pane`](https://github.com/tmux/tmux/blob/master/tmux.1),
+[Zellij list-panes and dump-screen](https://zellij.dev/documentation/cli-actions),
+[Zellij session manager](https://zellij.dev/documentation/session-manager-alias)
 and [WezTerm multiplexing](https://wezterm.org/multiplexing.html) document the
 provider behaviors behind these comparisons.
 

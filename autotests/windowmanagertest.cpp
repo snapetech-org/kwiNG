@@ -649,7 +649,8 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         "case \"$1\" in\n"
         "  has-session) [ \"$3\" = \"=parity-session\" ] ;;\n"
         "  list-sessions) printf 'parity-session|1|0\\n' ;;\n"
-        "  capture-pane) [ \"$2\" = \"-p\" ] && [ \"$3\" = \"-t\" ] && [ \"$4\" = \"=parity-session\" ] && printf 'KWI_TMUX_SESSION_PREVIEW\\n' ;;\n"
+        "  list-panes) [ \"$4\" = \"=parity-session\" ] && printf '%%1|0|0|1\\n%%2|0|1|0\\n' ;;\n"
+        "  capture-pane) case \"$4\" in %1) printf 'KWI_TMUX_SESSION_PREVIEW\\n' ;; %2) printf 'KWI_TMUX_SECOND_PANE_PREVIEW\\n' ;; *) exit 2 ;; esac ;;\n"
         "  attach-session) printf 'KWI_TMUX_ATTACH_REVIEWED\\r\\n'; exec /bin/cat ;;\n"
         "  *) exit 2 ;;\n"
         "esac\n");
@@ -663,7 +664,7 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         "#!/bin/sh\n"
         "case \"$1\" in\n"
         "  list-sessions) printf 'parity-zellij [Created 2m ago]\\nresurrect-zellij [Created 1h ago] (EXITED - attach to resurrect)\\n' ;;\n"
-        "  --session) [ \"$3\" = \"action\" ] && [ \"$4\" = \"dump-screen\" ] && [ \"$2\" = \"parity-zellij\" ] && printf 'KWI_ZELLIJ_SESSION_PREVIEW\\n' ;;\n"
+        "  --session) if [ \"$3\" = \"action\" ] && [ \"$4\" = \"list-panes\" ] && [ \"$2\" = \"parity-zellij\" ]; then printf '[{\"id\":1,\"is_plugin\":false,\"is_focused\":false,\"title\":\"shell one\",\"tab_id\":0,\"tab_name\":\"main\",\"exited\":false},{\"id\":2,\"is_plugin\":false,\"is_focused\":true,\"title\":\"shell two\",\"tab_id\":1,\"tab_name\":\"logs\",\"exited\":false},{\"id\":3,\"is_plugin\":true,\"is_focused\":false,\"title\":\"plugin\",\"tab_id\":0,\"tab_name\":\"main\",\"exited\":false}]'; elif [ \"$3\" = \"action\" ] && [ \"$4\" = \"dump-screen\" ] && [ \"$2\" = \"parity-zellij\" ] && [ \"$5\" = \"--pane-id\" ]; then case \"$6\" in 1) printf 'KWI_ZELLIJ_FIRST_PANE_PREVIEW\\n' ;; 2) printf 'KWI_ZELLIJ_SESSION_PREVIEW\\n' ;; *) exit 2 ;; esac; else exit 2; fi ;;\n"
         "  attach) case \"$2\" in parity-zellij|resurrect-zellij) printf 'KWI_ZELLIJ_RESURRECT_REVIEWED\\r\\n'; exec /bin/cat ;; esac; exit 1 ;;\n"
         "  *) exit 2 ;;\n"
         "esac\n");
@@ -710,7 +711,8 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
     auto *attachChoice = dialog->findChild<QObject *>(QStringLiteral("attachMuxToWorkspace"));
     auto *providerChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxProvider"));
     auto *sessionChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxSession"));
-    QVERIFY(probe && attachChoice && providerChoice && sessionChoice);
+    auto *paneChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxPane"));
+    QVERIFY(probe && attachChoice && providerChoice && sessionChoice && paneChoice);
     const auto paneRows = source.value(QStringLiteral("panes")).toList();
     QCOMPARE(paneRows.size(), 1);
     QVERIFY(QMetaObject::invokeMethod(dialog, "selectPane", Q_ARG(QVariant, paneRows.constFirst())));
@@ -730,13 +732,22 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         if (tmuxRows.at(i).toMap().value(QStringLiteral("name")).toString() == QLatin1String("parity-session")) liveTmuxIndex = static_cast<int>(i);
     }
     QVERIFY(liveTmuxIndex >= 0);
+    QVERIFY(dialog->setProperty("requestedMuxSession", QStringLiteral("parity-session")));
     QVERIFY(sessionChoice->setProperty("currentIndex", liveTmuxIndex));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "discoverMuxPanes"));
     QVERIFY(attachChoice->setProperty("checked", true));
+    QTRY_COMPARE_WITH_TIMEOUT(probe->property("panes").toList().size(), 2, 3000);
     QTRY_VERIFY(previewButton->property("visible").toBool());
     QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
     QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
     QVERIFY(probe->property("previewText").toString().contains(QStringLiteral("KWI_TMUX_SESSION_PREVIEW")));
     QCOMPARE(previewText->property("text").toString(), probe->property("previewText").toString());
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QVERIFY(probe->property("previewText").toString().isEmpty());
+    QVERIFY(paneChoice->setProperty("currentIndex", 1));
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
+    QVERIFY(probe->property("previewText").toString().contains(QStringLiteral("KWI_TMUX_SECOND_PANE_PREVIEW")));
     QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
     QVERIFY(probe->property("previewText").toString().isEmpty());
 
@@ -758,8 +769,12 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
     }
     QVERIFY(liveZellijIndex >= 0);
     QVERIFY(providerChoice->setProperty("currentIndex", 1));
+    QVERIFY(dialog->setProperty("requestedMuxSession", QStringLiteral("parity-zellij")));
     QVERIFY(sessionChoice->setProperty("currentIndex", liveZellijIndex));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "discoverMuxPanes"));
     QVERIFY(attachChoice->setProperty("checked", true));
+    QTRY_COMPARE_WITH_TIMEOUT(probe->property("panes").toList().size(), 2, 3000);
+    QCOMPARE(paneChoice->property("currentIndex").toInt(), 1);
     QTRY_VERIFY(previewButton->property("visible").toBool());
     QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
     QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
@@ -769,6 +784,11 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
     QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
     QVERIFY(!probe->property("previewReady").toBool());
     QVERIFY(probe->property("previewText").toString().isEmpty());
+    QVERIFY(paneChoice->setProperty("currentIndex", 0));
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
+    QVERIFY(probe->property("previewText").toString().contains(QStringLiteral("KWI_ZELLIJ_FIRST_PANE_PREVIEW")));
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     QTRY_VERIFY(!dialog->property("visible").toBool());
 
