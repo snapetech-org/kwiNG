@@ -390,7 +390,13 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     const QVariantList bindings{QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("H")},
                                              {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}},
                                 QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("L")},
-                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}}};
+                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}},
+                                QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("J")},
+                                             {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                                             {QStringLiteral("text"), QStringLiteral("literal text")}},
+                                QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("K")},
+                                             {QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                                             {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S")}}};
     const QVariantList modes{QVariantMap{{QStringLiteral("id"), QStringLiteral("test-mode-1")},
                                          {QStringLiteral("name"), QStringLiteral("Test mode")},
                                          {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+M")},
@@ -408,7 +414,10 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QCOMPARE(savedMode.value(QStringLiteral("name")).toString(), QStringLiteral("Test mode"));
     QCOMPARE(savedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+Alt+M"));
     QCOMPARE(savedMode.value(QStringLiteral("timeoutMs")).toInt(), 3250);
-    QCOMPARE(savedMode.value(QStringLiteral("bindings")).toArray().size(), 2);
+    const auto savedBindings = savedMode.value(QStringLiteral("bindings")).toArray();
+    QCOMPARE(savedBindings.size(), 4);
+    QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("literal text"));
+    QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S"));
 
     const QString validSavedValue = settings.customKeyboardModes();
     QVariantList invalidModes = modes;
@@ -417,6 +426,28 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QVariantMap invalidBinding = invalidBindings.first().toMap();
     invalidBinding.insert(QStringLiteral("actionId"), QStringLiteral("run_arbitrary_command"));
     invalidBindings[0] = invalidBinding;
+    invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
+    invalidModes[0] = invalidMode;
+    QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
+    QCOMPARE(settings.customKeyboardModes(), validSavedValue);
+
+    invalidModes = modes;
+    invalidMode = invalidModes.first().toMap();
+    invalidBindings = invalidMode.value(QStringLiteral("bindings")).toList();
+    invalidBinding = invalidBindings.at(2).toMap();
+    invalidBinding.insert(QStringLiteral("text"), QStringLiteral("danger\nline"));
+    invalidBindings[2] = invalidBinding;
+    invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
+    invalidModes[0] = invalidMode;
+    QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
+    QCOMPARE(settings.customKeyboardModes(), validSavedValue);
+
+    invalidModes = modes;
+    invalidMode = invalidModes.first().toMap();
+    invalidBindings = invalidMode.value(QStringLiteral("bindings")).toList();
+    invalidBinding = invalidBindings.at(3).toMap();
+    invalidBinding.insert(QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C"));
+    invalidBindings[3] = invalidBinding;
     invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
     invalidModes[0] = invalidMode;
     QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());

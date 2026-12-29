@@ -557,10 +557,14 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     auto *modeEntryShortcut = window->findChild<QObject *>(QStringLiteral("customModeEntryShortcut"));
     auto *modeBindingShortcut = window->findChild<QObject *>(QStringLiteral("customModeBindingShortcut"));
     auto *modeBindingAction = window->findChild<QObject *>(QStringLiteral("customModeBindingAction"));
+    auto *modeBindingText = window->findChild<QObject *>(QStringLiteral("customModeBindingText"));
+    auto *modeExitAfterAction = window->findChild<QObject *>(QStringLiteral("customModeExitAfterAction"));
     QVERIFY(modeName);
     QVERIFY(modeEntryShortcut);
     QVERIFY(modeBindingShortcut);
     QVERIFY(modeBindingAction);
+    QVERIFY(modeBindingText);
+    QVERIFY(modeExitAfterAction);
     modeEditor->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(newModeButton, "clicked"));
     modeName->setProperty("text", QStringLiteral("Review"));
@@ -572,13 +576,20 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(addBindingButton);
     QVERIFY(saveModeButton);
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    modeBindingAction->setProperty("currentIndex", 19);
+    modeBindingShortcut->setProperty("text", QStringLiteral("J"));
+    modeBindingText->setProperty("text", QStringLiteral("literal text"));
+    QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    modeExitAfterAction->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
     QTRY_VERIFY(fixture.settings.customKeyboardModes().contains(QStringLiteral("Review")));
     const auto modes = QJsonDocument::fromJson(fixture.settings.customKeyboardModes().toUtf8()).array();
     QCOMPARE(modes.size(), 1);
     const auto savedBindings = modes.first().toObject().value(QStringLiteral("bindings")).toArray();
-    QCOMPARE(savedBindings.size(), 1);
+    QCOMPARE(savedBindings.size(), 2);
     QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
+    QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
+    QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("literal text"));
     const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
     QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
@@ -609,6 +620,10 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
     QTest::keyClick(window, Qt::Key_H);
     QTRY_VERIFY(sessions->currentTab()->maximized());
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_J);
+    QTRY_VERIFY(modePane->historyText().contains(QStringLiteral("literal text")));
+    QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
 }
 

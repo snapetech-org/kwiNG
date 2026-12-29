@@ -147,7 +147,11 @@ Q_SIGNALS:
     void automationSessionsChanged();
     void keyboardEventCaptureStateChanged(QQuickWindow *window, bool armed);
     void keyboardEventCaptured(QQuickWindow *window, const QVariantMap &event);
-    void customKeyboardShortcutActivated(QQuickWindow *window, const QString &modeId, const QString &actionId, bool entersMode);
+    void customKeyboardShortcutActivated(QQuickWindow *window,
+                                         const QString &modeId,
+                                         const QString &actionId,
+                                         bool entersMode,
+                                         const QVariantMap &payload);
 
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -156,6 +160,7 @@ private:
         QString modeId;
         QString actionId;
         bool entersMode{false};
+        QVariantMap payload;
     };
     struct CustomKeyboardRouteState {
         QList<CustomKeyboardRoute> routes;

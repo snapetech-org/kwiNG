@@ -18,9 +18,10 @@ Windows Terminal's action/keybinding separation. kwiNG now includes timed,
 editable built-in Pane and Tab shortcut modes, a one-shot native key event
 inspector, and user-created named Pane/Tab action modes with one-to-four-stroke
 entry and binding sequences. Their per-window router supports timeouts,
-exit-after-action, action-palette entry and unmatched-key terminal pass-through.
-Mode tables still lack profile scope, stacked/shared bindings, action chains,
-arbitrary text/key forwarding and physical-key/IME qualification.
+exit-after-action, action-palette entry, bounded literal text insertion, one
+forwarded terminal key and unmatched-key terminal pass-through. Mode tables
+still lack profile scope, stacked/shared bindings, ordered action chains,
+multi-key forwarding and physical-key/IME qualification.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused

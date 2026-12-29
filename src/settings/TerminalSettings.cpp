@@ -599,7 +599,8 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
         QStringLiteral("pane_resize_left"), QStringLiteral("pane_resize_right"), QStringLiteral("pane_resize_up"), QStringLiteral("pane_resize_down"),
         QStringLiteral("pane_split_right"), QStringLiteral("pane_split_below"), QStringLiteral("pane_maximize"), QStringLiteral("pane_close"),
         QStringLiteral("tab_previous"), QStringLiteral("tab_next"), QStringLiteral("tab_move_left"), QStringLiteral("tab_move_right"),
-        QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"),
+        QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"), QStringLiteral("terminal_send_text"),
+        QStringLiteral("terminal_send_key"),
     };
     if (modes.size() > 16) {
         return i18n("Keep at most 16 custom shortcut modes.");
@@ -657,7 +658,26 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
                 return i18n("A custom shortcut mode refers to an unsupported action.");
             }
             bindingShortcuts.insert(normalizedShortcut);
-            normalizedBindings.append(QJsonObject{{QStringLiteral("shortcut"), normalizedShortcut}, {QStringLiteral("actionId"), actionId}});
+            QJsonObject normalizedBinding{{QStringLiteral("shortcut"), normalizedShortcut}, {QStringLiteral("actionId"), actionId}};
+            if (actionId == QLatin1String("terminal_send_text")) {
+                const QString text = binding.value(QStringLiteral("text")).toString();
+                if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
+                    || text.contains(QChar::Null)) {
+                    return i18n("Text bindings must contain 1 to 512 characters and cannot include Enter or line breaks.");
+                }
+                normalizedBinding.insert(QStringLiteral("text"), text);
+            } else if (actionId == QLatin1String("terminal_send_key")) {
+                const QString forwardKeyText = binding.value(QStringLiteral("forwardKey")).toString().trimmed();
+                if (forwardKeyText.size() > 128) {
+                    return i18n("A forwarded key must be one key combination.");
+                }
+                const QKeySequence forwardKey = QKeySequence::fromString(forwardKeyText, QKeySequence::PortableText);
+                if (forwardKey.count() != 1 || forwardKey.isEmpty()) {
+                    return i18n("A forwarded key must be one key combination.");
+                }
+                normalizedBinding.insert(QStringLiteral("forwardKey"), forwardKey.toString(QKeySequence::PortableText));
+            }
+            normalizedBindings.append(normalizedBinding);
         }
 
         ids.insert(id);

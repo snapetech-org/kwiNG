@@ -614,7 +614,8 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
         QStringLiteral("pane_resize_left"), QStringLiteral("pane_resize_right"), QStringLiteral("pane_resize_up"), QStringLiteral("pane_resize_down"),
         QStringLiteral("pane_split_right"), QStringLiteral("pane_split_below"), QStringLiteral("pane_maximize"), QStringLiteral("pane_close"),
         QStringLiteral("tab_previous"), QStringLiteral("tab_next"), QStringLiteral("tab_move_left"), QStringLiteral("tab_move_right"),
-        QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"),
+        QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"), QStringLiteral("terminal_send_text"),
+        QStringLiteral("terminal_send_key"),
     };
     if (!window) {
         return;
@@ -637,14 +638,32 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
                 const QKeySequence sequence = QKeySequence::fromString(binding.value(QStringLiteral("shortcut")).toString(), QKeySequence::PortableText);
                 const QString actionId = binding.value(QStringLiteral("actionId")).toString();
                 if (!sequence.isEmpty() && sequence.count() <= 4 && supportedActions.contains(actionId)) {
-                    state.routes.push_back({sequence, modeId, actionId, false});
+                    QVariantMap payload;
+                    if (actionId == QLatin1String("terminal_send_text")) {
+                        const QString text = binding.value(QStringLiteral("text")).toString();
+                        if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
+                            || text.contains(QChar::Null)) {
+                            continue;
+                        }
+                        payload.insert(QStringLiteral("text"), text);
+                    } else if (actionId == QLatin1String("terminal_send_key")) {
+                        const QKeySequence forwardKey = QKeySequence::fromString(binding.value(QStringLiteral("forwardKey")).toString(),
+                                                                                 QKeySequence::PortableText);
+                        if (forwardKey.count() != 1 || forwardKey.isEmpty()) {
+                            continue;
+                        }
+                        const QKeyCombination combination = forwardKey[0];
+                        payload.insert(QStringLiteral("key"), static_cast<int>(combination.key()));
+                        payload.insert(QStringLiteral("modifiers"), combination.keyboardModifiers().toInt());
+                    }
+                    state.routes.push_back({sequence, modeId, actionId, false, payload});
                 }
             }
         }
 
         const QKeySequence entry = QKeySequence::fromString(mode.value(QStringLiteral("entryShortcut")).toString(), QKeySequence::PortableText);
         if (!entry.isEmpty() && entry.count() <= 4) {
-            state.routes.push_back({entry, modeId, {}, true});
+            state.routes.push_back({entry, modeId, {}, true, {}});
         }
     }
 
@@ -739,7 +758,8 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             const QString modeId = exactRoute.modeId;
             const QString actionId = exactRoute.actionId;
             const bool entersMode = exactRoute.entersMode;
-            Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode);
+            const QVariantMap payload = exactRoute.payload;
+            Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode, payload);
             return true;
         }
         if (partialMatch) {
@@ -757,7 +777,8 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                 const QString modeId = exactRoute.modeId;
                 const QString actionId = exactRoute.actionId;
                 const bool entersMode = exactRoute.entersMode;
-                Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode);
+                const QVariantMap payload = exactRoute.payload;
+                Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode, payload);
                 return true;
             }
             if (partialMatch) {

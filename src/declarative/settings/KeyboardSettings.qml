@@ -45,7 +45,9 @@ Kirigami.Page {
         { id: "tab_move_right", text: KI18n.i18nc("@action", "Move Tab Right") },
         { id: "tab_new", text: KI18n.i18nc("@action", "New Tab") },
         { id: "tab_close", text: KI18n.i18nc("@action", "Close Tab") },
-        { id: "tab_rename", text: KI18n.i18nc("@action", "Rename Tab") }
+        { id: "tab_rename", text: KI18n.i18nc("@action", "Rename Tab") },
+        { id: "terminal_send_text", text: KI18n.i18nc("@action", "Insert Terminal Text") },
+        { id: "terminal_send_key", text: KI18n.i18nc("@action", "Forward a Terminal Key") }
     ]
 
     objectName: "keyboardSettings"
@@ -113,8 +115,24 @@ Kirigami.Page {
             root.customModeMessage = KI18n.i18nc("@info", "That key sequence is already used in this mode.");
             return;
         }
-        root.editingBindings = root.editingBindings.concat([{ shortcut: shortcut, actionId: option.id }]);
+        const binding = { shortcut: shortcut, actionId: option.id };
+        if (option.id === "terminal_send_text") {
+            if (bindingText.text.length === 0 || /[\r\n\u0000]/.test(bindingText.text)) {
+                root.customModeMessage = KI18n.i18nc("@info", "Enter plain text without line breaks. The mapping never presses Enter.");
+                return;
+            }
+            binding.text = bindingText.text;
+        } else if (option.id === "terminal_send_key") {
+            if (bindingForwardKey.text.trim().length === 0) {
+                root.customModeMessage = KI18n.i18nc("@info", "Enter the terminal key combination to forward.");
+                return;
+            }
+            binding.forwardKey = bindingForwardKey.text.trim();
+        }
+        root.editingBindings = root.editingBindings.concat([binding]);
         bindingShortcut.clear();
+        bindingText.clear();
+        bindingForwardKey.clear();
         root.customModeMessage = "";
     }
 
@@ -347,6 +365,32 @@ Kirigami.Page {
                         onClicked: root.addCustomModeBinding()
                     }
                 }
+                Controls.TextField {
+                    id: bindingText
+                    objectName: "customModeBindingText"
+                    Layout.fillWidth: true
+                    visible: root.customModeActionOptions[bindingAction.currentIndex]?.id === "terminal_send_text"
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Text to insert (maximum 512 characters)")
+                    maximumLength: 512
+                    Accessible.name: KI18n.i18nc("@label:textbox", "Text inserted into the terminal by this binding")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Saved in local settings and inserted into the focused writable pane. This binding does not press Enter.")
+                }
+                Controls.TextField {
+                    id: bindingForwardKey
+                    objectName: "customModeBindingForwardKey"
+                    Layout.fillWidth: true
+                    visible: root.customModeActionOptions[bindingAction.currentIndex]?.id === "terminal_send_key"
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Terminal key to forward, e.g. Ctrl+S")
+                    Accessible.name: KI18n.i18nc("@label:textbox", "Terminal key forwarded by this binding")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: bindingText.visible || bindingForwardKey.visible
+                    text: bindingText.visible
+                        ? KI18n.i18nc("@info", "Text is saved locally and inserted without submitting a command. Avoid sensitive values in saved mappings.")
+                        : KI18n.i18nc("@info", "The selected terminal key is sent to the focused writable pane.")
+                    wrapMode: Text.WordWrap
+                }
                 ListView {
                     objectName: "customModeBindings"
                     Layout.fillWidth: true
@@ -360,6 +404,8 @@ Kirigami.Page {
                         Controls.Label {
                             Layout.fillWidth: true
                             text: modelData.shortcut + " · " + root.customModeActionLabel(modelData.actionId)
+                                + (modelData.actionId === "terminal_send_text" ? KI18n.i18nc("@info", " (%1 characters)", modelData.text.length) : "")
+                                + (modelData.actionId === "terminal_send_key" ? " (" + modelData.forwardKey + ")" : "")
                             elide: Text.ElideRight
                         }
                         Controls.Button {

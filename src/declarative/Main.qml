@@ -191,13 +191,13 @@ Kirigami.ApplicationWindow {
     Connections {
         target: root.windowManager
 
-        function onCustomKeyboardShortcutActivated(window, modeId: string, actionId: string, entersMode: bool): void {
+        function onCustomKeyboardShortcutActivated(window, modeId: string, actionId: string, entersMode: bool, payload: var): void {
             if (window !== root || !root.terminalActionsEnabled)
                 return;
             if (entersMode)
                 root.enterCustomKeyboardMode(modeId);
             else if (root.activeKeyboardMode === "custom:" + modeId)
-                root.dispatchCustomKeyboardAction(actionId);
+                root.dispatchCustomKeyboardAction(actionId, payload);
         }
     }
 
@@ -1235,10 +1235,23 @@ Kirigami.ApplicationWindow {
         root.focusTerminal();
     }
 
-    function dispatchCustomKeyboardAction(actionId: string): void {
+    function dispatchCustomKeyboardAction(actionId: string, payload: var): void {
         const mode = root.activeCustomKeyboardMode;
+        if (!mode)
+            return;
+        if (actionId === "terminal_send_text" || actionId === "terminal_send_key") {
+            if (!root.currentSession || root.currentSession.readOnly || !root.currentSession.active)
+                return;
+            if (mode.exitAfterAction !== false)
+                root.leaveKeyboardMode();
+            if (actionId === "terminal_send_text")
+                root.currentSession.sendInput(String(payload.text ?? ""));
+            else
+                root.terminal?.sendKey(Number(payload.key), Number(payload.modifiers), "");
+            return;
+        }
         const action = root.keyboardModeAction(actionId);
-        if (!mode || !action || !action.enabled)
+        if (!action || !action.enabled)
             return;
         if (mode.exitAfterAction !== false)
             root.leaveKeyboardMode();
@@ -1251,6 +1264,10 @@ Kirigami.ApplicationWindow {
             return "";
         const bindings = mode.bindings.slice(0, 6).map(binding => {
             const action = root.keyboardModeAction(binding.actionId);
+            if (binding.actionId === "terminal_send_text")
+                return binding.shortcut + " " + KI18n.i18nc("@info", "insert text");
+            if (binding.actionId === "terminal_send_key")
+                return binding.shortcut + " " + KI18n.i18nc("@info", "send %1", binding.forwardKey);
             return binding.shortcut + " " + (action ? action.text : binding.actionId);
         });
         if (mode.bindings.length > 6)
