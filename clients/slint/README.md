@@ -97,7 +97,7 @@ export ANDROID_PLATFORM=35
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 cd clients/slint/android && gradle :app:assembleDebug
 
-# iOS simulator; run on macOS with Xcode and XcodeGen installed.
+# iOS simulator and unsigned arm64 device app; run on macOS with Xcode and XcodeGen installed.
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 cd clients/slint/ios && xcodegen generate
 xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
@@ -108,7 +108,7 @@ cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 
 Successful **Slint clients** workflow runs upload the Linux, Windows and macOS
 desktop executable, WebAssembly site, Android debug APK, unsigned iOS
-simulator app, webOS IPK, Vega VPKG packages and Linux gateway executable as
+simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
 14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
 configured Samsung TV certificate profile.
 The mobile artifacts are for device qualification; signed store packages are
@@ -124,7 +124,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | macOS desktop | Slint Winit | Local PTY |
 | BSD desktop | FreeBSD 15.2 passed; NetBSD/OpenBSD qualification is pending after correcting the NetBSD X11 set downloads | Local PTY, compositor and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
-| iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
+| iOS | XcodeGen app project; Slint Winit backend; hosted simulator and unsigned arm64 device builds | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script for the shared WebAssembly build | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Local IPK generated with the official webOS CLI from the Slint WebAssembly build | Hosted artifact, supported-engine baseline, D-pad and text-entry behavior, and TV qualification pending |
