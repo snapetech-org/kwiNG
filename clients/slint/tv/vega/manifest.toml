@@ -9,7 +9,7 @@ icon = "@image/kwing.png"
 
 [os.version]
 min = "1.2"
-target = "1.2"
+target = "2.0"
 
 [components]
 [[components.interactive]]

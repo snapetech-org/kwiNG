@@ -32,7 +32,7 @@ cp "$repo_root/clients/slint/tv/icon.png" "$project/assets/image/kwing.png"
 cp "$app_source/manifest.toml" "$project/manifest.toml"
 cp "$app_source/src/App.tsx" "$project/src/App.tsx"
 
-(cd "$project" && "$vega_cli" project update-manifest --os-min 1.2 --os-version 1.2)
+(cd "$project" && "$vega_cli" project update-manifest --os-min 1.2 --os-version 2.0)
 (cd "$project" && npm_config_cache="$stage/npm-cache" npm install && npm_config_cache="$stage/npm-cache" npx react-native build-vega)
 
 shopt -s nullglob
