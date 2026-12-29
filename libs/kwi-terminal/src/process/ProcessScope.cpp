@@ -38,7 +38,7 @@
 
 namespace
 {
-QString unitName()
+QString unitName(const QString &program)
 {
     const QString desktopFile{QGuiApplication::desktopFileName()};
     const QByteArray identity{(desktopFile.isEmpty() ? QCoreApplication::applicationName() : desktopFile).toUtf8()};
@@ -53,7 +53,14 @@ QString unitName()
         }
     }
 
-    return QStringLiteral("app-%1-%2.scope").arg(escaped, QUuid::createUuid().toString(QUuid::Id128));
+    // Use the terminal as launcher and identify the launched application separately.
+    QString command = program.section(QLatin1Char('/'), -1).left(48);
+    for (auto &ch : command) {
+        if (ch.unicode() > 127 || !ch.isLetterOrNumber()) {
+            ch = QLatin1Char('_');
+        }
+    }
+    return QStringLiteral("app-%1-%2-%3.scope").arg(escaped.left(128), command, QUuid::createUuid().toString(QUuid::Id128));
 }
 
 #ifdef Q_OS_LINUX
@@ -79,6 +86,8 @@ class ScopeLaunch final : public QObject
 public:
     explicit ScopeLaunch(KPtyProcess *process)
         : QObject{process}
+        , m_unit{unitName(process->QProcess::program())}
+        , m_description{Kwi::ProcessScope::launchLabel(process->QProcess::program(), process->workingDirectory())}
     {
         int descriptors[2];
 
@@ -188,7 +197,7 @@ private:
     void startScope(const QDBusUnixFileDescriptor &identity)
     {
         const Properties properties{
-            {QStringLiteral("Description"), QDBusVariant{QGuiApplication::applicationDisplayName()}},
+            {QStringLiteral("Description"), QDBusVariant{m_description}},
             {QStringLiteral("Slice"), QDBusVariant{QStringLiteral("app.slice")}},
             {QStringLiteral("CollectMode"), QDBusVariant{QStringLiteral("inactive-or-failed")}},
             {QStringLiteral("ManagedOOMMemoryPressure"), QDBusVariant{QStringLiteral("kill")}},
@@ -234,7 +243,8 @@ private:
     QDBusUnixFileDescriptor m_reader;
     QDBusUnixFileDescriptor m_writer;
     QTimer m_deadline{this};
-    const QString m_unit{unitName()};
+    const QString m_unit;
+    const QString m_description;
 };
 #endif
 }
@@ -291,7 +301,7 @@ void startNative(KPtyProcess &process)
     process.start();
 }
 
-QStringList hostCommand(const QString &launcher, const QStringList &arguments)
+QStringList hostCommand(const QString &launcher, const QStringList &arguments, const QString &program, const QString &directory)
 {
     // The launcher executes in place. Its failures are ordinary process exits,
     // so retrying here could run a user's command twice.
@@ -303,8 +313,8 @@ QStringList hostCommand(const QString &launcher, const QStringList &arguments)
                        QStringLiteral("--property=ManagedOOMMemoryPressure=kill"),
                        QStringLiteral("--expand-environment=no"),
                        QStringLiteral("--slice=app.slice"),
-                       QStringLiteral("--description=%1").arg(QGuiApplication::applicationDisplayName()),
-                       QStringLiteral("--unit=%1").arg(unitName()),
+                       QStringLiteral("--description=%1").arg(launchLabel(program, directory)),
+                       QStringLiteral("--unit=%1").arg(unitName(program)),
                        QStringLiteral("--")}
     + arguments;
 }

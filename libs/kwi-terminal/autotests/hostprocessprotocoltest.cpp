@@ -3,6 +3,7 @@
 
 #include "process/HostProcessProtocol_p.h"
 #include "process/ProcessQueryLimits_p.h"
+#include "process/ProcessScope_p.h"
 
 #include <QByteArray>
 #include <QList>
@@ -44,6 +45,15 @@ public:
     using QObject::QObject;
 
 private Q_SLOTS:
+    void scopeLabels()
+    {
+        using Kwi::ProcessScope::launchLabel;
+        QCOMPARE(launchLabel(QStringLiteral("/usr/bin/codex"), QStringLiteral("/private/code/project/")), QStringLiteral("codex — project"));
+        QCOMPARE(launchLabel(QStringLiteral("bash"), QStringLiteral("/")), QStringLiteral("bash"));
+        QCOMPARE(launchLabel(QStringLiteral("bash"), QString{}), QStringLiteral("bash"));
+        QCOMPARE(launchLabel(QStringLiteral("tool"), QStringLiteral("/tmp/a\nb")), QStringLiteral("tool — a_b"));
+    }
+
     void resolvedCommandBoundaries();
     void completeObservation();
     void incompleteArgumentsPreserveCleanupIdentity();

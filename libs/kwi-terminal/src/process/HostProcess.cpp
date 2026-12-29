@@ -335,7 +335,7 @@ void HostProcess::spawn(const TerminalLaunch &launch)
     QStringList arguments{environment.commandPrefix + QStringList{m_program} + launch.arguments};
 
     if (m_useScopes) {
-        const auto scopedCommand = ProcessScope::hostCommand(QStringLiteral("systemd-run"), arguments);
+        const auto scopedCommand = ProcessScope::hostCommand(QStringLiteral("systemd-run"), arguments, m_program, launch.directory);
         m_startupCommands = {scopedCommand, arguments};
         m_startupDeadline = QDeadlineTimer{std::chrono::seconds{5}};
         arguments = scopedCommand;
