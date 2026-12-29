@@ -602,6 +602,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("tabColor"), QStringLiteral("#1a2b3c")},
         {QStringLiteral("tabTitle"), QStringLiteral("Reviewed shell title")},
         {QStringLiteral("suppressApplicationTitle"), true},
+        {QStringLiteral("hidden"), true},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -664,6 +665,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabColor")).toString(), QStringLiteral("#1a2b3c"));
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabTitle")).toString(), QStringLiteral("Reviewed shell title"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("suppressApplicationTitle")).toBool());
+    QVERIFY(review->property("review").toMap().value(QStringLiteral("hidden")).toBool());
     QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
@@ -710,6 +712,12 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->tabColor, QStringLiteral("#1a2b3c"));
     QCOMPARE(imported->tabTitle, QStringLiteral("Reviewed shell title"));
     QVERIFY(imported->suppressApplicationTitle);
+    QVERIFY(imported->hidden);
+    const auto visiblePresetEntries = fixture.presets.visibleEntries();
+    QVERIFY(std::none_of(visiblePresetEntries.cbegin(), visiblePresetEntries.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Reviewed Windows Preset");
+    }));
+    QTRY_VERIFY(!window->findChild<QObject *>(QStringLiteral("launchPreset_Reviewed Windows Preset")));
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
@@ -737,6 +745,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *suppressApplicationTitle = page->findChild<QObject *>(QStringLiteral("presetSuppressApplicationTitle"));
     QVERIFY(suppressApplicationTitle);
     QVERIFY(suppressApplicationTitle->property("checked").toBool());
+    auto *hiddenPreset = page->findChild<QObject *>(QStringLiteral("presetHidden"));
+    QVERIFY(hiddenPreset);
+    QVERIFY(hiddenPreset->property("checked").toBool());
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));

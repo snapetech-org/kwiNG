@@ -127,7 +127,7 @@ Kirigami.ApplicationWindow {
 
         readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
 
-        model: root.terminalPresets.entries
+        model: root.terminalPresets.visibleEntries
 
         delegate: Kirigami.Action {
             required property var modelData

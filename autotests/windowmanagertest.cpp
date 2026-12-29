@@ -48,6 +48,7 @@
 #include <QUuid>
 #include <QUrl>
 #include <QVariant>
+#include <algorithm>
 
 using namespace Kwi;
 
@@ -171,6 +172,7 @@ private Q_SLOTS:
     void splitLaunchOptions_data();
     void splitLaunchOptions();
     void launchTitlePolicyOverrides();
+    void hiddenPresetsRemainExplicitlyLaunchable();
     void missingSplitTargets();
     void windowPopups();
     void traditionalMenuAutoHides();
@@ -1990,6 +1992,30 @@ void WindowManagerTest::launchTitlePolicyOverrides()
     QVERIFY(allowed->presetSuppressApplicationTitle());
     QVERIFY(!allowed->suppressApplicationTitle());
     QCOMPARE(allowed->title(), QStringLiteral("Fixed profile title"));
+}
+
+// Hidden presets disappear from menus while explicit launches continue to work.
+void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *editor = fixture.manager.presetEditorFor(model);
+    QVERIFY(editor->load(QStringLiteral("Transfer test")));
+    editor->setHidden(true);
+    QVERIFY(editor->save());
+
+    const auto visibleEntries = fixture.presets.visibleEntries();
+    QVERIFY(std::none_of(visibleEntries.cbegin(), visibleEntries.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Transfer test");
+    }));
+
+    LaunchOptions explicitLaunch;
+    explicitLaunch.newTab = true;
+    explicitLaunch.presetName = QStringLiteral("Transfer test");
+    QCOMPARE(fixture.manager.launch(explicitLaunch), window);
+    QCOMPARE(model->currentSession()->currentPresetName(), QStringLiteral("Transfer test"));
 }
 
 // Missing or closed split targets leave existing tabs and processes unchanged.

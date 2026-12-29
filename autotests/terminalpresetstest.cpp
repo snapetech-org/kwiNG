@@ -25,6 +25,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <algorithm>
 
 using namespace Kwi;
 
@@ -102,6 +103,7 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                41,
                                QStringLiteral("#1a2b3c"),
                                QStringLiteral("Build shell"),
+                               true,
                                true));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
@@ -128,10 +130,13 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->tabColor, QStringLiteral("#1a2b3c"));
     QCOMPARE(loaded->tabTitle, QStringLiteral("Build shell"));
     QVERIFY(loaded->suppressApplicationTitle);
+    QVERIFY(loaded->hidden);
+    QCOMPARE(QJsonDocument::fromJson(presets.portablePreset(QStringLiteral("Shell"), true, true, true, true)).object()
+                 .value(QStringLiteral("appearance")).toObject().value(QStringLiteral("hidden")).toBool(), true);
     QVERIFY(loaded->unfocusedBackgroundImageOverride);
     QCOMPARE(loaded->unfocusedBackgroundImage, unfocusedBackgroundImage);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 13);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 14);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
@@ -156,6 +161,11 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(portableReview.value(QStringLiteral("tabColor")).toString(), QStringLiteral("#1a2b3c"));
     QCOMPARE(portableReview.value(QStringLiteral("tabTitle")).toString(), QStringLiteral("Build shell"));
     QVERIFY(portableReview.value(QStringLiteral("suppressApplicationTitle")).toBool());
+    QVERIFY(portableReview.value(QStringLiteral("hidden")).toBool());
+    const auto visibleEntries = presets.visibleEntries();
+    QVERIFY(std::none_of(visibleEntries.cbegin(), visibleEntries.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Shell");
+    }));
 
     QVERIFY(presets.importPortablePreset(portable, portableReview.value(QStringLiteral("revision")).toString(), QStringLiteral("Image copy"), true, true, true, true));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedBackgroundImage, unfocusedBackgroundImage);
@@ -167,6 +177,7 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->tabColor, QStringLiteral("#1a2b3c"));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->tabTitle, QStringLiteral("Build shell"));
     QVERIFY(presets.preset(QStringLiteral("Image copy"))->suppressApplicationTitle);
+    QVERIFY(presets.preset(QStringLiteral("Image copy"))->hidden);
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));

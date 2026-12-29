@@ -1790,7 +1790,7 @@ void TabModelTest::continuousProfileSync()
             current->unfocusedDarkColorScheme,current->fontWeight,current->fontFeatures,current->fontAxes,current->unfocusedBackgroundOpacity,
             current->padding,current->scrollbarState,current->backgroundImage,current->unfocusedBackgroundImageOverride,current->unfocusedBackgroundImage,
             current->intenseTextStyle,current->cursorShape,current->cursorHeight,current->unfocusedCursorShape,current->unfocusedCursorHeight,
-            current->tabColor,current->tabTitle,current->suppressApplicationTitle);
+            current->tabColor,current->tabTitle,current->suppressApplicationTitle,current->hidden);
     };
     QVERIFY(sync.start(&model,QUrl::fromLocalFile(dir.path()),channel,name,QString::fromLatin1(pass),true));
     QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
@@ -1815,6 +1815,7 @@ void TabModelTest::continuousProfileSync()
     appearance.insert(QStringLiteral("tabColor"),QStringLiteral("#123abc"));
     appearance.insert(QStringLiteral("tabTitle"),QStringLiteral("Synced profile title"));
     appearance.insert(QStringLiteral("suppressApplicationTitle"),true);
+    appearance.insert(QStringLiteral("hidden"),true);
     remote.insert(QStringLiteral("appearance"),appearance);
     ProfileSync::Node branch{QStringLiteral("11111111111111111111111111111111"),{id},remote,{}};
     QVERIFY(ProfileSync::writeNode(dir.path(),channel,name,branch,pass));
@@ -1829,7 +1830,7 @@ void TabModelTest::continuousProfileSync()
         localAxes,localPreset->unfocusedBackgroundOpacity,QStringLiteral("1, 2, 3, 4"),localPreset->scrollbarState,localImage,
         localPreset->unfocusedBackgroundImageOverride,localPreset->unfocusedBackgroundImage,localPreset->intenseTextStyle,
         localPreset->cursorShape,localPreset->cursorHeight,localPreset->unfocusedCursorShape,localPreset->unfocusedCursorHeight,
-        localPreset->tabColor,localPreset->tabTitle,localPreset->suppressApplicationTitle));
+        localPreset->tabColor,localPreset->tabTitle,localPreset->suppressApplicationTitle,localPreset->hidden));
     sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
     // A published merge and local update must both have completed.
     QVERIFY2(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,qPrintable(sync.message()));
@@ -1855,6 +1856,7 @@ void TabModelTest::continuousProfileSync()
     QCOMPARE(presets.preset(name)->tabColor,QStringLiteral("#123abc"));
     QCOMPARE(presets.preset(name)->tabTitle,QStringLiteral("Synced profile title"));
     QVERIFY(presets.preset(name)->suppressApplicationTitle);
+    QVERIFY(presets.preset(name)->hidden);
     graph=ProfileSync::readGraph(dir.path(),channel,name,pass);QVERIFY2(graph.ok,qPrintable(graph.error));
     QCOMPARE(graph.nodes.size(),3);id=ProfileSync::heads(graph.nodes).first();
     remote=graph.nodes.value(id).document;launch=remote.value(QStringLiteral("launch")).toObject();

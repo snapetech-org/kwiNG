@@ -142,6 +142,8 @@ QString PresetEditor::tabTitle() const { return m_tabTitle; }
 
 bool PresetEditor::suppressApplicationTitle() const { return m_suppressApplicationTitle; }
 
+bool PresetEditor::hidden() const { return m_hidden; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -197,7 +199,7 @@ bool PresetEditor::isDirty() const
         || m_cursorShape != m_savedCursorShape || m_cursorHeight != m_savedCursorHeight
         || m_unfocusedCursorShape != m_savedUnfocusedCursorShape || m_unfocusedCursorHeight != m_savedUnfocusedCursorHeight
         || m_tabColor != m_savedTabColor
-        || m_tabTitle != m_savedTabTitle || m_suppressApplicationTitle != m_savedSuppressApplicationTitle
+        || m_tabTitle != m_savedTabTitle || m_suppressApplicationTitle != m_savedSuppressApplicationTitle || m_hidden != m_savedHidden
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -554,6 +556,14 @@ void PresetEditor::setSuppressApplicationTitle(bool suppress)
     Q_EMIT changed();
 }
 
+void PresetEditor::setHidden(bool hidden)
+{
+    if (m_hidden == hidden)
+        return;
+    m_hidden = hidden;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -706,6 +716,8 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedTabTitle = m_tabTitle;
     m_suppressApplicationTitle = preset->suppressApplicationTitle;
     m_savedSuppressApplicationTitle = m_suppressApplicationTitle;
+    m_hidden = preset->hidden;
+    m_savedHidden = m_hidden;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -831,7 +843,8 @@ bool PresetEditor::save()
                                                                    m_unfocusedCursorHeight,
                                                                    m_tabColor,
                                                                    m_tabTitle,
-                                                                   m_suppressApplicationTitle)
+                                                                   m_suppressApplicationTitle,
+                                                                   m_hidden)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -860,7 +873,8 @@ bool PresetEditor::save()
                                                                  m_unfocusedCursorHeight,
                                                                  m_tabColor,
                                                                  m_tabTitle,
-                                                                 m_suppressApplicationTitle)};
+                                                                 m_suppressApplicationTitle,
+                                                                 m_hidden)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

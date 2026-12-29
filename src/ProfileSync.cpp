@@ -52,7 +52,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>13)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>14)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -172,7 +172,8 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("unfocusedCursorShape")).isString()
         &&appearance.value(QStringLiteral("unfocusedCursorHeight")).isDouble()
         &&appearance.value(QStringLiteral("tabColor")).isString();
-    const bool v13Appearance=version==13&&appearance.size()==32&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+    const bool v13Appearance=((version==13&&appearance.size()==32)||(version==14&&appearance.size()==33))
+        &&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
         &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
         &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
         &&appearance.value(QStringLiteral("unfocusedLightColorScheme")).isString()
@@ -195,12 +196,14 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("unfocusedCursorHeight")).isDouble()
         &&appearance.value(QStringLiteral("tabColor")).isString()
         &&appearance.value(QStringLiteral("tabTitle")).isString()
-        &&appearance.value(QStringLiteral("suppressApplicationTitle")).isBool();
+        &&appearance.value(QStringLiteral("suppressApplicationTitle")).isBool()
+        &&(version<14||appearance.value(QStringLiteral("hidden")).isBool());
     return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance||v11Appearance||v12Appearance||v13Appearance)
         &&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&validTabColor(appearance.value(QStringLiteral("tabColor")).toString())
         &&validTabTitle(appearance.value(QStringLiteral("tabTitle")).toString())
+        &&(version<14||appearance.value(QStringLiteral("hidden")).isBool())
         &&bytes(obj).size()<=MaxPlain;
 }
 QJsonObject normalizeDocument(QJsonObject obj){
@@ -222,7 +225,7 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("cursorShape"),QString{}},{QStringLiteral("cursorHeight"),0},
             {QStringLiteral("unfocusedCursorShape"),QString{}},{QStringLiteral("unfocusedCursorHeight"),0},
             {QStringLiteral("tabColor"),QString{}},{QStringLiteral("tabTitle"),QString{}},
-            {QStringLiteral("suppressApplicationTitle"),false}});
+            {QStringLiteral("suppressApplicationTitle"),false},{QStringLiteral("hidden"),false}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
@@ -245,9 +248,10 @@ QJsonObject normalizeDocument(QJsonObject obj){
             appearance.insert(QStringLiteral("unfocusedCursorShape"),QString{});appearance.insert(QStringLiteral("unfocusedCursorHeight"),0);}
         if(version<12)appearance.insert(QStringLiteral("tabColor"),QString{});
         if(version<13){appearance.insert(QStringLiteral("tabTitle"),QString{});appearance.insert(QStringLiteral("suppressApplicationTitle"),false);}
+        if(version<14)appearance.insert(QStringLiteral("hidden"),false);
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<13)obj.insert(QStringLiteral("version"),13);
+    if(version<14)obj.insert(QStringLiteral("version"),14);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -294,7 +298,8 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("cursorShape"),QStringLiteral("cursorHeight")},
         {QStringLiteral("unfocusedCursorShape"),QStringLiteral("unfocusedCursorHeight")},
         {QStringLiteral("tabColor")},
-        {QStringLiteral("tabTitle"),QStringLiteral("suppressApplicationTitle")}};
+        {QStringLiteral("tabTitle"),QStringLiteral("suppressApplicationTitle")},
+        {QStringLiteral("hidden")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){
