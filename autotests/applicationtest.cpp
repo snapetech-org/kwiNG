@@ -106,6 +106,7 @@ private Q_SLOTS:
     void groupInputKeyboardBroadcastReview();
     void keyboardRouteInspectorLayers();
     void windowsTerminalPresetImportReview();
+    void windowsTerminalIntenseTextStyle();
     void windowsTerminalBuiltInPaletteCatalog();
     void terminalThemeImport_data();
     void terminalThemeImport();
@@ -594,6 +595,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("backgroundImageStretchMode"), QStringLiteral("uniformToFill")},
         {QStringLiteral("padding"), QStringLiteral("1, 2, 3, 4")},
         {QStringLiteral("scrollbarState"), QStringLiteral("hidden")},
+        {QStringLiteral("intenseTextStyle"), QStringLiteral("all")},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -646,6 +648,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("unfocusedBackgroundImageOverride")).toBool());
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedBackgroundImageSource")).toString(), unfocusedBackgroundImagePath);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("intenseTextStyle")).toString(), QStringLiteral("all"));
     QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
@@ -684,9 +687,13 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->unfocusedBackgroundImage.opacity, 0.65);
     QCOMPARE(imported->unfocusedBackgroundImage.alignment, QStringLiteral("topLeft"));
     QCOMPARE(imported->unfocusedBackgroundImage.stretchMode, QStringLiteral("fill"));
+    QCOMPARE(imported->intenseTextStyle, QStringLiteral("all"));
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
+    auto *intenseTextStyle = page->findChild<QObject *>(QStringLiteral("presetIntenseTextStyle"));
+    QVERIFY(intenseTextStyle);
+    QCOMPARE(intenseTextStyle->property("currentIndex").toInt(), 4);
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));
@@ -741,11 +748,13 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(sessionModel->currentSession()->setCurrentPreset(QStringLiteral("Reviewed Windows Preset")));
     auto *session = qobject_cast<TerminalSession *>(sessionModel->currentSession());
     QVERIFY(session);
+    QTRY_VERIFY(session->isActive());
     QCOMPARE(session->presetPadding(), QStringLiteral("1, 2, 3, 4"));
     QCOMPARE(session->presetScrollbarState(), QStringLiteral("hidden"));
     QVERIFY(session->presetUnfocusedBackgroundImageOverride());
     QCOMPARE(session->presetUnfocusedBackgroundImageSource().toLocalFile(), unfocusedBackgroundImagePath);
     QCOMPARE(session->presetUnfocusedBackgroundImageOpacity(), 0.65);
+    QCOMPARE(session->presetIntenseTextStyle(), QStringLiteral("all"));
 
     selector->setProperty("currentIndex", 1);
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
@@ -758,6 +767,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         return field.startsWith(QStringLiteral("colorScheme"));
     }));
     QVERIFY(builtInReview.value(QStringLiteral("hasAppearance")).toBool());
+    QCOMPARE(builtInReview.value(QStringLiteral("intenseTextStyle")).toString(), QStringLiteral("bright"));
     const auto builtInLabels = builtInReview.value(QStringLiteral("windowsTerminalPaletteNames")).toStringList();
     QCOMPARE(builtInLabels, QStringList{QStringLiteral("Campbell Powershell")});
     nameField->setProperty("text", QStringLiteral("Reviewed Windows Built-in"));
@@ -766,6 +776,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     const auto importedBuiltIn = fixture.presets.preset(QStringLiteral("Reviewed Windows Built-in"));
     QVERIFY(importedBuiltIn);
     QCOMPARE(importedBuiltIn->colorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell-Powershell.colorscheme"));
+    QCOMPARE(importedBuiltIn->intenseTextStyle, QStringLiteral("bright"));
+    QVERIFY(session->setCurrentPreset(QStringLiteral("Reviewed Windows Built-in")));
     const auto builtInColors = fixture.palettes.schemeData(importedBuiltIn->colorScheme);
     QCOMPARE(builtInColors.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#CCCCCC")});
     QCOMPARE(builtInColors.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#012456")});
@@ -820,6 +832,41 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QVERIFY(dialog->close());
+}
+
+void ApplicationTest::windowsTerminalIntenseTextStyle()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    auto *session = qobject_cast<TerminalSession *>(sessions->currentSession());
+    QVERIFY(session);
+    QTRY_VERIFY(session->isActive());
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    auto *terminalView = qobject_cast<TerminalView *>(window->activeFocusItem());
+
+    struct StyleCase {
+        QString style;
+        bool bold;
+        bool bright;
+    };
+    const QList<StyleCase> cases{{QStringLiteral("none"), false, false},
+                                 {QStringLiteral("bold"), true, false},
+                                 {QStringLiteral("bright"), false, true},
+                                 {QStringLiteral("all"), true, true}};
+    for (const auto &style : cases) {
+        const auto name = QStringLiteral("Intense style %1").arg(style.style);
+        QVERIFY(fixture.presets.savePreset(name, {}, true, {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, {}, false, {}, style.style));
+        QVERIFY(session->setCurrentPreset(name));
+        QTRY_COMPARE(terminalView->boldFontEnabled(), style.bold);
+        QTRY_COMPARE(terminalView->boldIsBright(), style.bright);
+    }
 }
 
 // Keyboard shortcuts open, switch and close tabs and return focus from search to the terminal.

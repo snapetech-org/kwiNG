@@ -57,8 +57,16 @@ TerminalComponents.Terminal {
             applicationSession?.presetUnfocusedDarkColorScheme ?? "",
             applicationSession?.presetUnfocusedColorScheme.length ? applicationSession.presetUnfocusedColorScheme : focused);
     }
-    view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
-    view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
+    view.boldFontEnabled: {
+        const style = applicationSession?.presetIntenseTextStyle ?? "";
+        if (style.length > 0) return style === "bold" || style === "all";
+        return !settings || settings.boldTextStyle !== AppSettings.BrightColors;
+    }
+    view.boldIsBright: {
+        const style = applicationSession?.presetIntenseTextStyle ?? "";
+        if (style.length > 0) return style === "bright" || style === "all";
+        return settings ? settings.boldTextStyle !== AppSettings.BoldFont : false;
+    }
     view.backgroundOpacity: {
         if (applicationSession?.backgroundTransparencySuppressed) return 1;
         const focusedOpacity = applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity

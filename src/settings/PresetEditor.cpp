@@ -126,6 +126,8 @@ QString PresetEditor::backgroundImageStretchMode() const { return m_backgroundIm
 
 QString PresetEditor::backgroundImageAlignment() const { return m_backgroundImage.alignment; }
 
+QString PresetEditor::intenseTextStyle() const { return m_intenseTextStyle; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -177,6 +179,7 @@ bool PresetEditor::isDirty() const
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
         || !qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, m_savedUnfocusedBackgroundOpacity + 2)
         || m_padding != m_savedPadding || m_scrollbarState != m_savedScrollbarState || m_backgroundImage != m_savedBackgroundImage
+        || m_intenseTextStyle != m_savedIntenseTextStyle
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -458,6 +461,17 @@ void PresetEditor::setUnfocusedBackgroundImageAlignment(const QString &alignment
     Q_EMIT changed();
 }
 
+void PresetEditor::setIntenseTextStyle(const QString &style)
+{
+    if (!style.isEmpty() && style != QLatin1String("none") && style != QLatin1String("bold")
+        && style != QLatin1String("bright") && style != QLatin1String("all"))
+        return;
+    if (m_intenseTextStyle == style)
+        return;
+    m_intenseTextStyle = style;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -594,6 +608,8 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedScrollbarState = m_scrollbarState;
     m_backgroundImage = preset->backgroundImage;
     m_savedBackgroundImage = m_backgroundImage;
+    m_intenseTextStyle = preset->intenseTextStyle;
+    m_savedIntenseTextStyle = m_intenseTextStyle;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -711,7 +727,8 @@ bool PresetEditor::save()
                                                                    m_scrollbarState,
                                                                    m_backgroundImage,
                                                                    m_unfocusedBackgroundImageOverride,
-                                                                   m_unfocusedBackgroundImage)
+                                                                   m_unfocusedBackgroundImage,
+                                                                   m_intenseTextStyle)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -732,7 +749,8 @@ bool PresetEditor::save()
                                                                  m_scrollbarState,
                                                                  m_backgroundImage,
                                                                  m_unfocusedBackgroundImageOverride,
-                                                                 m_unfocusedBackgroundImage)};
+                                                                 m_unfocusedBackgroundImage,
+                                                                 m_intenseTextStyle)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

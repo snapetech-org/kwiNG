@@ -483,7 +483,7 @@ SettingsPage {
                     value: root.editor.fontWeight
                     textFromValue: (value, locale) => value === 0 ? KI18n.i18nc("@item", "Application default") : Number(value).toLocaleString(locale)
                     valueFromText: (text, locale) => text === KI18n.i18nc("@item", "Application default") ? 0 : Math.round(Number.fromLocaleString(locale, text))
-                    validator: IntValidator { bottom: 0; top: 1000; locale: parent.locale.name }
+                    validator: IntValidator { bottom: 0; top: 1000; locale: Qt.locale().name }
                     onValueModified: root.editor.fontWeight = value
                 }
             }
@@ -525,6 +525,26 @@ SettingsPage {
                             text = JSON.stringify(root.editor.fontAxes);
                         }
                     }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Intense text:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetIntenseTextStyle"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Application default"), value: ""},
+                        {label: KI18n.i18nc("@item", "None"), value: "none"},
+                        {label: KI18n.i18nc("@item", "Bold"), value: "bold"},
+                        {label: KI18n.i18nc("@item", "Bright color"), value: "bright"},
+                        {label: KI18n.i18nc("@item", "Bold and bright"), value: "all"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.intenseTextStyle))
+                    onActivated: index => root.editor.intenseTextStyle = model[index].value
                 }
             }
 
@@ -1169,7 +1189,14 @@ SettingsPage {
             const overrides = review.windowsTerminalPaletteOverrides ?? ({});
             const focused = ["default", "light", "dark"];
             const unfocused = ["unfocused", "unfocusedLight", "unfocusedDark"];
-            const describe = roles => roles.flatMap(role => Object.entries(overrides[role] ?? {}).map(([key, value]) => key + " " + value));
+            const describe = roles => {
+                const values = [];
+                for (const role of roles) {
+                    for (const [key, value] of Object.entries(overrides[role] ?? {}))
+                        values.push(key + " " + value);
+                }
+                return values;
+            };
             const focusedValues = describe(focused);
             const unfocusedValues = describe(unfocused);
             return [focusedValues.length ? KI18n.i18nc("@info", "Focused overrides: %1", focusedValues.join(" · ")) : "",
@@ -1406,7 +1433,7 @@ SettingsPage {
                 }
                 Controls.Label {
                     Layout.fillWidth: true
-                    visible: transferReview.review.hasAppearance
+                    visible: !!transferReview.review.hasAppearance
                     text: transferReview.review.sourceFormat === "Windows Terminal"
                         && (transferReview.review.windowsTerminalPaletteNames?.length ?? 0) > 0
                         ? [KI18n.i18nc("@info", "Color schemes: %1", transferReview.review.windowsTerminalPaletteNames.join(" · ")),
@@ -1414,6 +1441,7 @@ SettingsPage {
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.fontWeight > 0 ? KI18n.i18nc("@info", "Weight %1", transferReview.review.fontWeight) : KI18n.i18nc("@info", "Application font weight"),
+                           transferReview.review.intenseTextStyle ? KI18n.i18nc("@info", "Intense text: %1", transferReview.review.intenseTextStyle) : KI18n.i18nc("@info", "Application intense text style"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1437,6 +1465,7 @@ SettingsPage {
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.fontWeight > 0 ? KI18n.i18nc("@info", "Weight %1", transferReview.review.fontWeight) : KI18n.i18nc("@info", "Application font weight"),
+                           transferReview.review.intenseTextStyle ? KI18n.i18nc("@info", "Intense text: %1", transferReview.review.intenseTextStyle) : KI18n.i18nc("@info", "Application intense text style"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),

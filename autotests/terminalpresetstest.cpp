@@ -94,7 +94,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                QStringLiteral("always"),
                                backgroundImage,
                                true,
-                               unfocusedBackgroundImage));
+                               unfocusedBackgroundImage,
+                               QStringLiteral("all")));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -112,10 +113,11 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->padding, QStringLiteral("2, 4, 2, 4"));
     QCOMPARE(loaded->scrollbarState, QStringLiteral("always"));
     QCOMPARE(loaded->backgroundImage, backgroundImage);
+    QCOMPARE(loaded->intenseTextStyle, QStringLiteral("all"));
     QVERIFY(loaded->unfocusedBackgroundImageOverride);
     QCOMPARE(loaded->unfocusedBackgroundImage, unfocusedBackgroundImage);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 9);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 10);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
@@ -132,9 +134,11 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedBackgroundImageOpacity")).toDouble(), 0.65);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedBackgroundImageAlignment")).toString(), QStringLiteral("topLeft"));
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedBackgroundImageStretchMode")).toString(), QStringLiteral("fill"));
+    QCOMPARE(portableReview.value(QStringLiteral("intenseTextStyle")).toString(), QStringLiteral("all"));
 
     QVERIFY(presets.importPortablePreset(portable, portableReview.value(QStringLiteral("revision")).toString(), QStringLiteral("Image copy"), true, true, true, true));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedBackgroundImage, unfocusedBackgroundImage);
+    QCOMPARE(presets.preset(QStringLiteral("Image copy"))->intenseTextStyle, QStringLiteral("all"));
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));

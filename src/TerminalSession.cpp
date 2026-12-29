@@ -845,6 +845,11 @@ QString TerminalSession::presetScrollbarState() const
     return m_preset.scrollbarState;
 }
 
+QString TerminalSession::presetIntenseTextStyle() const
+{
+    return m_preset.intenseTextStyle;
+}
+
 QUrl TerminalSession::presetBackgroundImageSource() const
 {
     const QString source{m_preset.backgroundImage.source};
@@ -964,6 +969,7 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
                        || !qFuzzyCompare(m_preset.unfocusedBackgroundOpacity + 2, preset.unfocusedBackgroundOpacity + 2)
                        || m_preset.padding != preset.padding || m_preset.scrollbarState != preset.scrollbarState
+                       || m_preset.intenseTextStyle != preset.intenseTextStyle
                        || m_preset.backgroundImage != preset.backgroundImage
                        || m_preset.unfocusedBackgroundImageOverride != preset.unfocusedBackgroundImageOverride
                        || m_preset.unfocusedBackgroundImage != preset.unfocusedBackgroundImage};

@@ -47,6 +47,7 @@ class PresetEditor final : public QObject
     Q_PROPERTY(qreal backgroundImageOpacity READ backgroundImageOpacity WRITE setBackgroundImageOpacity NOTIFY changed)
     Q_PROPERTY(QString backgroundImageStretchMode READ backgroundImageStretchMode WRITE setBackgroundImageStretchMode NOTIFY changed)
     Q_PROPERTY(QString backgroundImageAlignment READ backgroundImageAlignment WRITE setBackgroundImageAlignment NOTIFY changed)
+    Q_PROPERTY(QString intenseTextStyle READ intenseTextStyle WRITE setIntenseTextStyle NOTIFY changed)
     Q_PROPERTY(bool unfocusedBackgroundImageOverride READ unfocusedBackgroundImageOverride WRITE setUnfocusedBackgroundImageOverride NOTIFY changed)
     Q_PROPERTY(QString unfocusedBackgroundImageSource READ unfocusedBackgroundImageSource WRITE setUnfocusedBackgroundImageSource NOTIFY changed)
     Q_PROPERTY(qreal unfocusedBackgroundImageOpacity READ unfocusedBackgroundImageOpacity WRITE setUnfocusedBackgroundImageOpacity NOTIFY changed)
@@ -86,6 +87,7 @@ public:
     [[nodiscard]] qreal backgroundImageOpacity() const;
     [[nodiscard]] QString backgroundImageStretchMode() const;
     [[nodiscard]] QString backgroundImageAlignment() const;
+    [[nodiscard]] QString intenseTextStyle() const;
     [[nodiscard]] bool unfocusedBackgroundImageOverride() const;
     [[nodiscard]] QString unfocusedBackgroundImageSource() const;
     [[nodiscard]] qreal unfocusedBackgroundImageOpacity() const;
@@ -121,6 +123,7 @@ public:
     void setBackgroundImageOpacity(qreal opacity);
     void setBackgroundImageStretchMode(const QString &mode);
     void setBackgroundImageAlignment(const QString &alignment);
+    void setIntenseTextStyle(const QString &style);
     void setUnfocusedBackgroundImageOverride(bool enabled);
     void setUnfocusedBackgroundImageSource(const QString &source);
     void setUnfocusedBackgroundImageOpacity(qreal opacity);
@@ -197,6 +200,8 @@ private:
     QString m_savedScrollbarState{};
     TerminalBackgroundImage m_backgroundImage{};
     TerminalBackgroundImage m_savedBackgroundImage{};
+    QString m_intenseTextStyle{};
+    QString m_savedIntenseTextStyle{};
     bool m_unfocusedBackgroundImageOverride{false};
     bool m_savedUnfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage m_unfocusedBackgroundImage{};

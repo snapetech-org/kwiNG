@@ -48,6 +48,7 @@ struct TerminalPreset {
     qreal unfocusedBackgroundOpacity{-1};
     QString padding{};
     QString scrollbarState{};
+    QString intenseTextStyle{};
     TerminalBackgroundImage backgroundImage{};
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage{};
@@ -84,7 +85,8 @@ public:
                     const QString &unfocusedDarkColorScheme = {}, int fontWeight = 0, const QVariantMap &fontFeatures = {},
                     const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1, const QString &padding = {},
                     const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {},
-                    bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {});
+                    bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
+                    const QString &intenseTextStyle = {});
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
@@ -92,7 +94,8 @@ public:
                       const QString &unfocusedDarkColorScheme = {}, int fontWeight = 0, const QVariantMap &fontFeatures = {},
                       const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1, const QString &padding = {},
                       const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {},
-                      bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {});
+                      bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
+                      const QString &intenseTextStyle = {});
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
