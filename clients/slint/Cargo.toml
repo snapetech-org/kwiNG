@@ -10,6 +10,7 @@ publish = false
 
 [workspace]
 members = ["ios/rust"]
+exclude = ["gateway"]
 resolver = "3"
 
 [lib]
