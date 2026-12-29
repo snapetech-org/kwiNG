@@ -81,6 +81,7 @@ for name in [
     "GroupInputDialog",
     "WorkflowHelpDialog",
     "LocalFilesDialog",
+    "DirectoryPager",
 ]:
     s = (source / (name + ".qml")).read_text()
     for t in [
@@ -104,6 +105,8 @@ for name in [
         "WorkspaceHistorySearch {": "FakeSearch {",
     }.items():
         s = s.replace(k, v)
+    if name == "DirectoryPager":
+        s = s.replace("pager.", "dialog.").replace("id: pager", "id: dialog")
     s = s.replace(
         "id: dialog",
         """id: dialog
@@ -141,7 +144,12 @@ ApplicationWindow {
   }
   function validDraft(t){return true}
   function localBrowserStart(){return "/"}
-  function localFiles(...args){return {ok:true, path:"/",parent:"/",entries:[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]}}
+  signal localFilesReady(var page)
+  function cancelLocalScan(){}
+  function scanLocalFiles(path, hidden, filter, cursor, previous) {
+    const rows=[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]
+    localFilesReady({ok:true, path:path,parent:"/",entries:rows.filter(e=>e.name.includes(filter.toLowerCase())),before:0,after:0,total:2})
+  }
   function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,id:"a"},{label:"Shell 2",context:"Host B",eligible:true,id:"b"}]}
  }
  GettingStartedDialog {parent:Overlay.overlay}
@@ -432,7 +440,7 @@ QTest.qWait(200)
 assert not versions.property("visible") and not local.property("dirty")
 assert props(local, "selected")["path"] == "/copy.txt"
 assert file_editor.property("text") == "draft"
-reach("Filter listed names")
+reach("Filter entire folder")
 key(Qt.Key_H)
 assert props(local, "selected") is None
 local.close()

@@ -3,12 +3,14 @@
 #pragma once
 
 #include <QString>
+#include <atomic>
 #include <QVariantMap>
 
 namespace Kwi::LocalFiles
 {
 constexpr qsizetype MaxPreviewBytes = 128 * 1024;
-[[nodiscard]] QVariantMap list(const QString &directory, bool hidden);
+[[nodiscard]] QVariantMap list(const QString &directory, bool hidden, const QString &filter = {},
+                               const QString &cursor = {}, bool previous = false, const std::atomic_bool *cancel = nullptr);
 [[nodiscard]] QVariantMap preview(const QString &path);
 [[nodiscard]] QVariantMap saveCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom);
 // Editing is optimistic: fail if the current bytes differ from the reviewed revision.

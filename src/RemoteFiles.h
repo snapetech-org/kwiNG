@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
 #include <QObject>
+#include "DirectoryPage.h"
 #include <memory>
 #include <optional>
 #include <QJsonObject>
@@ -33,6 +34,7 @@ class RemoteFiles : public QObject
     Q_PROPERTY(bool recoveryDamaged READ recoveryDamaged NOTIFY changed)
     Q_PROPERTY(QString path READ path NOTIFY changed)
     Q_PROPERTY(QString endpoint READ endpoint NOTIFY changed)
+    Q_PROPERTY(QVariantMap page READ page NOTIFY changed)
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(QVariantList queue READ queue NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
@@ -64,6 +66,9 @@ public:
     [[nodiscard]] QString previewText() const { return m_previewText; }
     [[nodiscard]] QString previewName() const { return m_previewName; }
     Q_INVOKABLE bool connectDirectory(const QString &destination, int port, const QString &path);
+    [[nodiscard]] QVariantMap page() const { return m_page.info(); }
+    Q_INVOKABLE bool restorePage(const QString &path, const QString &filter, bool hidden, const QString &cursor, bool previous);
+    Q_INVOKABLE bool listPage(const QString &filter, bool hidden, const QString &cursor, bool previous);
     Q_INVOKABLE bool navigate(const QString &path);
     Q_INVOKABLE bool openFolder(const QString &name);
     Q_INVOKABLE bool goParent();
@@ -102,7 +107,7 @@ private:
         qint64 resumed{};
         QUrl stage{};
     };
-    bool browse(const QUrl &url, bool retry = false);
+    bool browse(const QUrl &url, bool retry = false, bool preservePage = false);
     void openJournal();
     bool saveJournal();
     bool readJournal();
@@ -124,6 +129,7 @@ private:
     QUrl m_directory;
     QPointer<KJob> m_listing, m_preview, m_transfer, m_edit, m_plan;
     ResumableSftp *m_stream{};
+    DirectoryPage m_page;
     QVariantList m_entries;
     QList<Transfer> m_queue;
     QString m_message, m_previewText, m_previewName;

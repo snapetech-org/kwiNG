@@ -5,6 +5,8 @@
 #include "CommandTimeline.h"
 #include "WorkflowStore.h"
 #include "LocalFiles.h"
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include "LocalSystem.h"
 #include "SshAgent.h"
 #include "PaneNode.h"
@@ -594,6 +596,7 @@ TabModel::TabModel(TerminalSettings *settings, TerminalPresets *presets, QObject
 
 TabModel::~TabModel()
 {
+    cancelLocalScan();
     m_recoveryTimer.stop();
     removeRecoverySnapshot();
 }
@@ -1067,9 +1070,26 @@ QString TabModel::localBrowserStart() const
     return QDir::homePath();
 }
 
-QVariantMap TabModel::localFiles(const QString &directory, bool hidden) const
+void TabModel::cancelLocalScan()
 {
-    return LocalFiles::list(directory, hidden);
+    if (m_scanCancel) m_scanCancel->store(true);
+    m_scanCancel.reset();
+}
+
+void TabModel::scanLocalFiles(const QString &directory, bool hidden, const QString &filter, const QString &cursor, bool previous)
+{
+    cancelLocalScan();
+    const auto token = m_scanCancel = std::make_shared<std::atomic_bool>(false);
+    auto *watcher = new QFutureWatcher<QVariantMap>(this);
+    connect(watcher, &QFutureWatcher<QVariantMap>::finished, this, [this, token, watcher] {
+        watcher->deleteLater();
+        if (token != m_scanCancel) return;
+        m_scanCancel.reset();
+        Q_EMIT localFilesReady(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run([directory, hidden, filter, cursor, previous, token] {
+        return LocalFiles::list(directory, hidden, filter, cursor, previous, token.get());
+    }));
 }
 
 QVariantMap TabModel::previewLocalFile(const QString &path) const

@@ -46,6 +46,8 @@ ssh-keygen -q -t ed25519 -N "" -f "$base/host_key"
 printf 'kwiNG remote fixture\n' > "$server_home/fixture/sample.txt"
 chown "$server:$server" "$server_home/fixture/sample.txt"
 chmod 600 "$server_home/fixture/sample.txt"
+install -d -m700 -o "$server" -g "$server" "$server_home/fixture/large-listing"
+runuser -u "$server" -- bash -c 'cd "$1" && touch item-{0000..5000}' bash "$server_home/fixture/large-listing"
 read -r ssh_port local_port reverse_port service_port < <(python3 - <<'PY'
 import socket
 ports = [socket.socket() for _ in range(4)]

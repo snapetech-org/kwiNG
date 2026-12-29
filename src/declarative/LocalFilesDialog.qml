@@ -14,6 +14,9 @@ Controls.Dialog {
     required property TabModel sessionModel
     property var directory: ({ok: false, path: "", parent: "", entries: [], truncated: false})
     property var selected: null
+    property bool scanning: false
+    property string restorePath: ""
+    property bool keepCopy: false
     property var preview: null
     property bool editing: false
     property bool confirmingSave: false
@@ -123,11 +126,9 @@ Controls.Dialog {
                 return;
             }
             dialog.editing = false;
-            const listing = dialog.sessionModel.localFiles(dialog.directory.path, hiddenFiles.checked);
-            if (listing.ok) dialog.directory = listing;
             dialog.selected = {name: siblingName.text, path: result.path, previewable: true, directory: false};
-            const row = fileList.model.findIndex(entry => entry.path === result.path);
-            if (row >= 0) fileList.currentIndex = row;
+            dialog.keepCopy = true;
+            dialog.scan(dialog.directory.path, "", false, result.path);
             dialog.preview = Object.assign({}, dialog.preview, {text: fileEditor.text, revision: result.revision});
             dialog.message = KI18n.i18nc("@info", "Saved a separate copy. The original is unchanged.");
             accept();
@@ -256,17 +257,42 @@ Controls.Dialog {
         preview = null;
         fileEditor.clear();
     }
+    function scan(path: string, cursor: string, previous: bool, restore: string): void {
+        if (dirty) return;
+        filterTimer.stop();
+        if (!keepCopy) resetSelection();
+        restorePath = restore;
+        scanning = true;
+        sessionModel.scanLocalFiles(path, hiddenFiles.checked, searchField.text, cursor, previous);
+    }
     function navigate(path: string): void {
         if (dirty) return;
-        const result = sessionModel.localFiles(path, hiddenFiles.checked);
-        if (result.ok) {
-            directory = result;
-            pathField.text = result.path;
-            resetSelection();
-            message = result.truncated ? KI18n.i18nc("@info", "Showing the first 1000 entries. Open a narrower folder using its path.") : "";
-        } else {
-            message = result.error;
+        if (path !== directory.path) {
+            pager.remember();
+            searchField.clear();
         }
+        scan(path, "", false, "");
+    }
+    Connections {
+        target: dialog.sessionModel
+        function onLocalFilesReady(page: var): void {
+            dialog.scanning = false;
+            if (page.ok) {
+                dialog.directory = page;
+                pathField.text = page.path;
+                const row = page.entries.findIndex(entry => entry.path === dialog.restorePath);
+                if (row >= 0) dialog.selected = page.entries[row];
+                fileList.currentIndex = Math.max(0, row);
+                fileList.positionViewAtIndex(fileList.currentIndex, ListView.Contain);
+                if (!dialog.keepCopy) dialog.message = "";
+            } else dialog.message = page.error;
+            dialog.keepCopy = false;
+        }
+    }
+    Timer {
+        id: filterTimer
+        interval: 210
+        onTriggered: if (dialog.directory.ok) dialog.scan(dialog.directory.path, "", false, "");
     }
     function choose(record: var): void {
         if (dirty) return;
@@ -296,6 +322,12 @@ Controls.Dialog {
         navigate(sessionModel.localBrowserStart());
     }
     onClosed: {
+        filterTimer.stop();
+        sessionModel.cancelLocalScan();
+        scanning = false;
+        keepCopy = false;
+        restorePath = "";
+        pager.clear();
         resetSelection();
         directory = ({ok: false, path: "", parent: "", entries: [], truncated: false});
         pathField.clear();
@@ -343,12 +375,17 @@ Controls.Dialog {
             Controls.TextField {
                 id: searchField
                 onTextEdited: {
-                    if (!dialog.dirty && dialog.selected && !dialog.selected.name.toLowerCase().includes(text.toLowerCase()))
-                        dialog.resetSelection();
+                    if (dialog.dirty) return;
+                    dialog.sessionModel.cancelLocalScan();
+                    dialog.scanning = false;
+                    dialog.keepCopy = false;
+                    dialog.resetSelection();
+                    filterTimer.restart();
                 }
-                enabled: !dialog.dirty
+                onAccepted: if (dialog.directory.ok) dialog.scan(dialog.directory.path, "", false, "")
+                enabled: !dialog.dirty && dialog.directory.ok
                 Layout.fillWidth: true
-                placeholderText: KI18n.i18nc("@info:placeholder", "Filter listed names")
+                placeholderText: KI18n.i18nc("@info:placeholder", "Filter entire folder")
                 Accessible.name: placeholderText
             }
             Controls.CheckBox {
@@ -356,6 +393,28 @@ Controls.Dialog {
                 text: KI18n.i18nc("@option:check", "Hidden files")
                 enabled: !dialog.dirty
                 onToggled: if (dialog.directory.ok) dialog.navigate(dialog.directory.path)
+            }
+        }
+        DirectoryPager {
+            id: pager
+            Layout.fillWidth: true
+            enabled: !dialog.dirty
+            busy: dialog.scanning
+            page: dialog.directory
+            location: ({path: page.path, cursor: page.cursor ?? "", previous: !!page.previous,
+                        filter: searchField.text, hidden: hiddenFiles.checked, selected: dialog.selected?.path ?? ""})
+            onCancel: {
+                dialog.sessionModel.cancelLocalScan();
+                dialog.scanning = false;
+                dialog.keepCopy = false;
+                searchField.text = page.filter ?? "";
+                hiddenFiles.checked = !!page.hidden;
+            }
+            onMove: (cursor, previous) => dialog.scan(page.path, cursor, previous, "")
+            onRestore: state => {
+                hiddenFiles.checked = state.hidden;
+                searchField.text = state.filter;
+                dialog.scan(state.path, state.cursor, state.previous, state.selected);
             }
         }
         GridLayout {
@@ -370,7 +429,7 @@ Controls.Dialog {
                     listName: KI18n.i18nc("@region", "Local files")
                     id: fileList
                     clip: true
-                    model: dialog.directory.entries.filter(entry => entry.name.toLowerCase().includes(searchField.text.toLowerCase()))
+                    model: dialog.scanning || filterTimer.running ? [] : dialog.directory.entries
                     delegate: Controls.ItemDelegate {
                         id: item
                         Accessible.name: TextFormatting.escapeBidiControls(modelData.name)

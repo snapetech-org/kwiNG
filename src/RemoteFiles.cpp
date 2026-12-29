@@ -39,7 +39,6 @@ namespace Kwi
 {
 namespace
 {
-constexpr qsizetype MaxEntries = 2000;
 constexpr qsizetype MaxQueue = 128;
 constexpr qsizetype MaxPreview = 128 * 1024;
 constexpr qsizetype MaxJournal = 4 * 1024 * 1024;
@@ -165,6 +164,18 @@ bool RemoteFiles::connectDirectory(const QString &destination, int port, const Q
     if (!m_directory.isEmpty() && m_directory.toString(QUrl::RemovePath) != url.toString(QUrl::RemovePath)) disconnectRemote();
     return browse(url);
 }
+bool RemoteFiles::listPage(const QString &filter, bool hidden, const QString &cursor, bool previous)
+{
+    return restorePage(m_directory.path(), filter, hidden, cursor, previous);
+}
+bool RemoteFiles::restorePage(const QString &path, const QString &filter, bool hidden, const QString &cursor, bool previous)
+{
+    if (m_directory.isEmpty() || !safePath(path) || editing() || planning()) return false;
+    auto url = m_directory;
+    url.setPath(path, QUrl::DecodedMode);
+    m_page = DirectoryPage(filter, hidden, cursor, previous);
+    return browse(url, false, true);
+}
 bool RemoteFiles::navigate(const QString &directory)
 {
     if (m_directory.isEmpty() || !safePath(directory)) return reject(i18n("Enter an absolute remote directory."));
@@ -190,16 +201,19 @@ void RemoteFiles::cancelListing()
     kill(m_listing);
     m_entries.clear();
     m_listReady = false;
+    m_page.clear();
     m_message = i18n("Directory request cancelled.");
     Q_EMIT changed();
 }
-bool RemoteFiles::browse(const QUrl &url, bool retry)
+bool RemoteFiles::browse(const QUrl &url, bool retry, bool preservePage)
 {
     if (editing() || planning()) return reject(i18n("Wait for the remote save or folder review to finish."));
     m_retryTimer.stop();
     if (!retry) m_attempts = 0;
     kill(m_listing);
     cancelPreview();
+    if (!preservePage && url != m_directory) m_page = DirectoryPage();
+    m_page.clear();
     m_directory = url;
     m_entries.clear();
     m_listReady = false;
@@ -215,12 +229,7 @@ bool RemoteFiles::browse(const QUrl &url, bool retry)
         for (const auto &entry : entries) {
             const auto name = entry.stringValue(KIO::UDSEntry::UDS_NAME);
             if (!safeName(name)) continue;
-            if (m_entries.size() >= MaxEntries) {
-                cancelListing();
-                reject(i18n("Directory exceeds 2,000 entries. Open a narrower directory by path."));
-                return;
-            }
-            m_entries.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("directory"), entry.isDir()},
+            m_page.add(name, entry.isDir(), QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("directory"), entry.isDir()},
                 {QStringLiteral("link"), entry.isLink()}, {QStringLiteral("file"), regular(entry)},
                 {QStringLiteral("size"), entry.numberValue(KIO::UDSEntry::UDS_SIZE, -1)},
                 {QStringLiteral("modified"), entry.numberValue(KIO::UDSEntry::UDS_MODIFICATION_TIME, -1)}});
@@ -243,12 +252,8 @@ bool RemoteFiles::browse(const QUrl &url, bool retry)
             m_attempts = 0;
             m_listReady = true;
             if (!m_journalLock) openJournal();
-            std::stable_sort(m_entries.begin(), m_entries.end(), [](const auto &a, const auto &b) {
-                const auto x = a.toMap(), y = b.toMap();
-                const bool xd = x.value(QStringLiteral("directory")).toBool(), yd = y.value(QStringLiteral("directory")).toBool();
-                return xd != yd ? xd : QString::localeAwareCompare(x.value(QStringLiteral("name")).toString(), y.value(QStringLiteral("name")).toString()) < 0;
-            });
-            m_message = i18n("%1 entries", m_entries.size());
+            m_entries = m_page.entries();
+            m_message = i18n("%1 entries on this page, %2 matching in this folder.", m_entries.size(), m_page.info().value(QStringLiteral("total")).toLongLong());
         }
         Q_EMIT changed();
     });
@@ -951,6 +956,7 @@ void RemoteFiles::disconnectRemote()
     kill(m_listing);
     cancelPreview();
     m_directory.clear();
+    m_page = DirectoryPage();
     m_listReady = false;
     m_entries.clear();
     m_queue.clear();

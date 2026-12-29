@@ -540,6 +540,22 @@ void TabModelTest::localFileReviewAndConflict()
     QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
     file.close();
     QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
+
+    for (int i = 0; i < 5001; ++i) {
+        QFile row(dir.filePath(QStringLiteral("page-%1").arg(i, 4, 10, QLatin1Char('0'))));
+        QVERIFY(row.open(QIODevice::WriteOnly));
+    }
+    const auto first = LocalFiles::list(dir.path(), false, QStringLiteral("Page-"));
+    QCOMPARE(first.value(QStringLiteral("total")).toInt(), 5001);
+    QCOMPARE(first.value(QStringLiteral("entries")).toList().size(), 250);
+    const auto next = LocalFiles::list(dir.path(), false, QStringLiteral("page-"), first.value(QStringLiteral("last")).toString());
+    QCOMPARE(next.value(QStringLiteral("before")).toInt(), 250);
+    const auto prev = LocalFiles::list(dir.path(), false, QStringLiteral("page-"), next.value(QStringLiteral("first")).toString(), true);
+    QCOMPARE(prev.value(QStringLiteral("entries")), first.value(QStringLiteral("entries")));
+    const auto filtered = LocalFiles::list(dir.path(), false, QStringLiteral("PAGE-5000"));
+    QCOMPARE(filtered.value(QStringLiteral("entries")).toList().size(), 1);
+    std::atomic_bool cancelled{true};
+    QVERIFY(LocalFiles::list(dir.path(), false, {}, {}, false, &cancelled).isEmpty());
 }
 
 void TabModelTest::workflowImportReview()
@@ -3207,6 +3223,23 @@ void TabModelTest::liveRemoteWorkflows()
         return std::ranges::any_of(entries, [&](const auto &entry) { return entry.toMap().value(QStringLiteral("name")).toString() == name; });
     };
     QVERIFY2(has(QStringLiteral("sample.txt")), qPrintable(files.message()));
+    QVERIFY(files.openFolder(QStringLiteral("large-listing")));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QCOMPARE(files.entries().size(), 250);
+    QCOMPARE(files.page().value(QStringLiteral("total")).toInt(), 5001);
+    QVERIFY(files.listPage({}, false, files.page().value(QStringLiteral("last")).toString(), false));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QVERIFY(has(QStringLiteral("item-0250")));
+    QVERIFY(files.listPage({}, false, files.page().value(QStringLiteral("first")).toString(), true));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QVERIFY(has(QStringLiteral("item-0000")));
+    QVERIFY(files.listPage(QStringLiteral("ITEM-5000"), false, {}, false));
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QCOMPARE(files.entries().size(), 1);
+    QVERIFY(has(QStringLiteral("item-5000")));
+    QVERIFY(files.goParent());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.listing(), 15000);
+    QVERIFY(has(QStringLiteral("sample.txt")));
     QVERIFY(files.preview(QStringLiteral("sample.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(), 15000);
     QVERIFY2(files.previewText().contains(QStringLiteral("kwiNG remote fixture")), qPrintable(files.message()));

@@ -26,6 +26,39 @@ Controls.Dialog {
     property bool downloadTree: false
     property bool confirmDisconnect: false
     property string checkpointId: ""
+    property string restoreName: ""
+    Timer {
+        id: applyFilter
+        interval: 350
+        onTriggered: if (dialog.connected) dialog.showPage("", false)
+    }
+    Connections {
+        target: dialog.browser
+        function onChanged(): void {
+            if (dialog.browser.listing || !dialog.restoreName.length) return;
+            const rows = dialog.browser.entries;
+            const index = rows.findIndex(item => item.name === dialog.restoreName);
+            dialog.restoreName = "";
+            if (index >= 0) {
+                dialog.selected = rows[index];
+                remoteList.currentIndex = index;
+                remoteList.positionViewAtIndex(index, ListView.Contain);
+            }
+        }
+    }
+    function showPage(cursor: string, previous: bool): void {
+        applyFilter.stop();
+        restoreName = "";
+        selected = null;
+        browser.listPage(filter.text, hidden.checked, cursor, previous);
+    }
+    function leaveFolder(): void {
+        applyFilter.stop();
+        pager.remember();
+        filter.clear();
+        hidden.checked = false;
+        restoreName = "";
+    }
 
     readonly property bool connected: browser.endpoint.length > 0
     modal: true
@@ -36,7 +69,8 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: {
         selected = null;
-        filter.clear();
+        filter.text = browser.page.filter;
+        hidden.checked = browser.page.hidden;
         connection.currentIndex = -1;
         connection.model = sessionModel.sshHosts();
         confirmDisconnect = false;
@@ -44,6 +78,9 @@ Controls.Dialog {
         pages.currentIndex = browser.queue.length > 0 ? 1 : 0;
     }
     onClosed: {
+        applyFilter.stop();
+        restoreName = "";
+        pager.clear();
         filter.clear();
         selected = null;
         downloadName = "";
@@ -51,6 +88,8 @@ Controls.Dialog {
         browser.cancelPreview();
     }
     function navigate(path: string): void {
+        if (path !== browser.path) leaveFolder();
+        else if (applyFilter.running) { showPage("", false); return; }
         selected = null;
         browser.navigate(path);
         remotePath.text = browser.path;
@@ -58,6 +97,7 @@ Controls.Dialog {
     function openSelected(): void {
         if (!selected) return;
         if (selected.directory && !selected.link) {
+            leaveFolder();
             browser.openFolder(selected.name);
             selected = null;
             remotePath.text = browser.path;
@@ -478,6 +518,11 @@ Controls.Dialog {
                 text: dialog.confirmDisconnect ? KI18n.i18nc("@action:button", "Pause & disconnect") : KI18n.i18nc("@action:button", "Disconnect")
                 onClicked: {
                     if (dialog.browser.queue.length > 0 && !dialog.confirmDisconnect) { dialog.confirmDisconnect = true; return; }
+                    applyFilter.stop();
+                    pager.clear();
+                    filter.clear();
+                    hidden.checked = false;
+                    dialog.restoreName = "";
                     dialog.browser.disconnectRemote();
                     dialog.confirmDisconnect = false;
                     dialog.selected = null;
@@ -516,6 +561,7 @@ Controls.Dialog {
                         text: KI18n.i18nc("@action:button", "Up")
                         enabled: dialog.connected && !dialog.browser.listing && dialog.browser.path !== "/"
                         onClicked: {
+                            dialog.leaveFolder();
                             dialog.selected = null;
                             dialog.browser.goParent();
                             remotePath.text = dialog.browser.path;
@@ -523,9 +569,11 @@ Controls.Dialog {
                     }
                     Controls.TextField {
                         id: filter
-                        onTextEdited: if (dialog.selected && !dialog.selected.name.toLocaleLowerCase().includes(text.toLocaleLowerCase())) dialog.selected = null
+                        enabled: dialog.connected && !dialog.browser.planning
+                        onTextEdited: { dialog.selected = null; applyFilter.restart(); }
+                        onAccepted: dialog.showPage("", false)
                         Layout.fillWidth: true
-                        placeholderText: KI18n.i18nc("@info:placeholder", "Filter names")
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Filter entire folder")
                         Accessible.name: placeholderText
                     }
                     Controls.CheckBox {
@@ -535,12 +583,29 @@ Controls.Dialog {
                         Accessible.description: KI18n.i18nc("@info", "Retry only interrupted directory listings, at most three times. Writes are never replayed.")
                     }
                     Controls.CheckBox { id: hidden; text: KI18n.i18nc("@option:check", "Hidden"); checked: false
-                        onToggled: if (!checked && dialog.selected?.name.startsWith(".")) dialog.selected = null
+                        enabled: dialog.connected && !dialog.browser.planning
+                        onToggled: dialog.showPage("", false)
                     }
-                    Controls.Button {
-                        visible: dialog.browser.listing
-                        text: KI18n.i18nc("@action:button", "Cancel")
-                        onClicked: dialog.browser.cancelListing()
+                }
+                DirectoryPager {
+                    id: pager
+                    visible: dialog.connected
+                    Layout.fillWidth: true
+                    page: dialog.browser.page
+                    busy: dialog.browser.listing
+                    enabled: !dialog.browser.planning && !dialog.browser.editing
+                    location: ({path: dialog.browser.path, cursor: page.cursor, previous: page.previous,
+                                filter: page.filter, hidden: page.hidden, selected: dialog.selected?.name ?? ""})
+                    onMove: (cursor, previous) => dialog.showPage(cursor, previous)
+                    onCancel: { applyFilter.stop(); dialog.browser.cancelListing(); }
+                    onRestore: state => {
+                        applyFilter.stop();
+                        dialog.selected = null;
+                        filter.text = state.filter;
+                        hidden.checked = state.hidden;
+                        if (dialog.browser.restorePage(state.path, state.filter, state.hidden, state.cursor, state.previous))
+                            dialog.restoreName = state.selected;
+                        remotePath.text = dialog.browser.path;
                     }
                 }
                 GridLayout {
@@ -554,7 +619,8 @@ Controls.Dialog {
                         WorkspaceList {
                             listName: KI18n.i18nc("@region", "Remote files")
                             clip: true
-                            model: dialog.browser.entries.filter(row => (hidden.checked || !row.name.startsWith(".")) && row.name.toLocaleLowerCase().includes(filter.text.toLocaleLowerCase()))
+                            id: remoteList
+                            model: applyFilter.running ? [] : dialog.browser.entries
                             delegate: Controls.ItemDelegate {
                                 id: rowDelegate
                                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) { dialog.selected = modelData; dialog.openSelected(); } }

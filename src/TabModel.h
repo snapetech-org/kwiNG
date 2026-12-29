@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QAbstractListModel>
+#include <atomic>
 #include <QByteArray>
 #include <QHash>
 #include <QList>
@@ -122,7 +123,8 @@ public:
     Q_INVOKABLE bool openTelnet(const QString &host, int port, bool confirmed);
     [[nodiscard]] Q_INVOKABLE QVariantMap localSystemSnapshot() const;
     [[nodiscard]] Q_INVOKABLE QString localBrowserStart() const;
-    [[nodiscard]] Q_INVOKABLE QVariantMap localFiles(const QString &directory, bool hidden) const;
+    Q_INVOKABLE void scanLocalFiles(const QString &directory, bool hidden, const QString &filter, const QString &cursor, bool previous);
+    Q_INVOKABLE void cancelLocalScan();
     [[nodiscard]] Q_INVOKABLE QVariantMap previewLocalFile(const QString &path) const;
     Q_INVOKABLE QVariantMap saveLocalFile(const QString &path, const QString &revision, const QString &text);
     Q_INVOKABLE QVariantMap saveLocalCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom);
@@ -216,6 +218,7 @@ Q_SIGNALS:
     void unsavedCloseBlocked();
     void pinBoundaryChanged();
     void countChanged();
+    void localFilesReady(const QVariantMap &page);
     void tabPaneCountChanged();
     void closedTabsChanged();
     void currentIndexChanged();
@@ -264,6 +267,7 @@ private:
     void closeTab(TerminalTab *tab, bool force);
     void checkAllClosed();
 
+    std::shared_ptr<std::atomic_bool> m_scanCancel;
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
     ContainerRegistry *m_containers;

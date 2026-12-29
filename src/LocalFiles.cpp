@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "LocalFiles.h"
+#include "DirectoryPage.h"
 
 #include <KLocalizedString>
 #include <QCryptographicHash>
@@ -24,7 +25,6 @@ namespace Kwi::LocalFiles
 {
 namespace
 {
-constexpr qsizetype MaxEntries = 1000;
 
 QVariantMap failure(const QString &error, bool conflict = false)
 {
@@ -123,7 +123,7 @@ std::optional<QByteArray> encode(const QString &text, bool crlf, bool bom)
 }
 }
 
-QVariantMap list(const QString &directory, bool hidden)
+QVariantMap list(const QString &directory, bool hidden, const QString &filter, const QString &cursor, bool previous, const std::atomic_bool *cancel)
 {
     const QFileInfo dir(directory);
     if (!dir.isAbsolute() || !dir.isDir() || !dir.isReadable()) {
@@ -138,29 +138,27 @@ QVariantMap list(const QString &directory, bool hidden)
         filters |= QDir::Hidden;
     }
     QDirIterator it(path, filters);
-    QVariantList records;
-    while (it.hasNext() && records.size() < MaxEntries) {
+    DirectoryPage page(filter, hidden, cursor, previous);
+    while (it.hasNext()) {
+        if (cancel && cancel->load()) return {};
         it.next();
+        if (!it.fileName().contains(filter, Qt::CaseInsensitive)) continue;
         const auto fi = it.fileInfo();
-        records.append(QVariantMap{
+        page.add(fi.fileName(), fi.isDir(), QVariantMap{
             {QStringLiteral("name"), fi.fileName()}, {QStringLiteral("path"), fi.absoluteFilePath()},
             {QStringLiteral("directory"), fi.isDir()}, {QStringLiteral("link"), fi.isSymLink()},
             {QStringLiteral("previewable"), fi.isFile() && !fi.isSymLink() && fi.size() <= MaxPreviewBytes},
             {QStringLiteral("size"), fi.size()}});
     }
-    const bool truncated = it.hasNext();
-    std::ranges::sort(records, [](const QVariant &left, const QVariant &right) {
-        const auto a = left.toMap();
-        const auto b = right.toMap();
-        if (a.value(QStringLiteral("directory")) != b.value(QStringLiteral("directory"))) {
-            return a.value(QStringLiteral("directory")).toBool();
-        }
-        return QString::localeAwareCompare(a.value(QStringLiteral("name")).toString(), b.value(QStringLiteral("name")).toString()) < 0;
-    });
     QDir parent(path);
     (void)parent.cdUp();
-    return {{QStringLiteral("ok"), true}, {QStringLiteral("path"), path}, {QStringLiteral("parent"), parent.absolutePath()},
-            {QStringLiteral("entries"), records}, {QStringLiteral("truncated"), truncated}};
+    auto result = page.info();
+    result.insert(QStringLiteral("ok"), true);
+    result.insert(QStringLiteral("path"), path);
+    result.insert(QStringLiteral("parent"), parent.absolutePath());
+    result.insert(QStringLiteral("entries"), page.entries());
+    result.insert(QStringLiteral("truncated"), result.value(QStringLiteral("after")).toInt() > 0);
+    return result;
 }
 
 QVariantMap preview(const QString &path)

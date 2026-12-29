@@ -18,7 +18,7 @@ add_library(kwi-core STATIC
     TabModel.cpp
     WorkflowStore.cpp WorkflowStore.h RunbookRunner.cpp RunbookRunner.h
     RecordingStore.cpp RecordingStore.h
-    LocalFiles.cpp LocalFiles.h
+    DirectoryPage.h LocalFiles.cpp LocalFiles.h
     LocalSystem.cpp LocalSystem.h
     ConsoleProbe.cpp ConsoleProbe.h
     ManagedTunnels.cpp ManagedTunnels.h
@@ -126,6 +126,7 @@ if(BUILD_APP)
         declarative/ConsoleTools.qml
         declarative/RecordingDialog.qml
         declarative/PaneMarksDialog.qml
+        declarative/DirectoryPager.qml
         declarative/LocalFilesDialog.qml
         declarative/OutputWatchesDialog.qml
         declarative/WorkflowTransferDialog.qml
