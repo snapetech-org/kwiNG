@@ -1634,6 +1634,9 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   initial smoke exposed whitespace in QtTest's timing output, which the parser
   now accepts. The successful smoke evidence is
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/first-input-frame-held-smoke-retry-20261228.json`.
-  A corrected hosted comparison of `613f1ac` and `0a9fae2` is pending. K01
-  remains open along with first-prompt, multi-pane, idle and native hardware
-  qualification.
+- The first corrected hosted dispatch stopped before measurements because the
+  workflow requested the nonexistent CMake target `kwing`; CMake defines target
+  `kwi` with executable output `kwing`. The target is corrected in both source
+  builds. A fresh immutable hosted comparison of `613f1ac` and `0a9fae2` is
+  pending. K01 remains open along with first-prompt, multi-pane, idle and native
+  hardware qualification.
