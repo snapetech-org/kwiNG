@@ -87,9 +87,11 @@ public:
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceSetEntries() const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSet(const QString &name) const;
-    Q_INVOKABLE bool saveWorkspaceSet(const QString &name, const QString &expectedRevision) const;
-    Q_INVOKABLE bool removeWorkspaceSet(const QString &name, const QString &revision) const;
+    Q_INVOKABLE bool saveWorkspaceSet(const QString &name, const QString &expectedRevision);
+    Q_INVOKABLE bool removeWorkspaceSet(const QString &name, const QString &revision);
     Q_INVOKABLE bool restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
+    Q_INVOKABLE bool switchWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
+    Q_INVOKABLE bool switchPreviousWorkspace();
     [[nodiscard]] bool focusSession(const QUuid &id);
     [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
     [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;
@@ -157,6 +159,11 @@ private:
     QTimer m_workspaceSetRecoveryTimer{};
     QString m_workspaceSetRecoveryPath{};
     std::unique_ptr<QLockFile> m_workspaceSetRecoveryLock{};
+    QString m_activeWorkspaceGroupId{};
+    QString m_previousWorkspaceGroupId{};
+    QHash<QString, QList<QPointer<WindowContext>>> m_hiddenWorkspaceGroups{};
+    QHash<QString, QString> m_workspaceGroupLabels{};
+    QHash<QString, QString> m_workspaceGroupSetNames{};
 
     QString m_dragToken{};
     QPointer<TabModel> m_dragSource{};

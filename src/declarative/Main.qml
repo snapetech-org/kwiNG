@@ -513,6 +513,7 @@ Kirigami.ApplicationWindow {
         if (action === quickTerminalAction) return KI18n.i18nc("@info:keywords", "summon dropdown quick terminal hotkey minimize quake");
         if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs");
         if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
+        if (action === previousWorkspaceAction) return KI18n.i18nc("@info:keywords", "workspace switch previous running session group");
         if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
         if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
         if (action === privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
@@ -651,7 +652,8 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction,
-                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction, moveTabLeftAction,
+                renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction,
+                previousWorkspaceAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
                 autoHideTabBarAction, focusModeAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
@@ -1290,6 +1292,15 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "workspaces"
         enabled: root.terminalActionsEnabled
         onTriggered: (workspacesDialog.load()).openWorkspace("")
+    }
+
+    Kirigami.Action {
+        id: previousWorkspaceAction
+        objectName: "previousWorkspaceAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "previous_workspace"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.windowManager.switchPreviousWorkspace()
     }
 
     DialogLoader {
@@ -2266,6 +2277,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: quickTerminalAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: workspacesAction }
+        Controls.MenuItem { action: previousWorkspaceAction }
         Controls.MenuItem {
             text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
             enabled: root.sessionModel.count > 0
@@ -2510,6 +2522,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: quickTerminalAction }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: workspacesAction }
+                NativeMenuItem { action: previousWorkspaceAction }
                 Platform.MenuItem {
                     text: KI18n.i18nc("@action:inmenu", "Save Terminal Layout")
                     enabled: root.sessionModel.count > 0

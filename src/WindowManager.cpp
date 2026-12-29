@@ -130,6 +130,7 @@ public:
     QEventLoopLocker quitLock{};
     bool disposeAfterDrag{false};
     QRect normalGeometry{};
+    QString workspaceGroupId{};
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override
@@ -155,6 +156,7 @@ constexpr int MaxWorkspaceSetRecoverySnapshots = 16;
 constexpr qsizetype MaxWorkspaceSetLayoutBytes = 256 * 1024;
 constexpr qsizetype MaxWorkspaceSetBytes = MaxWorkspaceSetWindows * MaxWorkspaceSetLayoutBytes + 64 * 1024;
 const QString WorkspaceSetRecoveryNamePrefix = QStringLiteral("recovery-set:");
+const QString LiveWorkspaceNamePrefix = QStringLiteral("live-workspace:");
 
 struct SavedWorkspaceWindow {
     QByteArray layout;
@@ -197,6 +199,14 @@ QString workspaceSetRecoveryId(const QString &name)
     if (!name.startsWith(WorkspaceSetRecoveryNamePrefix)) return {};
     const auto id = name.mid(WorkspaceSetRecoveryNamePrefix.size());
     return workspaceSetRecoveryPath(id).isEmpty() ? QString{} : id;
+}
+
+QString liveWorkspaceGroupId(const QString &name)
+{
+    if (!name.startsWith(LiveWorkspaceNamePrefix)) return {};
+    const auto id = name.mid(LiveWorkspaceNamePrefix.size());
+    const QUuid uuid{id};
+    return uuid.isNull() || uuid.toString(QUuid::WithoutBraces).compare(id, Qt::CaseInsensitive) != 0 ? QString{} : uuid.toString(QUuid::WithoutBraces);
 }
 
 QByteArray readWorkspaceSetBytes(const QString &path)
@@ -424,6 +434,7 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_folderSync{new ProfileSync(this)}
     , m_accountSync{new AccountProfileSync(this)}
 {
+    m_activeWorkspaceGroupId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_workspaceSetRecoveryTimer.setSingleShot(true);
     m_workspaceSetRecoveryTimer.setInterval(1500);
     connect(&m_workspaceSetRecoveryTimer, &QTimer::timeout, this, &WindowManager::writeWorkspaceSetRecoverySnapshot);
@@ -842,6 +853,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
         startupPhase.start();
     }
     auto *context = new WindowContext{m_settings, m_presets, this};
+    context->workspaceGroupId = m_activeWorkspaceGroupId;
     QQmlComponent component{m_engine.get()};
     if (traceStartup) {
         StartupTrace::duration("window-context-ready", startupPhase.nsecsElapsed());
@@ -1318,37 +1330,62 @@ QVariantList WindowManager::workspaceSetEntries() const
 {
     QVariantList result;
     const QDir directory{workspaceSetDirectory()};
-    if (!directory.exists()) return result;
-    const auto files = directory.entryInfoList({QStringLiteral("set-*.json")}, QDir::Files, QDir::Name);
-    for (const auto &file : files) {
-        const auto bytes = readWorkspaceSetBytes(file.absoluteFilePath());
-        const auto set = decodeWorkspaceSet(bytes);
-        if (!set || workspaceSetPath(set->name) != file.absoluteFilePath()) continue;
-        result.append(QVariantMap{{QStringLiteral("name"), set->name},
-                                  {QStringLiteral("label"), i18nc("@item", "%1 · %2 windows", set->name, set->windows.size())},
-                                  {QStringLiteral("windows"), set->windows.size()},
-                                  {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+    if (directory.exists()) {
+        const auto files = directory.entryInfoList({QStringLiteral("set-*.json")}, QDir::Files, QDir::Name);
+        for (const auto &file : files) {
+            const auto bytes = readWorkspaceSetBytes(file.absoluteFilePath());
+            const auto set = decodeWorkspaceSet(bytes);
+            if (!set || workspaceSetPath(set->name) != file.absoluteFilePath()) continue;
+            bool running{false};
+            for (auto groupIt = m_workspaceGroupSetNames.cbegin(); groupIt != m_workspaceGroupSetNames.cend() && !running; ++groupIt) {
+                if (groupIt.value() != set->name) continue;
+                const auto groupId = groupIt.key();
+                running = std::ranges::any_of(m_windows, [&groupId](const WindowContext *context) {
+                    return context && context->window && context->sessions->count() > 0
+                        && !context->disposeAfterDrag && context->workspaceGroupId == groupId;
+                });
+            }
+            result.append(QVariantMap{{QStringLiteral("name"), set->name},
+                                      {QStringLiteral("label"), i18nc("@item", "%1 · %2 windows", set->name, set->windows.size())},
+                                      {QStringLiteral("kind"), QStringLiteral("saved")},
+                                      {QStringLiteral("running"), running},
+                                      {QStringLiteral("windows"), set->windows.size()},
+                                      {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+        }
+        const auto recoveryFiles = directory.entryInfoList({QStringLiteral("workspace-set-recovery-*.json")},
+                                                           QDir::Files | QDir::NoSymLinks, QDir::Time);
+        for (const auto &file : recoveryFiles) {
+            const QString prefix = QStringLiteral("workspace-set-recovery-");
+            const auto base = file.completeBaseName();
+            if (!base.startsWith(prefix)) continue;
+            const auto id = base.mid(prefix.size());
+            const auto path = workspaceSetRecoveryPath(id);
+            if (path.isEmpty() || QFileInfo(path).absoluteFilePath() != file.absoluteFilePath()) continue;
+            QLockFile lock(path + QStringLiteral(".lock"));
+            if (!lock.tryLock(0)) continue;
+            const auto bytes = readWorkspaceSetBytes(path);
+            const auto set = decodeWorkspaceSet(bytes);
+            if (!set || set->windows.size() < 2) continue;
+            result.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("recovery-set:%1").arg(id)},
+                                      {QStringLiteral("label"), i18nc("@item", "Recovered window set · %1",
+                                                                        file.lastModified().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")))},
+                                      {QStringLiteral("kind"), QStringLiteral("recovery")},
+                                      {QStringLiteral("windows"), set->windows.size()},
+                                      {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+        }
     }
-    const auto recoveryFiles = directory.entryInfoList({QStringLiteral("workspace-set-recovery-*.json")},
-                                                       QDir::Files | QDir::NoSymLinks, QDir::Time);
-    for (const auto &file : recoveryFiles) {
-        const QString prefix = QStringLiteral("workspace-set-recovery-");
-        const auto base = file.completeBaseName();
-        if (!base.startsWith(prefix)) continue;
-        const auto id = base.mid(prefix.size());
-        const auto path = workspaceSetRecoveryPath(id);
-        if (path.isEmpty() || QFileInfo(path).absoluteFilePath() != file.absoluteFilePath()) continue;
-        QLockFile lock(path + QStringLiteral(".lock"));
-        if (!lock.tryLock(0)) continue;
-        const auto bytes = readWorkspaceSetBytes(path);
-        const auto set = decodeWorkspaceSet(bytes);
-        if (!set || set->windows.size() < 2) continue;
-        result.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("recovery-set:%1").arg(id)},
-                                  {QStringLiteral("label"), i18nc("@item", "Recovered window set · %1",
-                                                                    file.lastModified().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")))},
-                                  {QStringLiteral("kind"), QStringLiteral("recovery")},
-                                  {QStringLiteral("windows"), set->windows.size()},
-                                  {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+    for (auto it = m_hiddenWorkspaceGroups.cbegin(); it != m_hiddenWorkspaceGroups.cend(); ++it) {
+        const QString name{LiveWorkspaceNamePrefix + it.key()};
+        const auto review = reviewWorkspaceSet(name);
+        if (!review.value(QStringLiteral("valid")).toBool()) continue;
+        auto label = m_workspaceGroupLabels.value(it.key());
+        if (label.isEmpty()) label = i18nc("@item", "Running workspace");
+        result.append(QVariantMap{{QStringLiteral("name"), name},
+                                  {QStringLiteral("label"), i18nc("@item", "%1 · %2 running windows", label,
+                                                                    review.value(QStringLiteral("windows")).toList().size())},
+                                  {QStringLiteral("kind"), QStringLiteral("live")},
+                                  {QStringLiteral("windows"), review.value(QStringLiteral("windows")).toList().size()},
+                                  {QStringLiteral("revision"), review.value(QStringLiteral("revision"))}});
     }
     std::ranges::sort(result, {}, [](const QVariant &value) { return value.toMap().value(QStringLiteral("name")).toString(); });
     return result;
@@ -1356,6 +1393,87 @@ QVariantList WindowManager::workspaceSetEntries() const
 
 QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
 {
+    const auto liveGroupId = liveWorkspaceGroupId(name);
+    if (!liveGroupId.isEmpty()) {
+        const auto group = m_hiddenWorkspaceGroups.constFind(liveGroupId);
+        if (group == m_hiddenWorkspaceGroups.cend()) return {{QStringLiteral("valid"), false}};
+        QJsonArray windowsJson;
+        QVariantList windows;
+        bool needsReplacement{false};
+        bool containsPrivatePanes{false};
+        int tabCount{0};
+        int paneCount{0};
+        int index{0};
+        TabModel reviewer{m_settings, m_presets};
+        for (const auto &weakContext : *group) {
+            auto *context = weakContext.data();
+            if (!context || !context->window || context->disposeAfterDrag || context->sessions->count() == 0
+                || context->window == m_quickWindow) continue;
+            const bool privatePanes = context->sessions->hasPrivatePanes();
+            const auto layoutBytes = privatePanes ? QByteArray{} : context->sessions->workspaceDocument();
+            const auto review = privatePanes
+                ? QVariantMap{{QStringLiteral("valid"), true}, {QStringLiteral("tabs"), context->sessions->count()}, {QStringLiteral("panes"), QVariantList{}}}
+                : reviewer.reviewWorkspaceDocument(layoutBytes);
+            if ((!privatePanes && layoutBytes.isEmpty()) || !review.value(QStringLiteral("valid")).toBool()) return {{QStringLiteral("valid"), false}};
+            containsPrivatePanes |= privatePanes;
+            const int tabs = context->sessions->count();
+            const auto sessions = context->sessions->sessionSnapshot();
+            const int panes = static_cast<int>(std::ranges::count_if(sessions, [](const auto &session) { return session && !session->privatePane(); }));
+            tabCount += tabs;
+            paneCount += panes;
+            const auto state = context->window->windowState();
+            const QString stateName = state == Qt::WindowFullScreen ? QStringLiteral("fullscreen")
+                : state == Qt::WindowMaximized ? QStringLiteral("maximized") : QStringLiteral("normal");
+            const auto geometry = context->window->windowState() == Qt::WindowNoState || !context->normalGeometry.isValid()
+                ? context->window->geometry() : context->normalGeometry;
+            if (!geometry.isValid() || geometry.width() < 240 || geometry.height() < 180) return {{QStringLiteral("valid"), false}};
+            const auto screen = context->window->screen();
+            QJsonObject windowJson{{QStringLiteral("geometry"), QJsonObject{{QStringLiteral("x"), geometry.x()},
+                                                                             {QStringLiteral("y"), geometry.y()},
+                                                                             {QStringLiteral("width"), geometry.width()},
+                                                                             {QStringLiteral("height"), geometry.height()}}},
+                                   {QStringLiteral("state"), stateName},
+                                   {QStringLiteral("screen"), screen ? screen->name() : QString{}},
+                                   {QStringLiteral("privatePanes"), privatePanes},
+                                   {QStringLiteral("tabs"), tabs},
+                                   {QStringLiteral("panes"), panes}};
+            if (!privatePanes) windowJson.insert(QStringLiteral("layout"), QJsonDocument::fromJson(layoutBytes).object());
+            windowsJson.append(windowJson);
+            auto displayReview = review;
+            displayReview.insert(QStringLiteral("needsReplacement"), false);
+            if (!privatePanes) {
+                QVariantList safePanes;
+                for (const auto &paneValue : review.value(QStringLiteral("panes")).toList()) {
+                    auto pane = paneValue.toMap();
+                    pane.insert(QStringLiteral("issue"), QString{});
+                    safePanes.append(pane);
+                }
+                displayReview.insert(QStringLiteral("panes"), safePanes);
+            }
+            windows.append(QVariantMap{{QStringLiteral("index"), ++index},
+                                       {QStringLiteral("state"), stateName},
+                                       {QStringLiteral("x"), geometry.x()},
+                                       {QStringLiteral("y"), geometry.y()},
+                                       {QStringLiteral("width"), geometry.width()},
+                                       {QStringLiteral("height"), geometry.height()},
+                                       {QStringLiteral("privatePanes"), privatePanes},
+                                       {QStringLiteral("review"), displayReview}});
+        }
+        if (windows.isEmpty()) return {{QStringLiteral("valid"), false}};
+        const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                                     {QStringLiteral("name"), name},
+                                                     {QStringLiteral("windows"), windowsJson}})
+                               .toJson(QJsonDocument::Compact);
+        return {{QStringLiteral("valid"), true},
+                {QStringLiteral("name"), name},
+                {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
+                {QStringLiteral("kind"), QStringLiteral("live")},
+                {QStringLiteral("windows"), windows},
+                {QStringLiteral("tabs"), tabCount},
+                {QStringLiteral("panes"), paneCount},
+                {QStringLiteral("containsPrivatePanes"), containsPrivatePanes},
+                {QStringLiteral("needsReplacement"), needsReplacement}};
+    }
     const auto recoveryId = workspaceSetRecoveryId(name);
     const auto path = recoveryId.isEmpty() ? workspaceSetPath(name) : workspaceSetRecoveryPath(recoveryId);
     std::unique_ptr<QLockFile> recoveryLock;
@@ -1397,14 +1515,16 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
             {QStringLiteral("needsReplacement"), needsReplacement}};
 }
 
-bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expectedRevision) const
+bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expectedRevision)
 {
-    if (!WorkflowStore::validName(name) || name.startsWith(WorkspaceSetRecoveryNamePrefix)) return false;
+    if (!WorkflowStore::validName(name) || name.startsWith(WorkspaceSetRecoveryNamePrefix)
+        || name.startsWith(LiveWorkspaceNamePrefix)) return false;
     QJsonArray windows;
     int captured{0};
     for (const auto *context : m_windows) {
         if (!context->window || !context->window->isVisible() || context->sessions->count() == 0
-            || context->disposeAfterDrag || context->window == m_quickWindow) continue;
+            || context->disposeAfterDrag || context->window == m_quickWindow
+            || context->workspaceGroupId != m_activeWorkspaceGroupId) continue;
         if (context->sessions->hasPrivatePanes() || captured >= MaxWorkspaceSetWindows) return false;
         const auto layoutBytes = context->sessions->workspaceDocument();
         if (layoutBytes.isEmpty() || layoutBytes.size() > MaxWorkspaceSetLayoutBytes) return false;
@@ -1440,20 +1560,137 @@ bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expecte
     } else if (!expectedRevision.isEmpty()) {
         return false;
     }
-    return writeWorkspaceSetBytes(path, bytes);
+    if (!writeWorkspaceSetBytes(path, bytes)) return false;
+    for (auto it = m_workspaceGroupSetNames.begin(); it != m_workspaceGroupSetNames.end();) {
+        if (it.value() == name) it = m_workspaceGroupSetNames.erase(it);
+        else ++it;
+    }
+    m_workspaceGroupLabels.insert(m_activeWorkspaceGroupId, name);
+    m_workspaceGroupSetNames.insert(m_activeWorkspaceGroupId, name);
+    return true;
 }
 
-bool WindowManager::removeWorkspaceSet(const QString &name, const QString &revision) const
+bool WindowManager::removeWorkspaceSet(const QString &name, const QString &revision)
 {
+    if (!liveWorkspaceGroupId(name).isEmpty()) return false;
     const auto recoveryId = workspaceSetRecoveryId(name);
     const auto path = recoveryId.isEmpty() ? workspaceSetPath(name) : workspaceSetRecoveryPath(recoveryId);
     if (path.isEmpty() || revision.isEmpty() || QFileInfo(path).isSymLink()) return false;
     QLockFile lock(path + QStringLiteral(".lock"));
     if (!lock.tryLock(0)) return false;
     const auto bytes = readWorkspaceSetBytes(path);
-    return decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{})
-        && QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) == revision
-        && QFile::remove(path);
+    if (!decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{})
+        || QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != revision
+        || !QFile::remove(path)) return false;
+    if (recoveryId.isEmpty()) {
+        for (auto it = m_workspaceGroupSetNames.begin(); it != m_workspaceGroupSetNames.end();) {
+            if (it.value() == name) it = m_workspaceGroupSetNames.erase(it);
+            else ++it;
+        }
+    }
+    return true;
+}
+
+bool WindowManager::switchWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement)
+{
+    const auto review = reviewWorkspaceSet(name);
+    if (!review.value(QStringLiteral("valid")).toBool() || revision.isEmpty()
+        || review.value(QStringLiteral("revision")).toString() != revision) return false;
+
+    const auto liveGroupId = liveWorkspaceGroupId(name);
+    QString targetGroupId = liveGroupId;
+    if (targetGroupId.isEmpty()) {
+        for (auto it = m_workspaceGroupSetNames.cbegin(); it != m_workspaceGroupSetNames.cend(); ++it) {
+            if (it.value() == name) {
+                targetGroupId = it.key();
+                break;
+            }
+        }
+    }
+    const bool hasRunningTarget = !targetGroupId.isEmpty()
+        && (targetGroupId == m_activeWorkspaceGroupId || m_hiddenWorkspaceGroups.contains(targetGroupId));
+    if (!hasRunningTarget && review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement) return false;
+
+    const QString previousGroupId = m_activeWorkspaceGroupId;
+    const auto hideVisibleGroup = [this](const QString &groupId) {
+        QList<QPointer<WindowContext>> hidden;
+        for (auto *context : m_windows) {
+            if (!context || !context->window || context->disposeAfterDrag
+                || context->sessions->count() == 0 || context->window == m_quickWindow || context->workspaceGroupId != groupId) continue;
+            hidden.append(context);
+        }
+        if (hidden.isEmpty()) {
+            m_hiddenWorkspaceGroups.remove(groupId);
+            return;
+        }
+        for (const auto &context : hidden) context->window->setVisible(false);
+        m_hiddenWorkspaceGroups.insert(groupId, hidden);
+    };
+    const auto showHiddenGroup = [this, &hideVisibleGroup, &previousGroupId](const QString &groupId) {
+        if (groupId == previousGroupId) return true;
+        const auto found = m_hiddenWorkspaceGroups.constFind(groupId);
+        if (found == m_hiddenWorkspaceGroups.cend()) return false;
+        QList<QPointer<WindowContext>> shown;
+        for (const auto &weakContext : *found) {
+            auto *context = weakContext.data();
+            if (!context || !context->window || context->disposeAfterDrag || context->sessions->count() == 0
+                || context->window == m_quickWindow) continue;
+            context->window->setVisible(true);
+            shown.append(context);
+        }
+        if (shown.isEmpty()) {
+            m_hiddenWorkspaceGroups.remove(groupId);
+            return false;
+        }
+        m_hiddenWorkspaceGroups.remove(groupId);
+        m_activeWorkspaceGroupId = groupId;
+        m_previousWorkspaceGroupId = previousGroupId;
+        activate(shown.constLast());
+        hideVisibleGroup(previousGroupId);
+        scheduleWorkspaceSetRecoverySnapshot();
+        return true;
+    };
+
+    if (!targetGroupId.isEmpty() && targetGroupId == previousGroupId) return true;
+    if (!targetGroupId.isEmpty() && m_hiddenWorkspaceGroups.contains(targetGroupId)) return showHiddenGroup(targetGroupId);
+
+    const auto recoveryId = workspaceSetRecoveryId(name);
+    if (recoveryId.isEmpty() && targetGroupId.isEmpty()) {
+        // A saved set without a live counterpart becomes a new running group.
+        targetGroupId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    if (targetGroupId.isEmpty()) targetGroupId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_activeWorkspaceGroupId = targetGroupId;
+    if (!restoreWorkspaceSet(name, revision, allowReplacement)) {
+        m_activeWorkspaceGroupId = previousGroupId;
+        return false;
+    }
+    if (recoveryId.isEmpty()) {
+        for (auto it = m_workspaceGroupSetNames.begin(); it != m_workspaceGroupSetNames.end();) {
+            if (it.value() == name) it = m_workspaceGroupSetNames.erase(it);
+            else ++it;
+        }
+        m_workspaceGroupLabels.insert(targetGroupId, name);
+        m_workspaceGroupSetNames.insert(targetGroupId, name);
+    } else {
+        m_workspaceGroupLabels.insert(targetGroupId, i18nc("@item", "Recovered workspace"));
+    }
+    m_previousWorkspaceGroupId = previousGroupId;
+    hideVisibleGroup(previousGroupId);
+    scheduleWorkspaceSetRecoverySnapshot();
+    return true;
+}
+
+bool WindowManager::switchPreviousWorkspace()
+{
+    if (m_previousWorkspaceGroupId.isEmpty()) return false;
+    const auto name = LiveWorkspaceNamePrefix + m_previousWorkspaceGroupId;
+    const auto review = reviewWorkspaceSet(name);
+    if (!review.value(QStringLiteral("valid")).toBool()) {
+        m_previousWorkspaceGroupId.clear();
+        return false;
+    }
+    return switchWorkspaceSet(name, review.value(QStringLiteral("revision")).toString(), false);
 }
 
 bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement)

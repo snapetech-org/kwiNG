@@ -81,6 +81,16 @@ some desktop compositors restrict application-controlled positioning. Set
 removal requires a second confirmation, and a changed saved revision must be
 reviewed again.
 
+Use **Switch Workspace** on a saved set to open its layout as a new running
+group and hide the currently visible group. **Open New Windows** remains
+available when you want both groups visible. Hidden groups keep their original
+terminal sessions and processes alive; choose the **running workspace** entry
+in the same picker to reveal those exact windows again. Switching never
+restarts a shell that is already running. Private panes stay in their live
+window and are omitted from the live review. Closing a hidden window still
+closes its sessions normally. **Switch to Previous Workspace** toggles between
+the two most recently active groups and can be assigned a keyboard shortcut.
+
 Each open window also keeps a small rolling crash checkpoint. Up to 16 stale
 checkpoints are retained, with the oldest removed when another is needed. If the
 process exits without closing normally, a checkpoint appears as **Recovered
@@ -98,8 +108,9 @@ checkpoint; the quick terminal is excluded. Clean shutdown removes it. Neither
 recovery mode resumes commands, processes, output or remote sessions, and
 window placement remains compositor-dependent. After a successful grouped
 restore, the matching per-window checkpoints are removed to avoid duplicate
-recovery entries. Live workspace switching and persistent multiplexer
-reattachment remain unavailable.
+recovery entries. Live workspace switching preserves already-running terminal
+windows and lets you return to hidden groups. Persistent multiplexer
+reattachment remains unavailable.
 
 In **Behavior**, enable **Restore last saved workspace when kwiNG starts** to
 open the most recently saved quick layout in the initial window. This starts

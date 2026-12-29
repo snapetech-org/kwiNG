@@ -183,9 +183,12 @@ Controls.Dialog {
         property bool confirmingRemoval: false
         readonly property string selectedSetName: setBox.currentIndex >= 0 ? setRecords[setBox.currentIndex]?.name ?? "" : ""
         readonly property bool selectedSetIsRecovery: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "recovery"
+        readonly property bool selectedSetIsLive: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "live"
+        readonly property bool selectedSetIsSaved: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "saved"
+        readonly property bool selectedSetHasRunningGroup: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.running === true
         readonly property string saveRevision: {
             const targetName = setName.text.trim();
-            const record = setRecords.find(item => item.name === targetName && item.kind !== "recovery");
+            const record = setRecords.find(item => item.name === targetName && item.kind === "saved");
             return record?.revision ?? "";
         }
 
@@ -227,7 +230,11 @@ Controls.Dialog {
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
                 Layout.fillWidth: true
-                text: workspaceSetDialog.selectedSetIsRecovery
+                text: workspaceSetDialog.selectedSetIsLive
+                    ? KI18n.i18nc("@info", "These windows and terminal processes are still running in the background. Switch to them to continue the same sessions. Private pane details stay hidden in this review.")
+                    : workspaceSetDialog.selectedSetHasRunningGroup
+                    ? KI18n.i18nc("@info", "This saved set has a running workspace group. Switch to it to reveal the same terminal sessions, or open new windows from the saved layout.")
+                    : workspaceSetDialog.selectedSetIsRecovery
                     ? KI18n.i18nc("@info", "This multi-window checkpoint came from an uncleanly closed application. Review every pane before restoring fresh local shells; commands, processes, terminal output, private panes and remote sessions are never restored.")
                     : KI18n.i18nc("@info", "Save all open regular terminal windows as a named set. Review each tab and pane before restoring; restore opens new windows with fresh local shells and never replays commands, process state, terminal output or remote sessions. The quick terminal is excluded. Window placement depends on desktop compositor support.")
                 wrapMode: Text.WordWrap
@@ -261,10 +268,10 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     model: workspaceSetDialog.setRecords
                     textRole: "label"
-                    displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "No multi-window sets") : currentText
+                    displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "No workspaces") : currentText
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Saved multi-window workspace set")
                     onActivated: {
-                        setName.text = workspaceSetDialog.selectedSetIsRecovery ? "" : workspaceSetDialog.selectedSetName;
+                        setName.text = workspaceSetDialog.selectedSetIsSaved ? workspaceSetDialog.selectedSetName : "";
                         workspaceSetDialog.updateSetReview();
                     }
                 }
@@ -273,12 +280,13 @@ Controls.Dialog {
                     onClicked: workspaceSetDialog.refreshSets(workspaceSetDialog.selectedSetName)
                 }
                 Controls.Button {
+                    visible: !workspaceSetDialog.selectedSetIsLive
                     text: workspaceSetDialog.confirmingRemoval
                         ? (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@action:button", "Confirm Discard")
                            : KI18n.i18nc("@action:button", "Confirm Removal"))
                         : (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@action:button", "Discard Recovery")
                            : KI18n.i18nc("@action:button", "Remove Set"))
-                    enabled: !!workspaceSetDialog.setReview.valid
+                    enabled: !!workspaceSetDialog.setReview.valid && !workspaceSetDialog.selectedSetIsLive
                     onClicked: {
                         if (!workspaceSetDialog.confirmingRemoval) {
                             workspaceSetDialog.confirmingRemoval = true;
@@ -329,6 +337,7 @@ Controls.Dialog {
                 id: setReplacement
                 Layout.fillWidth: true
                 visible: !!workspaceSetDialog.setReview.needsReplacement
+                    && !workspaceSetDialog.selectedSetIsLive && !workspaceSetDialog.selectedSetHasRunningGroup
                 text: KI18n.i18nc("@option:check", "Use Home and the default profile for unavailable panes")
                 Accessible.description: KI18n.i18nc("@info", "Restored windows will start fresh local shells.")
             }
@@ -343,6 +352,25 @@ Controls.Dialog {
         }
         footer: Controls.DialogButtonBox {
             Controls.Button {
+                visible: workspaceSetDialog.selectedSetIsLive || workspaceSetDialog.selectedSetIsSaved
+                text: workspaceSetDialog.selectedSetIsLive
+                    ? KI18n.i18nc("@action:button", "Switch to Running Workspace")
+                    : KI18n.i18nc("@action:button", "Switch Workspace")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                enabled: !!workspaceSetDialog.setReview.valid
+                    && (workspaceSetDialog.selectedSetIsLive || workspaceSetDialog.selectedSetHasRunningGroup
+                        || !workspaceSetDialog.setReview.needsReplacement || setReplacement.checked)
+                onClicked: {
+                    const ok = dialog.windowManager.switchWorkspaceSet(workspaceSetDialog.selectedSetName,
+                        workspaceSetDialog.setReview.revision, setReplacement.checked);
+                    workspaceSetDialog.setMessage = ok
+                        ? KI18n.i18nc("@info", "Workspace switched. Its existing terminal sessions are still running.")
+                        : KI18n.i18nc("@info", "Switch failed or the workspace changed. Review it again.");
+                    if (ok) workspaceSetDialog.close();
+                }
+            }
+            Controls.Button {
+                visible: !workspaceSetDialog.selectedSetIsLive
                 text: workspaceSetDialog.selectedSetIsRecovery
                     ? KI18n.i18nc("@action:button", "Restore Recovered Windows")
                     : KI18n.i18nc("@action:button", "Open New Windows")

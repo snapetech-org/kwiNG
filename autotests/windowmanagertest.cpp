@@ -145,6 +145,7 @@ private Q_SLOTS:
     void compactTabGeometry();
     void workflowDialogs();
     void workspaceSetRoundTrip();
+    void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
     void privatePaneAutomation();
     void attentionHistoryPrivacyAndNavigation();
@@ -511,6 +512,87 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
     QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
     QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
+}
+
+void WindowManagerTest::workspaceSetLiveSwitch()
+{
+    Windows fixture;
+    auto *first = fixture.open();
+    auto *second = fixture.open();
+    QVERIFY(first && second);
+    auto *firstModel = fixture.manager.sessions(first);
+    auto *secondModel = fixture.manager.sessions(second);
+    QVERIFY(firstModel && secondModel);
+    auto *firstSession = firstModel->currentSession();
+    auto *secondSession = secondModel->currentSession();
+
+    const auto originalName = QStringLiteral("Live switch destination");
+    QVERIFY(fixture.manager.saveWorkspaceSet(originalName, {}));
+    auto *third = fixture.open();
+    QVERIFY(third);
+    auto *thirdModel = fixture.manager.sessions(third);
+    QVERIFY(thirdModel);
+    auto *thirdSession = thirdModel->currentSession();
+    const auto currentName = QStringLiteral("Live switch running group");
+    QVERIFY(fixture.manager.saveWorkspaceSet(currentName, {}));
+    thirdSession->setPrivatePane(true);
+
+    const auto saved = fixture.manager.reviewWorkspaceSet(originalName);
+    QVERIFY(saved.value(QStringLiteral("valid")).toBool());
+    const auto runningSaved = fixture.manager.reviewWorkspaceSet(currentName);
+    QVERIFY(runningSaved.value(QStringLiteral("valid")).toBool());
+    QVERIFY(fixture.manager.switchWorkspaceSet(originalName, saved.value(QStringLiteral("revision")).toString(), false));
+    QTRY_VERIFY(!first->isVisible() && !second->isVisible() && !third->isVisible());
+    QCOMPARE(firstModel->currentSession(), firstSession);
+    QCOMPARE(secondModel->currentSession(), secondSession);
+    QCOMPARE(thirdModel->currentSession(), thirdSession);
+
+    QList<QQuickWindow *> restored;
+    for (auto *topLevel : QGuiApplication::topLevelWindows()) {
+        auto *window = qobject_cast<QQuickWindow *>(topLevel);
+        if (window && fixture.manager.sessions(window) && window != first && window != second && window != third) restored.append(window);
+    }
+    QCOMPARE(restored.size(), 2);
+    QVERIFY(restored.constFirst()->isVisible());
+    QVERIFY(restored.constLast()->isVisible());
+
+    const auto entries = fixture.manager.workspaceSetEntries();
+    const auto liveEntry = std::ranges::find_if(entries, [](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("live");
+    });
+    QVERIFY(liveEntry != entries.cend());
+    QCOMPARE(liveEntry->toMap().value(QStringLiteral("windows")).toInt(), 3);
+    const auto liveName = liveEntry->toMap().value(QStringLiteral("name")).toString();
+    const auto liveReview = fixture.manager.reviewWorkspaceSet(liveName);
+    QVERIFY(liveReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(liveReview.value(QStringLiteral("containsPrivatePanes")).toBool());
+    QCOMPARE(liveReview.value(QStringLiteral("windows")).toList().size(), 3);
+    QVERIFY(!liveReview.value(QStringLiteral("needsReplacement")).toBool());
+    QVERIFY(!fixture.manager.removeWorkspaceSet(liveName, liveReview.value(QStringLiteral("revision")).toString()));
+    const auto switchedEntries = fixture.manager.workspaceSetEntries();
+    const auto runningSavedEntry = std::ranges::find_if(switchedEntries, [&currentName](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("name")).toString() == currentName;
+    });
+    QVERIFY(runningSavedEntry != switchedEntries.cend());
+    QVERIFY(runningSavedEntry->toMap().value(QStringLiteral("running")).toBool());
+    QVERIFY(fixture.manager.switchWorkspaceSet(liveName, liveReview.value(QStringLiteral("revision")).toString(), false));
+
+    QTRY_VERIFY(first->isVisible() && second->isVisible() && third->isVisible());
+    QTRY_VERIFY(!restored.constFirst()->isVisible() && !restored.constLast()->isVisible());
+    QVERIFY(fixture.manager.switchWorkspaceSet(originalName, saved.value(QStringLiteral("revision")).toString(), false));
+    QTRY_VERIFY(!first->isVisible() && !second->isVisible() && !third->isVisible());
+    QTRY_VERIFY(restored.constFirst()->isVisible() && restored.constLast()->isVisible());
+    QCOMPARE(fixture.manager.count(), 5);
+    QVERIFY(fixture.manager.switchPreviousWorkspace());
+    QTRY_VERIFY(first->isVisible() && second->isVisible() && third->isVisible());
+    QTRY_VERIFY(!restored.constFirst()->isVisible() && !restored.constLast()->isVisible());
+    QVERIFY(fixture.manager.switchPreviousWorkspace());
+    QTRY_VERIFY(!first->isVisible() && !second->isVisible() && !third->isVisible());
+    QTRY_VERIFY(restored.constFirst()->isVisible() && restored.constLast()->isVisible());
+    QCOMPARE(fixture.manager.sessions(first)->currentSession(), firstSession);
+    QCOMPARE(fixture.manager.sessions(second)->currentSession(), secondSession);
+    QCOMPARE(fixture.manager.sessions(third)->currentSession(), thirdSession);
+    QVERIFY(thirdSession->privatePane());
 }
 
 void WindowManagerTest::workspaceSetCrashRecovery()
