@@ -38,19 +38,21 @@ public:
     Q_INVOKABLE bool store(const QString &label,const QString &secret,bool confirmed);
     Q_INVOKABLE bool remove(const QString &label,bool confirmed);
     Q_INVOKABLE bool paste(const QString &label,TabModel *model,const QString &pane,bool confirmed);
+    Q_INVOKABLE bool loadForDraft(const QString &label,const QString &parameter,TabModel *model,const QString &pane,bool confirmed);
     Q_INVOKABLE void discardPaste();
 Q_SIGNALS:
     void changed();
+    void draftSecretReady(const QString &parameter,const QString &secret);
 private:
     friend class ::TabModelTest;
     friend class AccountProfileSync;
-    enum class Mode { Store, Remove, Read };
+    enum class Mode { Store, Remove, Read, DraftRead };
     struct Result { bool ok{}; QByteArray secret; };
     static Result operate(Mode action,const QString &name,QByteArray secret);
     static Result operateScoped(Mode action,const QString &service,const QString &name,QByteArray secret,qsizetype maxBytes);
     bool begin(Mode action,const QString &name,QByteArray secret={});
     QFutureWatcher<Result> m_job;
-    QString m_name,m_message,m_pane;
+    QString m_name,m_message,m_pane,m_parameter;
     QPointer<TabModel> m_model;
     Mode m_mode{Mode::Store};
     bool m_pending{};

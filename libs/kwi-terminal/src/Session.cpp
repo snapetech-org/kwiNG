@@ -827,6 +827,11 @@ GhosttyQt::Terminal *Session::terminal() const
     return m_terminal.get();
 }
 
+void Session::setSixelScrollsRight(bool enabled)
+{
+    if (m_terminal) m_terminal->setSixelScrollsRight(enabled);
+}
+
 qreal Session::zoomOffset() const
 {
     return m_zoomOffset;

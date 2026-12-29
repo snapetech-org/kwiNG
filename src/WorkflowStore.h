@@ -19,6 +19,7 @@ enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroReci
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
+[[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
 [[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool remove(Kind kind, const QString &name);
@@ -31,6 +32,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool validName(const QString &name);
 [[nodiscard]] bool validText(const QString &text);
 [[nodiscard]] bool validWatchPhrase(const QString &phrase);
+[[nodiscard]] bool validWatchPattern(const QString &pattern);
 [[nodiscard]] bool validWatchConditions(const QStringList &phrases, const QString &mode);
 [[nodiscard]] bool saveComposedWatchRecipe(const QString &name, const QStringList &phrases, const QString &mode, bool repeat, const QString &revision);
 [[nodiscard]] QVariantList outputWatchRecipes();
@@ -41,8 +43,9 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
 [[nodiscard]] bool removeMacroRecipe(const QString &name,const QString &revision);
 [[nodiscard]] bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
+[[nodiscard]] bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
 [[nodiscard]] bool removeOutputWatchRecipe(const QString &name, const QString &revision);
-// Inspect and expand explicit {{name[:arg|int|secret|raw]}} parameters.
+// Inspect and expand explicitly typed command parameters.
 [[nodiscard]] QVariantMap templateInfo(const QString &text);
 [[nodiscard]] QVariantMap expandTemplate(const QString &text, const QStringList &values, bool rawAccepted);
 [[nodiscard]] bool validDestination(const QString &destination);

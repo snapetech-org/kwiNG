@@ -16,6 +16,7 @@ Controls.Dialog {
     required property TabModel sessionModel
     property var records: []
     property string snippetQuery: ""
+    property var selectedSnippetGroup: null
     property string targetId: ""
     property string targetLabel: ""
     property string message: ""
@@ -25,28 +26,55 @@ Controls.Dialog {
     property var parameterValues: []
     property bool rawAccepted: false
     property bool revealSecret: false
+    property bool confirmSavedCredentials: false
     readonly property bool validDraft: sessionModel.validDraft(editor.text)
     readonly property var templateInfo: sessionModel.templateInfo(editor.text)
     readonly property bool unresolved: !literalBraces && (!templateInfo.valid || templateInfo.parameters.length > 0)
-    readonly property var expansion: filling ? sessionModel.expandTemplate(editor.text, parameterValues, rawAccepted) : ({valid: false, text: ""})
+    readonly property var expansion: filling && (!templateInfo.hasSecret || revealSecret)
+        ? sessionModel.expandTemplate(editor.text, parameterValues, rawAccepted) : ({valid: false, text: ""})
     readonly property bool reviewed: filling && expansion.valid && (!templateInfo.hasSecret || revealSecret)
     readonly property string finalText: filling ? (reviewed ? expansion.text : "") : editor.text
     readonly property bool canPaste: validDraft && (filling ? reviewed : !unresolved) && finalText.length > 0
         && targetId.length > 0 && sessionModel.currentPaneId() === targetId
-    readonly property var filteredSnippets: records.filter(record => snippetQuery.trim().length === 0
-        || record.name.toLocaleLowerCase().includes(snippetQuery.trim().toLocaleLowerCase()))
+    readonly property var snippetGroups: {
+        const groups = Array.from(new Set(records.map(record => (record.group || "").trim()))).sort((a, b) => a.localeCompare(b));
+        return [{ label: KI18n.i18nc("@item:inlistbox", "All groups"), value: null },
+            { label: KI18n.i18nc("@item:inlistbox", "Ungrouped"), value: "" },
+            ...groups.filter(group => group.length > 0).map(group => ({ label: group, value: group }))];
+    }
+    readonly property var filteredSnippets: records.filter(record => {
+        const query = snippetQuery.trim().toLocaleLowerCase();
+        const textMatches = query.length === 0 || [record.name, record.group || "", ...(record.tags || [])]
+            .some(value => value.toLocaleLowerCase().includes(query));
+        return textMatches && (selectedSnippetGroup === null || (record.group || "") === selectedSnippetGroup);
+    })
+
+    CredentialVault {
+        id: templateVault
+        onDraftSecretReady: function(parameterName, secretValue) {
+            const index = dialog.templateInfo.parameters.findIndex(parameter => parameter.name === parameterName && parameter.type === "secret");
+            if (dialog.visible && dialog.filling && dialog.targetId === dialog.sessionModel.currentPaneId() && index >= 0) {
+                dialog.setParameter(index, secretValue);
+                dialog.revealSecret = false;
+                dialog.message = KI18n.i18nc("@info", "Loaded into the masked field. Reveal the exact command when you are ready to review it.");
+            }
+        }
+    }
 
     function resetParameters(): void {
         filling = false;
         parameterValues = [];
         rawAccepted = false;
         revealSecret = false;
+        confirmSavedCredentials = false;
+        templateVault.discardPaste();
     }
 
     function beginParameters(): void {
         parameterValues = templateInfo.parameters.map(() => "");
         rawAccepted = false;
         revealSecret = false;
+        confirmSavedCredentials = false;
         filling = true;
         message = "";
     }
@@ -76,6 +104,8 @@ Controls.Dialog {
     function refresh(): void {
         records = sessionModel.snippets();
         snippetBox.currentIndex = -1;
+        groupFilter.currentIndex = 0;
+        selectedSnippetGroup = null;
     }
 
     function exists(name: string): bool {
@@ -91,6 +121,8 @@ Controls.Dialog {
         snippetSearch.text = "";
         editor.text = "";
         snippetName.text = "";
+        snippetGroup.text = "";
+        snippetTags.text = "";
         message = "";
         deleting = false;
         literalBraces = false;
@@ -98,11 +130,14 @@ Controls.Dialog {
     }
     onOpened: if (!execution.visible) editor.forceActiveFocus()
     onClosed: {
+        templateVault.discardPaste();
         troubleshoot.close();
         runbook.close();
         execution.close();
         editor.text = "";
         snippetName.text = "";
+        snippetGroup.text = "";
+        snippetTags.text = "";
         targetId = "";
         targetLabel = "";
         records = [];
@@ -645,11 +680,21 @@ Controls.Dialog {
                 objectName: "snippetSearch"
                 Layout.fillWidth: true
                 placeholderText: KI18n.i18nc("@info:placeholder", "Search saved snippets")
-                Accessible.name: KI18n.i18nc("@info:accessibility", "Search saved snippet names")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Search saved snippets by name, group, or tag")
                 onTextChanged: {
                     dialog.snippetQuery = text;
                     snippetBox.currentIndex = -1;
                 }
+            }
+            Controls.ComboBox {
+                id: groupFilter
+                objectName: "snippetGroupFilter"
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                model: dialog.snippetGroups
+                textRole: "label"
+                currentIndex: 0
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Filter saved snippets by group")
+                onActivated: dialog.selectedSnippetGroup = dialog.snippetGroups[currentIndex].value
             }
             Controls.ComboBox {
                 id: snippetBox
@@ -663,6 +708,8 @@ Controls.Dialog {
                     if (record) {
                         editor.text = record.value;
                         snippetName.text = record.name;
+                        snippetGroup.text = record.group || "";
+                        snippetTags.text = (record.tags || []).join(", ");
                         dialog.deleting = false;
                         dialog.message = "";
                     }
@@ -673,6 +720,8 @@ Controls.Dialog {
                 onClicked: {
                     editor.clear();
                     snippetName.clear();
+                    snippetGroup.clear();
+                    snippetTags.clear();
                     snippetBox.currentIndex = -1;
                     dialog.deleting = false;
                     dialog.message = "";
@@ -730,7 +779,7 @@ Controls.Dialog {
                 ? KI18n.i18nc("@info", "The draft is too long or contains hidden control characters. Remove them before copying or pasting.")
                 : dialog.unresolved
                     ? (dialog.templateInfo.valid
-                        ? KI18n.i18nc("@info", "Fill parameters before pasting. Use {{name}} or {{name:arg}} for a POSIX argument, :int for digits, :secret for a masked field, :raw for literal shell text.")
+                        ? KI18n.i18nc("@info", "Fill parameters before pasting. Use {{name}} or {{name:arg}} for a POSIX argument, :host for a host, :path for a path, :powershell for a PowerShell string, :port or :int for a number, :secret for a masked value, and :raw for literal shell text.")
                         : KI18n.i18nc("@info", "Invalid or conflicting placeholder types, or too many parameters (maximum 16). If braces are literal, choose that option."))
                     : KI18n.i18nc("@info", "Nothing is run automatically. Pasting text with newlines may execute commands in some programs. Use Copy Only for password prompts or full-screen applications.")
             textFormat: Text.PlainText
@@ -762,7 +811,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: KI18n.i18nc("@info", "Place quoted arguments in unquoted argument positions in POSIX shells. Quoting is not validation of the command, its options, or another shell. Values are never saved to snippets.")
+                    text: KI18n.i18nc("@info", "Put each typed value in an unquoted argument position for its target shell. :arg, :host, and :path use POSIX quoting; :powershell creates a PowerShell single-quoted literal. This does not validate surrounding command syntax. Values are never saved to snippets.")
                 }
                 Repeater {
                     model: dialog.filling ? dialog.templateInfo.parameters : []
@@ -777,15 +826,56 @@ Controls.Dialog {
                             Layout.fillWidth: true
                         }
                         Controls.TextField {
+                            objectName: parameter.modelData.type === "secret" ? "secretTemplateParameter" : "templateParameter"
                             Layout.fillWidth: true
                             maximumLength: 4096
                             Accessible.name: parameter.modelData.name
                             echoMode: parameter.modelData.type === "secret" ? TextInput.Password : TextInput.Normal
                             text: dialog.parameterValues[parameter.index] ?? ""
-                            inputMethodHints: parameter.modelData.type === "secret" ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
+                            inputMethodHints: parameter.modelData.type === "secret" ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                                : parameter.modelData.type === "port" ? Qt.ImhDigitsOnly : Qt.ImhNone
                             onTextEdited: dialog.setParameter(parameter.index, text)
                         }
+                        Controls.ComboBox {
+                            id: savedCredential
+                            objectName: parameter.modelData.type === "secret" ? "savedTemplateCredential" : ""
+                            visible: parameter.modelData.type === "secret"
+                            Layout.fillWidth: true
+                            model: templateVault.labels
+                            displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved credential labels…") : currentText
+                            Accessible.name: KI18n.i18nc("@info:accessibility", "Credential for %1", parameter.modelData.name)
+                            enabled: !templateVault.busy && templateVault.available
+                            onActivated: dialog.confirmSavedCredentials = false
+                        }
+                        Controls.Button {
+                            visible: parameter.modelData.type === "secret"
+                            Layout.fillWidth: true
+                            text: KI18n.i18nc("@action:button", "Load selected credential into masked field")
+                            enabled: savedCredential.currentIndex >= 0 && dialog.confirmSavedCredentials && !templateVault.busy
+                                && !!dialog.sessionModel.currentSession && dialog.sessionModel.currentSession.privatePane
+                                && dialog.sessionModel.currentPaneId() === dialog.targetId
+                            onClicked: {
+                                if (!templateVault.loadForDraft(savedCredential.currentText, parameter.modelData.name,
+                                        dialog.sessionModel, dialog.targetId, dialog.confirmSavedCredentials)) {
+                                    dialog.message = KI18n.i18nc("@info", "Cannot load the saved value. Keep the target on a running private pane and review the selected label.");
+                                }
+                            }
+                        }
                     }
+                }
+                Controls.CheckBox {
+                    objectName: "confirmSavedTemplateCredential"
+                    visible: dialog.templateInfo.hasSecret
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "I reviewed the selected vault label and allow it to fill a masked field")
+                    checked: dialog.confirmSavedCredentials
+                    onToggled: dialog.confirmSavedCredentials = checked
+                }
+                Controls.Label {
+                    visible: dialog.templateInfo.hasSecret
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: KI18n.i18nc("@info", "Vault values load only while the target is a running private pane. Loading does not paste or execute anything. The value stays out of snippets and clipboard; reveal the exact command separately before pasting.")
                 }
                 Controls.CheckBox {
                     visible: dialog.templateInfo.hasRaw
@@ -834,6 +924,27 @@ Controls.Dialog {
             visible: !dialog.filling
             Layout.fillWidth: true
             Controls.TextField {
+                id: snippetGroup
+                objectName: "snippetGroup"
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Group (optional)")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Snippet group")
+                maximumLength: 64
+            }
+            Controls.TextField {
+                id: snippetTags
+                objectName: "snippetTags"
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Tags, separated by commas")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Snippet tags, up to eight")
+                maximumLength: 280
+            }
+        }
+
+        RowLayout {
+            visible: !dialog.filling
+            Layout.fillWidth: true
+            Controls.TextField {
                 id: snippetName
                 Layout.fillWidth: true
                 placeholderText: KI18n.i18nc("@info:placeholder", "Snippet name")
@@ -845,7 +956,8 @@ Controls.Dialog {
                 text: dialog.exists(snippetName.text.trim()) ? KI18n.i18nc("@action:button", "Replace Saved") : KI18n.i18nc("@action:button", "Save Snippet")
                 enabled: dialog.validDraft && editor.text.trim().length > 0 && snippetName.text.trim().length > 0
                 onClicked: {
-                    const ok = dialog.sessionModel.saveSnippet(snippetName.text.trim(), editor.text);
+                    const tags = snippetTags.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
+                    const ok = dialog.sessionModel.saveSnippet(snippetName.text.trim(), editor.text, snippetGroup.text.trim(), tags);
                     dialog.message = ok ? KI18n.i18nc("@info", "Saved locally. Avoid storing passwords or tokens in snippets.") : KI18n.i18nc("@info", "The snippet could not be saved.");
                     if (ok)
                         dialog.refresh();

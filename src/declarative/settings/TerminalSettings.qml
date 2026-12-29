@@ -407,6 +407,28 @@ SettingsPage {
         }
 
         Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Sixel graphics")
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:checkbox", "Cursor after an image:")
+                subtitle: KI18n.i18nc("@info", "Advance to the image's right edge and wrap to the next line when it passes the right margin.")
+
+                contentItem: Controls.CheckBox {
+                    objectName: "sixelScrollsRightSetting"
+                    enabled: !root.appSettings.isSixelScrollsRightImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isSixelScrollsRightImmutable)
+                    text: KI18n.i18nc("@option:check", "Keep the cursor after the image")
+                    checked: root.appSettings.sixelScrollsRight
+
+                    onToggled: {
+                        root.appSettings.sixelScrollsRight = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+        }
+
+        Forms.FormGroup {
             title: KI18n.i18nc("@title:group", "Cursor")
 
             Forms.FormEntry {

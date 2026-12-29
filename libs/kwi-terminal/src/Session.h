@@ -517,6 +517,7 @@ public:
     bool snapshot(GhosttyQt::Frame &frame);
     [[nodiscard]] quint64 createProgramMark();
     [[nodiscard]] GhosttyQt::Terminal *terminal() const;
+    void setSixelScrollsRight(bool enabled);
     [[nodiscard]] QString selectionText() const;
     [[nodiscard]] QString commandOutput() const;
     void setColors(QColor foreground, QColor background, const QVector<QRgb> &palette, QColor boldForeground = {});

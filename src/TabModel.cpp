@@ -653,9 +653,9 @@ QVariantList TabModel::snippets() const
     return WorkflowStore::entries(WorkflowStore::Kind::Snippets);
 }
 
-bool TabModel::saveSnippet(const QString &name, const QString &text)
+bool TabModel::saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags)
 {
-    return WorkflowStore::save(WorkflowStore::Kind::Snippets, name, text);
+    return WorkflowStore::saveSnippet(name, text, group, tags);
 }
 
 bool TabModel::removeSnippet(const QString &name)

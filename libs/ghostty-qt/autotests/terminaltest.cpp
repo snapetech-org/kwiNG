@@ -940,6 +940,37 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    void sixelScrollsRightPreferenceAndModeOverride()
+    {
+        Terminal terminal{5,8};
+        QVERIFY(terminal.resize(5,8,{1,1}));
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1b[?8452$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?8452;2$y"));
+
+        const QByteArray image="\x1bP7;0;0q\"1;1;2;1#1;2;100;0;0@\x1b\\";
+        QVERIFY(terminal.feed("\x1b[2;4H"));
+        QVERIFY(terminal.feed(image));
+        Frame frame;QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.cursor,QPoint(3,2)); // Default leaves text at the image's starting column.
+
+        terminal.reset();
+        terminal.setSixelScrollsRight(true);
+        QVERIFY(terminal.feed("\x1b[?8452$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?8452;1$y"));
+        QVERIFY(terminal.feed("\x1b[2;4H"));
+        QVERIFY(terminal.feed(image));
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.cursor,QPoint(0,2)); // Image crosses the right margin and wraps to the next row.
+
+        QVERIFY(terminal.feed("\x1b[?8452l\x1b[?8452$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?8452;2$y"));
+        terminal.reset();
+        QVERIFY(terminal.feed("\x1b[?8452$p"));
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?8452;1$y"));
+    }
+
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.
     void promptsAndHistory()
     {

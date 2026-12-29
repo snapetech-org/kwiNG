@@ -10,6 +10,7 @@
 
 #include <QString>
 #include <QElapsedTimer>
+#include <QRegularExpression>
 #include <QTimer>
 #include <ProcessLaunch.h>
 #include <QUuid>
@@ -94,6 +95,7 @@ public:
     Q_INVOKABLE QVariantList outputRules() const;
     Q_INVOKABLE QVariantList outputWatchRecipes() const;
     Q_INVOKABLE bool saveOutputWatchRecipe(const QString &name, const QString &phrase, bool repeat, const QString &revision);
+    Q_INVOKABLE bool saveRegexWatchRecipe(const QString &name, const QString &pattern, bool repeat, const QString &revision);
     Q_INVOKABLE bool removeOutputWatchRecipe(const QString &name, const QString &revision);
     Q_INVOKABLE bool addComposedOutputRule(const QString &name, const QStringList &terms, const QString &mode, bool repeat);
     Q_INVOKABLE bool testComposedOutputRule(const QStringList &terms, const QString &mode, const QString &sample) const;
@@ -102,6 +104,9 @@ public:
     Q_INVOKABLE bool removeOutputRule(const QString &id);
     Q_INVOKABLE bool armOutputRule(const QString &id, bool enabled);
     Q_INVOKABLE bool testOutputRule(const QString &phrase, const QString &sample) const;
+    Q_INVOKABLE bool validRegexOutputPattern(const QString &pattern) const;
+    Q_INVOKABLE bool testRegexOutputRule(const QString &pattern, const QString &sample) const;
+    Q_INVOKABLE bool addRegexOutputRule(const QString &name, const QString &pattern, bool repeat);
     bool programMarksEnabled() const {return m_programMarksEnabled;}
     void setProgramMarksEnabled(bool enabled);
     Q_INVOKABLE QVariantList marks() const;
@@ -209,16 +214,22 @@ private:
         QString id;
         QString name;
         QList<QByteArray> terms;
+        QString pattern;
+        QRegularExpression expression;
         QString mode;
         QList<qint64> starts{}, ends{};
         bool repeat{};
+        bool regex{};
         bool armed{true};
         quint64 alerts{};
+        quint64 skipped{};
         qint64 lastAlert{-1};
         QString lastMatched{};
     };
     QList<OutputRule> m_outputRules;
     QByteArray m_ruleTail;
+    QByteArray m_ruleLine;
+    bool m_ruleLineOverflowed{};
     qint64 m_ruleBytes{};
     QElapsedTimer m_ruleClock;
     qint64 m_lastRuleNotification{-1};

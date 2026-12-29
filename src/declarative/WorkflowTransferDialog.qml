@@ -55,6 +55,11 @@ Controls.Dialog {
         try { return JSON.stringify(JSON.parse(raw), null, 2); }
         catch (_) { return raw; }
     }
+    function formatSnippetMetadata(group: string, tags: var): string {
+        const groupLabel = group.length > 0 ? group : KI18n.i18nc("@info", "Ungrouped");
+        const tagLabel = tags && tags.length > 0 ? tags.join(", ") : KI18n.i18nc("@info", "No tags");
+        return KI18n.i18nc("@info", "Group: %1\nTags: %2", groupLabel, tagLabel);
+    }
     function review(url: url): void {
         resetReview();
         const result = sessionModel.reviewPortableWorkflow(kind, url);
@@ -210,6 +215,16 @@ Controls.Dialog {
                                                                  : KI18n.i18nc("@info:accessibility", "Local workflow value")
                     }
                     Controls.Label {
+                        visible: dialog.kind === "snippets"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        text: dialog.detail ? dialog.formatSnippetMetadata(
+                            dialog.revision.length ? dialog.detail.incomingGroup : dialog.detail.group,
+                            dialog.revision.length ? dialog.detail.incomingTags : dialog.detail.tags) : ""
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Snippet group and tags")
+                    }
+                    Controls.Label {
                         visible: dialog.detail?.status === "conflict"
                         Layout.fillWidth: true
                         text: KI18n.i18nc("@label", "Existing value (would be replaced)")
@@ -223,6 +238,14 @@ Controls.Dialog {
                         wrapMode: TextEdit.Wrap
                         selectByMouse: true
                         Accessible.name: KI18n.i18nc("@info:accessibility", "Existing workflow value that would be replaced")
+                    }
+                    Controls.Label {
+                        visible: dialog.kind === "snippets" && dialog.detail?.status === "conflict"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        text: dialog.detail ? dialog.formatSnippetMetadata(dialog.detail.existingGroup, dialog.detail.existingTags) : ""
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Existing snippet group and tags")
                     }
                 }
             }

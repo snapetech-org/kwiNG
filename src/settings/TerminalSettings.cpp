@@ -90,6 +90,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::windowColumnsChanged,
                                 &TerminalPreferences::windowRowsChanged,
                                 &TerminalPreferences::scrollbackLinesChanged,
+                                &TerminalPreferences::sixelScrollsRightChanged,
                                 &TerminalPreferences::silenceSecondsChanged,
                                 &TerminalPreferences::titleFormatChanged,
                                 &TerminalPreferences::remoteTitleFormatChanged,
@@ -370,6 +371,11 @@ int TerminalSettings::scrollbackLines() const
     return value < -1 ? 0 : value;
 }
 
+bool TerminalSettings::sixelScrollsRight() const
+{
+    return TerminalPreferences::sixelScrollsRight();
+}
+
 QString TerminalSettings::titleFormat() const
 {
     const QString format{TerminalPreferences::titleFormat()};
@@ -560,6 +566,11 @@ void TerminalSettings::setPreviewColorScheme(const QString &value)
 void TerminalSettings::setScrollbackLines(int value)
 {
     TerminalPreferences::setScrollbackLines(value < -1 ? 0 : value);
+}
+
+void TerminalSettings::setSixelScrollsRight(bool enabled)
+{
+    TerminalPreferences::setSixelScrollsRight(enabled);
 }
 
 void TerminalSettings::setBackgroundOpacity(qreal value)

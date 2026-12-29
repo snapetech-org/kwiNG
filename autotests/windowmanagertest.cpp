@@ -344,6 +344,25 @@ void WindowManagerTest::workflowDialogs()
             QCOMPARE(editor->property("text").toString(),phrase);
             QVERIFY(session->outputRules().isEmpty());
             QVERIFY(session->removeOutputWatchRecipe(name,session->outputWatchRecipes().first().toMap().value(QStringLiteral("revision")).toString()));
+            const auto regexName=QStringLiteral("Saved regex alert");
+            const auto pattern=QStringLiteral(R"(failed:\s+\d{3})");
+            QVERIFY(session->saveRegexWatchRecipe(regexName,pattern,false,{}));
+            QVERIFY(QMetaObject::invokeMethod(dialog,"refreshRecipes"));
+            const auto rows=dialog->property("recipes").toList();
+            auto regexIndex=-1;
+            for(qsizetype i=0;i<rows.size();++i)if(rows.at(i).toMap().value(QStringLiteral("name")).toString()==regexName)regexIndex=int(i);
+            QVERIFY(regexIndex>=0);
+            QVERIFY(QMetaObject::invokeMethod(dialog,"loadRecipe",Q_ARG(int,regexIndex)));
+            auto *watchType=dialog->findChild<QObject *>(QStringLiteral("outputWatchType"));
+            QVERIFY(watchType);
+            QCOMPARE(watchType->property("currentIndex").toInt(),1);
+            QCOMPARE(editor->property("text").toString(),pattern);
+            auto *condition=dialog->findChild<QObject *>(QStringLiteral("watchCondition"));
+            QVERIFY(!condition||!condition->property("enabled").toBool());
+            const auto savedRows=session->outputWatchRecipes();
+            const auto regexRow=std::find_if(savedRows.cbegin(),savedRows.cend(),[&](const QVariant &row){return row.toMap().value(QStringLiteral("name")).toString()==regexName;});
+            QVERIFY(regexRow!=savedRows.cend());
+            QVERIFY(session->removeOutputWatchRecipe(regexName,regexRow->toMap().value(QStringLiteral("revision")).toString()));
         }
         if (item.first == QLatin1String("consoleToolsAction")) {
             const auto name=QStringLiteral("Test framing");
@@ -683,7 +702,8 @@ void WindowManagerTest::commandDraftSnippetSearch()
     QVERIFY(model);
     const QString suffix = QUuid::createUuid().toString(QUuid::WithoutBraces).left(12);
     const QString name = QStringLiteral("Snippet Search ") + suffix;
-    QVERIFY(model->saveSnippet(name, QStringLiteral("printf reviewed")));
+    QVERIFY(model->saveSnippet(name, QStringLiteral("printf reviewed"), QStringLiteral("Build"),
+        {QStringLiteral("release"), QStringLiteral("shell-test")}));
     auto cleanup = qScopeGuard([&] { model->removeSnippet(name); });
 
     auto *action = window->findChild<QObject *>(QStringLiteral("draftAction"));
@@ -700,6 +720,31 @@ void WindowManagerTest::commandDraftSnippetSearch()
     auto matches = dialog->property("filteredSnippets").toList();
     QCOMPARE(matches.size(), 1);
     QCOMPARE(matches.first().toMap().value(QStringLiteral("name")).toString(), name);
+
+    search->setProperty("text", QStringLiteral("SHELL-TEST"));
+    matches = dialog->property("filteredSnippets").toList();
+    QCOMPARE(matches.size(), 1);
+    QCOMPARE(matches.first().toMap().value(QStringLiteral("group")).toString(), QStringLiteral("Build"));
+    dialog->setProperty("selectedSnippetGroup", QStringLiteral("Other"));
+    QVERIFY(dialog->property("filteredSnippets").toList().isEmpty());
+    dialog->setProperty("selectedSnippetGroup", QVariant{});
+
+    auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
+    QVERIFY(editor);
+    editor->setProperty("text", QStringLiteral("printf '%s' {{token:secret}}"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "beginParameters"));
+    QVERIFY(dialog->property("filling").toBool());
+    QVERIFY(dialog->property("templateInfo").toMap().value(QStringLiteral("hasSecret")).toBool());
+    auto *credentialReview = dialog->findChild<QObject *>(QStringLiteral("confirmSavedTemplateCredential"));
+    QVERIFY(credentialReview && credentialReview->property("visible").toBool());
+    dialog->setProperty("parameterValues", QVariantList{QStringLiteral("synthetic-secret")});
+    QVERIFY(dialog->property("finalText").toString().isEmpty());
+    QVERIFY(!dialog->property("reviewed").toBool());
+    dialog->setProperty("revealSecret", true);
+    QCOMPARE(dialog->property("finalText").toString(), QStringLiteral("printf '%s' 'synthetic-secret'"));
+    QVERIFY(dialog->property("reviewed").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "resetParameters"));
+    editor->setProperty("text", QString{});
 
     search->setProperty("text", QStringLiteral("no-match-%1").arg(suffix));
     matches = dialog->property("filteredSnippets").toList();

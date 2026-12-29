@@ -32,6 +32,7 @@ private Q_SLOTS:
     void visualBellTracksBehaviorDefaults();
     void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
+    void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
 void TerminalSettingsTest::init()
@@ -143,6 +144,27 @@ void TerminalSettingsTest::palettePinsPersistAndValidate()
     QCOMPARE(reopened.palettePins().size(),0);
     TerminalSettings after;
     QVERIFY(after.palettePins().isEmpty());
+}
+
+void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(!settings.sixelScrollsRight());
+        QSignalSpy changed{&settings, &TerminalPreferences::sixelScrollsRightChanged};
+        settings.setSixelScrollsRight(true);
+        QVERIFY(settings.sixelScrollsRight());
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Terminal")).readEntry("SixelScrollsRight", false), true);
+    TerminalSettings reopened;
+    QVERIFY(reopened.sixelScrollsRight());
+    QVERIFY(reopened.canResetTerminal());
+    reopened.resetTerminalDefaults();
+    QVERIFY(!reopened.sixelScrollsRight());
 }
 
 int main(int argc, char **argv)

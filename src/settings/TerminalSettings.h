@@ -34,6 +34,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QStringList recentColorSchemes READ recentColorSchemes NOTIFY recentColorSchemesChanged)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
     Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
+    Q_PROPERTY(bool sixelScrollsRight READ sixelScrollsRight WRITE setSixelScrollsRight NOTIFY sixelScrollsRightChanged)
     Q_PROPERTY(QString titleFormat READ titleFormat WRITE setTitleFormat NOTIFY titleFormatChanged)
     Q_PROPERTY(QString remoteTitleFormat READ remoteTitleFormat WRITE setRemoteTitleFormat NOTIFY remoteTitleFormatChanged)
     Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
@@ -56,6 +57,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QString resolveColorScheme(const QString &light, const QString &dark, const QString &fallback) const;
     [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] int scrollbackLines() const;
+    [[nodiscard]] bool sixelScrollsRight() const;
     [[nodiscard]] QString titleFormat() const;
     [[nodiscard]] QString remoteTitleFormat() const;
     [[nodiscard]] QString cursorStyle() const;
@@ -78,6 +80,7 @@ public:
     void setCursorStyle(const QString &value);
     // -1 removes the line limit. Other negative values disable history.
     void setScrollbackLines(int value);
+    void setSixelScrollsRight(bool enabled);
 
     Q_INVOKABLE void resetAppearanceDefaults();
     Q_INVOKABLE void resetTerminalDefaults();

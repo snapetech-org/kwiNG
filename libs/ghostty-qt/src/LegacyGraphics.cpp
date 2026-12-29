@@ -422,8 +422,13 @@ bool needsScan(QByteArrayView input)
 }
 void LegacyGraphics::reset()
 {
-    m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=false;m_nextImageNumber=1;m_sharedPalette.reset();
+    m_state=State::Ground;m_osc=m_discard=m_multipart=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_sharedPalette.reset();
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
+}
+void LegacyGraphics::setSixelScrollsRight(bool enabled)
+{
+    m_sixelScrollsRight=enabled;
+    if(!m_sixelCursorRightOverridden)m_sixelCursorRight=enabled;
 }
 void LegacyGraphics::startGraphics(Kind kind,bool osc)
 {
@@ -528,7 +533,7 @@ void LegacyGraphics::finishCsi(QByteArray &output,QList<Reply> *replies,QSize gr
                 const auto modes=body.split(';');
                 if(modes.contains("1070"))m_privatePalette=m_probe.endsWith('h');
                 if(modes.contains("80"))m_sixelDisplayMode=m_probe.endsWith('h');
-                if(modes.contains("8452"))m_sixelCursorRight=m_probe.endsWith('h');
+                if(modes.contains("8452")){m_sixelCursorRight=m_probe.endsWith('h');m_sixelCursorRightOverridden=true;}
             }
         }
         output+=m_probe;
@@ -573,7 +578,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
                 if(byte==Esc)break;
                 output+=byte;
                 if(byte=='_'||byte=='^'||byte=='X'){m_osc=false;m_state=State::String;}
-                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();}}
+                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();}}
             }
             break;
         case State::CsiProbe:

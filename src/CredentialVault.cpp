@@ -38,6 +38,14 @@ CredentialVault::CredentialVault(QObject *parent):QObject(parent)
                 m_message=i18n("Credential sent to the reviewed private pane. No Enter was sent.");
             } else m_message=i18n("Credential not sent: target changed, is not private, or the value is unsupported.");
             text.fill(QChar::Null);
+        } else if (result.ok && m_mode==Mode::DraftRead) {
+            QStringDecoder decoder(QStringDecoder::Utf8);
+            QString text=decoder(result.secret);
+            if (!decoder.hasError() && validSecret(text) && eligible(m_model,m_pane)) {
+                Q_EMIT draftSecretReady(m_parameter,text);
+                m_message=i18n("Credential loaded into the masked template field. Review the exact command before pasting.");
+            } else m_message=i18n("Credential not loaded: target changed, is not private, or the value is unsupported.");
+            text.fill(QChar::Null);
         } else if (result.ok) {
             QSettings settings;
             auto names=labels();
@@ -50,7 +58,7 @@ CredentialVault::CredentialVault(QObject *parent):QObject(parent)
                 : i18n("System credential action succeeded, but the local label index could not be updated. Enter the same label manually.");
         } else m_message=i18n("The credential store rejected the request, the item was missing, or authentication was cancelled.");
         wipe(result.secret);
-        m_model.clear(); m_pane.clear(); m_name.clear();
+        m_model.clear(); m_pane.clear(); m_name.clear(); m_parameter.clear();
         Q_EMIT changed();
     });
 }
@@ -107,7 +115,14 @@ bool CredentialVault::paste(const QString &name,TabModel *model,const QString &p
     if(begin(Mode::Read,name)) return true;
     discardPaste(); return false;
 }
-void CredentialVault::discardPaste() {m_model.clear();m_pane.clear();}
+bool CredentialVault::loadForDraft(const QString &name,const QString &parameter,TabModel *model,const QString &pane,bool confirmed) {
+    static const QRegularExpression parameterPattern(QStringLiteral(R"(\A[a-zA-Z_][a-zA-Z0-9_]{0,31}\z)"));
+    if(!confirmed || busy() || !eligible(model,pane) || !validLabel(name) || !parameterPattern.match(parameter).hasMatch()) return false;
+    m_model=model; m_pane=pane; m_parameter=parameter;
+    if(begin(Mode::DraftRead,name)) return true;
+    discardPaste(); return false;
+}
+void CredentialVault::discardPaste() {m_model.clear();m_pane.clear();m_parameter.clear();}
 CredentialVault::Result CredentialVault::operate(Mode action,const QString &name,QByteArray secret)
 {
     return operateScoped(action,Service,name,std::move(secret),MaxSecret);
@@ -119,10 +134,11 @@ CredentialVault::Result CredentialVault::operateScoped(Mode action,const QString
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     auto bytes=secret.toStdString();
     const auto mode=action==Mode::Store?CredentialAction::Store:
-        action==Mode::Read?CredentialAction::Read:CredentialAction::Remove;
+        action==Mode::Remove?CredentialAction::Remove:CredentialAction::Read;
     result.ok=nativeCredentialForService(mode,service.toUtf8().toStdString(),name.toUtf8().toStdString(),bytes);
-    if(result.ok&&action==Mode::Read&&qsizetype(bytes.size())>maxBytes)result.ok=false;
-    if(result.ok&&action==Mode::Read)result.secret=QByteArray(bytes.data(),qsizetype(bytes.size()));
+    const bool readAction=action==Mode::Read||action==Mode::DraftRead;
+    if(result.ok&&readAction&&qsizetype(bytes.size())>maxBytes)result.ok=false;
+    if(result.ok&&readAction)result.secret=QByteArray(bytes.data(),qsizetype(bytes.size()));
     volatile char *clear=bytes.data();
     for(size_t i=0;i<bytes.size();++i)clear[i]=0;
 #else
@@ -140,7 +156,7 @@ CredentialVault::Result CredentialVault::operateScoped(Mode action,const QString
             process.closeWriteChannel();
             if(process.waitForFinished(60000) && process.exitStatus()==QProcess::NormalExit && process.exitCode()==0) {
                 result.ok=true;
-                if(action==Mode::Read) {
+                if(action==Mode::Read||action==Mode::DraftRead) {
                     result.secret=process.readAllStandardOutput();
                     if(result.secret.endsWith('\n')) result.secret.chop(1);
                     if(result.secret.isEmpty()||result.secret.size()>maxBytes) {wipe(result.secret);result.ok=false;}

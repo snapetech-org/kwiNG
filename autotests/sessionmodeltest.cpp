@@ -103,6 +103,7 @@ private Q_SLOTS:
     void liveRememberedAccount();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
+    void sixelPreferenceAppliesToExistingSessions();
     void workspaceReviewAndRestore();
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
@@ -377,9 +378,9 @@ void TabModelTest::workflowImportReview()
     QVERIFY(dir.isValid());
     const auto url = QUrl::fromLocalFile(dir.filePath(QStringLiteral("portable.json")));
     const auto name = QStringLiteral("Portable example");
-    QVERIFY(save(Kind::Snippets, name, QStringLiteral("original {{path}}")));
+    QVERIFY(saveSnippet(name, QStringLiteral("original {{path}}"), QStringLiteral("Release"), {QStringLiteral("shell"), QStringLiteral("git")}));
     QVERIFY(exportFile(Kind::Snippets, url));
-    QVERIFY(save(Kind::Snippets, name, QStringLiteral("new local")));
+    QVERIFY(saveSnippet(name, QStringLiteral("new local"), QStringLiteral("Local"), {QStringLiteral("draft")}));
     auto review = reviewImport(Kind::Snippets, url);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("entries")).toList().first().toMap().value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
@@ -387,12 +388,18 @@ void TabModelTest::workflowImportReview()
     QVERIFY(!importFile(Kind::Snippets, url, revision, {name}, false));
     QCOMPARE(entries(Kind::Snippets).first().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("new local"));
     QVERIFY(!reviewImport(Kind::Hosts, url).value(QStringLiteral("valid")).toBool());
-    QVERIFY(save(Kind::Snippets, name, QStringLiteral("external local change")));
+    QVERIFY(saveSnippet(name, QStringLiteral("external local change"), QStringLiteral("Other"), {QStringLiteral("changed")}));
     QVERIFY(!importFile(Kind::Snippets, url, revision, {name}, true));
     review = reviewImport(Kind::Snippets, url);
     revision = review.value(QStringLiteral("revision")).toString();
     QVERIFY(importFile(Kind::Snippets, url, revision, {name}, true));
-    QCOMPARE(entries(Kind::Snippets).first().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("original {{path}}"));
+    const auto restored = entries(Kind::Snippets).first().toMap();
+    QCOMPARE(restored.value(QStringLiteral("value")).toString(), QStringLiteral("original {{path}}"));
+    QCOMPARE(restored.value(QStringLiteral("group")).toString(), QStringLiteral("Release"));
+    QCOMPARE(restored.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("shell"), QStringLiteral("git")}));
+    QVERIFY(!saveSnippet(name, QStringLiteral("invalid tags"), QStringLiteral("Release"),
+        {QStringLiteral("duplicate"), QStringLiteral("DUPLICATE")}));
+    QVERIFY(!saveSnippet(name, QStringLiteral("invalid group"), QString(65, QLatin1Char('g')), {}));
     QVERIFY(remove(Kind::Snippets, name));
     review = reviewImport(Kind::Snippets, url);
     QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
@@ -820,6 +827,62 @@ void TabModelTest::outputRulePrivacyAndCooldown()
     QVERIFY(session->outputRules().isEmpty());
     QVERIFY(session->removeOutputWatchRecipe(recipeName, updated.value(QStringLiteral("revision")).toString()));
     QVERIFY(session->outputWatchRecipes().isEmpty());
+    const QString regexPattern=QStringLiteral(R"(error:\s+\d{3})");
+    QVERIFY(session->validRegexOutputPattern(regexPattern));
+    QVERIFY(!session->validRegexOutputPattern(QStringLiteral("(*LIMIT_MATCH=2147483647)error")));
+    QVERIFY(!session->validRegexOutputPattern(QStringLiteral("(")));
+    QVERIFY(session->testRegexOutputRule(regexPattern,QStringLiteral("build error: 503")));
+    QVERIFY(!session->testRegexOutputRule(regexPattern,QStringLiteral("build error: unknown")));
+    const QString regexRecipeName=QStringLiteral("Regex recipe");
+    QVERIFY(session->saveRegexWatchRecipe(regexRecipeName,regexPattern,true,{}));
+    auto regexRecipes=session->outputWatchRecipes();
+    const auto savedRegex=std::find_if(regexRecipes.cbegin(),regexRecipes.cend(),[&](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==regexRecipeName;});
+    QVERIFY(savedRegex!=regexRecipes.cend());
+    QCOMPARE(savedRegex->toMap().value(QStringLiteral("matchType")).toString(),QStringLiteral("regex"));
+    QCOMPARE(savedRegex->toMap().value(QStringLiteral("phrase")).toString(),regexPattern);
+    const auto regexRevision=savedRegex->toMap().value(QStringLiteral("revision")).toString();
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Regex alert"),regexPattern,false));
+    session->feed("build error: ");
+    session->feed("503");
+    auto activeRules=session->outputRules();
+    auto activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Regex alert");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    session->feed("\r\n"); // regex watches evaluate one completed line
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Regex alert");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(!activeRegex->toMap().value(QStringLiteral("armed")).toBool());
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Bounded line"),QStringLiteral("end"),false));
+    session->feed(QByteArray(4097,'x')+QByteArray("end\n"));
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Bounded line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("skipped")).toULongLong(),1ULL);
+    session->feed("end\n");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Bounded line");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("skipped")).toULongLong(),1ULL);
+    QVERIFY(session->addRegexOutputRule(QStringLiteral("Batch limited"),QStringLiteral("target"),false));
+    QByteArray noisyBatch;
+    for(int i=0;i<65;++i)noisyBatch.append("other\n");
+    noisyBatch.append("target\n");
+    session->feed(noisyBatch);
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Batch limited");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),0);
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("skipped")).toULongLong(),2ULL);
+    session->feed("target\n");
+    activeRules=session->outputRules();
+    activeRegex=std::find_if(activeRules.cbegin(),activeRules.cend(),[](const QVariant &entry){return entry.toMap().value(QStringLiteral("name")).toString()==QStringLiteral("Batch limited");});
+    QVERIFY(activeRegex!=activeRules.cend());
+    QCOMPARE(activeRegex->toMap().value(QStringLiteral("alerts")).toInt(),1);
+    QVERIFY(session->removeOutputWatchRecipe(regexRecipeName,regexRevision));
     const QVariantList steps{
         QVariantMap{{QStringLiteral("label"),QStringLiteral("Check")},{QStringLiteral("kind"),QStringLiteral("draft")},{QStringLiteral("text"),QStringLiteral("printf %s {{value}}")}},
         QVariantMap{{QStringLiteral("label"),QStringLiteral("Read")},{QStringLiteral("kind"),QStringLiteral("note")},{QStringLiteral("text"),QStringLiteral("Review the result first")}}};
@@ -2495,9 +2558,13 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(hostKey.value(QStringLiteral("draft")).toString().isEmpty());
     QVERIFY(model.previewPaneOutput(QStringLiteral("wrong-pane"),true).isEmpty());
     const auto draft = QStringLiteral("printf '%s' hello");
-    QVERIFY(model.saveSnippet(QStringLiteral("Display text"), draft));
+    QVERIFY(model.saveSnippet(QStringLiteral("Display text"), draft, QStringLiteral("Build"),
+        {QStringLiteral("git"), QStringLiteral("release")}));
     QCOMPARE(model.snippets().size(), 1);
-    QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
+    auto savedSnippet = model.snippets().first().toMap();
+    QCOMPARE(savedSnippet.value(QStringLiteral("value")).toString(), draft);
+    QCOMPARE(savedSnippet.value(QStringLiteral("group")).toString(), QStringLiteral("Build"));
+    QCOMPARE(savedSnippet.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("git"), QStringLiteral("release")}));
     const auto team = model.teamDocument(QStringLiteral("snippet"), QStringLiteral("Display text"), false, false, false, false);
     QVERIFY(!team.isEmpty());
     auto review = model.teamReview(QStringLiteral("snippet"), QStringLiteral("Display text"), team);
@@ -2511,7 +2578,10 @@ void TabModelTest::workflowStoreAndDraftPolicy()
         review.value(QStringLiteral("revision")).toString(), false, false, false, false, false));
     QVERIFY(model.teamImport(QStringLiteral("snippet"), QStringLiteral("Display text"), team,
         review.value(QStringLiteral("revision")).toString(), true, false, false, false, false));
-    QCOMPARE(model.snippets().first().toMap().value(QStringLiteral("value")).toString(), draft);
+    savedSnippet = model.snippets().first().toMap();
+    QCOMPARE(savedSnippet.value(QStringLiteral("value")).toString(), draft);
+    QCOMPARE(savedSnippet.value(QStringLiteral("group")).toString(), QStringLiteral("Build"));
+    QCOMPARE(savedSnippet.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("git"), QStringLiteral("release")}));
     QVERIFY(!model.saveSnippet(QStringLiteral("Hidden"), QString(QChar(0x202e)) + draft));
     QVERIFY(!model.validDraft(QString(QChar(0x1b)) + draft));
     QVERIFY(model.validDraft(QStringLiteral("line one\nline two")));
@@ -2526,8 +2596,32 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.templateInfo(QStringLiteral("{{file}} {{file:int}}")).value(QStringLiteral("valid")).toBool());
     QVERIFY(!model.expandTemplate(QStringLiteral("{{raw:raw}}"), {QStringLiteral("&& echo")}, false).value(QStringLiteral("valid")).toBool());
     QVERIFY(model.expandTemplate(QStringLiteral("{{raw:raw}}"), {QStringLiteral("&& echo")}, true).value(QStringLiteral("valid")).toBool());
+    const auto connectionTemplate = QStringLiteral("ssh -p {{port:port}} {{host:host}} -- {{directory:path}}");
+    const auto connectionInfo = model.templateInfo(connectionTemplate);
+    QVERIFY(connectionInfo.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(connectionInfo.value(QStringLiteral("parameters")).toList().size(), 3);
+    const auto connection = model.expandTemplate(connectionTemplate,
+        {QStringLiteral("2222"), QStringLiteral("build.example.org"), QStringLiteral("/opt/build output")}, false);
+    QVERIFY(connection.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(connection.value(QStringLiteral("text")).toString(),
+        QStringLiteral("ssh -p 2222 'build.example.org' -- '/opt/build output'"));
+    QVERIFY(!model.expandTemplate(connectionTemplate,
+        {QStringLiteral("65536"), QStringLiteral("build.example.org"), QStringLiteral("/opt/build")}, false)
+        .value(QStringLiteral("valid")).toBool());
+    QVERIFY(!model.expandTemplate(connectionTemplate,
+        {QStringLiteral("2222"), QStringLiteral("build.example.org; touch /tmp/x"), QStringLiteral("/opt/build")}, false)
+        .value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.expandTemplate(QStringLiteral("ssh {{host:host}}"), {QStringLiteral("2001:db8::1")}, false)
+        .value(QStringLiteral("valid")).toBool());
     QVERIFY(model.templateInfo(QStringLiteral("{{token:secret}}")).value(QStringLiteral("hasSecret")).toBool());
     QVERIFY(!model.expandTemplate(QStringLiteral("{{token:secret}}"), {QStringLiteral("a\nb")}, false).value(QStringLiteral("valid")).toBool());
+    const auto powerShell = model.expandTemplate(QStringLiteral("Write-Output {{value:powershell}}"),
+        {QStringLiteral("O'Hara; Write-Error injected")}, false);
+    QVERIFY(powerShell.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(powerShell.value(QStringLiteral("text")).toString(),
+        QStringLiteral("Write-Output 'O''Hara; Write-Error injected'"));
+    QVERIFY(!model.templateInfo(QStringLiteral("{{value:powershell}} {{value:arg}}"))
+        .value(QStringLiteral("valid")).toBool());
 
     QVERIFY(model.removeSnippet(QStringLiteral("Display text")));
     QVERIFY(model.snippets().isEmpty());
@@ -2623,6 +2717,21 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.currentSession()->historyText().contains(QStringLiteral("\nhello")));
 }
 
+void TabModelTest::sixelPreferenceAppliesToExistingSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    TerminalSession session{&settings, &presets};
+    session.resize(5, 8, {1, 1});
+    settings.setSixelScrollsRight(true);
+
+    const QByteArray image = "\x1b[2;4H\x1bP7;0;0q\"1;1;2;1#1;2;100;0;0@\x1b\\";
+    session.feed(image);
+    GhosttyQt::Frame frame;
+    QVERIFY(session.snapshot(frame));
+    QCOMPARE(frame.cursor, QPoint(0, 2));
+}
+
 void TabModelTest::credentialVaultPolicy()
 {
     QVERIFY(CredentialVault::validLabel(QStringLiteral("Build server")));
@@ -2633,7 +2742,42 @@ void TabModelTest::credentialVaultPolicy()
     QVERIFY(!vault.store(QStringLiteral("not saved"), QStringLiteral("not sent"), false));
     QVERIFY(!vault.remove(QStringLiteral("not removed"), false));
     QVERIFY(!vault.paste(QStringLiteral("not read"), nullptr, QStringLiteral("id"), true));
+    QVERIFY(!vault.loadForDraft(QStringLiteral("not read"), QStringLiteral("token"), nullptr, QStringLiteral("id"), true));
+    QVERIFY(!vault.loadForDraft(QStringLiteral("not read"), QStringLiteral("bad-name"), nullptr, QStringLiteral("id"), true));
+    QVERIFY(!vault.loadForDraft(QStringLiteral("not read"), QStringLiteral("token"), nullptr, QStringLiteral("id"), false));
     QVERIFY(!vault.busy());
+#ifdef Q_OS_LINUX
+    // Exercise Store/Read/DraftRead through a disposable secret-tool shim;
+    // never touch the user's actual Secret Service during ordinary tests.
+    QTemporaryDir provider;
+    QVERIFY(provider.isValid());
+    const auto database=provider.filePath(QStringLiteral("secret-store-fixture"));
+    QFile tool(provider.filePath(QStringLiteral("secret-tool")));
+    QVERIFY(tool.open(QIODevice::WriteOnly));
+    const QByteArray script="#!/bin/sh\ncase \"$1\" in\nstore) cat > \"$KWI_TEST_SECRET_DB\" ;;\nlookup) cat \"$KWI_TEST_SECRET_DB\" ;;\nclear) : > \"$KWI_TEST_SECRET_DB\" ;;\n*) exit 2 ;;\nesac\n";
+    QCOMPARE(tool.write(script),qint64(script.size()));
+    tool.close();
+    QVERIFY(tool.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner));
+    const auto oldPath=qgetenv("PATH");
+    const bool oldDatabaseSet=qEnvironmentVariableIsSet("KWI_TEST_SECRET_DB");
+    const auto oldDatabase=qgetenv("KWI_TEST_SECRET_DB");
+    auto restore=qScopeGuard([&]{
+        qputenv("PATH",oldPath);
+        if(oldDatabaseSet)qputenv("KWI_TEST_SECRET_DB",oldDatabase);else qunsetenv("KWI_TEST_SECRET_DB");
+    });
+    const QByteArray fixturePath=QFile::encodeName(provider.path())+QByteArray(1,QDir::listSeparator().toLatin1())+oldPath;
+    QVERIFY(qputenv("PATH",fixturePath));
+    QVERIFY(qputenv("KWI_TEST_SECRET_DB",QFile::encodeName(database)));
+    const QString label=QStringLiteral("Disposable template credential");
+    using Mode=CredentialVault::Mode;
+    auto cleanup=qScopeGuard([&]{CredentialVault::operate(Mode::Remove,label,{});});
+    QVERIFY(vault.available());
+    QVERIFY(CredentialVault::operate(Mode::Store,label,QByteArray("fixture-only-secret")).ok);
+    const auto loaded=CredentialVault::operate(Mode::DraftRead,label,{});
+    QVERIFY(loaded.ok);
+    QCOMPARE(loaded.secret,QByteArray("fixture-only-secret"));
+    QVERIFY(CredentialVault::operate(Mode::Remove,label,{}).ok);
+#endif
 }
 
 void TabModelTest::liveCredentialVault()
@@ -2643,6 +2787,9 @@ void TabModelTest::liveCredentialVault()
     using Mode=CredentialVault::Mode;
     auto cleanup=qScopeGuard([&]{CredentialVault::operate(Mode::Remove,label,{});});
     QVERIFY(CredentialVault::operate(Mode::Store,label,QByteArray("qualification-only")).ok);
+    const auto draftRead=CredentialVault::operate(Mode::DraftRead,label,{});
+    QVERIFY(draftRead.ok);
+    QCOMPARE(draftRead.secret,QByteArray("qualification-only"));
     auto read=CredentialVault::operate(Mode::Read,label,{});
     QVERIFY(read.ok);
     QCOMPARE(read.secret,QByteArray("qualification-only"));

@@ -78,7 +78,7 @@ public:
     Q_INVOKABLE QVariantList macroRecipes() const;
     Q_INVOKABLE bool saveMacroRecipe(const QString &name,const QVariantList &steps,const QString &revision);
     Q_INVOKABLE bool removeMacroRecipe(const QString &name,const QString &revision);
-    Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text);
+    Q_INVOKABLE bool saveSnippet(const QString &name, const QString &text, const QString &group = {}, const QStringList &tags = {});
     Q_INVOKABLE bool removeSnippet(const QString &name);
     Q_INVOKABLE bool exportWorkflow(bool hosts, const QUrl &file) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkflowImport(bool hosts, const QUrl &file) const;

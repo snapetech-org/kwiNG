@@ -177,6 +177,7 @@ public:
     bool feedGraphicsPreservingCursor(QByteArrayView bytes);
     bool resize(int columns, int rows, QSize cellPixels = {});
     void setCellScale(qreal devicePixelRatio);
+    void setSixelScrollsRight(bool enabled);
     bool snapshot(Frame &frame);
 
     void setScrollbackLines(qint64 lines);

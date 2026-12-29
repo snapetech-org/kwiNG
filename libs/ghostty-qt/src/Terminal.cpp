@@ -1512,6 +1512,12 @@ void Terminal::setCellScale(qreal devicePixelRatio)
         d->cellScale=devicePixelRatio;
 }
 
+void Terminal::setSixelScrollsRight(bool enabled)
+{
+    d->assertThread();
+    d->legacyGraphics.setSixelScrollsRight(enabled);
+}
+
 bool Terminal::resize(int columns, int rows, QSize cellPixels)
 {
     d->assertThread();

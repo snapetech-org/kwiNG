@@ -18,6 +18,7 @@ Controls.Dialog {
     property var reviewedRecipe: null
     property string message: ""
     property string selectedId: ""
+    readonly property bool regexMode: watchType.currentIndex === 1
     readonly property var selectedRule: rules.find(rule => rule.id === selectedId)
     modal: true
     anchors.centerIn: parent
@@ -28,6 +29,7 @@ Controls.Dialog {
 
     function selectedTerms(): var {
         // Each additional field is a literal phrase; preserve spaces.
+        if (regexMode) return [phraseField.text];
         if (conditionMode.currentIndex === 0) return [phraseField.text];
         return [phraseField.text].concat(extraTerms.text.split("\n").filter(term => term.length > 0));
     }
@@ -45,6 +47,7 @@ Controls.Dialog {
         if (paneReason.length > 0) return paneReason;
         if (nameField.text.trim().length === 0) return KI18n.i18nc("@info:accessibility", "Enter a name for the watch.");
         if (phraseField.text.length === 0) return KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.");
+        if (regexMode && !target.validRegexOutputPattern(phraseField.text)) return KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.");
         if (rules.length >= 8) return KI18n.i18nc("@info:accessibility", "This pane already has the maximum of eight watches.");
         return "";
     }
@@ -65,6 +68,7 @@ Controls.Dialog {
         if (!recipe || !target || target.privatePane) return;
         reviewedRecipe = recipe;
         nameField.text = recipe.name;
+        watchType.currentIndex = recipe.matchType === "regex" ? 1 : 0;
         phraseField.text = recipe.phrase;
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
@@ -77,7 +81,9 @@ Controls.Dialog {
         if (!target || target.privatePane) return;
         const name = nameField.text.trim();
         const revision = reviewedRecipe?.name === name ? reviewedRecipe.revision : "";
-        const ok = target.saveComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked, revision);
+        const ok = regexMode
+            ? target.saveRegexWatchRecipe(name, phraseField.text, repeatWatch.checked, revision)
+            : target.saveComposedOutputWatchRecipe(name, selectedTerms(), condition(), repeatWatch.checked, revision);
         if (ok) refreshRecipes();
         message = ok ? KI18n.i18nc("@info", "Recipe saved locally. No watch was armed.")
             : KI18n.i18nc("@info", "Could not save. Check the phrase and name; refresh and review any existing recipe before updating it.");
@@ -87,6 +93,7 @@ Controls.Dialog {
         selectedId = "";
         message = "";
         nameField.clear();
+        watchType.currentIndex = 0;
         phraseField.clear();
         conditionMode.currentIndex = 0;
         extraTerms.clear();
@@ -103,6 +110,7 @@ Controls.Dialog {
         recipeBox.currentIndex = -1;
         selectedId = "";
         nameField.clear();
+        watchType.currentIndex = 0;
         phraseField.clear();
         conditionMode.currentIndex = 0;
         extraTerms.clear();
@@ -125,7 +133,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input. Combine up to four terms using any, all, or ordered matching within 4 KiB. Watches only call attention; they never execute commands. Named recipes save your terms locally. Private mode removes active rules; never save secret phrases.")
+            text: KI18n.i18nc("@info", "Watch literal phrases in new incoming bytes, including echoed input, or use a bounded regular expression matched at line end (maximum 4 KiB per line, bounded engine steps, 64 checked lines per incoming batch). Overlong and over-budget lines are skipped and counted. Literal watches combine up to four terms using any, all, or ordered matching within 4 KiB. Watches only call attention; they never execute commands. Named recipes save patterns locally. Private mode removes active rules; never save secret phrases.")
         }
         Controls.ScrollView {
             Layout.fillWidth: true
@@ -153,6 +161,7 @@ Controls.Dialog {
                             elide: Text.ElideRight
                             text: (ruleItem.modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed"))
                                 + " · " + KI18n.i18nc("@info", "%1 alert(s)", ruleItem.modelData.alerts)
+                                + (ruleItem.modelData.skipped > 0 ? " · " + KI18n.i18nc("@info", "%1 line(s) skipped by bounds", ruleItem.modelData.skipped) : "")
                                 + (ruleItem.modelData.lastMatched ? " · " + ruleItem.modelData.lastMatched : "")
                         }
                     }
@@ -235,12 +244,26 @@ Controls.Dialog {
                 text: dialog.reviewedRecipe?.name === nameField.text.trim()
                     ? KI18n.i18nc("@action:button", "Update Recipe") : KI18n.i18nc("@action:button", "Save New Recipe")
                 enabled: !!dialog.target && !dialog.target.privatePane && nameField.text.trim().length > 0 && phraseField.text.length > 0
+                    && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : dialog.target.privatePane ? KI18n.i18nc("@info:accessibility", "Recipes cannot be saved from a private pane.")
                     : nameField.text.trim().length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a recipe name.")
-                    : KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
+                    : phraseField.text.length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
+                    : KI18n.i18nc("@info:accessibility", "Enter a valid bounded regular expression pattern.")
                 onClicked: dialog.saveRecipe()
+            }
+        }
+        Controls.ComboBox {
+            id: watchType
+            objectName: "outputWatchType"
+            Layout.fillWidth: true
+            model: [KI18n.i18nc("@item", "Literal phrase or composed terms"), KI18n.i18nc("@item", "Bounded regular expression")]
+            Accessible.name: KI18n.i18nc("@label", "Output watch match type")
+            onActivated: {
+                conditionMode.currentIndex = 0;
+                extraTerms.clear();
+                dialog.reviewedRecipe = null;
             }
         }
         Controls.TextField {
@@ -248,19 +271,22 @@ Controls.Dialog {
             objectName: "outputRecipePhrase"
             Layout.fillWidth: true
             maximumLength: 256
-            placeholderText: KI18n.i18nc("@info:placeholder", "Literal phrase to find")
+            placeholderText: dialog.regexMode ? KI18n.i18nc("@info:placeholder", "Regular expression matched within one output line")
+                : KI18n.i18nc("@info:placeholder", "Literal phrase to find")
             Accessible.name: placeholderText
         }
         Controls.ComboBox {
             id: conditionMode
+            objectName: "watchCondition"
             Layout.fillWidth: true
+            enabled: !dialog.regexMode
             model: [KI18n.i18nc("@item", "Single phrase"), KI18n.i18nc("@item", "Any term (OR)"),
                 KI18n.i18nc("@item", "All terms within 4 KiB (AND)"), KI18n.i18nc("@item", "Terms in order within 4 KiB")]
             Accessible.name: KI18n.i18nc("@label", "Watch condition")
         }
         Controls.TextArea {
             id: extraTerms
-            visible: conditionMode.currentIndex > 0
+            visible: conditionMode.currentIndex > 0 && !dialog.regexMode
             Layout.fillWidth: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 3
             placeholderText: KI18n.i18nc("@info:placeholder", "Up to three additional literal terms, one per line")
@@ -277,13 +303,15 @@ Controls.Dialog {
                 Accessible.name: placeholderText
             }
             Controls.Button {
-                text: KI18n.i18nc("@action:button", "Test Phrase")
+                text: KI18n.i18nc("@action:button", "Test Match")
                 enabled: !!dialog.target && phraseField.text.length > 0 && testField.text.length > 0
                 Accessible.description: enabled ? "" : !dialog.target
                     ? KI18n.i18nc("@info:accessibility", "Open a terminal pane first.")
                     : phraseField.text.length === 0 ? KI18n.i18nc("@info:accessibility", "Enter a phrase to watch for.")
                     : KI18n.i18nc("@info:accessibility", "Enter sample text for a dry run.")
-                onClicked: dialog.message = dialog.target.testComposedOutputRule(dialog.selectedTerms(), dialog.condition(), testField.text)
+                onClicked: dialog.message = (dialog.regexMode
+                    ? dialog.target.testRegexOutputRule(phraseField.text, testField.text)
+                    : dialog.target.testComposedOutputRule(dialog.selectedTerms(), dialog.condition(), testField.text))
                     ? KI18n.i18nc("@info", "The sample matches. No watch was fired.") : KI18n.i18nc("@info", "No valid match in the sample.")
             }
         }
@@ -298,14 +326,18 @@ Controls.Dialog {
                 text: KI18n.i18nc("@action:button", "Add and Arm Watch")
                 enabled: !!dialog.target && dialog.target.active && !dialog.target.privatePane
                     && nameField.text.trim().length > 0 && phraseField.text.length > 0 && dialog.rules.length < 8
+                    && (!dialog.regexMode || dialog.target.validRegexOutputPattern(phraseField.text))
                 Accessible.description: enabled ? "" : dialog.addWatchReason()
                 onClicked: {
-                    const ok = dialog.target.addComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked);
+                    const ok = dialog.regexMode
+                        ? dialog.target.addRegexOutputRule(nameField.text.trim(), phraseField.text, repeatWatch.checked)
+                        : dialog.target.addComposedOutputRule(nameField.text.trim(), dialog.selectedTerms(), dialog.condition(), repeatWatch.checked);
                     dialog.message = ok ? KI18n.i18nc("@info", "Waiting for new output.") : KI18n.i18nc("@info", "Unable to arm watch. Check the pane, watch limit and phrase length (256 UTF-8 bytes).");
                     if (ok) {
                         nameField.clear();
                         phraseField.clear();
                         conditionMode.currentIndex = 0;
+                        watchType.currentIndex = 0;
                         extraTerms.clear();
                         testField.clear();
                         repeatWatch.checked = false;
