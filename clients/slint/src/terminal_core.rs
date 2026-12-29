@@ -288,18 +288,34 @@ impl TerminalCore {
         shift: bool,
     ) -> Option<Vec<u8>> {
         let (mouse_action, mouse_button, count) = match action {
-            0 => (MouseAction::Press, pointer_button(button)?, 1),
-            1 => (MouseAction::Release, pointer_button(button)?, 1),
-            2 => (MouseAction::Motion, pointer_button(button)?, 1),
-            3 => (MouseAction::Press, MouseButton::Four, button.clamp(1, 64)),
-            4 => (MouseAction::Press, MouseButton::Five, button.clamp(1, 64)),
+            0 => (MouseAction::Press, Some(pointer_button(button)?), 1),
+            1 => (MouseAction::Release, Some(pointer_button(button)?), 1),
+            2 => (
+                MouseAction::Motion,
+                if button == 0 {
+                    None
+                } else {
+                    Some(pointer_button(button)?)
+                },
+                1,
+            ),
+            3 => (
+                MouseAction::Press,
+                Some(MouseButton::Four),
+                button.clamp(1, 64),
+            ),
+            4 => (
+                MouseAction::Press,
+                Some(MouseButton::Five),
+                button.clamp(1, 64),
+            ),
             _ => return None,
         };
         let mut bytes = Vec::with_capacity(32 * count as usize);
         for _ in 0..count {
             bytes.extend(self.encode_mouse_event(
                 mouse_action,
-                Some(mouse_button),
+                mouse_button,
                 position,
                 size,
                 control,
@@ -939,6 +955,14 @@ mod tests {
                 .encode_pointer_event(4, 1, position, size, false, false, false)
                 .unwrap(),
             b"\x1b[<65;1;1M"
+        );
+
+        terminal.process(b"\x1b[?1003h");
+        assert_eq!(
+            terminal
+                .encode_pointer_event(2, 0, position, size, false, false, false)
+                .unwrap(),
+            b"\x1b[<35;1;1M"
         );
     }
 

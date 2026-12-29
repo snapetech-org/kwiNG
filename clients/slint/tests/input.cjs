@@ -90,15 +90,17 @@ try {
     assert.equal(window.review_text, "");
     mouseReporting = true;
     mouseEvents.length = 0;
+    window.window.dispatchEvent({ type: "pointer-moved", position: { x: 420, y: 260 }, button: "left" });
     for (const [type, x] of [["pointer-pressed", 440], ["pointer-moved", 520], ["pointer-released", 520]]) {
         window.window.dispatchEvent({ type, position: { x, y: 260 }, button: "left" });
     }
     assert.equal(window.review_visible, false);
-    assert.deepEqual(mouseEvents.map(event => event[6]), [0, 2, 1]);
+    assert.deepEqual(mouseEvents.slice(0, 4).map(event => event[6]), [2, 0, 2, 1]);
+    assert.equal(mouseEvents[0][7], 0);
     window.history_lines = 100;
     wheel(90);
     assert.equal(window.history_offset, 0);
-    assert.equal(mouseEvents.at(-1)[6], 4);
+    assert.ok(mouseEvents.some(event => event[6] === 4));
     mouseReporting = false;
     mouseEvents.length = 0;
     wheel(90);

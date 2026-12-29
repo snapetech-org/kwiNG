@@ -920,8 +920,9 @@ export component MainWindow inherits Window {
                                         self.mouse-captured = true;
                                         self.captured-button = button;
                                     }
-                                } else if (event.kind == PointerEventKind.move && self.mouse-captured) {
-                                    root.report-mouse(self.mouse-x, self.mouse-y, 2, self.captured-button, event.modifiers);
+                                } else if (event.kind == PointerEventKind.move) {
+                                    let button = self.mouse-captured ? self.captured-button : 0;
+                                    root.report-mouse(self.mouse-x, self.mouse-y, 2, button, event.modifiers);
                                 } else if (event.kind == PointerEventKind.up) {
                                     if (self.mouse-captured) {
                                         root.report-mouse(self.mouse-x, self.mouse-y, 1, self.captured-button, event.modifiers);
