@@ -32,6 +32,16 @@ SettingsPage {
         return entry ? entry.menuFolder : "";
     }
 
+    function presetMenuFolderIcon(name: string): string {
+        const entry = root.terminalPresets.entries.find(item => item.name === name);
+        return entry ? entry.menuFolderIcon : "";
+    }
+
+    function presetMenuFolderOption(name: string, option: string, fallback: bool): bool {
+        const entry = root.terminalPresets.entries.find(item => item.name === name);
+        return entry ? entry[option] : fallback;
+    }
+
     function presetMenuSeparatorBefore(name: string): bool {
         const entry = root.terminalPresets.entries.find(item => item.name === name);
         return entry ? entry.menuSeparatorBefore : false;
@@ -348,6 +358,61 @@ SettingsPage {
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Move this preset later in the New Tab with Preset menu.")
 
                         onClicked: root.terminalPresets.movePresetMenuEntry(root.editor.selectedName, 1)
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Folder icon:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetMenuFolderIcon"
+                    Layout.fillWidth: true
+                    maximumLength: 4096
+                    enabled: root.editor.selectedName.length > 0 && root.presetMenuFolder(root.editor.selectedName).length > 0
+                    text: root.presetMenuFolderIcon(root.editor.selectedName)
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Use the default folder icon")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Sets the icon for this preset's New Tab menu folder. All presets in the folder share the icon. Clear the field to use the default folder icon.")
+
+                    onEditingFinished: {
+                        if (root.editor.selectedName.length > 0) {
+                            root.terminalPresets.setMenuFolderIconForPreset(root.editor.selectedName, text);
+                            text = root.presetMenuFolderIcon(root.editor.selectedName);
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Folder behavior:")
+
+                contentItem: RowLayout {
+                    Controls.CheckBox {
+                        objectName: "presetMenuFolderAllowEmpty"
+                        enabled: root.editor.selectedName.length > 0 && root.presetMenuFolder(root.editor.selectedName).length > 0
+                        text: KI18n.i18nc("@option:check", "Keep empty folder")
+                        checked: root.presetMenuFolderOption(root.editor.selectedName, "menuFolderAllowEmpty", true)
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Keep this folder in the New Tab menu when it has no visible presets.")
+
+                        onToggled: {
+                            root.terminalPresets.setMenuFolderOptionsForPreset(root.editor.selectedName, checked,
+                                root.presetMenuFolderOption(root.editor.selectedName, "menuFolderInline", false));
+                            checked = root.presetMenuFolderOption(root.editor.selectedName, "menuFolderAllowEmpty", true);
+                        }
+                    }
+
+                    Controls.CheckBox {
+                        objectName: "presetMenuFolderInline"
+                        enabled: root.editor.selectedName.length > 0 && root.presetMenuFolder(root.editor.selectedName).length > 0
+                        text: KI18n.i18nc("@option:check", "Inline one entry")
+                        checked: root.presetMenuFolderOption(root.editor.selectedName, "menuFolderInline", false)
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "When the folder has exactly one visible entry, show that entry in the parent menu without the folder submenu.")
+
+                        onToggled: {
+                            root.terminalPresets.setMenuFolderOptionsForPreset(root.editor.selectedName,
+                                root.presetMenuFolderOption(root.editor.selectedName, "menuFolderAllowEmpty", true), checked);
+                            checked = root.presetMenuFolderOption(root.editor.selectedName, "menuFolderInline", false);
+                        }
                     }
                 }
             }

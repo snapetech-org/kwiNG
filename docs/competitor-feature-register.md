@@ -70,11 +70,11 @@ app-data files and custom pixel shaders remain migration gaps; the root
 `showTabsInTitlebar` and `disableAnimations` settings are not implemented. The
 importer reports `showTabsInTitlebar` and leaves its merged native-titlebar
 behavior unapplied. Windows Terminal's `newTabMenu` JSON is not converted;
-kwiNG provides persistent preset ordering, nested folders, and separators
-before presets. Remaining menu gaps include importing the JSON schema,
-`matchProfiles`, `remainingProfiles`, action entries, folder icons and
-`allowEmpty`/`inline`. Desktop wallpaper resolution is currently qualified to
-Plasma desktops.
+kwiNG provides persistent preset ordering, nested folders, separators, folder
+and per-preset icon overrides, and the `allowEmpty`/`inline` folder behaviors.
+Remaining menu gaps include importing the JSON schema, `matchProfiles`,
+`remainingProfiles`, and action entries. Desktop wallpaper resolution is
+currently qualified to Plasma desktops.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).

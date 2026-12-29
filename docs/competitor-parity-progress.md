@@ -116,11 +116,17 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - **New tab menu icon override** changes only the icon shown in the menu and
   leaves the launch preset's profile icon intact. Text icon names and supported
   local image paths use the same menu item rendering as the preset icon.
+- **Folder icon** sets one shared icon for a nested menu folder. Both custom
+  and platform-native folder menus render icon names and supported local image
+  paths; clearing it restores the platform's default folder icon.
+- **Folder behavior** can retain an empty folder when all its presets are
+  hidden, or inline a folder's only visible entry in its parent menu. Both
+  choices are stored with the folder and apply to custom and native menus.
 - Windows Terminal documents a configurable new-tab menu with profile,
   folder, separator, match-profile, remaining-profile, and action entries in
   its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
-- Direct `newTabMenu` import, profile matching, remaining profiles, custom
-  action entries, folder icons, and `allowEmpty`/`inline` remain gaps.
+- Direct `newTabMenu` import, profile matching, remaining profiles, and custom
+  action entries remain gaps.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 

@@ -2299,11 +2299,17 @@ QVariantList TerminalPresets::entries() const
     result.reserve(m_presets.size());
     const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const KConfigGroup menuFolderIcons{config, QStringLiteral("PresetMenuFolderIcons")};
+    const KConfigGroup menuFolderSettings{config, QStringLiteral("PresetMenuFolderSettings")};
     const KConfigGroup menuIcons{config, QStringLiteral("PresetMenuIcons")};
     const KConfigGroup menuSeparators{config, QStringLiteral("PresetMenuSeparators")};
     const KConfigGroup menuOrder{config, QStringLiteral("PresetMenuOrder")};
 
     for (const auto &entry : m_presets) {
+        const auto menuFolder = menuFolders.readEntry(entry.id, QString{});
+        const auto menuFolderIcon = menuFolder.isEmpty() ? QString{} : menuFolderIcons.readEntry(hash(menuFolder.toUtf8()), QString{});
+        const KConfigGroup folderSettings{&menuFolderSettings, hash(menuFolder.toUtf8())};
+        const auto menuIcon = menuIcons.readEntry(entry.id, QString{});
         result.append(QVariantMap{{QStringLiteral("id"), entry.id},
                                   {QStringLiteral("name"), entry.name},
                                   {QStringLiteral("label"),
@@ -2311,9 +2317,13 @@ QVariantList TerminalPresets::entries() const
                                   {QStringLiteral("path"), entry.path},
                                   {QStringLiteral("icon"), entry.icon},
                                   {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(entry.icon)},
-                                  {QStringLiteral("menuFolder"), menuFolders.readEntry(entry.id, QString{})},
-                                  {QStringLiteral("menuIcon"), menuIcons.readEntry(entry.id, QString{})},
-                                  {QStringLiteral("menuIconIsImage"), windowsTerminalIconUsesImage(menuIcons.readEntry(entry.id, QString{}))},
+                                  {QStringLiteral("menuFolder"), menuFolder},
+                                  {QStringLiteral("menuFolderIcon"), menuFolderIcon},
+                                  {QStringLiteral("menuFolderIconIsImage"), windowsTerminalIconUsesImage(menuFolderIcon)},
+                                  {QStringLiteral("menuFolderAllowEmpty"), menuFolder.isEmpty() ? true : folderSettings.readEntry("AllowEmpty", true)},
+                                  {QStringLiteral("menuFolderInline"), menuFolder.isEmpty() ? false : folderSettings.readEntry("InlineSingleEntry", false)},
+                                  {QStringLiteral("menuIcon"), menuIcon},
+                                  {QStringLiteral("menuIconIsImage"), windowsTerminalIconUsesImage(menuIcon)},
                                   {QStringLiteral("menuSeparatorBefore"), menuSeparators.readEntry(entry.id, false)},
                                   {QStringLiteral("menuOrder"), menuOrder.readEntry(entry.id, -1)},
                                   {QStringLiteral("hidden"), entry.hidden},
@@ -2329,6 +2339,13 @@ QStringList TerminalPresets::menuFolders() const
     for (const auto &entry : visibleEntries()) {
         const auto folder = entry.toMap().value(QStringLiteral("menuFolder")).toString();
         if (!folder.isEmpty() && !result.contains(folder))
+            result.append(folder);
+    }
+    for (const auto &entry : entries()) {
+        const auto values = entry.toMap();
+        const auto folder = values.value(QStringLiteral("menuFolder")).toString();
+        if (values.value(QStringLiteral("hidden")).toBool() && values.value(QStringLiteral("menuFolderAllowEmpty")).toBool() && !folder.isEmpty()
+            && !result.contains(folder))
             result.append(folder);
     }
     return result;
@@ -2367,6 +2384,79 @@ bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString 
             menuFolders.writeEntry(selected->id, previous);
         (void)syncConfig(*config);
         return setError(i18n("The preset menu folder could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
+bool TerminalPresets::setMenuFolderIconForPreset(const QString &name, const QString &icon)
+{
+    const auto selected = preset(name);
+    if (!selected)
+        return setError(i18n("Choose an existing preset before changing its folder icon."));
+    if (!validWindowsTerminalIcon(icon))
+        return setError(i18n("Enter an icon name or a supported local image path."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const auto folder = menuFolders.readEntry(selected->id, QString{});
+    if (folder.isEmpty())
+        return setError(i18n("Assign the preset to a folder before changing its folder icon."));
+
+    KConfigGroup menuFolderIcons{config, QStringLiteral("PresetMenuFolderIcons")};
+    const auto key = hash(folder.toUtf8());
+    const auto previous = menuFolderIcons.readEntry(key, QString{});
+    if (previous == icon) {
+        setError({});
+        return true;
+    }
+    if (icon.isEmpty())
+        menuFolderIcons.deleteEntry(key);
+    else
+        menuFolderIcons.writeEntry(key, icon);
+    if (!syncConfig(*config)) {
+        if (previous.isEmpty())
+            menuFolderIcons.deleteEntry(key);
+        else
+            menuFolderIcons.writeEntry(key, previous);
+        (void)syncConfig(*config);
+        return setError(i18n("The preset folder icon could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
+bool TerminalPresets::setMenuFolderOptionsForPreset(const QString &name, bool allowEmpty, bool inlineSingleEntry)
+{
+    const auto selected = preset(name);
+    if (!selected)
+        return setError(i18n("Choose an existing preset before changing its folder options."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const auto folder = menuFolders.readEntry(selected->id, QString{});
+    if (folder.isEmpty())
+        return setError(i18n("Assign the preset to a folder before changing folder options."));
+
+    KConfigGroup menuFolderSettings{config, QStringLiteral("PresetMenuFolderSettings")};
+    KConfigGroup folderSettings{&menuFolderSettings, hash(folder.toUtf8())};
+    const auto previousAllowEmpty = folderSettings.readEntry("AllowEmpty", true);
+    const auto previousInlineSingleEntry = folderSettings.readEntry("InlineSingleEntry", false);
+    if (previousAllowEmpty == allowEmpty && previousInlineSingleEntry == inlineSingleEntry) {
+        setError({});
+        return true;
+    }
+    folderSettings.writeEntry("AllowEmpty", allowEmpty);
+    folderSettings.writeEntry("InlineSingleEntry", inlineSingleEntry);
+    if (!syncConfig(*config)) {
+        folderSettings.writeEntry("AllowEmpty", previousAllowEmpty);
+        folderSettings.writeEntry("InlineSingleEntry", previousInlineSingleEntry);
+        (void)syncConfig(*config);
+        return setError(i18n("The preset folder options could not be saved."));
     }
 
     Q_EMIT changed();

@@ -16,8 +16,11 @@
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 
+#include <KConfig>
+#include <KConfigGroup>
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
+#include <KSharedConfig>
 #include <QAbstractItemModelTester>
 #include <QAction>
 #include <QStandardItemModel>
@@ -435,6 +438,52 @@ void WindowManagerTest::newTabPresetMenuFolders()
     QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("System Shell"), false));
     for (qsizetype index = 0; index < originalIndex; ++index)
         QVERIFY(fixture.presets.movePresetMenuEntry(QStringLiteral("Transfer test"), 1));
+
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QStringLiteral("Work/Build")));
+    QVERIFY(fixture.presets.setMenuFolderOptionsForPreset(QStringLiteral("Transfer test"), true, true));
+    const auto inlineRoots = window->property("presetMenuRoots").toList();
+    const auto workFolder = std::find_if(inlineRoots.cbegin(), inlineRoots.cend(), [](const QVariant &entry) {
+        const auto map = entry.toMap();
+        return map.value(QStringLiteral("kind")).toString() == QLatin1String("folder")
+            && map.value(QStringLiteral("path")).toString() == QLatin1String("Work");
+    });
+    QVERIFY(workFolder != inlineRoots.cend());
+    const auto workChildren = workFolder->toMap().value(QStringLiteral("entries")).toList();
+    QCOMPARE(workChildren.size(), 1);
+    QCOMPARE(workChildren.first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("preset"));
+    QCOMPARE(workChildren.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Transfer test"));
+    QVERIFY(fixture.presets.setMenuFolderOptionsForPreset(QStringLiteral("Transfer test"), true, false));
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QString{}));
+
+    const LaunchSettings hiddenRecipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(fixture.presets.savePreset(QStringLiteral("Hidden Menu Seed"), hiddenRecipe));
+    const auto hiddenPreset = fixture.presets.preset(QStringLiteral("Hidden Menu Seed"));
+    QVERIFY(hiddenPreset);
+    const auto hiddenConfig = KSharedConfig::openConfig(hiddenPreset->path, KConfig::NoGlobals);
+    KConfigGroup hiddenAppearance{hiddenConfig, QStringLiteral("Appearance")};
+    hiddenAppearance.writeEntry("Hidden", true);
+    hiddenConfig->syncNow();
+    fixture.presets.refresh();
+    QVERIFY(fixture.presets.preset(QStringLiteral("Hidden Menu Seed"))->hidden);
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Hidden Menu Seed"), QStringLiteral("Empty/Folder")));
+
+    const auto emptyFolderTree = window->property("presetMenuRoots").toList();
+    const auto emptyParent = std::find_if(emptyFolderTree.cbegin(), emptyFolderTree.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("path")).toString() == QLatin1String("Empty");
+    });
+    QVERIFY(emptyParent != emptyFolderTree.cend());
+    const auto emptyParentChildren = emptyParent->toMap().value(QStringLiteral("entries")).toList();
+    QCOMPARE(emptyParentChildren.size(), 1);
+    QCOMPARE(emptyParentChildren.first().toMap().value(QStringLiteral("path")).toString(), QStringLiteral("Empty/Folder"));
+    QVERIFY(emptyParentChildren.first().toMap().value(QStringLiteral("entries")).toList().isEmpty());
+    QVERIFY(fixture.presets.setMenuFolderOptionsForPreset(QStringLiteral("Hidden Menu Seed"), false, false));
+    const auto omittedEmptyTree = window->property("presetMenuRoots").toList();
+    const auto omittedEmptyParent = std::find_if(omittedEmptyTree.cbegin(), omittedEmptyTree.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("path")).toString() == QLatin1String("Empty");
+    });
+    QVERIFY(omittedEmptyParent != omittedEmptyTree.cend());
+    QVERIFY(omittedEmptyParent->toMap().value(QStringLiteral("entries")).toList().isEmpty());
+    QVERIFY(fixture.presets.removePreset(QStringLiteral("Hidden Menu Seed")));
 }
 
 void WindowManagerTest::workflowDialogs()

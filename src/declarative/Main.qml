@@ -235,8 +235,21 @@ Kirigami.ApplicationWindow {
                         siblings.push({kind: "separator", id: preset.id});
                         separatorInserted = true;
                     }
-                    folder = {kind: "folder", name: segment, path: segments.slice(0, index + 1).join("/"), entries: []};
+                    const folderPath = segments.slice(0, index + 1).join("/");
+                    const folderIcon = folderPath === preset.menuFolder ? preset.menuFolderIcon : "";
+                    folder = {kind: "folder", name: segment, path: folderPath, icon: folderIcon,
+                        iconIsImage: folderPath === preset.menuFolder && preset.menuFolderIconIsImage,
+                        allowEmpty: folderPath !== preset.menuFolder || preset.menuFolderAllowEmpty,
+                        inline: folderPath === preset.menuFolder && preset.menuFolderInline, entries: []};
                     siblings.push(folder);
+                }
+                if (folder.path === preset.menuFolder) {
+                    if (preset.menuFolderIcon.length > 0) {
+                        folder.icon = preset.menuFolderIcon;
+                        folder.iconIsImage = preset.menuFolderIconIsImage;
+                    }
+                    folder.allowEmpty = preset.menuFolderAllowEmpty;
+                    folder.inline = preset.menuFolderInline;
                 }
                 siblings = folder.entries;
             }
@@ -245,7 +258,54 @@ Kirigami.ApplicationWindow {
                 siblings.push({kind: "separator", id: preset.id});
             siblings.push({kind: "preset", id: preset.id, name: preset.name});
         }
-        return roots;
+
+        for (const preset of root.terminalPresets.entries) {
+            if (!preset.hidden || preset.menuFolder.length === 0)
+                continue;
+            const segments = preset.menuFolder.split("/");
+            let siblings = roots;
+            for (let index = 0; index < segments.length; ++index) {
+                const path = segments.slice(0, index + 1).join("/");
+                let folder = siblings.find(item => item.kind === "folder" && item.path === path) ?? null;
+                if (!folder) {
+                    const isConfiguredFolder = path === preset.menuFolder;
+                    folder = {kind: "folder", name: segments[index], path: path,
+                        icon: isConfiguredFolder ? preset.menuFolderIcon : "",
+                        iconIsImage: isConfiguredFolder && preset.menuFolderIconIsImage,
+                        allowEmpty: isConfiguredFolder ? preset.menuFolderAllowEmpty : true,
+                        inline: isConfiguredFolder && preset.menuFolderInline, entries: []};
+                    siblings.push(folder);
+                }
+                if (path === preset.menuFolder) {
+                    folder.allowEmpty = preset.menuFolderAllowEmpty;
+                    folder.inline = preset.menuFolderInline;
+                    if (preset.menuFolderIcon.length > 0) {
+                        folder.icon = preset.menuFolderIcon;
+                        folder.iconIsImage = preset.menuFolderIconIsImage;
+                    }
+                }
+                siblings = folder.entries;
+            }
+        }
+
+        const normalize = entries => {
+            const normalized = [];
+            for (const entry of entries) {
+                if (entry.kind !== "folder") {
+                    normalized.push(entry);
+                    continue;
+                }
+                entry.entries = normalize(entry.entries);
+                if (entry.entries.length === 0 && !entry.allowEmpty)
+                    continue;
+                if (entry.inline && entry.entries.length === 1)
+                    normalized.push(entry.entries[0]);
+                else
+                    normalized.push(entry);
+            }
+            return normalized;
+        };
+        return normalize(roots);
     }
 
     readonly property var presetMenuRoots: root.buildPresetMenuEntries(root.terminalPresets.visibleEntries)
@@ -366,6 +426,8 @@ Kirigami.ApplicationWindow {
 
             objectName: "newTabPresetFolder_" + menuEntry.path.replace(/\//g, "_")
             title: menuEntry.name
+            icon.name: menuEntry.iconIsImage ? "" : menuEntry.icon
+            icon.source: menuEntry.iconIsImage ? menuEntry.icon : ""
 
             Instantiator {
                 model: presetFolderMenu.menuEntry.entries.filter(item => item.kind === "preset")
@@ -2901,6 +2963,8 @@ Kirigami.ApplicationWindow {
 
             objectName: "newTabPresetFolder_" + menuEntry.path.replace(/\//g, "_")
             title: menuEntry.name
+            icon.name: menuEntry.iconIsImage ? "" : menuEntry.icon
+            icon.source: menuEntry.iconIsImage ? menuEntry.icon : ""
 
             Instantiator {
                 model: nativePresetFolderMenu.menuEntry.entries.filter(item => item.kind === "preset")
