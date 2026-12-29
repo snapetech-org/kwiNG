@@ -70,6 +70,31 @@ class TvBundleTest(unittest.TestCase):
         self.assertGreater(len(chunks), 1)
         self.assertEqual(base64.b64decode("".join(chunks)), self.wasm)
 
+    def test_inlines_multiple_wasm_bindgen_snippets(self) -> None:
+        second_snippet = self.package / "snippets" / "fixture" / "inline1.js"
+        second_snippet.write_text(
+            "export function readKnownHostKeys(){return null}"
+            "export function writeKnownHostKeys(){return true}",
+            encoding="utf-8",
+        )
+        javascript_path = self.package / "kwing_slint_client.js"
+        javascript = javascript_path.read_text(encoding="utf-8")
+        javascript_path.write_text(
+            javascript.replace(
+                'import{read,write}from"./snippets/fixture/inline0.js";',
+                'import{read,write}from"./snippets/fixture/inline0.js";'
+                '\nimport{readKnownHostKeys,writeKnownHostKeys}from"./snippets/fixture/inline1.js";',
+            ),
+            encoding="utf-8",
+        )
+
+        result = self.run_bundler()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        html = self.output.read_text(encoding="utf-8")
+        self.assertIn("export function read()", html)
+        self.assertIn("export function readKnownHostKeys()", html)
+        self.assertNotRegex(html, r"(?<![\w$])import(?:\s|\{|\()")
+
     def test_rejects_unexpected_wasm_pack_entry_script(self) -> None:
         (self.root / "index.html").write_text(
             '<script type="module">import init from "./pkg/kwing_slint_client.js"; init();</script>',

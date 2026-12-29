@@ -22,26 +22,43 @@ def main() -> int:
     javascript_path = package / "kwing_slint_client.js"
     wasm_path = package / "kwing_slint_client_bg.wasm"
     html_path = web_root / "index.html"
-    snippets = sorted(package.rglob("inline0.js"))
+    snippets = sorted(package.rglob("inline*.js"))
 
     for path in (javascript_path, wasm_path, html_path):
         if not path.is_file():
             print(f"missing WebAssembly build input: {path}", file=sys.stderr)
             return 1
-    if len(snippets) != 1:
-        print(f"expected one wasm-bindgen inline snippet, found {len(snippets)}", file=sys.stderr)
+    if not snippets:
+        print("expected wasm-bindgen inline snippets", file=sys.stderr)
         return 1
 
     javascript = javascript_path.read_text(encoding="utf-8")
-    snippet = snippets[0].read_text(encoding="utf-8")
-    javascript, snippet_imports = re.subn(
-        r'^import\s*\{\s*read\s*,\s*write\s*\}\s*from\s*["\'][^"\']+["\'];\s*',
-        snippet,
-        javascript,
-        count=1,
-        flags=re.MULTILINE,
+    snippet_paths = {
+        f"./{path.relative_to(package).as_posix()}": path for path in snippets
+    }
+    used_snippets: set[Path] = set()
+    import_pattern = re.compile(
+        r'^import\s*\{[^}]+\}\s*from\s*["\']([^"\']+)["\'];\s*',
+        re.MULTILINE,
     )
-    if snippet_imports != 1 or re.search(r"(?<![\w$])import(?:\s|\{|\()", javascript):
+    unresolved_imports: list[str] = []
+
+    def inline_import(match: re.Match[str]) -> str:
+        specifier = match.group(1)
+        snippet_path = snippet_paths.get(specifier)
+        if snippet_path is None:
+            unresolved_imports.append(specifier)
+            return match.group(0)
+        used_snippets.add(snippet_path)
+        return snippet_path.read_text(encoding="utf-8")
+
+    javascript, snippet_imports = import_pattern.subn(inline_import, javascript)
+    if (
+        snippet_imports != len(snippets)
+        or len(used_snippets) != len(snippets)
+        or unresolved_imports
+        or re.search(r"(?<![\w$])import(?:\s|\{|\()", javascript)
+    ):
         print("could not inline wasm-bindgen JavaScript dependencies", file=sys.stderr)
         return 1
 
