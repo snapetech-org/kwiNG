@@ -49,8 +49,8 @@ and touch input only while a session is ready. Nothing typed during connection
 setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
-On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
-SSH form. Desktop builds also offer **Use desktop SSH agent**, and all native
+On native desktop, Android and iOS builds, **Connect SSH** opens the SSH form
+for the current tab. Desktop builds also offer **Use desktop SSH agent**, and all native
 builds offer **Use keyboard-interactive / MFA** and **Choose private-key file**.
 Imported private-key text and its optional passphrase stay in memory for one
 connection attempt and clear when the form closes or the attempt starts; they
@@ -78,6 +78,16 @@ and can complete additional factors after password, agent or private-key auth
 when the server requests them; responses are cleared after submission and
 never saved. Browser gateway connections use password authentication only, so
 the browser never sends a private key to the gateway.
+
+## Session tabs
+
+Native desktop, Android and iOS builds can keep several local or SSH sessions
+open at once. Use **+** above the terminal to start a new tab, select a tab to
+switch sessions, and use **×** to close it. A live tab asks before its process
+or remote connection is stopped. Each tab keeps its own terminal screen,
+scrollback and search state. Desktop tabs start a new local shell; mobile tabs
+start empty so you can connect them to a host. The browser gateway still allows
+one session at a time.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both

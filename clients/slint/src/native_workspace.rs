@@ -1,0 +1,878 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::session::{SessionTransport, TransportState};
+use crate::{
+    MainWindow, WorkspaceTab, host_keys, input, private_key_import, terminal_accessible_text,
+    terminal_grid, terminal_rows, terminal_search, update_history, update_review,
+};
+use slint::ComponentHandle;
+use std::cell::{Cell, RefCell};
+use std::num::NonZeroU16;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+pub struct NativeTab {
+    pub id: i32,
+    pub title: String,
+    pub transport: Option<Box<dyn SessionTransport>>,
+    pub parser: vt100::Parser,
+    pub previous_state: Option<TransportState>,
+    pub previous_size: (u16, u16),
+    pub search_query: String,
+    pub selected_search_row: Option<usize>,
+}
+
+impl NativeTab {
+    fn new(
+        id: i32,
+        title: String,
+        transport: Option<Box<dyn SessionTransport>>,
+        size: (u16, u16),
+    ) -> Self {
+        Self {
+            id,
+            title,
+            transport,
+            parser: parser(size),
+            previous_state: None,
+            previous_size: size,
+            search_query: String::new(),
+            selected_search_row: None,
+        }
+    }
+
+    pub fn state(&self) -> Option<TransportState> {
+        self.transport.as_ref().map(|transport| transport.state())
+    }
+
+    pub fn connected(&self) -> bool {
+        self.state() == Some(TransportState::Running)
+    }
+
+    pub fn reset(
+        &mut self,
+        title: String,
+        transport: Option<Box<dyn SessionTransport>>,
+        size: (u16, u16),
+    ) {
+        if let Some(mut old) = self.transport.take() {
+            old.close();
+        }
+        self.title = title;
+        self.transport = transport;
+        self.parser = parser(size);
+        self.previous_state = None;
+        self.previous_size = size;
+        self.search_query.clear();
+        self.selected_search_row = None;
+    }
+}
+
+pub struct NativeWorkspace {
+    tabs: Vec<NativeTab>,
+    active: usize,
+    next_id: i32,
+}
+
+impl NativeWorkspace {
+    pub fn new(
+        title: String,
+        transport: Option<Box<dyn SessionTransport>>,
+        size: (u16, u16),
+    ) -> Self {
+        Self {
+            tabs: vec![NativeTab::new(1, title, transport, size)],
+            active: 0,
+            next_id: 2,
+        }
+    }
+
+    pub fn active_id(&self) -> i32 {
+        self.tabs[self.active].id
+    }
+
+    pub fn active(&self) -> &NativeTab {
+        &self.tabs[self.active]
+    }
+
+    pub fn active_mut(&mut self) -> &mut NativeTab {
+        &mut self.tabs[self.active]
+    }
+
+    pub fn tab(&self, id: i32) -> Option<&NativeTab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn tab_mut(&mut self, id: i32) -> Option<&mut NativeTab> {
+        self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    pub fn tabs(&self) -> &[NativeTab] {
+        &self.tabs
+    }
+
+    pub fn tabs_mut(&mut self) -> &mut [NativeTab] {
+        &mut self.tabs
+    }
+
+    pub fn select(&mut self, id: i32) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return false;
+        };
+        self.active = index;
+        true
+    }
+
+    pub fn create_tab(
+        &mut self,
+        title: String,
+        transport: Option<Box<dyn SessionTransport>>,
+        size: (u16, u16),
+    ) -> i32 {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1).max(1);
+        self.tabs.push(NativeTab::new(id, title, transport, size));
+        self.active = self.tabs.len() - 1;
+        id
+    }
+
+    /// Close a tab and select its nearest neighbor. The final tab stays open
+    /// as a clean empty tab so every workspace always has a place to connect.
+    pub fn close_tab(&mut self, id: i32, size: (u16, u16)) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return false;
+        };
+        if self.tabs.len() == 1 {
+            self.tabs[0].reset("New session".to_owned(), None, size);
+            self.active = 0;
+            return true;
+        }
+        let mut tab = self.tabs.remove(index);
+        if let Some(mut transport) = tab.transport.take() {
+            transport.close();
+        }
+        if self.active > index {
+            self.active -= 1;
+        } else if self.active == index {
+            self.active = index.min(self.tabs.len() - 1);
+        }
+        true
+    }
+}
+
+fn parser(size: (u16, u16)) -> vt100::Parser {
+    vt100::Parser::new(
+        NonZeroU16::new(size.0).expect("terminal rows are clamped above zero"),
+        NonZeroU16::new(size.1).expect("terminal columns are clamped above zero"),
+        10_000,
+    )
+}
+
+type PendingSession = (
+    Box<dyn SessionTransport>,
+    String,
+    Option<(String, u16, String)>,
+    i32,
+);
+
+pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    use crate::session::spawn_local_shell;
+    use crate::session::{AuthenticationMethod, spawn_ssh_session};
+
+    let initial_size = terminal_grid(window);
+    let (private_key_sender, private_key_receiver) = std::sync::mpsc::sync_channel(1);
+    private_key_import::install(private_key_sender).map_err(anyhow::Error::msg)?;
+    let selected_private_key = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    let workspace = Rc::new(RefCell::new(NativeWorkspace::new(
+        "New session".to_owned(),
+        None,
+        initial_size,
+    )));
+    let pending = Rc::new(RefCell::new(None::<PendingSession>));
+    let pending_close_tab = Rc::new(Cell::new(None::<i32>));
+    let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
+
+    window.set_workspace_tabs_supported(true);
+    window.set_ssh_private_key_supported(true);
+    let import_window = window.as_weak();
+    window.on_import_ssh_private_key(move || {
+        let Some(window) = import_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        window.set_status("Choose an SSH private-key file. It will stay on this device.".into());
+        if let Err(error) = private_key_import::request() {
+            window.set_status(error.into());
+        }
+    });
+    let clear_key = Rc::clone(&selected_private_key);
+    let clear_key_window = window.as_weak();
+    window.on_clear_ssh_private_key(move || {
+        clear_key.borrow_mut().take();
+        if let Some(window) = clear_key_window.upgrade() {
+            window.set_ssh_private_key_selected(false);
+            window.set_ssh_private_key_passphrase("".into());
+        }
+    });
+
+    let initial_transport: Option<Box<dyn SessionTransport>> = {
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            match spawn_local_shell(initial_size.0, initial_size.1) {
+                Ok(transport) => Some(transport),
+                Err(error) => {
+                    window.set_input_error(format!("Could not start local shell: {error}").into());
+                    None
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            None
+        }
+    };
+    if initial_transport.is_some() {
+        let mut state = workspace.borrow_mut();
+        let tab = state.active_mut();
+        tab.title = "Local shell".to_owned();
+        tab.transport = initial_transport;
+    }
+    window.set_session_title(workspace.borrow().active().title.clone().into());
+    window.set_session_active(workspace.borrow().active().connected());
+    refresh_tabs(window, &workspace.borrow());
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    window.set_status("No session · connect to a remote SSH host".into());
+
+    let close_pending = Rc::clone(&pending);
+    let close_workspace = Rc::clone(&workspace);
+    window.window().on_close_requested(move || {
+        if let Some((mut candidate, _, _, _)) = close_pending.borrow_mut().take() {
+            candidate.close();
+        }
+        for tab in close_workspace.borrow_mut().tabs_mut() {
+            if let Some(mut transport) = tab.transport.take() {
+                transport.close();
+            }
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    let new_tab_workspace = Rc::clone(&workspace);
+    let new_tab_window = window.as_weak();
+    window.on_new_workspace_tab(move || {
+        let Some(window) = new_tab_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let size = terminal_grid(&window);
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        let next = match spawn_local_shell(size.0, size.1) {
+            Ok(transport) => Some(transport as Box<dyn SessionTransport>),
+            Err(error) => {
+                window.set_input_error(format!("Could not start local shell: {error}").into());
+                None
+            }
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let next: Option<Box<dyn SessionTransport>> = None;
+        let title = if next.is_some() {
+            "Local shell"
+        } else {
+            "New session"
+        };
+        new_tab_workspace
+            .borrow_mut()
+            .create_tab(title.to_owned(), next, size);
+        let workspace = new_tab_workspace.borrow();
+        window.set_session_title(workspace.active().title.clone().into());
+        window.set_session_active(workspace.active().connected());
+        window.set_history_offset(0);
+        window.invoke_dismiss_review();
+        refresh_tabs(&window, &workspace);
+        window.set_status(if workspace.active().connected() {
+            "Local shell · xterm-256color".into()
+        } else {
+            "New tab · connect to an SSH host".into()
+        });
+    });
+
+    let select_workspace = Rc::clone(&workspace);
+    let select_window = window.as_weak();
+    window.on_select_workspace_tab(move |id| {
+        let Some(window) = select_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !select_workspace.borrow_mut().select(id) {
+            return;
+        }
+        let workspace = select_workspace.borrow();
+        let tab = workspace.active();
+        window.set_session_title(tab.title.clone().into());
+        window.set_session_active(tab.connected());
+        window.set_history_offset(tab.parser.screen().scrollback() as i32);
+        window.set_search_query(tab.search_query.clone().into());
+        window.set_search_status("".into());
+        window.invoke_dismiss_review();
+        refresh_tabs(&window, &workspace);
+    });
+
+    let request_close_workspace = Rc::clone(&workspace);
+    let request_close_pending = Rc::clone(&pending_close_tab);
+    let request_close_window = window.as_weak();
+    window.on_request_close_workspace_tab(move |id| {
+        let Some(window) = request_close_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let workspace = request_close_workspace.borrow();
+        let Some(tab) = workspace.tab(id) else { return };
+        let state = tab.state();
+        let needs_confirmation = matches!(
+            state,
+            Some(
+                TransportState::Running
+                    | TransportState::Connecting
+                    | TransportState::AwaitingAuthentication(_)
+            )
+        );
+        if needs_confirmation {
+            request_close_pending.set(Some(id));
+            window.set_close_tab_title(tab.title.clone().into());
+            window.set_close_tab_review_visible(true);
+            return;
+        }
+        drop(workspace);
+        request_close_workspace
+            .borrow_mut()
+            .close_tab(id, terminal_grid(&window));
+        let workspace = request_close_workspace.borrow();
+        window.set_session_title(workspace.active().title.clone().into());
+        window.set_session_active(workspace.active().connected());
+        window.set_history_offset(workspace.active().parser.screen().scrollback() as i32);
+        refresh_tabs(&window, &workspace);
+    });
+
+    let confirm_workspace = Rc::clone(&workspace);
+    let confirm_tab = Rc::clone(&pending_close_tab);
+    let confirm_window = window.as_weak();
+    window.on_confirm_close_workspace_tab(move || {
+        let Some(window) = confirm_window.upgrade() else {
+            return;
+        };
+        let Some(id) = confirm_tab.take() else { return };
+        confirm_workspace
+            .borrow_mut()
+            .close_tab(id, terminal_grid(&window));
+        let workspace = confirm_workspace.borrow();
+        window.set_session_title(workspace.active().title.clone().into());
+        window.set_session_active(workspace.active().connected());
+        window.set_history_offset(workspace.active().parser.screen().scrollback() as i32);
+        window.set_input_error("".into());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let application_cursor = Arc::new(AtomicBool::new(false));
+    let key_application_cursor = Arc::clone(&application_cursor);
+    let key_workspace = Rc::clone(&workspace);
+    let input_window = window.as_weak();
+    let send = Rc::new(move |bytes: &[u8]| {
+        let Some(window) = input_window.upgrade() else {
+            return;
+        };
+        if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
+            return;
+        }
+        let sent = key_workspace
+            .borrow_mut()
+            .active_mut()
+            .transport
+            .as_mut()
+            .is_some_and(|transport| {
+                transport.state() == TransportState::Running && transport.write_input(bytes).is_ok()
+            });
+        if sent {
+            window.set_history_offset(0);
+        }
+        window.set_input_error(if sent {
+            "".into()
+        } else {
+            "Input not sent · check the connection and retry".into()
+        });
+    });
+    let literal = send.clone();
+    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    window.on_send_key(move |text, name, control, alt, shift| {
+        let bytes = input::encode(
+            text.as_str(),
+            name.as_str(),
+            control,
+            alt,
+            shift,
+            key_application_cursor.load(Ordering::Relaxed),
+        );
+        send(&bytes);
+    });
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        window.set_local_supported(true);
+        let local_pending = Rc::clone(&pending);
+        let local_workspace = Rc::clone(&workspace);
+        let local_window = window.as_weak();
+        window.on_open_local(move || {
+            let Some(window) = local_window.upgrade() else {
+                return;
+            };
+            if window.get_session_active() || window.get_connecting() {
+                return;
+            }
+            let (rows, cols) = terminal_grid(&window);
+            match spawn_local_shell(rows, cols) {
+                Ok(shell) => {
+                    let id = local_workspace.borrow().active_id();
+                    *local_pending.borrow_mut() = Some((shell, "Local shell".to_owned(), None, id));
+                    window.set_connecting(true);
+                }
+                Err(error) => {
+                    window.set_input_error(format!("Could not start local shell: {error}").into())
+                }
+            }
+        });
+    }
+
+    let connect_pending = Rc::clone(&pending);
+    let connect_workspace = Rc::clone(&workspace);
+    let connect_private_key = Rc::clone(&selected_private_key);
+    let connect_window = window.as_weak();
+    window.on_connect_ssh(
+        move |gateway_url,
+              gateway_token,
+              host,
+              port,
+              username,
+              expected_fingerprint,
+              password,
+              use_agent,
+              use_keyboard_interactive,
+              use_private_key,
+              private_key_passphrase| {
+            let Some(window) = connect_window.upgrade() else {
+                return;
+            };
+            if window.get_connecting() {
+                return;
+            }
+            if [use_agent, use_keyboard_interactive, use_private_key]
+                .into_iter()
+                .filter(|selected| *selected)
+                .count()
+                > 1
+            {
+                window.set_status("Choose one SSH authentication method.".into());
+                return;
+            }
+            if use_private_key && connect_private_key.borrow().is_none() {
+                window.set_status("Choose an SSH private-key file before connecting.".into());
+                return;
+            }
+            window.set_input_error("".into());
+            let _ = (gateway_url, gateway_token);
+            let port = match port.as_str().trim().parse::<u16>() {
+                Ok(port) if port != 0 => port,
+                _ => {
+                    window.set_port_error(true);
+                    return;
+                }
+            };
+            let host = host.to_string();
+            let username = username.to_string();
+            let expected_fingerprint = expected_fingerprint.to_string();
+            let label = format!("SSH · {username}@{host}:{port}");
+            let (rows, cols) = terminal_grid(&window);
+            let target = connect_workspace.borrow().active_id();
+            let private_key = connect_private_key.borrow_mut().take();
+            window.set_ssh_private_key_selected(false);
+            let private_key_passphrase = if use_private_key && !private_key_passphrase.is_empty() {
+                Some(Zeroizing::new(private_key_passphrase.to_string()))
+            } else {
+                None
+            };
+            match spawn_ssh_session(
+                host.clone(),
+                port,
+                username,
+                expected_fingerprint.clone(),
+                password.to_string(),
+                match (use_agent, use_keyboard_interactive, use_private_key) {
+                    (true, false, false) => AuthenticationMethod::Agent,
+                    (false, true, false) => AuthenticationMethod::KeyboardInteractive,
+                    (false, false, true) => AuthenticationMethod::PrivateKey,
+                    (false, false, false) => AuthenticationMethod::Password,
+                    _ => unreachable!("authentication methods validated above"),
+                },
+                private_key,
+                private_key_passphrase,
+                rows,
+                cols,
+            ) {
+                Ok(next) => {
+                    *connect_pending.borrow_mut() = Some((
+                        next,
+                        label,
+                        Some((host, port, expected_fingerprint)),
+                        target,
+                    ));
+                    window.set_connecting(true);
+                    window.set_ssh_password("".into());
+                    window.set_ssh_private_key_passphrase("".into());
+                    window.set_gateway_token("".into());
+                    window.set_connection_panel_visible(false);
+                    window.set_status("SSH · Verifying host and opening shell…".into());
+                }
+                Err(error) => {
+                    window.set_ssh_password("".into());
+                    window.set_ssh_private_key_passphrase("".into());
+                    window.set_gateway_token("".into());
+                    window.set_status(format!("Could not start SSH session: {error}").into());
+                }
+            }
+        },
+    );
+
+    let auth_pending = Rc::clone(&pending);
+    let auth_window = window.as_weak();
+    window.on_submit_ssh_authentication(move |response| {
+        let Some(window) = auth_window.upgrade() else {
+            return;
+        };
+        let submitted = auth_pending
+            .borrow_mut()
+            .as_mut()
+            .map(|(candidate, _, _, _)| candidate.respond_to_authentication(response.to_string()));
+        match submitted {
+            Some(Ok(())) => {
+                window.set_authentication_response("".into());
+                window.set_authentication_prompt_visible(false);
+                window.set_status("Waiting for the SSH server…".into());
+            }
+            Some(Err(error)) => window.set_status(error.to_string().into()),
+            None => window.set_status("No SSH authentication challenge is active.".into()),
+        }
+    });
+    let cancel_auth_window = window.as_weak();
+    window.on_cancel_ssh_authentication(move || {
+        if let Some(window) = cancel_auth_window.upgrade() {
+            window.set_authentication_prompt_visible(false);
+            window.set_authentication_response("".into());
+            window.invoke_disconnect_session();
+        }
+    });
+
+    let disconnect_pending = Rc::clone(&pending);
+    let disconnect_workspace = Rc::clone(&workspace);
+    let disconnect_window = window.as_weak();
+    window.on_disconnect_session(move || {
+        if let Some((mut candidate, _, _, _)) = disconnect_pending.borrow_mut().take() {
+            candidate.close();
+            if let Some(window) = disconnect_window.upgrade() {
+                window.set_connecting(false);
+                window.set_input_error("Connection cancelled".into());
+            }
+            return;
+        }
+        let Some(window) = disconnect_window.upgrade() else {
+            return;
+        };
+        let size = terminal_grid(&window);
+        disconnect_workspace
+            .borrow_mut()
+            .active_mut()
+            .reset("New session".to_owned(), None, size);
+        window.set_session_active(false);
+        window.set_session_title("New session".into());
+        window.set_input_error("".into());
+        window.set_terminal_rows(Default::default());
+        window.set_terminal_accessible_text("".into());
+        window.set_history_offset(0);
+        window.set_status("Session disconnected".into());
+        refresh_tabs(&window, &disconnect_workspace.borrow());
+    });
+
+    let callback_search_request = Rc::clone(&search_request);
+    window.on_search_terminal(move |query, backwards| {
+        *callback_search_request.borrow_mut() = Some((query.to_string(), backwards));
+    });
+
+    let weak_window = window.as_weak();
+    let timer_workspace = Rc::clone(&workspace);
+    let timer_pending = Rc::clone(&pending);
+    let timer_search_request = Rc::clone(&search_request);
+    let timer_private_key = Rc::clone(&selected_private_key);
+    let timer_cursor = Arc::clone(&application_cursor);
+    let mut previous_active_id = workspace.borrow().active_id();
+    let mut previous_panel_visible = false;
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(24),
+        move || {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let mut changed = false;
+            let mut tabs_changed = false;
+            while let Ok(result) = private_key_receiver.try_recv() {
+                match result {
+                    Ok(mut bytes) => {
+                        match private_key_import::parse_key_file(std::mem::take(&mut *bytes)) {
+                            Ok(key) => {
+                                *timer_private_key.borrow_mut() = Some(key);
+                                window.set_ssh_private_key_selected(true);
+                                window.set_use_ssh_private_key(true);
+                                window.set_status(
+                                    "SSH private key loaded for the next connection attempt."
+                                        .into(),
+                                );
+                            }
+                            Err(error) => {
+                                timer_private_key.borrow_mut().take();
+                                window.set_ssh_private_key_selected(false);
+                                window.set_status(error.into());
+                            }
+                        }
+                    }
+                    Err(error) => window.set_status(error.into()),
+                }
+            }
+
+            let (rows, cols) = terminal_grid(&window);
+            let panel_visible = window.get_connection_panel_visible();
+            changed |= previous_panel_visible && !panel_visible && !window.get_connecting();
+            previous_panel_visible = panel_visible;
+
+            let candidate_state = timer_pending
+                .borrow()
+                .as_ref()
+                .map(|(next, _, _, _)| next.state());
+            if let Some(state) = candidate_state
+                && state != TransportState::Connecting
+                && !matches!(state, TransportState::AwaitingAuthentication(_))
+                && let Some((next, label, known_host_pin, target)) =
+                    timer_pending.borrow_mut().take()
+            {
+                window.set_connecting(false);
+                match state {
+                    TransportState::Running => {
+                        window.set_authentication_prompt_visible(false);
+                        window.set_authentication_response("".into());
+                        if let Some((host, port, fingerprint)) = known_host_pin {
+                            let _ = host_keys::remember(&host, port, &fingerprint);
+                        }
+                        if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
+                            tab.reset(label, Some(next), (rows, cols));
+                            tabs_changed = true;
+                            if target == previous_active_id {
+                                changed = true;
+                            }
+                        }
+                    }
+                    TransportState::Failed(error) => {
+                        let mut next = next;
+                        next.close();
+                        window.set_authentication_prompt_visible(false);
+                        window.set_authentication_response("".into());
+                        window.set_input_error(error.into());
+                    }
+                    _ => {
+                        let mut next = next;
+                        next.close();
+                        window.set_input_error("New session closed during startup".into());
+                    }
+                }
+            }
+
+            let active_id = timer_workspace.borrow().active_id();
+            if active_id != previous_active_id {
+                previous_active_id = active_id;
+                let workspace = timer_workspace.borrow();
+                let active = workspace.active();
+                window.set_session_title(active.title.clone().into());
+                window.set_session_active(active.connected());
+                window.set_history_offset(active.parser.screen().scrollback() as i32);
+                window.set_search_query(active.search_query.clone().into());
+                window.set_search_status("".into());
+                window.invoke_dismiss_review();
+                changed = true;
+                tabs_changed = true;
+            }
+
+            let mut active_state = None;
+            {
+                let mut workspace = timer_workspace.borrow_mut();
+                let active_id = workspace.active_id();
+                let active = workspace.active_mut();
+                if active.previous_size != (rows, cols) {
+                    let resized = active
+                        .transport
+                        .as_mut()
+                        .is_none_or(|transport| transport.resize(rows, cols).is_ok());
+                    if resized {
+                        active.parser.set_size(
+                            NonZeroU16::new(rows).expect("clamped rows"),
+                            NonZeroU16::new(cols).expect("clamped columns"),
+                        );
+                        active.previous_size = (rows, cols);
+                        changed = true;
+                    }
+                }
+
+                for tab in workspace.tabs_mut() {
+                    let previous_state = tab.previous_state.clone();
+                    let mut state = None;
+                    if let Some(transport) = tab.transport.as_mut() {
+                        for chunk in transport.drain_output(256 * 1024) {
+                            tab.parser.process(&chunk);
+                            if tab.id == active_id {
+                                changed = true;
+                            }
+                        }
+                        state = Some(transport.state());
+                    }
+                    if state != previous_state {
+                        tab.previous_state = state.clone();
+                        tabs_changed = true;
+                        if tab.id == active_id {
+                            changed = true;
+                        }
+                    }
+                    if tab.id == active_id {
+                        active_state = state;
+                    }
+                }
+
+                if let Some((candidate, _, _, target)) = timer_pending.borrow().as_ref()
+                    && *target == active_id
+                    && let TransportState::AwaitingAuthentication(prompt) = candidate.state()
+                {
+                    active_state = Some(TransportState::AwaitingAuthentication(prompt));
+                }
+
+                if let Some((query, backwards)) = timer_search_request.borrow_mut().take() {
+                    let active = workspace.active_mut();
+                    if query.is_empty() {
+                        active.search_query.clear();
+                        active.selected_search_row = None;
+                        window.set_search_status("".into());
+                    } else {
+                        if query != active.search_query {
+                            active.search_query = query;
+                            active.selected_search_row = None;
+                        }
+                        if let Some(found) = terminal_search::navigate(
+                            active.parser.screen_mut(),
+                            &active.search_query,
+                            active.selected_search_row,
+                            backwards,
+                        ) {
+                            active.selected_search_row = Some(found.absolute_row);
+                            window.set_history_offset(found.scrollback_offset as i32);
+                            window.set_search_status(
+                                format!("Match {} of {}", found.index, found.total).into(),
+                            );
+                        } else {
+                            active.selected_search_row = None;
+                            window.set_search_status("No matches".into());
+                        }
+                    }
+                    changed = true;
+                }
+
+                let active = workspace.active_mut();
+                let (actual_scrollback, history_limit, scrolled) =
+                    update_history(&window, &mut active.parser);
+                changed |= scrolled;
+                update_review(&window, &mut active.parser);
+                timer_cursor.store(
+                    active.parser.screen().application_cursor(),
+                    Ordering::Relaxed,
+                );
+                if changed {
+                    window.set_terminal_accessible_text(
+                        terminal_accessible_text(active.parser.screen()).into(),
+                    );
+                    window.set_terminal_rows(
+                        Rc::new(slint::VecModel::from(terminal_rows(
+                            active.parser.screen(),
+                            active.selected_search_row,
+                        )))
+                        .into(),
+                    );
+                    window.set_session_title(active.title.clone().into());
+                    let status = match &active_state {
+                        Some(TransportState::Connecting) => {
+                            format!("{} · Connecting…", active.title)
+                        }
+                        Some(TransportState::AwaitingAuthentication(prompt)) => {
+                            window.set_authentication_name(prompt.name.clone().into());
+                            window.set_authentication_instructions(
+                                prompt.instructions.clone().into(),
+                            );
+                            window.set_authentication_prompt(prompt.prompt.clone().into());
+                            window.set_authentication_echo(prompt.echo);
+                            window.set_authentication_prompt_visible(true);
+                            format!("{} · Additional authentication required", active.title)
+                        }
+                        Some(TransportState::Running) if actual_scrollback == 0 => {
+                            format!("{} · xterm-256color", active.title)
+                        }
+                        Some(TransportState::Running) => format!(
+                            "{} · scrollback {actual_scrollback}/{history_limit} lines",
+                            active.title
+                        ),
+                        Some(TransportState::Closed) => {
+                            format!("{} · Session closed", active.title)
+                        }
+                        Some(TransportState::Failed(error)) => {
+                            format!("{} · {error}", active.title)
+                        }
+                        None => "No session · connect to an SSH host".to_owned(),
+                    };
+                    window.set_session_active(active_state == Some(TransportState::Running));
+                    if !window.get_connecting() && !window.get_connection_panel_visible() {
+                        window.set_status(status.into());
+                    }
+                }
+            }
+            if tabs_changed {
+                refresh_tabs(&window, &timer_workspace.borrow());
+            }
+        },
+    );
+    Ok(timer)
+}
+
+fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
+    let active_id = workspace.active_id();
+    let tabs: Vec<WorkspaceTab> = workspace
+        .tabs()
+        .iter()
+        .map(|tab| WorkspaceTab {
+            id: tab.id,
+            title: tab.title.clone().into(),
+            active: tab.id == active_id,
+            connected: tab.connected(),
+        })
+        .collect();
+    window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
+}

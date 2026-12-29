@@ -109,6 +109,13 @@ export struct TerminalRow {
     segments: [TerminalSegment],
 }
 
+export struct WorkspaceTab {
+    id: int,
+    title: string,
+    active: bool,
+    connected: bool,
+}
+
 export component MainWindow inherits Window {
     title: "kwiNG";
     preferred-width: 1120px;
@@ -122,6 +129,14 @@ export component MainWindow inherits Window {
     in-out property <string> search-status: "";
     in-out property <string> status: "";
     in-out property <string> session-title: "Local shell";
+    in property <bool> workspace-tabs-supported: false;
+    in-out property <[WorkspaceTab]> workspace-tabs: [];
+    callback new-workspace-tab();
+    callback select-workspace-tab(int);
+    callback request-close-workspace-tab(int);
+    callback confirm-close-workspace-tab();
+    in-out property <bool> close-tab-review-visible: false;
+    in-out property <string> close-tab-title: "";
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
     in property <bool> macos: false;
@@ -374,7 +389,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.authentication-prompt-visible;
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -545,6 +560,39 @@ export component MainWindow inherits Window {
                 border-width: 1px;
                 VerticalLayout {
                     spacing: 0px;
+                    Rectangle {
+                        visible: root.workspace-tabs-supported;
+                        height: root.workspace-tabs-supported ? 40px : 0px;
+                        background: #111720;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 4px;
+                            for tab in root.workspace-tabs: HorizontalLayout {
+                                spacing: 2px;
+                                Button {
+                                    enabled: !tab.active && !root.modal-active && !root.connecting;
+                                    text: (tab.active ? "◆ " : tab.connected ? "● " : "○ ") + tab.title;
+                                    accessible-label: (tab.active ? "Current tab, " : "Switch to tab, ") + tab.title;
+                                    clicked => { root.select-workspace-tab(tab.id); terminal-area.focus(); }
+                                }
+                                Button {
+                                    width: 32px;
+                                    text: "×";
+                                    accessible-label: "Close tab, " + tab.title;
+                                    enabled: !root.modal-active && !root.connecting;
+                                    clicked => { root.request-close-workspace-tab(tab.id); }
+                                }
+                            }
+                            Button {
+                                width: 42px;
+                                text: "+";
+                                accessible-label: "Open a new terminal tab";
+                                enabled: !root.modal-active && !root.connecting;
+                                clicked => { root.new-workspace-tab(); terminal-area.focus(); }
+                            }
+                        }
+                    }
                     Rectangle {
                         height: 38px;
                         background: #141a22;
@@ -992,6 +1040,47 @@ export component MainWindow inherits Window {
                             root.keep-session();
                             if (root.session-active && !root.connecting) { root.disconnect-session(); }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.close-tab-review-visible;
+        enabled: root.close-tab-review-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close-tab-review-visible = false; accept }
+            else { reject }
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        Rectangle {
+            width: min(420px, root.width - 24px);
+            height: min(190px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: #202833;
+            border-color: #3b4655;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "Close terminal tab?";
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                Text { text: "Close terminal tab?"; color: #e6edf3; font-weight: 700; }
+                Text { text: root.close-tab-title; color: #e7bf79; overflow: elide; min-width: 0px; }
+                Text {
+                    text: "The shell or remote connection will close and its scrollback will be discarded.";
+                    color: #c9d4e0;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button { text: "Keep tab"; clicked => { root.close-tab-review-visible = false; terminal-area.focus(); } }
+                    Button {
+                        text: "Close tab";
+                        clicked => { root.close-tab-review-visible = false; root.confirm-close-workspace-tab(); }
                     }
                 }
             }
