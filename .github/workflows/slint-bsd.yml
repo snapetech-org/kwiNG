@@ -49,6 +49,7 @@ jobs:
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
 
   netbsd:
     needs: freebsd
@@ -76,6 +77,7 @@ jobs:
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
 
   openbsd:
     needs: netbsd
@@ -98,3 +100,4 @@ jobs:
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+            cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
