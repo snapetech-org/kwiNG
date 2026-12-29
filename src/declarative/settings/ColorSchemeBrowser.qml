@@ -77,7 +77,7 @@ Controls.Dialog {
             return;
         }
         root.schemeApplied = true;
-        root.appSettings.save();
+        root.appSettings.saveChanges();
         root.appSettings.rememberColorScheme(root.selectedId);
         root.terminalPalettes.clearError();
     }

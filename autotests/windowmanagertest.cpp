@@ -2059,6 +2059,45 @@ void WindowManagerTest::workspaceSetCrashRecovery()
     QVERIFY(discardReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(fixture.manager.removeWorkspaceSet(discardName, discardReview.value(QStringLiteral("revision")).toString()));
     QVERIFY(!QFileInfo::exists(discardPath));
+
+    // Start with no window and a fresh checkpoint. An explicit launch must leave it untouched.
+    auto closeAll = [&fixture] {
+        for (auto *window : QGuiApplication::topLevelWindows()) {
+            if (auto *model = fixture.manager.sessions(qobject_cast<QQuickWindow *>(window))) model->closeAll(true);
+        }
+        return QTest::qWaitFor([&fixture] { return fixture.manager.count() == 0; }, 5000);
+    };
+    QVERIFY(closeAll());
+    QVERIFY(recoveryFile.open(QIODevice::WriteOnly));
+    QCOMPARE(recoveryFile.write(savedBytes), savedBytes.size());
+    recoveryFile.close();
+    auto *startup = fixture.manager.launch({.startup = true});
+    QVERIFY(startup);
+    QCOMPARE(startup->property("pendingRecovery").toString(), recoveryName);
+    QVERIFY(closeAll());
+    fixture.settings.setAutoRecoverWorkspaces(true);
+    startup = fixture.manager.launch({.launch = {.command = QStringList{QStringLiteral("/bin/cat")}}, .startup = true});
+    QVERIFY(startup);
+    QVERIFY(startup->property("pendingRecovery").toString().isEmpty());
+    QVERIFY(QFileInfo::exists(recoveryPath));
+    QVERIFY(closeAll());
+    QVERIFY(fixture.manager.launch({.startup = true}));
+    QCOMPARE(fixture.manager.count(), 2);
+    QVERIFY(!QFileInfo::exists(recoveryPath));
+    QVERIFY(closeAll());
+
+    const auto id = windows.first().toObject().value(QStringLiteral("recoveryId")).toString();
+    QFile single(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                     .filePath(QStringLiteral("workspace-recovery-%1.json").arg(id)));
+    QVERIFY(single.open(QIODevice::WriteOnly));
+    QVERIFY(single.write(QJsonDocument(windows.first().toObject().value(QStringLiteral("layout")).toObject()).toJson()) > 0);
+    single.close();
+    startup = fixture.manager.launch({.startup = true});
+    QVERIFY(startup);
+    QCOMPARE(fixture.manager.count(), 1);
+    QCOMPARE(fixture.manager.sessions(startup)->count(), 1);
+    QVERIFY(!single.exists());
+    fixture.settings.setAutoRecoverWorkspaces(false);
 }
 
 void WindowManagerTest::privatePaneAutomation()

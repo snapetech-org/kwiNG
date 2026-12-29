@@ -161,6 +161,7 @@ public:
     Q_INVOKABLE bool saveLayout() const;
     Q_INVOKABLE bool restoreLayout();
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceEntries() const;
+    [[nodiscard]] QVariantList recoveryEntries() const;
     [[nodiscard]] QByteArray workspaceDocument(const QString &name = {}) const;
     [[nodiscard]] QByteArray portableWorkspaceDocument(const QByteArray &bytes) const;
     [[nodiscard]] QString refreshRecoverySnapshot();

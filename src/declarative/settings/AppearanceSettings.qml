@@ -360,7 +360,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.lightColorScheme = root.pairedColorSchemes[index].id;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -387,7 +387,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.darkColorScheme = root.pairedColorSchemes[index].id;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -616,7 +616,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.startInFocusMode = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -696,7 +696,7 @@ SettingsPage {
                                 && root.appSettings.quickSelectPatternsError(quickSelectPatternField.text).length === 0
                             onClicked: {
                                 root.appSettings.quickSelectPatterns = quickSelectPatternField.text;
-                                root.appSettings.save();
+                                root.appSettings.saveChanges();
                             }
                         }
                     }

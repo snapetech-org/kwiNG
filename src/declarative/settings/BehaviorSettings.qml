@@ -55,9 +55,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                subtitle: root.appSettings.useCustomWindowSize
-                    ? KI18n.i18nc("@info", "New windows use the default font and this grid, within the available screen space.")
-                    : KI18n.i18nc("@info", "New windows remember the last window size.")
+                subtitle: KI18n.i18nc("@info", "Open fresh shells in your saved tabs and panes on a normal launch.")
 
                 contentItem: Controls.CheckBox {
                     objectName: "restoreLastLayoutOnStartupSetting"
@@ -71,12 +69,33 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.restoreLastLayoutOnStartup = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
 
             Forms.FormEntry {
+                subtitle: KI18n.i18nc("@info", "After an unexpected exit, restore one local workspace or window set first. Review missing folders, remote panes and multiplexer sessions before opening them.")
+
+                contentItem: Controls.CheckBox {
+                    objectName: "autoRecoverWorkspacesSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Automatically recover workspaces after a crash") + root.lockSuffix(root.appSettings.isAutoRecoverWorkspacesImmutable)
+                    enabled: !root.appSettings.isAutoRecoverWorkspacesImmutable
+                    checked: root.appSettings.autoRecoverWorkspaces
+                    Accessible.description: enabled ? KI18n.i18nc("@info:accessibility", "Recovery opens fresh local shells and takes priority over the last saved layout.") : root.lockedSettingDescription(true)
+                    onToggled: {
+                        root.appSettings.autoRecoverWorkspaces = checked;
+                        root.appSettings.saveChanges();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                subtitle: root.appSettings.useCustomWindowSize
+                    ? KI18n.i18nc("@info", "New windows use the default font and this grid, within the available screen space.")
+                    : KI18n.i18nc("@info", "New windows remember the last window size.")
+
                 contentItem: Controls.CheckBox {
                     objectName: "useCustomWindowSizeSetting"
                     Layout.fillWidth: true
@@ -203,7 +222,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.quickTerminalScreen = ["active", "pointer", "primary"][index];
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -222,7 +241,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.quickTerminalWidthPercent = value;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -241,7 +260,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.quickTerminalHeightPercent = value;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -257,7 +276,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.quickTerminalHideOnFocusLoss = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -409,7 +428,7 @@ SettingsPage {
                     checked: root.appSettings.notifyOnBell
                     onToggled: {
                         root.appSettings.notifyOnBell = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -427,7 +446,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyOnActivityImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnActivityImmutable)
                     checked: root.appSettings.notifyOnActivity
-                    onToggled: { root.appSettings.notifyOnActivity = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyOnActivity = checked; root.appSettings.saveChanges(); }
                 }
             }
 
@@ -439,7 +458,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyOnSilenceImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnSilenceImmutable)
                     checked: root.appSettings.notifyOnSilence
-                    onToggled: { root.appSettings.notifyOnSilence = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyOnSilence = checked; root.appSettings.saveChanges(); }
                 }
             }
 
@@ -451,7 +470,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyOnOutputWatchImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnOutputWatchImmutable)
                     checked: root.appSettings.notifyOnOutputWatch
-                    onToggled: { root.appSettings.notifyOnOutputWatch = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyOnOutputWatch = checked; root.appSettings.saveChanges(); }
                 }
             }
 
@@ -463,7 +482,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyOnProcessExitImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnProcessExitImmutable)
                     checked: root.appSettings.notifyOnProcessExit
-                    onToggled: { root.appSettings.notifyOnProcessExit = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyOnProcessExit = checked; root.appSettings.saveChanges(); }
                 }
             }
 
@@ -475,7 +494,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyOnCommandFailureImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnCommandFailureImmutable)
                     checked: root.appSettings.notifyOnCommandFailure
-                    onToggled: { root.appSettings.notifyOnCommandFailure = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyOnCommandFailure = checked; root.appSettings.saveChanges(); }
                 }
             }
 
@@ -487,7 +506,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyOnCommandCompletionImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnCommandCompletionImmutable)
                     checked: root.appSettings.notifyOnCommandCompletion
-                    onToggled: { root.appSettings.notifyOnCommandCompletion = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyOnCommandCompletion = checked; root.appSettings.saveChanges(); }
                 }
             }
 
@@ -499,7 +518,7 @@ SettingsPage {
                     enabled: !root.appSettings.isNotifyWhileFocusedImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyWhileFocusedImmutable)
                     checked: root.appSettings.notifyWhileFocused
-                    onToggled: { root.appSettings.notifyWhileFocused = checked; root.appSettings.save(); }
+                    onToggled: { root.appSettings.notifyWhileFocused = checked; root.appSettings.saveChanges(); }
                 }
             }
         }

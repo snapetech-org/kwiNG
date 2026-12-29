@@ -462,7 +462,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.sixelScrollsRight = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }

@@ -1422,6 +1422,16 @@ QVariantList TabModel::workspaceEntries() const
             }
         }
     }
+    result.append(recoveryEntries());
+    return result;
+}
+
+QVariantList TabModel::recoveryEntries() const
+{
+    QVariantList result;
+    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (directory.isEmpty()) return result;
+    const QDir dir(directory);
     const auto snapshots = dir.entryInfoList({QStringLiteral("workspace-recovery-*.json")}, QDir::Files | QDir::NoSymLinks, QDir::Time);
     int recoveries = 0;
     for (const auto &file : snapshots) {

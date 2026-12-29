@@ -84,6 +84,16 @@ Controls.Dialog {
     height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
     title: KI18n.i18nc("@title:window", "Workspaces")
 
+    function openRecovery(name: string): void {
+        if (name.startsWith("recovery-set:")) {
+            openWorkspace("");
+            workspaceSetDialog.preferredSet = name;
+            workspaceSetDialog.open();
+        } else {
+            openWorkspace(name);
+        }
+    }
+
     function openWorkspace(name: string): void {
         preferredName = name;
         open();
@@ -275,6 +285,7 @@ Controls.Dialog {
 
     Controls.Dialog {
         id: workspaceSetDialog
+        property string preferredSet: ""
         objectName: "workspaceSetDialog"
         parent: Controls.Overlay.overlay
         modal: true
@@ -351,7 +362,8 @@ Controls.Dialog {
         onAboutToShow: {
             setName.clear();
             setMessage = "";
-            refreshSets("");
+            refreshSets(preferredSet);
+            preferredSet = "";
         }
         onClosed: {
             cancelSetImport();

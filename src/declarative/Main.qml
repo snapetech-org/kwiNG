@@ -67,6 +67,7 @@ Kirigami.AbstractApplicationWindow {
     property bool quickTerminalWindow: false
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
+    property string pendingRecovery: ""
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
@@ -882,6 +883,8 @@ Kirigami.AbstractApplicationWindow {
         addSetting("appearance", "showPaneHeadersSetting", KI18n.i18nc("@action", "Show pane headers"), KI18n.i18nc("@info:keywords", "splits title"));
         addSetting("appearance", "showKeyToolBarSetting", KI18n.i18nc("@action", "Show key toolbar"), KI18n.i18nc("@info:keywords", "touch keyboard"));
         addSetting("behavior", "openNewInstancesInTabsSetting", KI18n.i18nc("@action", "Open new instances in tabs"), KI18n.i18nc("@info:keywords", "windows launch"));
+        addSetting("behavior", "autoRecoverWorkspacesSetting", KI18n.i18nc("@action", "Recover workspaces after a crash"), KI18n.i18nc("@info:keywords", "restore reopen windows tabs restart"));
+        addSetting("behavior", "restoreLastLayoutOnStartupSetting", KI18n.i18nc("@action", "Restore last saved workspace"), KI18n.i18nc("@info:keywords", "layout startup reopen tabs windows"));
         addSetting("behavior", "useCustomWindowSizeSetting", KI18n.i18nc("@action", "Default window size"), KI18n.i18nc("@info:keywords", "new windows grid width height rows columns"));
         addSetting("behavior", "terminalShortcutModeSetting", KI18n.i18nc("@action", "Terminal shortcut mode"), KI18n.i18nc("@info:keywords", "keyboard input pass through ctrl alt prefer application"));
         addSetting("behavior", "confirmCloseRunningSetting", KI18n.i18nc("@action", "Confirm closing running commands"), KI18n.i18nc("@info:keywords", "quit process warning pinned tabs"));
@@ -2659,6 +2662,25 @@ Kirigami.AbstractApplicationWindow {
                     actions: [
                         Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.load().open() },
                         Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: root.sessionSharing?.stop() }
+                    ]
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: root.pendingRecovery.length > 0
+                    text: KI18n.i18nc("@info", "A workspace from an interrupted session is available.")
+                    actions: [
+                        Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Review recovery")
+                            onTriggered: {
+                                (workspacesDialog.load()).openRecovery(root.pendingRecovery);
+                                root.pendingRecovery = "";
+                            }
+                        },
+                        Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Later")
+                            onTriggered: root.pendingRecovery = ""
+                        }
                     ]
                 }
 

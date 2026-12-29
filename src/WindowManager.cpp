@@ -1592,6 +1592,43 @@ QList<QPair<QPointer<TerminalSession>, QString>> WindowManager::historySearchTar
     return result;
 }
 
+static QVariantList recoverySetEntries(const QDir &directory)
+{
+    QVariantList result;
+    if (!directory.exists()) return result;
+    const auto recoveryFiles = directory.entryInfoList({QStringLiteral("workspace-set-recovery-*.json")},
+                                                       QDir::Files | QDir::NoSymLinks, QDir::Time);
+    for (const auto &file : recoveryFiles) {
+        const QString prefix = QStringLiteral("workspace-set-recovery-");
+        const auto base = file.completeBaseName();
+        if (!base.startsWith(prefix)) continue;
+        const auto id = base.mid(prefix.size());
+        const auto path = workspaceSetRecoveryPath(id);
+        if (path.isEmpty() || QFileInfo(path).absoluteFilePath() != file.absoluteFilePath()) continue;
+        QLockFile lock(path + QStringLiteral(".lock"));
+        if (!lock.tryLock(0)) continue;
+        const auto bytes = readWorkspaceSetBytes(path);
+        const auto set = decodeWorkspaceSet(bytes);
+        if (!set || set->windows.size() < 2) continue;
+        result.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("recovery-set:%1").arg(id)},
+                                  {QStringLiteral("label"), i18nc("@item", "Recovered window set · %1",
+                                                                    file.lastModified().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")))},
+                                  {QStringLiteral("kind"), QStringLiteral("recovery")},
+                                  {QStringLiteral("windows"), set->windows.size()},
+                                  {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+    }
+    return result;
+}
+
+static bool canAutoRecover(const QVariantMap &review)
+{
+    const auto panes = review.value(QStringLiteral("panes")).toList();
+    return review.value(QStringLiteral("valid")).toBool() && !review.value(QStringLiteral("needsReplacement")).toBool()
+        && !panes.isEmpty() && std::ranges::all_of(panes, [](const QVariant &row) {
+            return row.toMap().value(QStringLiteral("context")).toString() == QLatin1String("local");
+        });
+}
+
 QVariantList WindowManager::workspaceSetEntries() const
 {
     QVariantList result;
@@ -1618,27 +1655,7 @@ QVariantList WindowManager::workspaceSetEntries() const
                                       {QStringLiteral("windows"), set->windows.size()},
                                       {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
         }
-        const auto recoveryFiles = directory.entryInfoList({QStringLiteral("workspace-set-recovery-*.json")},
-                                                           QDir::Files | QDir::NoSymLinks, QDir::Time);
-        for (const auto &file : recoveryFiles) {
-            const QString prefix = QStringLiteral("workspace-set-recovery-");
-            const auto base = file.completeBaseName();
-            if (!base.startsWith(prefix)) continue;
-            const auto id = base.mid(prefix.size());
-            const auto path = workspaceSetRecoveryPath(id);
-            if (path.isEmpty() || QFileInfo(path).absoluteFilePath() != file.absoluteFilePath()) continue;
-            QLockFile lock(path + QStringLiteral(".lock"));
-            if (!lock.tryLock(0)) continue;
-            const auto bytes = readWorkspaceSetBytes(path);
-            const auto set = decodeWorkspaceSet(bytes);
-            if (!set || set->windows.size() < 2) continue;
-            result.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("recovery-set:%1").arg(id)},
-                                      {QStringLiteral("label"), i18nc("@item", "Recovered window set · %1",
-                                                                        file.lastModified().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")))},
-                                      {QStringLiteral("kind"), QStringLiteral("recovery")},
-                                      {QStringLiteral("windows"), set->windows.size()},
-                                      {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
-        }
+        result.append(recoverySetEntries(directory));
     }
     for (auto it = m_hiddenWorkspaceGroups.cbegin(); it != m_hiddenWorkspaceGroups.cend(); ++it) {
         const QString name{LiveWorkspaceNamePrefix + it.key()};
@@ -2415,6 +2432,27 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     }
 
     const bool newWindow{!context};
+    const bool plainStartup = options.startup && m_windows.isEmpty() && !options.newTab
+        && !options.launch.command && !options.launch.container && options.launch.environmentChanges.isEmpty()
+        && options.launch.directory.isEmpty() && options.presetName.isEmpty() && options.title.isEmpty() && !options.hold;
+    QString pendingRecovery;
+    if (plainStartup) {
+        // Prefer an intact set over its component checkpoints. Multiple candidates require a choice.
+        const auto sets = recoverySetEntries(QDir(workspaceSetDirectory()));
+        if (!sets.isEmpty()) {
+            pendingRecovery = sets.constFirst().toMap().value(QStringLiteral("name")).toString();
+            if (m_settings->autoRecoverWorkspaces() && sets.size() == 1) {
+                const auto review = reviewWorkspaceSet(pendingRecovery);
+                const auto windows = review.value(QStringLiteral("windows")).toList();
+                if (!windows.isEmpty() && std::ranges::all_of(windows, [](const QVariant &window) {
+                        return canAutoRecover(window.toMap().value(QStringLiteral("review")).toMap());
+                    }) && restoreWorkspaceSet(pendingRecovery, review.value(QStringLiteral("revision")).toString(), false)) {
+                    if (options.fullscreen) m_activeWindow->setWindowState(Qt::WindowFullScreen);
+                    return m_activeWindow.data();
+                }
+            }
+        }
+    }
 
     if (newWindow) {
         // Reject a missing explicit preset before creating any QML window.
@@ -2441,12 +2479,22 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
         }
     }
 
-    const bool wantsStartupLayout = options.startup && m_settings->restoreLastLayoutOnStartup()
-        && !options.newTab && !options.quickTerminal && !options.splitEdge
-        && !options.launch.command.has_value() && options.launch.directory.isEmpty()
-        && options.presetName.isEmpty() && options.title.isEmpty() && !options.hold;
-    const bool restoredStartupLayout = wantsStartupLayout && context->sessions->restoreLayout();
-    if (!restoredStartupLayout && !context->sessions->launchTab(request, presetName, options.hold, options.title)) {
+    bool restored = false;
+    if (plainStartup && pendingRecovery.isEmpty()) {
+        const auto snapshots = context->sessions->recoveryEntries();
+        if (!snapshots.isEmpty()) {
+            pendingRecovery = snapshots.constFirst().toMap().value(QStringLiteral("name")).toString();
+            if (m_settings->autoRecoverWorkspaces() && snapshots.size() == 1) {
+                const auto review = context->sessions->reviewWorkspace(pendingRecovery);
+                restored = canAutoRecover(review)
+                    && context->sessions->restoreWorkspace(pendingRecovery, review.value(QStringLiteral("revision")).toString(), false);
+                if (restored) pendingRecovery.clear();
+            }
+        }
+    }
+    if (!pendingRecovery.isEmpty()) context->window->setProperty("pendingRecovery", pendingRecovery);
+    if (!restored && plainStartup && m_settings->restoreLastLayoutOnStartup()) restored = context->sessions->restoreLayout();
+    if (!restored && !context->sessions->launchTab(request, presetName, options.hold, options.title)) {
         if(newWindow)disposeWindow(context);
         return nullptr;
     }
