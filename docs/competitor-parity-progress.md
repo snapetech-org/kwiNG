@@ -8,6 +8,7 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 ## Contents
 
 - [Implemented in this series](#implemented-in-this-series)
+- [December 29 appearance parity continuation](#december-29-appearance-parity-continuation)
 - [49-area checklist (original implementation snapshot; continued below)](#49-area-checklist-original-implementation-snapshot-continued-below)
 - [Qualification boundaries](#qualification-boundaries)
 - [December implementation batch: qualification boundary](#december-implementation-batch-qualification-boundary)
@@ -74,6 +75,27 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - **Remote Linux System:** authenticated read-only OpenSSH query for bounded memory, root-volume, load, uptime, architecture/kernel data and, if opted in, current remote user's process names. Explicit 15-second refresh while the dialog is open; a failed query stops periodic refresh. No arbitrary process commands, logs or privileged actions.
 - **Quick terminal:** reusable compact terminal accessible by an action or standalone `--summon` invocation. While kwiNG is running on KDE Plasma, a saved F12 global shortcut is configurable in System Settings; other desktops can bind the CLI action, which can also launch kwiNG when closed. New windows can target the active window's display, pointer display or primary display, with configurable width and height percentages plus optional hide-on-focus-loss. Repeated summon preserves the existing PTYs and toggles activation/minimization. X11 initial placement is screen-top; Wayland initial placement and activation remain compositor-controlled.
 - **SSH key agent:** public fingerprint listing via installed `ssh-add` and explicitly reviewed add/remove, optional lifetime/per-use confirmation and shared-agent lock/unlock in a private terminal. No passphrase, private key or vault record is stored by kwiNG. Agent support varies; this is not an application lock or keychain.
+
+## December 29 appearance parity continuation
+
+- Added the Windows Terminal root `useAcrylicInTabRow` choice to persistent
+  Appearance settings. It gives the toolbar/tab row a 50%-opaque background and
+  adds the visible row rectangle to the existing desktop-compositor blur
+  region. The effect updates in open windows. Reviewed profile import validates
+  the boolean, shows Microsoft's false default when omitted, and applies only
+  after the selected profile imports at the reviewed source revision.
+- Added reviewed root `alwaysShowTabs` handling by mapping it to kwiNG's
+  existing inverse auto-hide preference only when the source uses a separate
+  title bar. Import shows the documented true default, reports malformed
+  values, and leaves the choice unchecked until the user explicitly applies
+  it. Microsoft documents that this setting has no effect while
+  `showTabsInTitlebar` is true, so that unsupported merged-title-bar mode is
+  reported without applying an unrelated kwiNG setting.
+- Windows Terminal documents both defaults and the 50% tab-row opacity in its
+  [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
+- The full headless build passed. `terminalpresetstest`,
+  `terminalsettingstest`, `application-windowsTerminalPresetImportReview`,
+  and `windowmanager-tabRowAcrylicMaterial` passed with Qt offscreen.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 

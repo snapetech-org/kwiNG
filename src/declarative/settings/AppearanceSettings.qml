@@ -648,6 +648,22 @@ SettingsPage {
 
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
+                    objectName: "useAcrylicInTabRowSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Use acrylic material in the tab row")
+                    enabled: !root.appSettings.isUseAcrylicInTabRowImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isUseAcrylicInTabRowImmutable)
+                    checked: root.appSettings.useAcrylicInTabRow
+
+                    onToggled: {
+                        root.appSettings.useAcrylicInTabRow = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
                     objectName: "startInFocusModeSetting"
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Start new windows in Focus Mode")

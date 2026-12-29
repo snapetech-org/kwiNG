@@ -81,6 +81,8 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> alwaysOnTopPreferenceAppliesToWindows)
     add_test(NAME windowmanager-activeTerminalWindowTitlePreference COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> activeTerminalWindowTitlePreference)
+    add_test(NAME windowmanager-tabRowAcrylicMaterial COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> tabRowAcrylicMaterial)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible)
 
@@ -96,7 +98,7 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:clitest>)
     add_test(NAME windowmanager-shortcutRouteDiagnostics COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> shortcutRouteDiagnostics)
-    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-workspaceSetRoundTrip windowmanager-workspaceSetLiveSwitch windowmanager-workspaceSetCrashRecovery windowmanager-tabWidthModesAndCompactGeometry windowmanager-newTabPositionBehavior windowmanager-tabVisibilityInFullscreen windowmanager-multiTabCloseConfirmationDialog windowmanager-alwaysOnTopPreferenceAppliesToWindows windowmanager-activeTerminalWindowTitlePreference windowmanager-applicationMenu
+    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-workspaceSetRoundTrip windowmanager-workspaceSetLiveSwitch windowmanager-workspaceSetCrashRecovery windowmanager-tabWidthModesAndCompactGeometry windowmanager-newTabPositionBehavior windowmanager-tabVisibilityInFullscreen windowmanager-multiTabCloseConfirmationDialog windowmanager-alwaysOnTopPreferenceAppliesToWindows windowmanager-activeTerminalWindowTitlePreference windowmanager-tabRowAcrylicMaterial windowmanager-applicationMenu
         PROPERTIES TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()

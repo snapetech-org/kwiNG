@@ -1339,6 +1339,8 @@ SettingsPage {
             includeNewTabPosition.checked = false;
             includeShowTabsFullscreen.checked = false;
             includeShowTerminalTitleInTitlebar.checked = false;
+            includeUseAcrylicInTabRow.checked = false;
+            includeAlwaysShowTabs.checked = false;
             includeConfirmCloseAllTabs.checked = false;
             includeAlwaysOnTop.checked = false;
             message = "";
@@ -1494,7 +1496,7 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeShowTerminalTitleInTitlebar.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
+                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeShowTerminalTitleInTitlebar.checked || includeUseAcrylicInTabRow.checked || includeAlwaysShowTabs.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
                         if (includeWindowImage.checked)
                             root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
                         if (includeTabWidthMode.checked)
@@ -1505,6 +1507,10 @@ SettingsPage {
                             root.appSettings.showTabsFullscreen = review.showTabsFullscreen === 1;
                         if (includeShowTerminalTitleInTitlebar.checked)
                             root.appSettings.showTerminalTitleInTitlebar = review.showTerminalTitleInTitlebar === 1;
+                        if (includeUseAcrylicInTabRow.checked)
+                            root.appSettings.useAcrylicInTabRow = review.useAcrylicInTabRow === 1;
+                        if (includeAlwaysShowTabs.checked)
+                            root.appSettings.autoHideTabBar = review.alwaysShowTabs === 0;
                         if (includeConfirmCloseAllTabs.checked)
                             root.appSettings.confirmCloseAllTabs = review.confirmCloseAllTabs === 1;
                         if (includeAlwaysOnTop.checked)
@@ -1764,6 +1770,54 @@ SettingsPage {
                     text: transferReview.review.showTerminalTitleInTitlebar === 1
                         ? KI18n.i18nc("@info", "Windows Terminal uses the selected terminal title")
                         : KI18n.i18nc("@info", "Windows Terminal uses its application name")
+                }
+                Controls.CheckBox {
+                    id: includeUseAcrylicInTabRow
+                    objectName: "presetImportUseAcrylicInTabRow"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.useAcrylicInTabRow >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide acrylic tab row")
+                    Accessible.description: transferReview.review.useAcrylicInTabRow === 1
+                        ? KI18n.i18nc("@info:accessibility", "The source uses a translucent acrylic tab row. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source uses an opaque tab row. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.useAcrylicInTabRow >= 0
+                    text: transferReview.review.useAcrylicInTabRow === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal uses acrylic in the tab row")
+                        : KI18n.i18nc("@info", "Windows Terminal uses an opaque tab row")
+                }
+                Controls.CheckBox {
+                    id: includeAlwaysShowTabs
+                    objectName: "presetImportAlwaysShowTabs"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTabsInTitlebar === 0 && transferReview.review.alwaysShowTabs >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide single-tab visibility preference")
+                    Accessible.description: transferReview.review.alwaysShowTabs === 1
+                        ? KI18n.i18nc("@info:accessibility", "Keep the tab row visible when only one tab is open. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "Hide the tab row when only one tab is open. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    objectName: "presetImportShowTabsInTitlebarUnsupported"
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTabsInTitlebar >= 0
+                    text: transferReview.review.showTabsInTitlebar === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal merges tabs into its title bar; kwiNG keeps its desktop title bar and tab row separate")
+                        : KI18n.i18nc("@info", "Windows Terminal keeps a separate title bar above its tab row")
+                }
+                Controls.Label {
+                    objectName: "presetImportAlwaysShowTabsReview"
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTabsInTitlebar >= 0 && transferReview.review.alwaysShowTabs >= 0
+                    text: transferReview.review.showTabsInTitlebar === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal ignores this setting while tabs are in its title bar")
+                        : (transferReview.review.alwaysShowTabs === 1
+                            ? KI18n.i18nc("@info", "Windows Terminal keeps tabs visible with one tab")
+                            : KI18n.i18nc("@info", "Windows Terminal hides tabs when only one tab is open"))
                 }
                 Controls.CheckBox {
                     id: includeConfirmCloseAllTabs

@@ -57,10 +57,19 @@ The root `alwaysOnTop` boolean drives a persistent, shared topmost-window
 preference with a live View action.
 The root `showTerminalTitleInTitlebar` boolean selects between the active
 terminal title and a static kwiNG window title.
+The root `useAcrylicInTabRow` boolean selects a 50%-opaque tab-row material;
+kwiNG updates the row and the compositor blur region live. The root
+`alwaysShowTabs` boolean maps to kwiNG's inverse **Auto-hide the tab bar when
+only one tab is open** preference only when the source uses a separate title
+bar. Windows Terminal documents that this setting has no effect when
+`showTabsInTitlebar` is true; the importer reports that mode without applying
+a misleading single-tab visibility change.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
-app-data files, custom pixel shaders, and the remaining appearance
-settings remain explicit migration gaps; desktop wallpaper resolution is
+app-data files and custom pixel shaders remain migration gaps; the root
+`showTabsInTitlebar`, `disableAnimations`, and nested `newTabMenu` settings are
+not yet implemented. The importer reports `showTabsInTitlebar` and leaves its
+merged native-titlebar behavior unapplied. Desktop wallpaper resolution is
 currently qualified to Plasma desktops.
 
 The durable comparison method and evidence fields are in

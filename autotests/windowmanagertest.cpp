@@ -151,6 +151,7 @@ private Q_SLOTS:
     void multiTabCloseConfirmationDialog();
     void alwaysOnTopPreferenceAppliesToWindows();
     void activeTerminalWindowTitlePreference();
+    void tabRowAcrylicMaterial();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -347,6 +348,28 @@ void WindowManagerTest::activeTerminalWindowTitlePreference()
 
     fixture.settings.setShowTerminalTitleInTitlebar(true);
     QTRY_VERIFY(window->title() != QStringLiteral("kwiNG"));
+}
+
+void WindowManagerTest::tabRowAcrylicMaterial()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    QVERIFY(!fixture.settings.useAcrylicInTabRow());
+    auto *background = window->findChild<QObject *>(QStringLiteral("terminalToolBarBackground"));
+    QVERIFY(background);
+    QVERIFY(qAbs(background->property("color").value<QColor>().alphaF() - 1.0) < 0.01);
+    QCOMPARE(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 0);
+
+    fixture.settings.setUseAcrylicInTabRow(true);
+    QTRY_VERIFY(qAbs(background->property("color").value<QColor>().alphaF() - 0.5) < 0.01);
+    QTRY_VERIFY(window->property("profileBlurState").toMap().value(QStringLiteral("overrideActive")).toBool());
+    QTRY_COMPARE(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 1);
+
+    fixture.settings.setUseAcrylicInTabRow(false);
+    QTRY_VERIFY(qAbs(background->property("color").value<QColor>().alphaF() - 1.0) < 0.01);
+    QTRY_VERIFY(!window->property("profileBlurState").toMap().value(QStringLiteral("overrideActive")).toBool());
+    QTRY_COMPARE(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 0);
 }
 
 void WindowManagerTest::workflowDialogs()

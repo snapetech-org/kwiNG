@@ -139,6 +139,11 @@ Kirigami.ApplicationWindow {
             const origin = terminalPane.mapToItem(null, 0, 0);
             state.rectangles.push({ x: origin.x, y: origin.y, width: terminalPane.width, height: terminalPane.height });
         }
+        if (root.appSettings.useAcrylicInTabRow && root.tabBarVisible && terminalToolBar.height > 0) {
+            const origin = terminalToolBar.mapToItem(null, 0, 0);
+            state.overrideActive = true;
+            state.rectangles.push({ x: origin.x, y: origin.y, width: terminalToolBar.width, height: terminalToolBar.height });
+        }
         return state;
     }
 
@@ -2950,7 +2955,10 @@ Kirigami.ApplicationWindow {
                 Kirigami.Theme.inherit: false
 
                 background: Rectangle {
-                    color: Kirigami.Theme.backgroundColor
+                    objectName: "terminalToolBarBackground"
+                    color: root.appSettings.useAcrylicInTabRow
+                        ? Qt.alpha(Kirigami.Theme.backgroundColor, 0.5)
+                        : Kirigami.Theme.backgroundColor
                 }
 
                 Item {

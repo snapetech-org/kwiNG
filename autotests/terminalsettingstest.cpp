@@ -37,6 +37,7 @@ private Q_SLOTS:
     void newTabPositionPersistsAndTracksDefaults();
     void showTabsFullscreenPersistsAndTracksDefaults();
     void showTerminalTitleInTitlebarPersistsAndTracksDefaults();
+    void useAcrylicInTabRowPersistsAndTracksDefaults();
     void confirmCloseAllTabsPersistsAndTracksDefaults();
     void alwaysOnTopPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
@@ -260,6 +261,28 @@ void TerminalSettingsTest::showTerminalTitleInTitlebarPersistsAndTracksDefaults(
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QVERIFY(reopened.showTerminalTitleInTitlebar());
+    QVERIFY(!reopened.canResetAppearance());
+}
+
+void TerminalSettingsTest::useAcrylicInTabRowPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(!settings.useAcrylicInTabRow());
+        QSignalSpy changed{&settings, &TerminalPreferences::useAcrylicInTabRowChanged};
+        settings.setUseAcrylicInTabRow(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("UseAcrylicInTabRow", false), true);
+
+    TerminalSettings reopened;
+    QVERIFY(reopened.useAcrylicInTabRow());
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QVERIFY(!reopened.useAcrylicInTabRow());
     QVERIFY(!reopened.canResetAppearance());
 }
 

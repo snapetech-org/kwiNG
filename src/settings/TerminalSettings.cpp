@@ -85,6 +85,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::newTabPositionChanged,
                                 &TerminalPreferences::showTabsFullscreenChanged,
                                 &TerminalPreferences::showTerminalTitleInTitlebarChanged,
+                                &TerminalPreferences::useAcrylicInTabRowChanged,
                                 &TerminalPreferences::autoHideTabBarChanged,
                                 &TerminalPreferences::showTabStatusIconsChanged,
                                 &TerminalPreferences::showPaneHeadersChanged,

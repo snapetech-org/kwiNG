@@ -324,8 +324,11 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
   // Windows Terminal settings support comments and trailing commas.
   "tabWidthMode": "titleLength",
   "newTabPosition": "afterCurrentTab",
+  "showTabsInTitlebar": false,
   "showTabsFullscreen": true,
   "showTerminalTitleInTitlebar": false,
+  "useAcrylicInTabRow": true,
+  "alwaysShowTabs": false,
   "confirmCloseAllTabs": false,
   "alwaysOnTop": true,
   "profiles": {
@@ -398,15 +401,21 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("tabWidthMode")).toInt(), 1);
     QCOMPARE(review.value(QStringLiteral("newTabPosition")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("showTabsInTitlebar")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("showTabsFullscreen")).toInt(), 1);
     QCOMPARE(review.value(QStringLiteral("showTerminalTitleInTitlebar")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("useAcrylicInTabRow")).toInt(), 1);
+    QCOMPARE(review.value(QStringLiteral("alwaysShowTabs")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("confirmCloseAllTabs")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("alwaysOnTop")).toInt(), 1);
     auto unsupportedSettings = jsonc;
     unsupportedSettings.replace(QStringLiteral("\"tabWidthMode\": \"titleLength\""), QStringLiteral("\"tabWidthMode\": \"widest\""));
     unsupportedSettings.replace(QStringLiteral("\"newTabPosition\": \"afterCurrentTab\""), QStringLiteral("\"newTabPosition\": \"afterFocusedTab\""));
+    unsupportedSettings.replace(QStringLiteral("\"showTabsInTitlebar\": false"), QStringLiteral("\"showTabsInTitlebar\": \"no\""));
     unsupportedSettings.replace(QStringLiteral("\"showTabsFullscreen\": true"), QStringLiteral("\"showTabsFullscreen\": \"yes\""));
     unsupportedSettings.replace(QStringLiteral("\"showTerminalTitleInTitlebar\": false"), QStringLiteral("\"showTerminalTitleInTitlebar\": \"no\""));
+    unsupportedSettings.replace(QStringLiteral("\"useAcrylicInTabRow\": true"), QStringLiteral("\"useAcrylicInTabRow\": \"yes\""));
+    unsupportedSettings.replace(QStringLiteral("\"alwaysShowTabs\": false"), QStringLiteral("\"alwaysShowTabs\": \"no\""));
     unsupportedSettings.replace(QStringLiteral("\"confirmCloseAllTabs\": false"), QStringLiteral("\"confirmCloseAllTabs\": \"no\""));
     unsupportedSettings.replace(QStringLiteral("\"alwaysOnTop\": true"), QStringLiteral("\"alwaysOnTop\": \"yes\""));
     const auto unsupportedPath = source.filePath(QStringLiteral("unsupported-root-settings.json"));
@@ -417,8 +426,11 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto unsupportedReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(unsupportedPath), shellId);
     QCOMPARE(unsupportedReview.value(QStringLiteral("tabWidthMode")).toInt(), -1);
     QCOMPARE(unsupportedReview.value(QStringLiteral("newTabPosition")).toInt(), -1);
+    QCOMPARE(unsupportedReview.value(QStringLiteral("showTabsInTitlebar")).toInt(), -1);
     QCOMPARE(unsupportedReview.value(QStringLiteral("showTabsFullscreen")).toInt(), -1);
     QCOMPARE(unsupportedReview.value(QStringLiteral("showTerminalTitleInTitlebar")).toInt(), -1);
+    QCOMPARE(unsupportedReview.value(QStringLiteral("useAcrylicInTabRow")).toInt(), -1);
+    QCOMPARE(unsupportedReview.value(QStringLiteral("alwaysShowTabs")).toInt(), -1);
     QCOMPARE(unsupportedReview.value(QStringLiteral("confirmCloseAllTabs")).toInt(), -1);
     QCOMPARE(unsupportedReview.value(QStringLiteral("alwaysOnTop")).toInt(), -1);
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
@@ -426,9 +438,15 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("newTabPosition (expected afterCurrentTab or afterLastTab)")));
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("showTabsInTitlebar (expected true or false)")));
+    QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("showTabsFullscreen (expected true or false)")));
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("showTerminalTitleInTitlebar (expected true or false)")));
+    QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("useAcrylicInTabRow (expected true or false)")));
+    QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("alwaysShowTabs (expected true or false)")));
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("confirmCloseAllTabs (expected true or false)")));
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
@@ -436,8 +454,11 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     auto defaultSettings = jsonc;
     defaultSettings.replace(QStringLiteral("  \"tabWidthMode\": \"titleLength\",\n"), QString{});
     defaultSettings.replace(QStringLiteral("  \"newTabPosition\": \"afterCurrentTab\",\n"), QString{});
+    defaultSettings.replace(QStringLiteral("  \"showTabsInTitlebar\": false,\n"), QString{});
     defaultSettings.replace(QStringLiteral("  \"showTabsFullscreen\": true,\n"), QString{});
     defaultSettings.replace(QStringLiteral("  \"showTerminalTitleInTitlebar\": false,\n"), QString{});
+    defaultSettings.replace(QStringLiteral("  \"useAcrylicInTabRow\": true,\n"), QString{});
+    defaultSettings.replace(QStringLiteral("  \"alwaysShowTabs\": false,\n"), QString{});
     defaultSettings.replace(QStringLiteral("  \"confirmCloseAllTabs\": false,\n"), QString{});
     defaultSettings.replace(QStringLiteral("  \"alwaysOnTop\": true,\n"), QString{});
     const auto defaultPath = source.filePath(QStringLiteral("default-root-settings.json"));
@@ -448,8 +469,11 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto defaultRootReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(defaultPath), shellId);
     QCOMPARE(defaultRootReview.value(QStringLiteral("tabWidthMode")).toInt(), TerminalSettings::Equal);
     QCOMPARE(defaultRootReview.value(QStringLiteral("newTabPosition")).toInt(), TerminalSettings::AtEnd);
+    QCOMPARE(defaultRootReview.value(QStringLiteral("showTabsInTitlebar")).toInt(), 1);
     QCOMPARE(defaultRootReview.value(QStringLiteral("showTabsFullscreen")).toInt(), 0);
     QCOMPARE(defaultRootReview.value(QStringLiteral("showTerminalTitleInTitlebar")).toInt(), 1);
+    QCOMPARE(defaultRootReview.value(QStringLiteral("useAcrylicInTabRow")).toInt(), 0);
+    QCOMPARE(defaultRootReview.value(QStringLiteral("alwaysShowTabs")).toInt(), 1);
     QCOMPARE(defaultRootReview.value(QStringLiteral("confirmCloseAllTabs")).toInt(), 1);
     QCOMPARE(defaultRootReview.value(QStringLiteral("alwaysOnTop")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("command")).toStringList(),

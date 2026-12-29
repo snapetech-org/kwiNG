@@ -706,8 +706,11 @@ struct Import {
     int profileBackgroundImageAcrossWindow{-1};
     int tabWidthMode{0};
     int newTabPosition{1};
+    int showTabsInTitlebar{1};
     int showTabsFullscreen{0};
     int showTerminalTitleInTitlebar{1};
+    int useAcrylicInTabRow{0};
+    int alwaysShowTabs{1};
     int confirmCloseAllTabs{1};
     int alwaysOnTop{0};
     TerminalBackgroundImage backgroundImage;
@@ -986,6 +989,13 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             result.newTabPosition = -1;
             result.omittedFields.append(QStringLiteral("newTabPosition (expected afterCurrentTab or afterLastTab)"));
         }
+        const auto showTabsInTitlebarValue = document->object().value(QStringLiteral("showTabsInTitlebar"));
+        if (showTabsInTitlebarValue.isBool())
+            result.showTabsInTitlebar = showTabsInTitlebarValue.toBool() ? 1 : 0;
+        else if (!showTabsInTitlebarValue.isUndefined()) {
+            result.showTabsInTitlebar = -1;
+            result.omittedFields.append(QStringLiteral("showTabsInTitlebar (expected true or false)"));
+        }
         const auto showTabsFullscreenValue = document->object().value(QStringLiteral("showTabsFullscreen"));
         if (showTabsFullscreenValue.isBool())
             result.showTabsFullscreen = showTabsFullscreenValue.toBool() ? 1 : 0;
@@ -999,6 +1009,20 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         else if (!showTerminalTitleInTitlebarValue.isUndefined()) {
             result.showTerminalTitleInTitlebar = -1;
             result.omittedFields.append(QStringLiteral("showTerminalTitleInTitlebar (expected true or false)"));
+        }
+        const auto useAcrylicInTabRowValue = document->object().value(QStringLiteral("useAcrylicInTabRow"));
+        if (useAcrylicInTabRowValue.isBool())
+            result.useAcrylicInTabRow = useAcrylicInTabRowValue.toBool() ? 1 : 0;
+        else if (!useAcrylicInTabRowValue.isUndefined()) {
+            result.useAcrylicInTabRow = -1;
+            result.omittedFields.append(QStringLiteral("useAcrylicInTabRow (expected true or false)"));
+        }
+        const auto alwaysShowTabsValue = document->object().value(QStringLiteral("alwaysShowTabs"));
+        if (alwaysShowTabsValue.isBool())
+            result.alwaysShowTabs = alwaysShowTabsValue.toBool() ? 1 : 0;
+        else if (!alwaysShowTabsValue.isUndefined()) {
+            result.alwaysShowTabs = -1;
+            result.omittedFields.append(QStringLiteral("alwaysShowTabs (expected true or false)"));
         }
         const auto confirmCloseAllTabsValue = document->object().value(QStringLiteral("confirmCloseAllTabs"));
         if (confirmCloseAllTabsValue.isBool())
@@ -2763,8 +2787,11 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("profileBackgroundImageAcrossWindow"), imported->profileBackgroundImageAcrossWindow);
     review.insert(QStringLiteral("tabWidthMode"), imported->tabWidthMode);
     review.insert(QStringLiteral("newTabPosition"), imported->newTabPosition);
+    review.insert(QStringLiteral("showTabsInTitlebar"), imported->showTabsInTitlebar);
     review.insert(QStringLiteral("showTabsFullscreen"), imported->showTabsFullscreen);
     review.insert(QStringLiteral("showTerminalTitleInTitlebar"), imported->showTerminalTitleInTitlebar);
+    review.insert(QStringLiteral("useAcrylicInTabRow"), imported->useAcrylicInTabRow);
+    review.insert(QStringLiteral("alwaysShowTabs"), imported->alwaysShowTabs);
     review.insert(QStringLiteral("confirmCloseAllTabs"), imported->confirmCloseAllTabs);
     review.insert(QStringLiteral("alwaysOnTop"), imported->alwaysOnTop);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
