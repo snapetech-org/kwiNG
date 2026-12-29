@@ -118,7 +118,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -258,8 +258,19 @@ const mobileArrow = new TestEvent("keydown", { key: "ArrowUp", ctrlKey: false, a
 elements["kwing-terminal-input"].dispatchEvent(mobileArrow);
 assert.equal(mobileArrow.defaultPrevented, true);
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key"))), { text: "", name: "up", control: false, alt: false, shift: false });
+const mobileArrowRepeat = new TestEvent("keydown", { key: "ArrowUp", ctrlKey: false, altKey: false, shiftKey: false, repeat: true });
+elements["kwing-terminal-input"].dispatchEvent(mobileArrowRepeat);
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key-repeat"))), { text: "", name: "up", control: false, alt: false, shift: false });
+const mobileArrowRelease = new TestEvent("keyup", { key: "ArrowUp" });
+elements["kwing-terminal-input"].dispatchEvent(mobileArrowRelease);
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key-release"))), { text: "", name: "up", control: false, alt: false, shift: false });
+const mobileArrowHeld = new TestEvent("keydown", { key: "ArrowLeft", ctrlKey: false, altKey: false, shiftKey: false });
+elements["kwing-terminal-input"].dispatchEvent(mobileArrowHeld);
+elements["kwing-terminal-input"].dispatchEvent(new TestEvent("blur"));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key-release"))), { text: "", name: "left", control: false, alt: false, shift: false });
 elements["kwing-terminal-ctrl-c"].click();
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key"))), { text: "c", name: "", control: true, alt: false, shift: false });
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key-release"))), { text: "c", name: "", control: true, alt: false, shift: false });
 const inputTab = new TestEvent("keydown", { key: "Tab", ctrlKey: false, altKey: false, shiftKey: false });
 elements["kwing-terminal-input"].dispatchEvent(inputTab);
 assert.equal(inputTab.defaultPrevented, false);

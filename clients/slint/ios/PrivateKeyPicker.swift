@@ -4,8 +4,18 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
+@_silgen_name("kwing_slint_run")
+private func runKwingSlint()
+
 @_silgen_name("kwing_slint_private_key_selected")
 private func deliverPrivateKey(_ bytes: UnsafePointer<UInt8>?, _ length: Int)
+
+@main
+private struct KwingApp {
+    static func main() {
+        runKwingSlint()
+    }
+}
 
 private final class PrivateKeyPickerDelegate: NSObject, UIDocumentPickerDelegate {
     static let shared = PrivateKeyPickerDelegate()

@@ -8,6 +8,10 @@ build = "build.rs"
 license = "GPL-3.0-only"
 publish = false
 
+[workspace]
+members = ["ios/rust"]
+resolver = "3"
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 

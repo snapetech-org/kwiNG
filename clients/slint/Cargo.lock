@@ -3167,6 +3167,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kwing-slint-ios-bridge"
+version = "0.1.0"
+dependencies = [
+ "kwing-slint-client",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

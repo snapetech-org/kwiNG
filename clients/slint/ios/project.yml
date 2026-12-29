@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 name: kwiNG
 options:
-  bundleIdPrefix: io.github.snapetech_org
+  bundleIdPrefix: io.github.snapetech
 settings:
   base:
     ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -13,8 +13,10 @@ targets:
     deploymentTarget: "15.0"
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.snapetech_org.kwing
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.snapetech.kwing
         ARCHS: arm64
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(DERIVED_FILE_DIR)/cargo"
+        OTHER_LDFLAGS: "$(inherited) -lkwing_slint_ios_bridge -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework QuartzCore -framework Metal -framework MetalKit -framework Security -framework SystemConfiguration -lc++ -lz"
     info:
       path: Info.plist
       properties:
@@ -31,7 +33,7 @@ targets:
                 UISceneDelegateClassName: SlintWindowSceneDelegate
     sources:
       - PrivateKeyPicker.swift
-    postBuildScripts:
+    preBuildScripts:
       - script: ./build-for-ios.sh
-        name: Build Slint Rust app
+        name: Build Slint Rust static library
         basedOnDependencyAnalysis: false

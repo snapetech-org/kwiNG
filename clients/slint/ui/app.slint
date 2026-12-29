@@ -411,6 +411,12 @@ export component MainWindow inherits Window {
         root.send-key-release(value, root.key-name(value), control, alt, shift);
     }
 
+    function tap-terminal-key(text: string, name: string, control: bool, alt: bool, shift: bool) {
+        if (!root.input-ready) { return; }
+        root.send-key(text, name, control, alt, shift);
+        root.send-key-release(text, name, control, alt, shift);
+    }
+
     callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string);
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
@@ -718,7 +724,7 @@ export component MainWindow inherits Window {
                             if (!text.is-empty) {
                                 root.send-text(text);
                             }
-                            root.send-key("", "enter", false, false, false);
+                            root.tap-terminal-key("", "enter", false, false, false);
                             self.text = "";
                         }
                         key-pressed(event) => {
@@ -753,28 +759,28 @@ export component MainWindow inherits Window {
                                 text: "Esc";
                                 width: 36px;
                                 height: 40px;
-                                clicked => { root.send-key("", "escape", false, false, false); }
+                                clicked => { root.tap-terminal-key("", "escape", false, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
                                 text: "Tab";
                                 width: 36px;
                                 height: 40px;
-                                clicked => { root.send-key("", "tab", false, false, false); }
+                                clicked => { root.tap-terminal-key("", "tab", false, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
                                 text: "Ctrl+C";
                                 width: 48px;
                                 height: 40px;
-                                clicked => { root.send-key("c", "", true, false, false); }
+                                clicked => { root.tap-terminal-key("c", "", true, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
                                 text: "Ctrl+D";
                                 width: 48px;
                                 height: 40px;
-                                clicked => { root.send-key("d", "", true, false, false); }
+                                clicked => { root.tap-terminal-key("d", "", true, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
@@ -782,7 +788,7 @@ export component MainWindow inherits Window {
                                 width: 30px;
                                 height: 40px;
                                 accessible-label: "Up arrow";
-                                clicked => { root.send-key("", "up", false, false, false); }
+                                clicked => { root.tap-terminal-key("", "up", false, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
@@ -790,7 +796,7 @@ export component MainWindow inherits Window {
                                 width: 30px;
                                 height: 40px;
                                 accessible-label: "Down arrow";
-                                clicked => { root.send-key("", "down", false, false, false); }
+                                clicked => { root.tap-terminal-key("", "down", false, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
@@ -798,7 +804,7 @@ export component MainWindow inherits Window {
                                 width: 30px;
                                 height: 40px;
                                 accessible-label: "Left arrow";
-                                clicked => { root.send-key("", "left", false, false, false); }
+                                clicked => { root.tap-terminal-key("", "left", false, false, false); }
                             }
                             Button {
                                 enabled: root.input-ready;
@@ -806,7 +812,7 @@ export component MainWindow inherits Window {
                                 width: 30px;
                                 height: 40px;
                                 accessible-label: "Right arrow";
-                                clicked => { root.send-key("", "right", false, false, false); }
+                                clicked => { root.tap-terminal-key("", "right", false, false, false); }
                             }
                         }
                     }

@@ -75,6 +75,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const terminalInput = document.getElementById("kwing-terminal-input");
         if (terminalInput) {
             let composing = false;
+            const forwardedKeys = new Map();
             const sendText = text => {
                 if (!text) return;
                 dispatch("terminal-text", { text });
@@ -114,8 +115,18 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 "Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock",
                 "ScrollLock", "Dead", "Process", "Unidentified", "ContextMenu", "Fn", "FnLock",
             ]);
+            const releaseKey = identity => {
+                const detail = forwardedKeys.get(identity);
+                if (!detail) return;
+                forwardedKeys.delete(identity);
+                dispatch("terminal-key-release", detail);
+            };
+            const releaseHeldKeys = () => {
+                for (const identity of forwardedKeys.keys()) releaseKey(identity);
+            };
             terminalInput.addEventListener("keydown", event => {
                 if (event.isComposing || (event.getModifierState && event.getModifierState("AltGraph"))) return;
+                if (event.key === "Tab") return;
                 let text = "";
                 let name = keyNames.get(event.key) || "";
                 if (!name && !nonTextKeys.has(event.key) && event.key.length > 0) {
@@ -124,16 +135,25 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                     return;
                 }
                 event.preventDefault();
-                dispatch("terminal-key", {
+                const detail = {
                     text,
                     name,
                     control: event.ctrlKey,
                     alt: event.altKey,
                     shift: event.shiftKey,
-                });
+                };
+                const identity = event.code || event.key;
+                const repeated = event.repeat || forwardedKeys.has(identity);
+                forwardedKeys.set(identity, detail);
+                dispatch(repeated ? "terminal-key-repeat" : "terminal-key", detail);
             });
+            terminalInput.addEventListener("keyup", event => releaseKey(event.code || event.key));
+            terminalInput.addEventListener("blur", releaseHeldKeys);
+            window.addEventListener("blur", releaseHeldKeys);
             const sendKey = (name, text = "", control = false) => {
-                dispatch("terminal-key", { text, name, control, alt: false, shift: false });
+                const detail = { text, name, control, alt: false, shift: false };
+                dispatch("terminal-key", detail);
+                dispatch("terminal-key-release", detail);
                 terminalInput.focus();
             };
             for (const [id, name] of [
@@ -257,7 +277,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "terminal-key-repeat", "terminal-key-release", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -666,7 +686,9 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     window.invoke_send_text(text.into());
                 }
             }
-            "kwing-connection-terminal-key" => {
+            "kwing-connection-terminal-key"
+            | "kwing-connection-terminal-key-repeat"
+            | "kwing-connection-terminal-key-release" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
                     return;
                 };
@@ -682,13 +704,20 @@ pub fn install_connection_events(window: &super::MainWindow) {
                         .and_then(|value| value.as_bool())
                         .unwrap_or(false)
                 };
-                window.invoke_send_key(
-                    string_field("text").into(),
-                    string_field("name").into(),
-                    bool_field("control"),
-                    bool_field("alt"),
-                    bool_field("shift"),
-                );
+                let text = string_field("text").into();
+                let name = string_field("name").into();
+                let control = bool_field("control");
+                let alt = bool_field("alt");
+                let shift = bool_field("shift");
+                match event.type_().as_str() {
+                    "kwing-connection-terminal-key-repeat" => {
+                        window.invoke_send_key_repeat(text, name, control, alt, shift);
+                    }
+                    "kwing-connection-terminal-key-release" => {
+                        window.invoke_send_key_release(text, name, control, alt, shift);
+                    }
+                    _ => window.invoke_send_key(text, name, control, alt, shift),
+                }
             }
             "kwing-connection-profile-load" => {
                 if let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into())
