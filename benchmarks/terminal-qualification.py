@@ -84,15 +84,26 @@ def workload_process(command, child):
             and command[2:] == child[2:])
 
 
-def startup_trace_elapsed_ms(output, phase):
+def startup_trace_phases(output):
     pattern = re.compile(
-        rf"^kwing-startup phase={re.escape(phase)} elapsed_ms=([0-9]+(?:\.[0-9]+)?)$",
+        r"^kwing-startup phase=(\S+) (elapsed|duration)_ms=([0-9]+(?:\.[0-9]+)?)$",
         re.MULTILINE,
     )
-    matches = pattern.findall(output)
-    if len(matches) != 1:
-        raise ValueError(f"expected one startup trace for {phase}, found {len(matches)}")
-    return float(matches[0])
+    phases = {}
+    for match in pattern.finditer(output):
+        phase, kind, elapsed_ms = match.groups()
+        if phase in phases:
+            raise ValueError(f"duplicate startup trace for {phase}")
+        phases[phase] = {"kind": kind, "ms": float(elapsed_ms)}
+    return phases
+
+
+def startup_trace_elapsed_ms(output, phase):
+    phases = startup_trace_phases(output)
+    measurement = phases.get(phase)
+    if measurement is None or measurement["kind"] != "elapsed":
+        raise ValueError(f"expected one elapsed startup trace for {phase}, found {measurement!r}")
+    return measurement["ms"]
 
 
 def run(adapter, template, workload, count, timeout, attributable, profile=False, trace_startup=False):
@@ -195,6 +206,7 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
             trace_output = trace_file.read()
             trace_file.close()
             try:
+                row["startup_phases"] = startup_trace_phases(trace_output)
                 row["first_frame_ms"] = startup_trace_elapsed_ms(trace_output, "first-frame")
             except ValueError as error:
                 return {"status":"invalid","reason":str(error)}
@@ -247,6 +259,15 @@ def main():
             for key in metrics:
                 values=[r[key] for r in rows if r.get(key) is not None]
                 if values: aggregate[key+"_median"]=statistics.median(values);aggregate[key+"_min"]=min(values);aggregate[key+"_max"]=max(values)
+            if options.trace_startup and app=="kwing":
+                phases = sorted({phase for row in rows for phase in row.get("startup_phases", {})})
+                aggregate["startup_phases_ms"] = {}
+                for phase in phases:
+                    values = [row["startup_phases"][phase]["ms"] for row in rows
+                              if phase in row.get("startup_phases", {})]
+                    aggregate["startup_phases_ms"][phase] = {
+                        "median": statistics.median(values), "min": min(values), "max": max(values)
+                    }
             summary.append(aggregate)
     options.out.parent.mkdir(parents=True,exist_ok=True)
     options.out.write_text(json.dumps({"platform":platform.platform(),"machine":platform.machine(),"python":sys.version,

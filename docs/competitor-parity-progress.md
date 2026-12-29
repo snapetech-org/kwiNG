@@ -1877,3 +1877,16 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   paired ten-pane comparisons, first usable prompt and compositor presentation,
   sustained idle/latency, image placement/fidelity checks, and native hardware
   measurement.
+
+### December 29 K01 startup phase baseline
+
+- The comparative harness now retains each KwiNG startup phase, including
+  elapsed checkpoints and measured durations, alongside the app `frameSwapped`
+  time. A 10-launch Release/Xvfb sample on the `8a89ea0` app source measured
+  **266.9 ms** median process-to-child and **199.0 ms** median app first frame.
+  The phase medians were **58.8 ms** loading `Main.qml`, **66.8 ms** creating
+  the main QML object tree, and **16.9 ms** adopting the initial terminal tab.
+  Those QML phases account for most of the measured pre-frame interval and are
+  the next profiling target; this small local sample is not a paired
+  improvement claim. The complete records are in
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-phase-baseline-make-dfc13b3/startup-phases.json`.

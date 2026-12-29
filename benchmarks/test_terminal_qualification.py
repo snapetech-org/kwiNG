@@ -12,6 +12,18 @@ class Test(unittest.TestCase):
     def test_argv_boundaries(self):
         self.assertEqual(q.expand(["terminal","-e","{child}"],["python","a & b"]),["terminal","-e","python","a & b"])
         with self.assertRaises(ValueError):q.expand(["terminal"],["python"])
+    def test_startup_trace_phases_keep_elapsed_and_duration_measurements(self):
+        trace = "kwing-startup phase=process-entry elapsed_ms=0.006\n" \
+                "kwing-startup phase=main-qml-created duration_ms=128.500\n"
+        self.assertEqual(q.startup_trace_phases(trace), {
+            "process-entry": {"kind": "elapsed", "ms": 0.006},
+            "main-qml-created": {"kind": "duration", "ms": 128.5},
+        })
+        self.assertEqual(q.startup_trace_elapsed_ms(trace, "process-entry"), 0.006)
+        with self.assertRaisesRegex(ValueError, "duplicate startup trace"):
+            q.startup_trace_phases(trace + "kwing-startup phase=process-entry elapsed_ms=0.007\n")
+        with self.assertRaisesRegex(ValueError, "expected one elapsed startup trace"):
+            q.startup_trace_elapsed_ms(trace, "main-qml-created")
     def test_worker_attribution_excludes_only_the_actual_worker(self):
         import sys
         child = [sys.executable, str(Path(q.__file__).resolve()), "--worker", "/tmp/fixture", "plain", "1000"]
@@ -30,6 +42,7 @@ class Test(unittest.TestCase):
             launcher.write_text(
                 "import os, pty, sys\n"
                 "if os.environ.get('KWI_STARTUP_TRACE') == '1':\n"
+                " print('kwing-startup phase=window-context-ready duration_ms=0.125', file=sys.stderr, flush=True)\n"
                 " print('kwing-startup phase=first-frame elapsed_ms=16.250', file=sys.stderr, flush=True)\n"
                 "pty.spawn(sys.argv[1:])\n"
             )
@@ -50,6 +63,8 @@ class Test(unittest.TestCase):
                            "plain", 3000, 10, True, trace_startup=True)
             self.assertEqual(traced["status"], "ok")
             self.assertEqual(traced["first_frame_ms"], 16.25)
+            self.assertEqual(traced["startup_phases"]["window-context-ready"],
+                             {"kind": "duration", "ms": 0.125})
 
     def test_cli_trace_startup_is_limited_to_kwing_and_summarized(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -62,6 +77,10 @@ class Test(unittest.TestCase):
                 result = {"status": "ok"}
                 if trace_startup:
                     result["first_frame_ms"] = 16.25
+                    result["startup_phases"] = {
+                        "first-frame": {"kind": "elapsed", "ms": 16.25},
+                        "main-qml-created": {"kind": "duration", "ms": 120.0},
+                    }
                 return result
 
             arguments = [
@@ -76,6 +95,7 @@ class Test(unittest.TestCase):
             report = json.loads(output.read_text())
             summaries = {(row["app"], row["workload"]): row for row in report["summary"]}
             self.assertEqual(summaries[("kwing", "plain")]["first_frame_ms_median"], 16.25)
+            self.assertEqual(summaries[("kwing", "plain")]["startup_phases_ms"]["main-qml-created"]["median"], 120.0)
             self.assertNotIn("first_frame_ms_median", summaries[("xterm", "plain")])
     def test_missing_is_not_measured(self):
         self.assertEqual(q.run("missing",["kwing-definitely-missing","{child}"],"plain",1,5,True)["status"],"unavailable")
