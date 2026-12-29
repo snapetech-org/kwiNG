@@ -113,12 +113,14 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
   folder, the first preset's separator appears before the folder; separators on
   later presets appear inside that folder. Both custom and native menus follow
   the preset's current position.
+- **New tab menu icon override** changes only the icon shown in the menu and
+  leaves the launch preset's profile icon intact. Text icon names and supported
+  local image paths use the same menu item rendering as the preset icon.
 - Windows Terminal documents a configurable new-tab menu with profile,
   folder, separator, match-profile, remaining-profile, and action entries in
   its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
 - Direct `newTabMenu` import, profile matching, remaining profiles, custom
-  action entries, and Windows Terminal menu icon
-  options remain gaps.
+  action entries, folder icons, and `allowEmpty`/`inline` remain gaps.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 

@@ -263,12 +263,16 @@ void TerminalPresetsTest::presetMenuOrdering()
     QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("Order Beta"), QStringLiteral("Zulu/Nested")));
     QVERIFY(presets.setMenuFolderForPreset(precedingName, QStringLiteral("Alpha")));
     QVERIFY(presets.setMenuSeparatorBeforePreset(QStringLiteral("Order Beta"), true));
+    QVERIFY(presets.setMenuIconForPreset(QStringLiteral("Order Beta"), QStringLiteral("🧭")));
+    QVERIFY(!presets.setMenuIconForPreset(QStringLiteral("Order Beta"), QStringLiteral("https://example.test/icon.png")));
     const auto betaEntries = presets.entries();
     const auto betaEntry = std::find_if(betaEntries.cbegin(), betaEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Order Beta");
     });
     QVERIFY(betaEntry != betaEntries.cend());
     QVERIFY(betaEntry->toMap().value(QStringLiteral("menuSeparatorBefore")).toBool());
+    QCOMPARE(betaEntry->toMap().value(QStringLiteral("menuIcon")).toString(), QStringLiteral("🧭"));
+    QVERIFY(!betaEntry->toMap().value(QStringLiteral("menuIconIsImage")).toBool());
 
     QVERIFY(presets.movePresetMenuEntry(QStringLiteral("Order Beta"), -1));
     const auto reordered = names(presets.visibleEntries());
@@ -291,6 +295,7 @@ void TerminalPresetsTest::presetMenuOrdering()
     });
     QVERIFY(reopenedBeta != reopenedEntries.cend());
     QVERIFY(reopenedBeta->toMap().value(QStringLiteral("menuSeparatorBefore")).toBool());
+    QCOMPARE(reopenedBeta->toMap().value(QStringLiteral("menuIcon")).toString(), QStringLiteral("🧭"));
 }
 
 // Oversized preset files are excluded from discovery and rejected on import.

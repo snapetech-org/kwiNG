@@ -268,8 +268,10 @@ Kirigami.ApplicationWindow {
             required property var modelData
 
             objectName: "launchPreset_" + modelData.name
-            text: modelData.icon && !modelData.iconIsImage ? modelData.icon + " " + modelData.name : modelData.name
-            icon.source: modelData.iconIsImage ? modelData.icon : ""
+            readonly property string displayIcon: modelData.menuIcon.length > 0 ? modelData.menuIcon : modelData.icon
+            readonly property bool displayIconIsImage: modelData.menuIcon.length > 0 ? modelData.menuIconIsImage : modelData.iconIsImage
+            text: displayIcon && !displayIconIsImage ? displayIcon + " " + modelData.name : modelData.name
+            icon.source: displayIconIsImage ? displayIcon : ""
             readonly property string menuFolder: modelData.menuFolder
             readonly property bool menuSeparatorBefore: modelData.menuSeparatorBefore
             readonly property string paletteId: "preset:" + modelData.id

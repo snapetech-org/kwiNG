@@ -92,6 +92,7 @@ public:
     [[nodiscard]] QVariantList visibleEntries() const;
     [[nodiscard]] QStringList menuFolders() const;
     Q_INVOKABLE bool setMenuFolderForPreset(const QString &name, const QString &folder);
+    Q_INVOKABLE bool setMenuIconForPreset(const QString &name, const QString &icon);
     Q_INVOKABLE bool setMenuSeparatorBeforePreset(const QString &name, bool separatorBefore);
     Q_INVOKABLE bool movePresetMenuEntry(const QString &name, int delta);
     [[nodiscard]] std::optional<TerminalPreset> preset(const QString &name) const;

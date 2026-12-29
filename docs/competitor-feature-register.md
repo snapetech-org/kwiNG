@@ -73,8 +73,8 @@ behavior unapplied. Windows Terminal's `newTabMenu` JSON is not converted;
 kwiNG provides persistent preset ordering, nested folders, and separators
 before presets. Remaining menu gaps include importing the JSON schema,
 `matchProfiles`, `remainingProfiles`, action entries, folder icons and
-`allowEmpty`/`inline`, plus per-entry icon overrides. Desktop wallpaper
-resolution is currently qualified to Plasma desktops.
+`allowEmpty`/`inline`. Desktop wallpaper resolution is currently qualified to
+Plasma desktops.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).

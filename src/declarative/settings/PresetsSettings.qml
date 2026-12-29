@@ -37,6 +37,11 @@ SettingsPage {
         return entry ? entry.menuSeparatorBefore : false;
     }
 
+    function presetMenuIcon(name: string): string {
+        const entry = root.terminalPresets.entries.find(item => item.name === name);
+        return entry ? entry.menuIcon : "";
+    }
+
     function presetMenuIndex(name: string): int {
         return root.terminalPresets.visibleEntries.findIndex(item => item.name === name);
     }
@@ -360,6 +365,26 @@ SettingsPage {
                     onToggled: {
                         root.terminalPresets.setMenuSeparatorBeforePreset(root.editor.selectedName, checked);
                         checked = root.presetMenuSeparatorBefore(root.editor.selectedName);
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "New tab menu icon override:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetMenuIcon"
+                    Layout.fillWidth: true
+                    maximumLength: 4096
+                    text: root.presetMenuIcon(root.editor.selectedName)
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Use the preset icon")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Overrides the icon shown for this preset in the New Tab menu only. Clear the field to use the preset icon.")
+
+                    onEditingFinished: {
+                        if (root.editor.selectedName.length > 0) {
+                            root.terminalPresets.setMenuIconForPreset(root.editor.selectedName, text);
+                            text = root.presetMenuIcon(root.editor.selectedName);
+                        }
                     }
                 }
             }

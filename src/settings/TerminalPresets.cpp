@@ -2299,6 +2299,7 @@ QVariantList TerminalPresets::entries() const
     result.reserve(m_presets.size());
     const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const KConfigGroup menuIcons{config, QStringLiteral("PresetMenuIcons")};
     const KConfigGroup menuSeparators{config, QStringLiteral("PresetMenuSeparators")};
     const KConfigGroup menuOrder{config, QStringLiteral("PresetMenuOrder")};
 
@@ -2311,6 +2312,8 @@ QVariantList TerminalPresets::entries() const
                                   {QStringLiteral("icon"), entry.icon},
                                   {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(entry.icon)},
                                   {QStringLiteral("menuFolder"), menuFolders.readEntry(entry.id, QString{})},
+                                  {QStringLiteral("menuIcon"), menuIcons.readEntry(entry.id, QString{})},
+                                  {QStringLiteral("menuIconIsImage"), windowsTerminalIconUsesImage(menuIcons.readEntry(entry.id, QString{}))},
                                   {QStringLiteral("menuSeparatorBefore"), menuSeparators.readEntry(entry.id, false)},
                                   {QStringLiteral("menuOrder"), menuOrder.readEntry(entry.id, -1)},
                                   {QStringLiteral("hidden"), entry.hidden},
@@ -2364,6 +2367,39 @@ bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString 
             menuFolders.writeEntry(selected->id, previous);
         (void)syncConfig(*config);
         return setError(i18n("The preset menu folder could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
+bool TerminalPresets::setMenuIconForPreset(const QString &name, const QString &icon)
+{
+    const auto selected = preset(name);
+    if (!selected)
+        return setError(i18n("Choose an existing preset before changing its menu icon."));
+    if (!validWindowsTerminalIcon(icon))
+        return setError(i18n("Enter an icon name or a supported local image path."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup menuIcons{config, QStringLiteral("PresetMenuIcons")};
+    const auto previous = menuIcons.readEntry(selected->id, QString{});
+    if (previous == icon) {
+        setError({});
+        return true;
+    }
+    if (icon.isEmpty())
+        menuIcons.deleteEntry(selected->id);
+    else
+        menuIcons.writeEntry(selected->id, icon);
+    if (!syncConfig(*config)) {
+        if (previous.isEmpty())
+            menuIcons.deleteEntry(selected->id);
+        else
+            menuIcons.writeEntry(selected->id, previous);
+        (void)syncConfig(*config);
+        return setError(i18n("The new tab menu icon could not be saved."));
     }
 
     Q_EMIT changed();

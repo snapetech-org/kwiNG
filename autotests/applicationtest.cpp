@@ -719,6 +719,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuMoveUp")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuMoveDown")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuSeparatorBefore")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuIcon")));
     auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
     QVERIFY(appearance);
     auto *windowImageSetting = page->findChild<QObject *>(QStringLiteral("presetImportWindowImageAcrossPanes"));
