@@ -69,16 +69,16 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
             python benchmarks/terminal-qualification.py --apps kwing --repeats 3 --lines 100000 --profile-phases --trace-startup --out evidence/kwing-phases.json
-      - name: Exercise ten actual tabs with nine concurrent hidden writers
+      - name: Exercise ten actual tabs with nine concurrent writers and PNG frames
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-            python benchmarks/background-tabs.py --tabs 10 --out evidence/background-tabs.json
-      - name: Exercise ten visible panes with nine concurrent writers
+            python benchmarks/background-tabs.py --tabs 10 --lines 100000 --image-frames 8 --out evidence/background-tabs.json
+      - name: Exercise ten visible panes with nine concurrent writers and PNG frames
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
-            python benchmarks/background-tabs.py --panes 10 --out evidence/background-panes.json
+            python benchmarks/background-tabs.py --panes 10 --lines 100000 --image-frames 8 --out evidence/background-panes.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

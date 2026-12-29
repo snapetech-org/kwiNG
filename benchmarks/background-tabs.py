@@ -5,19 +5,28 @@
 Every trial starts an isolated D-Bus session and isolated application config.
 Only the owned GUI process tree is sampled; the controlled PTY workers are
 excluded. The last terminal stays idle while the preceding terminals write.
-Tab trials include hidden views; pane trials keep every view visible. This is a
-process/RSS and writer benchmark, not a display completion fence.
+Each writing terminal mixes Unicode text with generated Kitty PNG frames and
+waits for a cursor report after the stream. Tab trials include hidden views;
+pane trials keep every view visible. This is a process/RSS and writer
+benchmark, not a display completion fence.
 """
 import argparse
+import base64
 import json
 import os
 import platform
+import re
+import select
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import termios
+import tty
+import zlib
 from pathlib import Path
 
 
@@ -36,7 +45,38 @@ def wait_for(predicate, deadline, message):
     raise TimeoutError(message)
 
 
-def worker(root, number, lines, foreground):
+def cursor_report(data):
+    match = re.search(rb"\x1b\[\??[0-9;]+R", data)
+    return match.group().decode("ascii") if match else None
+
+
+def wait_for_cursor_report(timeout=8):
+    """Wait until the terminal has parsed all preceding PTY bytes."""
+    descriptor = sys.stdin.fileno()
+    deadline = time.monotonic() + timeout
+    received = bytearray()
+    original_mode = termios.tcgetattr(descriptor)
+    try:
+        # PTYs start in canonical mode; a cursor report has no newline and
+        # would otherwise stay buffered even after the terminal replied.
+        tty.setraw(descriptor, termios.TCSANOW)
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([descriptor], [], [], max(0, deadline - time.monotonic()))
+            if not readable:
+                break
+            chunk = os.read(descriptor, 4096)
+            if not chunk:
+                break
+            received.extend(chunk)
+            report = cursor_report(received)
+            if report:
+                return report
+        raise TimeoutError("terminal did not answer the post-workload cursor report")
+    finally:
+        termios.tcsetattr(descriptor, termios.TCSANOW, original_mode)
+
+
+def worker(root, number, lines, foreground, image_frames):
     marker = Path(root)
     if not sys.stdout.isatty():
         return 2
@@ -47,20 +87,86 @@ def worker(root, number, lines, foreground):
     wait_for(lambda: (marker / "go").exists() or (marker / "stop").exists(), expiry, "no start gate")
     if (marker / "stop").exists():
         return 0
+    image_packets = ([kitty_image_packet(image_number + 1) for image_number in range(image_frames)]
+                     if not foreground else [])
     start = time.monotonic_ns()
     byte_count = 0
+    text_bytes = 0
+    image_bytes = 0
+    image_count = 0
+    report = ""
     if not foreground:
         line = "0123456789 background terminal 漢字 café 🚀\r\n".encode()
-        for _ in range(lines // 128):
-            sys.stdout.buffer.write(line * 128)
-        sys.stdout.buffer.write(line * (lines % 128))
-        sys.stdout.buffer.flush()
-        byte_count = len(line) * lines
+        out = sys.stdout.buffer
+
+        def write_lines(count):
+            nonlocal text_bytes
+            block_lines = 128
+            block = line * block_lines
+            while count >= block_lines:
+                out.write(block)
+                text_bytes += len(block)
+                count -= block_lines
+            if count:
+                tail = line * count
+                out.write(tail)
+                text_bytes += len(tail)
+
+        for image_number, packet in enumerate(image_packets):
+            segment, extra = divmod(lines, image_frames)
+            write_lines(segment + (image_number < extra))
+            out.write(packet)
+            image_bytes += len(packet)
+            image_count += 1
+        remaining = lines - (text_bytes // len(line))
+        write_lines(remaining)
+        out.write(b"\x1b[6n")
+        out.flush()
+        report = wait_for_cursor_report()
+        byte_count = text_bytes + image_bytes
     atomic_json(marker / f"end-{number}.json", {
-        "writer_ns": time.monotonic_ns() - start, "bytes": byte_count
+        "writer_ns": time.monotonic_ns() - start, "bytes": byte_count,
+        "text_bytes": text_bytes, "image_protocol_bytes": image_bytes,
+        "image_frames": image_count, "cursor_report": report,
     })
     wait_for(lambda: (marker / "stop").exists(), expiry, "no stop gate")
     return 0
+
+
+def png_chunk(kind, data):
+    body = kind + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xffffffff)
+
+
+def test_png(frame, width=128, height=96):
+    """Create a deterministic, nontrivial RGBA PNG for inline image traffic."""
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)  # PNG filter: None
+        for x in range(width):
+            rows.extend(((x * 73 + y * 151 + frame * 41) & 255,
+                         (x * 199 ^ y * 47 ^ frame * 31) & 255,
+                         (x * 13 + y * 211 + x * y + frame * 97) & 255,
+                         255))
+    return (b"\x89PNG\r\n\x1a\n"
+            + png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + png_chunk(b"IDAT", zlib.compress(rows, 6))
+            + png_chunk(b"IEND", b""))
+
+
+def kitty_image_packet(image_id, payload=None, chunk_size=4096):
+    """Return Kitty transmit-and-display packets containing one test PNG."""
+    if payload is None:
+        payload = test_png(image_id)
+    encoded = base64.b64encode(payload)
+    parts = [encoded[offset:offset + chunk_size] for offset in range(0, len(encoded), chunk_size)]
+    packets = []
+    for index, part in enumerate(parts):
+        more = index + 1 < len(parts)
+        control = (f"a=T,f=100,t=d,i={image_id},q=2,m={int(more)};" if index == 0
+                   else f"m={int(more)};")
+        packets.append(b"\x1b_G" + control.encode("ascii") + part + b"\x1b\\")
+    return b"".join(packets) + b"\r\n"
 
 
 def sample(proc, worker_pids):
@@ -168,7 +274,8 @@ def run_trial(args):
             def launch(number):
                 nonlocal proc
                 child = [sys.executable, str(Path(__file__).resolve()), "--worker", directory,
-                         str(number), str(args.lines), "1" if number == count - 1 else "0"]
+                         str(number), str(args.lines), "1" if number == count - 1 else "0",
+                         str(args.image_frames)]
                 command = [args.executable, "--hold"]
                 split_index = None
                 split_width = split_height = None
@@ -224,6 +331,9 @@ def run_trial(args):
             result = {"layout": layout, "terminal_count": count, "background_writers": count-1,
                       "lines_per_writer": args.lines, "one_idle": one_idle, "all_idle": all_idle,
                       "writing": summarise(writing), "settled": settled, "writers": records,
+                      "image_protocol_bytes": sum(row["image_protocol_bytes"] for row in records),
+                      "image_frames": sum(row["image_frames"] for row in records),
+                      "cursor_reports": [row["cursor_report"] for row in records if row["cursor_report"]],
                       "layout_sessions": layout_rows}
             if layout == "tabs":
                 result.update({"tabs": count, "first_tab_ready_ms": launches[0],
@@ -245,21 +355,24 @@ def run_trial(args):
 
 
 def main():
-    if len(sys.argv) == 6 and sys.argv[1] == "--worker":
-        return worker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1")
+    if len(sys.argv) == 7 and sys.argv[1] == "--worker":
+        return worker(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "1", int(sys.argv[6]))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     layout_count = parser.add_mutually_exclusive_group()
     layout_count.add_argument("--tabs", type=int, default=10, help="terminal tabs (default workload)")
     layout_count.add_argument("--panes", type=int, help="visible terminal panes in one tab")
     parser.add_argument("--lines", type=int, default=100000)
+    parser.add_argument("--image-frames", type=int, default=8,
+                        help="generated Kitty PNG frames per writing terminal (default: 8)")
     parser.add_argument("--timeout", type=int, default=100)
     parser.add_argument("--executable", default="kwing")
     parser.add_argument("--isolated", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     count = args.panes if args.panes is not None else args.tabs
-    if not 2 <= count <= 20 or not 1 <= args.lines <= 500000 or not 15 <= args.timeout <= 150:
-        parser.error("bounded terminal count, lines and timeout required")
+    if (not 2 <= count <= 20 or not 1 <= args.lines <= 500000
+            or not 0 <= args.image_frames <= 64 or not 15 <= args.timeout <= 150):
+        parser.error("bounded terminal count, lines, image frames and timeout required")
     if not sys.platform.startswith("linux") or not shutil.which("dbus-run-session"):
         parser.error("Linux and dbus-run-session are required")
     if not args.isolated:
@@ -273,7 +386,7 @@ def main():
     try:
         record = run_trial(args)
         result = {"status": "ok", "platform": platform.platform(), "record": record,
-                  "caveat": "Headless or software display process sampling; no frame completion fence."}
+                  "caveat": "Headless or software display process sampling; a cursor report acknowledges that preceding Kitty PNG traffic was parsed, but no frame completion fence is measured."}
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, psutil.Error) as exc:
         result = {"status": "error", "platform": platform.platform(), "reason": str(exc)}
     args.out.parent.mkdir(parents=True, exist_ok=True)

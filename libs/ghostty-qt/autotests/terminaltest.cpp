@@ -887,6 +887,48 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void kittyGraphicsPngDisplay()
+    {
+        Terminal terminal{30, 12};
+        QVERIFY(terminal.resize(30, 12, {10, 20}));
+        QImage source{128, 96, QImage::Format_RGBA8888};
+        for (int y = 0; y < source.height(); ++y) {
+            for (int x = 0; x < source.width(); ++x) {
+                source.setPixelColor(x, y, QColor((x * 73 + y * 151) & 255,
+                                                   (x * 199 ^ y * 47) & 255,
+                                                   (x * 13 + y * 211 + x * y) & 255,
+                                                   255));
+            }
+        }
+        QByteArray png;
+        QBuffer buffer{&png};
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(source.save(&buffer, "PNG"));
+        const auto encoded = png.toBase64();
+        QVERIFY(encoded.size() > 4096);
+
+        QByteArray packet;
+        constexpr qsizetype chunkSize{4096};
+        for (qsizetype offset = 0; offset < encoded.size(); offset += chunkSize) {
+            const bool more = offset + chunkSize < encoded.size();
+            if (offset == 0) {
+                packet += QByteArray("\x1b_Ga=T,f=100,t=d,i=17,q=2,m=") + (more ? "1;" : "0;");
+            } else {
+                packet += more ? "\x1b_Gm=1;" : "\x1b_Gm=0;";
+            }
+            packet += encoded.mid(offset, chunkSize);
+            packet += "\x1b\\";
+        }
+
+        QVERIFY(terminal.feed(packet));
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(), 1);
+        QCOMPARE(frame.images.first().image.size(), source.size());
+        QCOMPARE(frame.images.first().image.pixelColor(0, 0), source.pixelColor(0, 0));
+        QCOMPARE(frame.images.first().image.pixelColor(127, 95), source.pixelColor(127, 95));
+    }
+
     void legacySixelPreservesPendingWrap()
     {
         Terminal terminal{5, 3};

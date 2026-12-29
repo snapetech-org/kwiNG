@@ -52,6 +52,41 @@ class BackgroundTabsTests(unittest.TestCase):
         self.assertGreaterEqual(min(pane["width"] for pane in panes), 0.4)
         self.assertGreaterEqual(min(pane["height"] for pane in panes), 0.25)
 
+    def test_generated_png_is_valid_and_has_requested_dimensions(self):
+        import struct
+        import zlib
+
+        png = background.test_png(3, 17, 9)
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(png[12:16], b"IHDR")
+        self.assertEqual(struct.unpack(">II", png[16:24]), (17, 9))
+        self.assertIn(b"IDAT", png)
+        self.assertIn(b"IEND", png)
+        kind = png.index(b"IDAT")
+        size = struct.unpack(">I", png[kind - 4:kind])[0]
+        decoded = zlib.decompress(png[kind + 4:kind + 4 + size])
+        self.assertEqual(len(decoded), 9 * (1 + 17 * 4))
+
+    def test_kitty_png_traffic_uses_bounded_chunks_and_displays(self):
+        payload = b"x" * 4096
+        packet = background.kitty_image_packet(7, payload, chunk_size=1024)
+        self.assertIn(b"\x1b_Ga=T,f=100,t=d,i=7,q=2,m=1;", packet)
+        self.assertIn(b"\x1b_Gm=1;", packet)
+        self.assertIn(b"\x1b_Gm=0;", packet)
+        self.assertEqual(packet.count(b"\x1b_G"), 6)
+        self.assertTrue(packet.endswith(b"\x1b\\\r\n"))
+
+    def test_kitty_png_single_chunk_finishes_without_continuation(self):
+        packet = background.kitty_image_packet(2, b"small image", chunk_size=1024)
+        self.assertEqual(packet.count(b"\x1b_G"), 1)
+        self.assertIn(b"a=T,f=100,t=d,i=2,q=2,m=0;", packet)
+        self.assertNotIn(b"m=1;", packet)
+
+    def test_cursor_report_detects_only_a_complete_terminal_reply(self):
+        self.assertIsNone(background.cursor_report(b"still parsing"))
+        self.assertEqual(background.cursor_report(b"prefix\x1b[17;42R"), "\x1b[17;42R")
+        self.assertEqual(background.cursor_report(b"\x1b[?1;2R"), "\x1b[?1;2R")
+
     def test_session_listing_checks_a_single_pane_tab(self):
         payload = {"ok": True, "sessions": [
             {"sessionId": "a", "windowIndex": 0, "tabIndex": 0, "paneIndex": 0},

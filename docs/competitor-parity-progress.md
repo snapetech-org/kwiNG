@@ -1839,3 +1839,30 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   smoke runs both passed, with session listing confirming the requested layout.
   K01 remains open for repeated pane comparisons, sustained idle/latency and
   native hardware/compositor measurements.
+
+### December 29 K01 image and multi-pane parser coverage
+
+- The Linux comparative workload now interleaves each writing terminal's
+  100,000 Unicode lines with eight deterministic **128×96 Kitty PNG** frames.
+  It sends the image data in bounded 4,096-byte protocol chunks, then issues a
+  cursor-position query and waits for the terminal's response. That response
+  confirms the parser consumed the preceding output and remains responsive; it
+  does not confirm compositor presentation or a completed image frame. Each
+  JSON record reports image frame count, Kitty protocol bytes, writer time,
+  cursor responses and process/RSS samples.
+- `TerminalTest::kittyGraphicsPngDisplay()` exercises the same multipart direct
+  PNG protocol and verifies the decoded image dimensions and pixel colors. The
+  headless GhosttyQt terminal suite passed **67/67**; benchmark analysis passed
+  **32/32**.
+- A headless current-source Debug/Xvfb ten-pane smoke used nine writers with
+  100,000 lines and eight images apiece. All ten sessions were listed in one
+  window and tab; all **72 images** were followed by successful cursor reports
+  from the nine writers. The run transferred **45,000,000 text bytes** and
+  **3,954,528 Kitty protocol bytes**. This Debug run validates workload parsing
+  and layout only; it is not comparable Release performance evidence. Its
+  artifact is
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-image-qualification-20261229/visible-ten-pane-image-smoke-debug.json`.
+- Hosted ten-pane image qualification is pending. K01 remains open for paired
+  ten-pane comparisons, first usable prompt and compositor presentation,
+  sustained idle/latency, image placement/fidelity checks, and native hardware
+  measurement.
