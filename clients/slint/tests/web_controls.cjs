@@ -54,6 +54,9 @@ const ids = [
     "kwing-open-search", "kwing-terminal-search", "kwing-search-query",
     "kwing-search-previous", "kwing-search-next", "kwing-search-status", "kwing-search-close",
     "kwing-open-review",
+    "kwing-history-older", "kwing-history-newer",
+    "kwing-session-status",
+    "kwing-zoom-out", "kwing-zoom-in",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -89,7 +92,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "review-open", "search-open", "search-close", "search-query", "search-next"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -151,6 +154,7 @@ assert.equal(actions.has("disconnect-request"), true);
 context.updateConnectionControls(false, false, true, true, false, "Connected", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-disconnect-panel"].hidden, false);
 assert.equal(elements["kwing-disconnect-session"].textContent, "SSH · keith@shell.example:2222");
+assert.equal(elements["kwing-session-status"].textContent, "Connected: SSH · keith@shell.example:2222");
 assert.equal(document.activeElement, elements["kwing-keep-session"]);
 elements["kwing-keep-session"].click();
 assert.equal(actions.has("keep"), true);
@@ -160,10 +164,20 @@ assert.equal(actions.has("confirm-disconnect"), true);
 context.updateConnectionControls(false, true, false, false, false, "Connecting", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-open-connection"].hidden, true);
 assert.equal(elements["kwing-cancel-connection"].hidden, false);
+assert.equal(elements["kwing-session-status"].textContent, "Connecting through secure gateway…");
 elements["kwing-cancel-connection"].click();
 assert.equal(actions.has("disconnect-request"), true);
 elements["kwing-show-terminal-output"].click();
 assert.equal(document.activeElement, elements["kwing-terminal-transcript"]);
+elements["kwing-history-older"].click();
+assert.equal(actions.get("history-page").direction, 1);
+assert.equal(document.activeElement, elements["kwing-terminal-transcript"]);
+elements["kwing-history-newer"].click();
+assert.equal(actions.get("history-page").direction, -1);
+elements["kwing-zoom-out"].click();
+assert.equal(actions.get("zoom").step, -1);
+elements["kwing-zoom-in"].click();
+assert.equal(actions.get("zoom").step, 1);
 elements["kwing-open-review"].click();
 assert.equal(actions.has("review-open"), true);
 

@@ -193,7 +193,7 @@ export component MainWindow inherits Window {
         font-size: root.terminal-font;
     }
 
-    function zoom(step: float) {
+    public function zoom(step: float) {
         root.font-pt = clamp(root.font-pt + step, 6, 72);
         root.save-failed = false;
         terminal-area.focus();
@@ -207,6 +207,11 @@ export component MainWindow inherits Window {
     function scroll-history(lines: int) {
         if (root.modal-active || root.alternate-screen) { return; }
         root.history-offset = clamp(root.history-offset + lines, 0, root.history-lines);
+    }
+
+    public function page-history(direction: int) {
+        if (direction > 0) { root.scroll-history(root.page-lines); }
+        else if (direction < 0) { root.scroll-history(-root.page-lines); }
     }
 
     public function close-search() {

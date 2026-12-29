@@ -57,6 +57,16 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         button("kwing-open-connection", () => dispatch("open"));
         button("kwing-cancel-connection", () => dispatch("disconnect-request"));
         button("kwing-request-disconnect", () => dispatch("disconnect-request"));
+        button("kwing-history-older", () => {
+            dispatch("history-page", { direction: 1 });
+            focus("kwing-terminal-transcript");
+        });
+        button("kwing-history-newer", () => {
+            dispatch("history-page", { direction: -1 });
+            focus("kwing-terminal-transcript");
+        });
+        button("kwing-zoom-out", () => dispatch("zoom", { step: -1 }));
+        button("kwing-zoom-in", () => dispatch("zoom", { step: 1 }));
         button("kwing-show-terminal-output", () => {
             const transcript = document.getElementById("kwing-terminal-transcript");
             if (transcript) transcript.focus();
@@ -115,7 +125,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "review-open", "search-open", "search-close", "search-query", "search-next"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -137,6 +147,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const searchPanel = document.getElementById("kwing-terminal-search");
         const searchInput = document.getElementById("kwing-search-query");
         const searchStatusElement = document.getElementById("kwing-search-status");
+        const sessionStatusElement = document.getElementById("kwing-session-status");
         if (backdrop) backdrop.hidden = !modalVisible;
         if (controls) controls.inert = modalVisible;
         if (canvas) canvas.inert = modalVisible;
@@ -159,6 +170,14 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         if (cancel) cancel.hidden = !connecting;
         if (disconnect) disconnect.hidden = !sessionActive;
         if (submit) submit.disabled = connecting || sessionActive;
+        if (sessionStatusElement) {
+            const sessionStatus = connecting
+                ? "Connecting through secure gateway…"
+                : sessionActive
+                    ? `Connected: ${sessionTitle}`
+                    : status;
+            if (sessionStatusElement.textContent !== sessionStatus) sessionStatusElement.textContent = sessionStatus;
+        }
         if (panel) {
             panel.hidden = !panelVisible;
             panel.dataset.visible = panelVisible ? "true" : "false";
@@ -427,6 +446,28 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     .unwrap_or_default();
                 window.set_search_query(query.clone().into());
                 window.invoke_search_terminal(query.into(), false);
+            }
+            "kwing-connection-history-page" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let direction = js_sys::Reflect::get(&detail, &"direction".into())
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .map(|value| value as i32)
+                    .unwrap_or_default();
+                window.invoke_page_history(direction);
+            }
+            "kwing-connection-zoom" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let step = js_sys::Reflect::get(&detail, &"step".into())
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .map(|value| value as f32)
+                    .unwrap_or_default();
+                window.invoke_zoom(step);
             }
             "kwing-connection-search-next" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
