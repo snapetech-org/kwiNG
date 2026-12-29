@@ -837,12 +837,20 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::updateProgress);
     connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
+        connect(session, &TerminalSession::attentionChanged, context, [this] {
+            Q_EMIT panePickerChanged();
+        });
+        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
+            Q_EMIT panePickerChanged();
+        });
+        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
         connect(session, &TerminalSession::progressChanged, context, [this] {
             updateProgress();
         });
     });
-    connect(context->sessions, &TabModel::sessionRemoved, context, [context](TerminalSession *session) {
+    connect(context->sessions, &TabModel::sessionRemoved, context, [this, context](TerminalSession *session) {
         disconnect(session, nullptr, context, nullptr);
+        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
     });
 
     connect(context->sessions,
@@ -876,6 +884,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     connect(context, &QObject::destroyed, this, [this, context] {
         m_windows.removeAll(context);
+        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
         updateProgress();
     });
 
@@ -1184,6 +1193,68 @@ bool WindowManager::focusHistorySession(const QString &id)
         }
     }
     return false;
+}
+
+QVariantList WindowManager::panePickerEntries(TabModel *source) const
+{
+    QVariantList result;
+    if (!contextForSessions(source)) {
+        return result;
+    }
+    // Local results retain custom tab names. A foreign tab's name can
+    // originate from a private sibling, so only expose the public pane.
+    result = source->paneEntries();
+    int number = 0;
+    for (const auto *context : m_windows) {
+        if (!context->window || context->disposeAfterDrag) {
+            continue;
+        }
+        ++number;
+        if (context->sessions == source) {
+            continue;
+        }
+        const auto entries = context->sessions->paneEntries();
+        for (const auto &entry : entries) {
+            auto row = entry.toMap();
+            auto *session = row.value(QStringLiteral("session")).value<TerminalSession *>();
+            if (!session || session->privatePane()) {
+                continue;
+            }
+            row.insert(QStringLiteral("label"), session->title());
+            row.insert(QStringLiteral("context"), i18nc("@item", "Window %1", number)
+                       + QStringLiteral(" · ") + row.value(QStringLiteral("context")).toString());
+            result.append(row);
+        }
+    }
+    return result;
+}
+
+int WindowManager::pendingBellTabs(TabModel *source) const
+{
+    if (!contextForSessions(source)) {
+        return 0;
+    }
+    int total = 0;
+    for (const auto *context : m_windows) {
+        if (!context->window || context->disposeAfterDrag) {
+            continue;
+        }
+        const auto *model = context->sessions;
+        for (int index = 0; index < model->count(); ++index) {
+            const auto *tab = model->tabAt(index);
+            if (tab && tab->bellPending() && (source == model || std::ranges::any_of(tab->sessions(), [](const TerminalSession *session) {
+                return !session->privatePane() && session->bellPending();
+            }))) {
+                ++total;
+            }
+        }
+    }
+    return total;
+}
+
+bool WindowManager::focusPickedPane(TabModel *source, const QString &id)
+{
+    return contextForSessions(source) && (source->activatePaneId(id) || focusSession(QUuid(id)));
 }
 
 bool WindowManager::focusSession(const QUuid &id)

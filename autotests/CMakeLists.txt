@@ -85,7 +85,7 @@ if(BUILD_APP)
     add_test(NAME windowmanager-workflowDialogs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry defaultFontSize tabBarWheel tabContextMenu bellIndicators bellBurst)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry defaultFontSize searchPreferences tabBarWheel tabContextMenu bellIndicators bellBurst crossWindowPanePicker reviewPasteAndResizeTabs protectUnsavedWork)
     add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalTabIcons missingTabIconTheme)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

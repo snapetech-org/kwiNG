@@ -183,12 +183,14 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
     void defaultFontSize();
+    void searchPreferences();
     void protectUnsavedWork();
     void reviewPasteAndResizeTabs();
     void tabBarWheel_data();
     void tabBarWheel();
     void tabContextMenu();
     void bellIndicators();
+    void crossWindowPanePicker();
     void bellBurst_data();
     void bellBurst();
     void terminalTabIcons();
@@ -219,6 +221,36 @@ private Q_SLOTS:
     void applicationMenuStaysVisible();
     void splitPreservesDialogFocus();
 };
+
+void WindowManagerTest::searchPreferences()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const bool original = fixture.settings.cursorBlinking();
+    auto *action = window->findChild<QObject *>(QStringLiteral("actionPickerAction"));
+    auto *configuration = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(action && configuration);
+    QTRY_VERIFY(action->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QVERIFY(picker);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    for (const auto key : {Qt::Key_B, Qt::Key_L, Qt::Key_I, Qt::Key_N, Qt::Key_K}) {
+        QTest::keyClick(window, key);
+    }
+    QTRY_VERIFY(picker->property("count").toInt() > 0);
+    QTRY_VERIFY(picker->property("currentItem").value<QObject *>());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    auto *dialog = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QTRY_VERIFY(findVisualItem(dialog->contentItem(), QStringLiteral("cursorBlinkingSetting")));
+    auto *target = findVisualItem(dialog->contentItem(), QStringLiteral("cursorBlinkingSetting"));
+    QTRY_VERIFY(target->hasActiveFocus());
+    QCOMPARE(fixture.settings.cursorBlinking(), original);
+    dialog->close();
+}
 
 void WindowManagerTest::defaultFontSize()
 {
@@ -815,6 +847,42 @@ void WindowManagerTest::bellIndicators()
     QCOMPARE(counter->property("ringingTabCount").toInt(), 1);
     model->activateSession(sibling);
     QTRY_VERIFY(!counter->isVisible());
+}
+
+void WindowManagerTest::crossWindowPanePicker()
+{
+    Windows fixture;
+    auto *first = fixture.open();
+    auto *second = fixture.open();
+    QVERIFY(first && second && first != second);
+    auto *source = fixture.manager.sessions(first);
+    auto *other = fixture.manager.sessions(second);
+    auto *remote = other->currentSession();
+    const QString id = remote->id().toString(QUuid::WithoutBraces);
+    QVERIFY(other->splitPane(Qt::RightEdge));
+    auto *sibling = other->currentSession();
+    sibling->setPrivatePane(true);
+    QCOMPARE(fixture.manager.panePickerEntries(source).size(), 2);
+    QCOMPARE(fixture.manager.panePickerEntries(other).size(), 3);
+    first->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(first));
+    auto *counter = findVisualItem(first->contentItem(), QStringLiteral("pendingBellsButton"));
+    QVERIFY(counter);
+    sibling->feed("\a");
+    QVERIFY(sibling->bellPending());
+    QCOMPARE(fixture.manager.pendingBellTabs(other), 1);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 0);
+    remote->feed("\a");
+    QTRY_COMPARE(counter->property("ringingTabCount").toInt(), 1);
+    remote->setPrivatePane(true);
+    QCOMPARE(fixture.manager.panePickerEntries(source).size(), 1);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 0);
+    QVERIFY(!fixture.manager.focusPickedPane(source, id));
+    remote->setPrivatePane(false);
+    QVERIFY(fixture.manager.focusPickedPane(source, id));
+    QTRY_COMPARE(other->currentSession(), remote);
+    QTRY_VERIFY(!remote->bellPending());
+    QVERIFY(sibling->bellPending());
 }
 
 void WindowManagerTest::bellBurst_data()

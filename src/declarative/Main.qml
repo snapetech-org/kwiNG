@@ -625,6 +625,53 @@ Kirigami.ApplicationWindow {
                 });
             }
         }
+        // Settings matches open a specific control without changing its value.
+        function addSetting(page, control, label, keywords) {
+            entries.push({
+                action: settingsAction, page: page, control: control, pinId: "",
+                label: label, description: KI18n.i18nc("@info", "Settings · %1", pageTitles[page]),
+                keywords: keywords, shortcuts: [], available: settingsAction.enabled
+            });
+        }
+        const pageTitles = {
+            appearance: KI18n.i18nc("@title", "Appearance"),
+            behavior: KI18n.i18nc("@title", "Behavior"),
+            terminal: KI18n.i18nc("@title", "Terminal")
+        };
+        addSetting("appearance", "fontSizeSetting", KI18n.i18nc("@action", "Default font size"), KI18n.i18nc("@info:keywords", "point size new tabs windows zoom text"));
+        addSetting("appearance", "systemFontSetting", KI18n.i18nc("@action", "Use system font"), KI18n.i18nc("@info:keywords", "monospace family typeface"));
+        addSetting("appearance", "fontFamilySetting", KI18n.i18nc("@action", "Font family"), KI18n.i18nc("@info:keywords", "custom typeface monospace"));
+        addSetting("appearance", "boldTextStyleSetting", KI18n.i18nc("@action", "Bold text style"), KI18n.i18nc("@info:keywords", "bright colors"));
+        addSetting("appearance", "windowColorSchemeSelector", KI18n.i18nc("@action", "Window color scheme"), KI18n.i18nc("@info:keywords", "application theme light dark"));
+        addSetting("appearance", "colorSchemeSelector", KI18n.i18nc("@action", "Terminal color scheme"), KI18n.i18nc("@info:keywords", "palette theme colors dark light"));
+        addSetting("appearance", "backgroundOpacitySetting", KI18n.i18nc("@action", "Background opacity"), KI18n.i18nc("@info:keywords", "transparency transparent"));
+        addSetting("appearance", "backgroundBlurSetting", KI18n.i18nc("@action", "Background blur"), KI18n.i18nc("@info:keywords", "translucent"));
+        addSetting("appearance", "desktopWallpaperSetting", KI18n.i18nc("@action", "Desktop wallpaper"), KI18n.i18nc("@info:keywords", "background picture"));
+        addSetting("appearance", "paddingSetting", KI18n.i18nc("@action", "Terminal padding"), KI18n.i18nc("@info:keywords", "spacing margin"));
+        addSetting("appearance", "showScrollBarSetting", KI18n.i18nc("@action", "Show scroll bar"), KI18n.i18nc("@info:keywords", "scrollbar"));
+        addSetting("appearance", "autoHideScrollBarSetting", KI18n.i18nc("@action", "Auto-hide scroll bar"), KI18n.i18nc("@info:keywords", "scrollbar"));
+        addSetting("appearance", "tabBarPositionSetting", KI18n.i18nc("@action", "Tab bar position"), KI18n.i18nc("@info:keywords", "vertical horizontal top bottom left sidebar"));
+        addSetting("appearance", "tabRailWidthSetting", KI18n.i18nc("@action", "Tab sidebar width"), KI18n.i18nc("@info:keywords", "resize left tabs rail"));
+        addSetting("appearance", "autoHideTabBarSetting", KI18n.i18nc("@action", "Hide tab bar for a single tab"), KI18n.i18nc("@info:keywords", "auto hide"));
+        addSetting("appearance", "showTabStatusIconsSetting", KI18n.i18nc("@action", "Tab status icons"), KI18n.i18nc("@info:keywords", "program icon"));
+        addSetting("appearance", "showPaneHeadersSetting", KI18n.i18nc("@action", "Show pane headers"), KI18n.i18nc("@info:keywords", "splits title"));
+        addSetting("appearance", "showKeyToolBarSetting", KI18n.i18nc("@action", "Show key toolbar"), KI18n.i18nc("@info:keywords", "touch keyboard"));
+        addSetting("behavior", "openNewInstancesInTabsSetting", KI18n.i18nc("@action", "Open new instances in tabs"), KI18n.i18nc("@info:keywords", "windows launch"));
+        addSetting("behavior", "useCustomWindowSizeSetting", KI18n.i18nc("@action", "Default window size"), KI18n.i18nc("@info:keywords", "new windows grid width height rows columns"));
+        addSetting("behavior", "terminalShortcutModeSetting", KI18n.i18nc("@action", "Terminal shortcut mode"), KI18n.i18nc("@info:keywords", "keyboard input pass through ctrl alt prefer application"));
+        addSetting("behavior", "confirmCloseRunningSetting", KI18n.i18nc("@action", "Confirm closing running commands"), KI18n.i18nc("@info:keywords", "quit process warning pinned tabs"));
+        addSetting("behavior", "confirmMultilinePasteSetting", KI18n.i18nc("@action", "Multiline paste warning"), KI18n.i18nc("@info:keywords", "confirm paste multiple lines clipboard"));
+        addSetting("behavior", "copyOnSelectSetting", KI18n.i18nc("@action", "Copy on selection"), KI18n.i18nc("@info:keywords", "clipboard select"));
+        addSetting("behavior", "requireCtrlForLinksSetting", KI18n.i18nc("@action", "Require Ctrl to open links"), KI18n.i18nc("@info:keywords", "click URLs"));
+        addSetting("behavior", "visualBellSetting", KI18n.i18nc("@action", "Visual bell"), KI18n.i18nc("@info:keywords", "alerts flash notifications"));
+        addSetting("terminal", "titleFormatField", KI18n.i18nc("@action", "Tab title format"), KI18n.i18nc("@info:keywords", "local name directory"));
+        addSetting("terminal", "remoteTitleFormatField", KI18n.i18nc("@action", "Remote tab title format"), KI18n.i18nc("@info:keywords", "ssh host name"));
+        addSetting("terminal", "screenTitleModeSetting", KI18n.i18nc("@action", "Screen title mode"), KI18n.i18nc("@info:keywords", "window name shell"));
+        addSetting("terminal", "windowTitleFromApplication", KI18n.i18nc("@action", "Application window title"), KI18n.i18nc("@info:keywords", "command shell"));
+        addSetting("terminal", "scrollbackMode", KI18n.i18nc("@action", "Scrollback history"), KI18n.i18nc("@info:keywords", "buffer lines unlimited limit"));
+        addSetting("terminal", "silenceInterval", KI18n.i18nc("@action", "Silence interval"), KI18n.i18nc("@info:keywords", "seconds monitor inactivity"));
+        addSetting("terminal", "cursorStyleSetting", KI18n.i18nc("@action", "Cursor style"), KI18n.i18nc("@info:keywords", "shape block underline bar"));
+        addSetting("terminal", "cursorBlinkingSetting", KI18n.i18nc("@action", "Cursor blinking"), KI18n.i18nc("@info:keywords", "blink caret flashing"));
         dialog.entries = entries;
         dialog.open();
     }
@@ -1904,7 +1951,10 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "default_font_size"
         enabled: root.terminalActionsEnabled
-        onTriggered: root.openSettings("appearance")
+        onTriggered: {
+            root.settingsTarget = "fontSizeSetting";
+            root.openSettings("appearance");
+        }
     }
 
     Kirigami.Action {
@@ -2571,7 +2621,10 @@ Kirigami.ApplicationWindow {
 
     property Item settingsInvoker: null
     property TerminalSession settingsSource: null
+    property string settingsTarget: ""
+    property string settingsPage: ""
     function openSettings(page: string): void {
+        settingsPage = page;
         settingsInvoker = root.activeFocusItem;
         settingsSource = root.currentSession;
         if (page.length) settingsView.open(page);
@@ -2580,7 +2633,9 @@ Kirigami.ApplicationWindow {
 
     Settings.ConfigurationView {
         id: settingsView
-        onConfigViewItemChanged: if (!configViewItem && root.settingsInvoker) {
+        onConfigViewItemChanged: if (!configViewItem) {
+            root.settingsTarget = "";
+            if (!root.settingsInvoker) return;
             const previous = root.settingsInvoker;
             root.settingsInvoker = null;
             Qt.callLater(() => {
@@ -2601,6 +2656,7 @@ Kirigami.ApplicationWindow {
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "AppearanceSettings")
                 initialProperties: () => ({
                     appSettings: root.appSettings,
+                    focusSetting: root.settingsPage === "appearance" ? root.settingsTarget : "",
                     terminalPalettes: root.terminalPalettes,
                     autoHideTabBarAction: autoHideTabBarAction,
                     desktopWallpaperAvailable: Qt.binding(() => !!wallpaperLoader.item?.available),
@@ -2615,6 +2671,7 @@ Kirigami.ApplicationWindow {
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "BehaviorSettings")
                 initialProperties: () => ({
                     appSettings: root.appSettings,
+                    focusSetting: root.settingsPage === "behavior" ? root.settingsTarget : "",
                     currentGrid: Qt.binding(() => root.currentSession?.gridSize ?? Qt.size(0, 0))
                 })
             },
@@ -2624,7 +2681,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Terminal")
                 icon.name: "utilities-terminal"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "TerminalSettings")
-                initialProperties: () => ({ appSettings: root.appSettings })
+                initialProperties: () => ({ appSettings: root.appSettings, focusSetting: root.settingsPage === "terminal" ? root.settingsTarget : "" })
             },
 
             Settings.ConfigurationModule {
@@ -2799,13 +2856,12 @@ Kirigami.ApplicationWindow {
                     Controls.ToolButton {
                         id: pendingBells
                         objectName: "pendingBellsButton"
-                        readonly property int ringingTabCount: {
-                            let total = 0;
-                            for (let i = 0; i < root.sessionModel.count; ++i) {
-                                if (root.sessionModel.tabAt(i)?.bellPending)
-                                    ++total;
+                        property int ringingTabCount: root.windowManager.pendingBellTabs(root.sessionModel)
+                        Connections {
+                            target: root.windowManager
+                            function onPanePickerChanged(): void {
+                                pendingBells.ringingTabCount = root.windowManager.pendingBellTabs(root.sessionModel);
                             }
-                            return total;
                         }
                         visible: ringingTabCount > 0
                         enabled: root.terminalActionsEnabled
@@ -3955,12 +4011,14 @@ Kirigami.ApplicationWindow {
         property var entries: []
         property var pendingAction: null
         property var pendingMacro: null
+        property var pendingSetting: null
         readonly property bool macroContext: !!root.currentSession && !root.currentSession.privatePane && !root.currentSession.alternateScreen
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * 24, parent.height - topMargin - bottomMargin)
-        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action or shortcut… (Alt+P: pin)")
+        searchFieldPlaceholderText: KI18n.i18nc("@info:placeholder", "Find an action, setting or shortcut… (Alt+P: pin)")
         emptyText: KI18n.i18nc("@info", "No matching actions.")
-        model: root.rankPalette(entries.filter(entry => !entry.macroName || picker.macroContext), text)
+        model: root.rankPalette(entries.filter(entry => (!entry.macroName || picker.macroContext)
+            && (!entry.control || picker.text.trim().length > 0)), text)
 
         function togglePin(pinId: string): void {
             if (!entries.some(entry => entry.pinId === pinId && pinId.length > 0)) return;
@@ -3980,7 +4038,10 @@ Kirigami.ApplicationWindow {
                 if (entry.macroName) {
                     if (!macroContext) return;
                     pendingMacro = {name:entry.macroName, revision:entry.macroRevision, pane:root.sessionModel.currentPaneId()};
-                } else pendingAction = entry.action;
+                } else {
+                    pendingAction = entry.action;
+                    pendingSetting = entry.control ? entry : null;
+                }
                 close();
             }
         }
@@ -4024,6 +4085,8 @@ Kirigami.ApplicationWindow {
         onClosed: {
             const action = pendingAction;
             const macro = pendingMacro;
+            const setting = pendingSetting;
+            pendingSetting = null;
             pendingAction = null; pendingMacro = null;
             entries = [];
             const source = actionPickerLoader.sourceSession;
@@ -4047,6 +4110,11 @@ Kirigami.ApplicationWindow {
                     if (!(draftDialog.load()).openNamedExecution(macro.name,macro.revision))
                         root.showPassiveNotification(KI18n.i18nc("@info","Close the current runbook checkpoint before opening a different named recipe."));
                 } else if (action && action.enabled && root.terminalActionsEnabled) {
+                    if (setting) {
+                        root.settingsTarget = setting.control;
+                        root.openSettings(setting.page);
+                        return;
+                    }
                     root.rememberPaletteAction(action);
                     action.trigger();
                 }
@@ -4067,15 +4135,24 @@ Kirigami.ApplicationWindow {
         parent: Controls.Overlay.overlay
         height: Math.min(Kirigami.Units.gridUnit * (bellsOnly ? 34 : 22), parent.height - topMargin - bottomMargin)
         searchFieldPlaceholderText: bellsOnly ? KI18n.i18nc("@info:placeholder", "Filter terminals with pending bells…")
-                                             : KI18n.i18nc("@info:placeholder", "Find a pane by title, host or directory…")
+                                             : KI18n.i18nc("@info:placeholder", "Find a pane across windows by title, host or directory…")
         emptyText: bellsOnly ? KI18n.i18nc("@info", "No matching terminals with pending bells.") : KI18n.i18nc("@info", "No matching panes.")
-        onAboutToShow: entries = root.sessionModel.paneEntries()
+        onAboutToShow: entries = root.windowManager.panePickerEntries(root.sessionModel)
+        Connections {
+            target: root.windowManager
+            enabled: picker.visible
+            function onPanePickerChanged(): void {
+                picker.entries = root.windowManager.panePickerEntries(root.sessionModel);
+            }
+        }
         model: entries.filter(entry => (!bellsOnly || entry.session?.bellPending) && text.toLocaleLowerCase().trim().split(/\s+/).every(word =>
             (entry.label + " " + entry.context).toLocaleLowerCase().includes(word)))
 
         function choose(entry): void {
+            const paneId = entry.id;
             close();
-            root.sessionModel.activatePaneId(entry.id);
+            if (!root.windowManager.focusPickedPane(root.sessionModel, paneId))
+                root.showPassiveNotification(KI18n.i18nc("@info", "That pane is no longer available."));
         }
 
         delegate: Controls.ItemDelegate {

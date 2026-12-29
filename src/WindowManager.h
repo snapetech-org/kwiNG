@@ -83,6 +83,9 @@ public:
     [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
     [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;
     Q_INVOKABLE bool focusHistorySession(const QString &id);
+    Q_INVOKABLE QVariantList panePickerEntries(Kwi::TabModel *source) const;
+    Q_INVOKABLE int pendingBellTabs(Kwi::TabModel *source) const;
+    Q_INVOKABLE bool focusPickedPane(Kwi::TabModel *source, const QString &id);
     Q_INVOKABLE QVariantList shortcutDiagnostics(QAbstractItemModel *model, const QString &probe = {}) const;
     Q_INVOKABLE QVariantMap pendingShortcutEdits(QAbstractItemModel *model) const;
     Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
@@ -106,6 +109,7 @@ public:
 
 Q_SIGNALS:
     void dragChanged();
+    void panePickerChanged();
     void presetActionsChanged();
     void actionDefinitionsReady();
 

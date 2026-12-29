@@ -19,13 +19,13 @@ SettingsPage {
     preferences: appSettings
     required property ColorSchemeModel terminalPalettes
     property bool showWindowSettings: true
-    property bool fontSaveFailed: false
+    readonly property bool fontSaveFailed: root.appSettings.saveFailed
     property bool desktopWallpaperAvailable: false
     property bool desktopWallpaperReady: false
     property Kirigami.Action autoHideTabBarAction: null
 
     function storeFontSize(points: real): void {
-        root.fontSaveFailed = !root.appSettings.saveFontSize(points);
+        root.appSettings.saveFontSize(points);
     }
 
     objectName: "appearanceSettings"
@@ -35,7 +35,7 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetAppearanceDefaults();
-        root.fontSaveFailed = !root.appSettings.saveChanges();
+        root.appSettings.saveChanges();
 
         if (root.showWindowSettings) {
             WindowColorSchemes.currentIndex = 0;
@@ -120,7 +120,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.useSystemFont = checked;
-                        root.fontSaveFailed = !root.appSettings.saveChanges();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -155,7 +155,7 @@ SettingsPage {
 
                         onActivated: index => {
                             root.appSettings.fontFamily = root.appSettings.fixedWidthFonts[index];
-                            root.fontSaveFailed = !root.appSettings.saveChanges();
+                            root.appSettings.saveChanges();
                         }
 
                         FontInfo {
@@ -492,6 +492,24 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Tab sidebar width:") + root.lockSuffix(root.appSettings.isTabRailWidthImmutable)
+                contentItem: Controls.SpinBox {
+                    objectName: "tabRailWidthSetting"
+                    from: 5
+                    to: 24
+                    value: root.appSettings.tabRailWidth
+                    enabled: !root.appSettings.isTabRailWidthImmutable
+                    Accessible.description: root.appSettings.isTabRailWidthImmutable
+                        ? root.lockedSettingDescription(true)
+                        : KI18n.i18nc("@info", "Width in grid units when tabs are on the left. Drag the sidebar edge to resize it.")
+                    onValueModified: {
+                        root.appSettings.tabRailWidth = value;
+                        root.appSettings.saveChanges();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "autoHideTabBarSetting"
                     Layout.fillWidth: true
@@ -628,7 +646,7 @@ SettingsPage {
 
         onAccepted: {
             root.appSettings.fontOptions = fontOptionsField.text.trim();
-            root.fontSaveFailed = !root.appSettings.saveChanges();
+            root.appSettings.saveChanges();
         }
     }
 

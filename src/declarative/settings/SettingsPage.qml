@@ -10,6 +10,36 @@ Kirigami.ScrollablePage {
     id: root
 
     property var preferences: null
+    property string focusSetting: ""
+
+    function findSetting(parentItem: Item): Item {
+        if (!parentItem) return null;
+        if (parentItem.objectName === root.focusSetting) return parentItem;
+        for (const child of parentItem.children) {
+            const match = root.findSetting(child);
+            if (match) return match;
+        }
+        return null;
+    }
+
+    // Configuration pages and their form delegates can be loaded on
+    // different frames. Stop looking as soon as the target is laid out.
+    Timer {
+        property int attempts: 0
+        interval: 32
+        repeat: true
+        running: root.visible && root.focusSetting.length > 0 && attempts < 30
+        onTriggered: {
+            ++attempts;
+            const view = root.flickable;
+            const target = root.findSetting(view?.contentItem ?? null);
+            if (!target?.visible || target.height <= 0 || view.height <= 0) return;
+            if (target.enabled) target.forceActiveFocus(Qt.ShortcutFocusReason);
+            const middle = target.mapToItem(view.contentItem, 0, target.height / 2).y;
+            view.contentY = Math.max(view.originY, Math.min(view.originY + view.contentHeight - view.height, middle - view.height / 2));
+            root.focusSetting = "";
+        }
+    }
     property bool defaultsVisible: false
     property bool defaultsEnabled: true
     function lockSuffix(locked: bool): string {

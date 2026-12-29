@@ -3,7 +3,7 @@
 
 # Workspace tools
 
-Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or shortcut. The palette reuses the menu actions and their safety checks. The application menu and menu bar group commands by task.
+Start with **Find an Action** (Ctrl+Shift+P). Search the action's name, group or shortcut. You can also search individual preferences, such as “cursor blinking”, “paste warning”, “terminal shortcut mode” and “sidebar width”. Choose a setting to open its page and focus the control. Its value stays unchanged until you edit it. The palette reuses the menu actions and their safety checks. The application menu and menu bar group commands by task.
 
 For a guide to keyboard use and assistive technology, see
 [Accessibility and discoverability](accessibility.md). The
@@ -51,6 +51,8 @@ For a guide to keyboard use and assistive technology, see
 
 ## Font and window size
 
+When tabs are on the left, drag the inner edge of the sidebar or focus the divider and press Left or Right. Double-click or press Home to reset. **Settings → Appearance → Tab sidebar width** also sets the width for new windows. Narrow windows limit the sidebar to leave room for the terminal.
+
 Choose **View → Default Font Size…** or **Settings → Appearance → Text**.
 Enter a size between 6 and 72 points. The arrows step by half a point and you
 can type one decimal place. The preview and unzoomed terminals update immediately.
@@ -70,9 +72,15 @@ to new windows at the default font size, subject to the minimum window size
 and available screen area. Turn off **Use custom size for new windows** to
 restore the last window size instead.
 
+## Reviewing changes
+
+- **Paste Multiple Lines?** shows the receiving terminal and the full text in pages. Use **Last** to inspect the end, **Remove trailing newlines** to omit final line breaks, or **Edit in Draft…** to review supported text without sending it. Removing final line breaks still leaves any commands separated by internal newlines.
+- **Restore Defaults** asks before resetting a page. Reducing scrollback can discard older output. If a preferences write fails, correct the configuration file permissions and choose **Retry** in Settings.
+- **Quit** checks other windows for unsaved edits. Return to the affected editor to save or discard the changes. If the last shell exits while you are editing, the window stays open for review.
+
 ## Search and pane privacy
 
-- **Find a Pane** searches titles, hosts and directories in the current window.
+- **Find a Pane** searches titles, hosts and directories across windows in this instance. It lists panes from this window first. A private pane appears only in its own window. Picking a result brings its window forward.
 - **Session Details** shows the current process, profile, reported directory, grid and local SSH-client metadata. That does not verify the remote server's identity.
 - **Find Across Panes** defaults to all windows and full retained history. Choose this window, or the smaller recent-output snapshot. Full history supports literal and regular-expression queries, Unicode case and whole-word filters, soft-wrapped logical lines, and preview with exact numbered matches. Select a marked command output range (1 for latest, 2 for previous, up to 100 independently per pane) if shell integration supplied the required marks; unmarked leading history is never substituted. Private and alternate-screen panes are excluded; geometry and incoming output invalidate stale matches. Size, regex and range limits are reported. No query or match is saved or transmitted.
 - **Private Workspace Pane** excludes the marked pane from workspace output searches, saved layouts, group paste and the desktop automation interface. It also stops active recordings and removes this pane’s in-memory bookmarks, output rules, and command timeline. Previously saved recordings remain until deleted. The marker is not a general privacy guarantee: direct user actions, the running shell, clipboard and terminal process retain their normal behavior.
@@ -218,10 +226,10 @@ When the bar is full or hidden, choose **Tabs → Tab Options** for the active t
 
 The embedded KDE terminal has one pane per tab. Right-click inside the terminal for **Tab Options** and **Tab Bar Options**, including the option to show the bar for a single tab. Its tab menu provides naming, appearance, grouping, pins, local directory and session tools, tab recovery and bulk close. Splitting and moving tabs between application windows are available in the standalone app.
 
-- **Missed bells** mark each affected tab with a bell and a highlight. The bell beside the application menu counts tabs waiting for attention in this window, including tabs scrolled out of view. Select the count to list just the ringing terminals. Repeated bells in the same tab count once. If several panes rang in that tab, the list shows each pane separately.
+- **Missed bells** mark each affected tab with a bell and a highlight. The bell beside the application menu counts tabs waiting for attention across windows in this instance, including tabs scrolled out of view. Private panes only contribute to the count and list in their own window. Select the count to list just the ringing terminals. Repeated bells in the same tab count once. If several panes rang in that tab, the list shows each pane separately.
 - **Clearing a bell** only affects the terminal you visit. Opening the list or returning to the window leaves the markers in place. If the ringing pane was already selected, click or type in it or select its tab again. Bells also appear in **Search Tabs** (Ctrl+Shift+O), **Organize Tabs** and **Find a Pane**, even when desktop notifications expire, status icons are hidden or the border flash is off.
 - **Organize Tabs** shows the current window's tabs by stable identity. Pin or unpin a selected tab, assign a group, explicitly sort by title/group or move focus to the tab. Pinned tabs are protected from individual closure; unpin to close. Pins do not make a window or its processes immortal. The arrangement and groups are stored with saved workspaces.
-- **Recently closed** in Organize Tabs holds up to 16 explicitly closed local-shell layouts in this window. Review the directories before reopening with fresh system shells. No prior command, profile environment, remote/container transport or terminal history is replayed. Private panes are excluded; closing the window clears this list.
+- **Recently closed** in Organize Tabs holds up to 16 explicitly closed local-shell tabs and splits in this window. Reopening a split preserves the surviving pane and restores the previous split direction and ratio when its sibling is still available. Otherwise the shell opens in a new tab. Review the directories before reopening with fresh system shells. No prior command, profile environment, remote/container transport or terminal history is replayed. Private panes are excluded; closing the window clears this list.
 - **Summon Quick Terminal** creates one compact dedicated terminal window, or activates/minimizes the existing one without replacing its sessions. Assign the standalone `kwing --summon` command to your desktop shortcut. It cannot be combined with other launch arguments. Closing the window still follows normal terminal-close behavior. X11 places the window at the top on initial creation; Wayland placement and focus are compositor decisions.
 
 ## Connection and console providers
