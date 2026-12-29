@@ -1409,17 +1409,20 @@ void WindowManagerTest::commandDraftSnippetSearch()
 
     auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
     QVERIFY(editor);
-    editor->setProperty("text", QStringLiteral("printf '%s' {{token:secret}}"));
+    editor->setProperty("text", QStringLiteral("printf '%s' {{token:secret}} --context={{cluster:choice:dev|staging|production}}"));
     QVERIFY(QMetaObject::invokeMethod(dialog, "beginParameters"));
     QVERIFY(dialog->property("filling").toBool());
     QVERIFY(dialog->property("templateInfo").toMap().value(QStringLiteral("hasSecret")).toBool());
+    const QVariantList expectedTemplateDefaults{QString{}, QStringLiteral("dev")};
+    QCOMPARE(dialog->property("parameterValues").toList(), expectedTemplateDefaults);
     auto *credentialReview = dialog->findChild<QObject *>(QStringLiteral("confirmSavedTemplateCredential"));
     QVERIFY(credentialReview && credentialReview->property("visible").toBool());
-    dialog->setProperty("parameterValues", QVariantList{QStringLiteral("synthetic-secret")});
+    dialog->setProperty("parameterValues", QVariantList{QStringLiteral("synthetic-secret"), QStringLiteral("production")});
     QVERIFY(dialog->property("finalText").toString().isEmpty());
     QVERIFY(!dialog->property("reviewed").toBool());
     dialog->setProperty("revealSecret", true);
-    QCOMPARE(dialog->property("finalText").toString(), QStringLiteral("printf '%s' 'synthetic-secret'"));
+    QCOMPARE(dialog->property("finalText").toString(),
+        QStringLiteral("printf '%s' 'synthetic-secret' --context='production'"));
     QVERIFY(dialog->property("reviewed").toBool());
     QVERIFY(QMetaObject::invokeMethod(dialog, "resetParameters"));
     editor->setProperty("text", QString{});

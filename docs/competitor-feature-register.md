@@ -37,7 +37,7 @@ are the parent areas, not proof of feature completion.
 | **tmux** | Detachable sessions, windows and panes, copy mode, layouts, pane history capture, and a control protocol for external clients. | K12, K20, K23, K33, K40 | Compare nested operation, server/session lifecycle, protocol recovery, and exact history/graphics fidelity. |
 | **Zellij** | Layouts, persistent and resurrectable sessions, session manager with previews, floating panes, notifications, command status, plugins, and web client. Resurrected command panes can require a deliberate Enter before commands run; plugin panes are not restored by the documented serialization path. | K12, K17, K29, K33, K44, K46 | Compare persistence guarantees, command rearming, crash/reboot recovery, plugin trust, web authorization, and session preview privacy. [Session resurrection](https://zellij.dev/documentation/session-resurrection.html), [features](https://zellij.dev/features/) |
 | **Wave** | Workspaces combine terminal, browser, file preview, and widgets; saved workspaces restore layout and terminal/AI histories; SSH/WSL connections can expose remote widgets. | K12, K29, K43, K47, K48 | Compare state completeness, unsaved-change recovery, remote widget boundaries, and local-first alternatives. |
-| **Warp** | Block-oriented output, editable command input, command search across history/workflows/notebooks, reusable YAML workflows, and local/background/cloud agents with permission and review controls. | K17, K20, K22, K28, K40, K48 | Compare shell portability, block boundaries, history privacy, workflow interchange, agent permissions, and offline operation. |
+| **Warp** | Block-oriented output, editable command input, command search across history/workflows/notebooks, reusable YAML workflows with named arguments, defaults and enumerated choices, and local/background/cloud agents with permission and review controls. | K17, K20, K22, K28, K40, K48 | Compare shell portability, block boundaries, history privacy, workflow interchange, agent permissions, and offline operation. [YAML workflows](https://docs.warp.dev/terminal/entry/yaml-workflows), [Warp Drive workflow arguments](https://docs.warp.dev/knowledge-and-collaboration/warp-drive/workflows/) |
 | **VS Code integrated terminal** | Shell integration adds command boundaries/status, command text through OSC 633 E, navigation, output selection, sticky scroll and contextual fixes. Its current docs list Bash, Fish, PowerShell and Zsh on Linux/macOS, and Git Bash plus PowerShell on Windows; profiles, tasks, editor embedding, and persistent terminal sessions support project workflows. The editor CLI can open a file at a line and optional character position with `--goto`. | K17, K19, K20, K22, K24, K29, K43, K48 | Compare shell coverage, command-text fidelity, editor/path resolution, cross-window session restore, task lifecycle, and workspace trust. [Shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), [CLI](https://code.visualstudio.com/docs/configure/command-line) |
 | **Nushell** | Interactive shells emit OSC 133 command/prompt/status marks and OSC 633 marks in VS Code by default; OSC 7 working-directory reports are enabled by default on non-Windows. Integration can be disabled per sequence in shell configuration. | K15, K17, K19, K29 | Compare native command-line reporting, Windows cwd and status behavior, nested-shell handling and current protocol details. [Terminal integration](https://www.nushell.sh/book/line_editor.html#terminal-integration), [configuration reference](https://www.nushell.sh/book/config_reference.html) |
 | **Elvish** | The editor provides appendable before-readline, after-readline and after-command hooks; after-command reports an exception value and duration. | K17, K19 | Compare empty input, multiline commands, failure status provenance, hook coexistence and prompt timing. [Editor hooks](https://elv.sh/ref/edit.html#hooks) |
@@ -262,12 +262,17 @@ command completion, and can permit delivery while the pane is focused. Filtered
 events can still appear in history when the pane is not focused. Cross-platform
 notification-delivery qualification remains open.
 
-## Implementation slice: saved snippet search
+## Implementation slice: saved snippet search and choices
 
-The Draft Command picker now filters saved snippet names with a transient,
-case-insensitive literal search. The filter clears when the dialog closes and
-does not change the versioned portable workflow store or the existing reviewed
-copy/paste path. Persistent tags, groups and richer template types remain open.
+The Draft Command picker filters saved snippets by name, persisted group and up
+to eight persisted tags, with a transient case-insensitive search. Command
+templates support typed POSIX arguments, hosts, paths, integers, ports,
+PowerShell strings, secrets and explicitly accepted raw text. The `choice`
+type declares up to 16 `|`-separated values; the first is the default and all
+choices are validated before POSIX quoting and exact-text review. Values remain
+transient, and completing a template never sends Enter or runs a command.
+Template versions and host associations remain open K28 comparisons. [Warp
+documents argument defaults and enumerated choices](https://docs.warp.dev/knowledge-and-collaboration/warp-drive/workflows/).
 
 ## Remaining research queue
 

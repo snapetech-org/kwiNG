@@ -71,7 +71,7 @@ Controls.Dialog {
     }
 
     function beginParameters(): void {
-        parameterValues = templateInfo.parameters.map(() => "");
+        parameterValues = templateInfo.parameters.map(parameter => parameter.type === "choice" ? parameter.default : "");
         rawAccepted = false;
         revealSecret = false;
         confirmSavedCredentials = false;
@@ -779,7 +779,7 @@ Controls.Dialog {
                 ? KI18n.i18nc("@info", "The draft is too long or contains hidden control characters. Remove them before copying or pasting.")
                 : dialog.unresolved
                     ? (dialog.templateInfo.valid
-                        ? KI18n.i18nc("@info", "Fill parameters before pasting. Use {{name}} or {{name:arg}} for a POSIX argument, :host for a host, :path for a path, :powershell for a PowerShell string, :port or :int for a number, :secret for a masked value, and :raw for literal shell text.")
+                        ? KI18n.i18nc("@info", "Fill parameters before pasting. Use {{name}} or {{name:arg}} for a POSIX argument, :host for a host, :path for a path, :powershell for a PowerShell string, :port or :int for a number, :secret for a masked value, :raw for literal shell text, or :choice:first|second|third for a bounded list (the first choice is the default).")
                         : KI18n.i18nc("@info", "Invalid or conflicting placeholder types, or too many parameters (maximum 16). If braces are literal, choose that option."))
                     : KI18n.i18nc("@info", "Nothing is run automatically. Pasting text with newlines may execute commands in some programs. Use Copy Only for password prompts or full-screen applications.")
             textFormat: Text.PlainText
@@ -822,11 +822,13 @@ Controls.Dialog {
                         Layout.fillWidth: true
                         Controls.Label {
                             text: parameter.modelData.name + " · " + parameter.modelData.type
+                                + (parameter.modelData.type === "choice" ? " · default: " + parameter.modelData.default : "")
                             textFormat: Text.PlainText
                             Layout.fillWidth: true
                         }
                         Controls.TextField {
                             objectName: parameter.modelData.type === "secret" ? "secretTemplateParameter" : "templateParameter"
+                            visible: parameter.modelData.type !== "choice"
                             Layout.fillWidth: true
                             maximumLength: 4096
                             Accessible.name: parameter.modelData.name
@@ -835,6 +837,20 @@ Controls.Dialog {
                             inputMethodHints: parameter.modelData.type === "secret" ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                                 : parameter.modelData.type === "port" ? Qt.ImhDigitsOnly : Qt.ImhNone
                             onTextEdited: dialog.setParameter(parameter.index, text)
+                        }
+                        Controls.ComboBox {
+                            objectName: "templateChoiceParameter_" + parameter.index
+                            visible: parameter.modelData.type === "choice"
+                            Layout.fillWidth: true
+                            model: parameter.modelData.choices || []
+                            currentIndex: {
+                                const choices = parameter.modelData.choices || [];
+                                const value = dialog.parameterValues[parameter.index] ?? parameter.modelData.default;
+                                const selected = choices.indexOf(value);
+                                return selected < 0 ? 0 : selected;
+                            }
+                            Accessible.name: parameter.modelData.name
+                            onActivated: dialog.setParameter(parameter.index, currentText)
                         }
                         Controls.ComboBox {
                             id: savedCredential

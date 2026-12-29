@@ -2840,6 +2840,27 @@ void TabModelTest::workflowStoreAndDraftPolicy()
     QVERIFY(!model.templateInfo(QStringLiteral("{{value:powershell}} {{value:arg}}"))
         .value(QStringLiteral("valid")).toBool());
 
+    const auto choiceTemplate = QStringLiteral("kubectl --context={{cluster:choice:dev|staging|production}} -n {{namespace}}");
+    const auto choiceInfo = model.templateInfo(choiceTemplate);
+    QVERIFY(choiceInfo.value(QStringLiteral("valid")).toBool());
+    const auto choiceParameters = choiceInfo.value(QStringLiteral("parameters")).toList();
+    QCOMPARE(choiceParameters.size(), 2);
+    QCOMPARE(choiceParameters.first().toMap().value(QStringLiteral("choices")).toStringList(),
+        QStringList({QStringLiteral("dev"), QStringLiteral("staging"), QStringLiteral("production")}));
+    QCOMPARE(choiceParameters.first().toMap().value(QStringLiteral("default")).toString(), QStringLiteral("dev"));
+    const auto selectedChoice = model.expandTemplate(choiceTemplate,
+        {QStringLiteral("staging"), QStringLiteral("payments")}, false);
+    QVERIFY(selectedChoice.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(selectedChoice.value(QStringLiteral("text")).toString(),
+        QStringLiteral("kubectl --context='staging' -n 'payments'"));
+    QVERIFY(!model.expandTemplate(choiceTemplate,
+        {QStringLiteral("production; touch /tmp/x"), QStringLiteral("payments")}, false)
+        .value(QStringLiteral("valid")).toBool());
+    QVERIFY(!model.templateInfo(QStringLiteral("{{cluster:choice:dev|stage}} {{cluster:choice:dev|prod}}"))
+        .value(QStringLiteral("valid")).toBool());
+    QVERIFY(!model.templateInfo(QStringLiteral("{{cluster:choice:dev|DEV}}"))
+        .value(QStringLiteral("valid")).toBool());
+
     QVERIFY(model.removeSnippet(QStringLiteral("Display text")));
     QVERIFY(model.snippets().isEmpty());
     QVERIFY(model.saveSshHost(QStringLiteral("Development"), QStringLiteral("alice@dev.example.org")));

@@ -401,7 +401,7 @@ namespace
 {
 const QRegularExpression &templatePattern()
 {
-    static const QRegularExpression pattern(QStringLiteral(R"(\{\{([a-zA-Z_][a-zA-Z0-9_]{0,31})(?::(arg|host|int|path|port|powershell|secret|raw))?\}\})"));
+    static const QRegularExpression pattern(QStringLiteral(R"(\{\{([a-zA-Z_][a-zA-Z0-9_]{0,31})(?::(arg|host|int|path|port|powershell|secret|raw|choice:[^{}]{1,512}))?\}\})"));
     return pattern;
 }
 
@@ -418,7 +418,7 @@ QVariantMap templateInfo(const QString &text)
         return invalidTemplate();
     }
     QVariantList parameters;
-    QHash<QString, QString> types;
+    QHash<QString, QVariantMap> definitions;
     bool raw = false;
     bool secret = false;
     qsizetype last = 0;
@@ -429,17 +429,38 @@ QVariantMap templateInfo(const QString &text)
             return invalidTemplate();
         }
         const auto name = m.captured(1);
-        const QString type = m.captured(2).isEmpty() ? QStringLiteral("arg") : m.captured(2);
-        if (types.contains(name)) {
-            if (types.value(name) != type) {
+        const QString declaration = m.captured(2).isEmpty() ? QStringLiteral("arg") : m.captured(2);
+        QString type = declaration;
+        QStringList choices;
+        if (declaration.startsWith(QLatin1String("choice:"))) {
+            type = QStringLiteral("choice");
+            choices = declaration.mid(7).split(QLatin1Char('|'), Qt::KeepEmptyParts);
+            if (choices.size() < 2 || choices.size() > 16) return invalidTemplate();
+            QSet<QString> seenChoices;
+            for (const auto &choice : choices) {
+                if (choice.isEmpty() || choice.size() > 128 || choice != choice.trimmed()
+                    || !validText(choice) || choice.contains(QLatin1Char('\n')) || choice.contains(QLatin1Char('\t'))
+                    || choice.contains(QLatin1Char('{')) || choice.contains(QLatin1Char('}'))) return invalidTemplate();
+                const auto normalized = choice.toCaseFolded();
+                if (seenChoices.contains(normalized)) return invalidTemplate();
+                seenChoices.insert(normalized);
+            }
+        }
+        QVariantMap definition{{QStringLiteral("name"), name}, {QStringLiteral("type"), type}};
+        if (type == QLatin1String("choice")) {
+            definition.insert(QStringLiteral("choices"), choices);
+            definition.insert(QStringLiteral("default"), choices.first());
+        }
+        if (definitions.contains(name)) {
+            if (definitions.value(name) != definition) {
                 return invalidTemplate();
             }
         } else {
             if (parameters.size() >= 16) {
                 return invalidTemplate();
             }
-            types.insert(name, type);
-            parameters.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("type"), type}});
+            definitions.insert(name, definition);
+            parameters.append(definition);
         }
         last = m.capturedEnd();
         raw |= type == QLatin1String("raw");
@@ -481,6 +502,8 @@ QVariantMap expandTemplate(const QString &text, const QStringList &values, bool 
             if (!ok || port < 1 || port > 65535 || QString::number(port) != value) return invalid;
         } else if (type == QLatin1String("host")) {
             if (!validDestination(value) || value.contains(QLatin1Char('@'))) return invalid;
+        } else if (type == QLatin1String("choice")) {
+            if (!parameter.value(QStringLiteral("choices")).toStringList().contains(value)) return invalid;
         }
         if (type == QLatin1String("powershell")) {
             // PowerShell single-quoted string literal, independent of the
