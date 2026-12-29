@@ -193,6 +193,13 @@ elements["kwing-terminal-input"].dispatchEvent(new TestEvent("input", { target: 
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "ls -la" });
 elements["kwing-terminal-input"].dispatchEvent(new TestEvent("compositionend", { data: "水" }));
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "水" });
+const terminalPaste = new TestEvent("paste", {
+    clipboardData: { getData: type => type === "text/plain" ? "pwd\nwhoami" : "" },
+});
+elements["kwing-terminal-input"].dispatchEvent(terminalPaste);
+assert.equal(terminalPaste.defaultPrevented, true);
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "pwd\nwhoami" });
+assert.equal(elements["kwing-terminal-input"].value, "");
 const mobileArrow = new TestEvent("keydown", { key: "ArrowUp", ctrlKey: false, altKey: false, shiftKey: false });
 elements["kwing-terminal-input"].dispatchEvent(mobileArrow);
 assert.equal(mobileArrow.defaultPrevented, true);
@@ -240,5 +247,12 @@ assert.equal(elements["kwing-modal-backdrop"].hidden, false);
 assert.equal(elements["kwing-browser-controls"].inert, true);
 context.updateConnectionControls(false, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-terminal-search"].hidden, true);
+context.updateConnectionControls(false, false, true, false, false, "Connected", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
+elements["kwing-open-terminal-input"].click();
+elements["kwing-terminal-input"].value = "clear on disconnect";
+context.updateConnectionControls(false, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", false, "", "");
+assert.equal(elements["kwing-terminal-input-panel"].hidden, true);
+assert.equal(elements["kwing-terminal-input"].value, "");
+assert.equal(elements["kwing-open-terminal-input"].hidden, true);
 
 console.log("browser session and search control tests passed");

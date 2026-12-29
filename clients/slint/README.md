@@ -161,9 +161,10 @@ needs qualification on every browser and TV target.
 
 In a browser session, **Type to terminal** opens a masked DOM text field so
 touch keyboards can send text to the canvas terminal. Characters and completed
-IME compositions are sent immediately. The input panel includes Escape, Tab,
-Ctrl+C, Ctrl+D and arrow keys; focus **Close keyboard** to return to the
-terminal canvas. The panel closes when the session ends or a dialog opens.
+IME compositions are sent immediately, and paste preserves multiline text.
+The input panel includes Escape, Tab, Ctrl+C, Ctrl+D and arrow keys; focus
+**Close keyboard** to return to the terminal canvas. The panel closes and
+clears its field when the session ends or a dialog opens.
 
 Drag across terminal cells or choose **Select** in the status bar to review a
 read-only snapshot. In App mode, Ctrl+Shift+C also opens it. The shell keeps

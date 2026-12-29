@@ -89,6 +89,13 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 if (composing || event.isComposing) return;
                 flushText();
             });
+            terminalInput.addEventListener("paste", event => {
+                const text = event.clipboardData && event.clipboardData.getData("text/plain");
+                if (!text) return;
+                event.preventDefault();
+                terminalInput.value = "";
+                sendText(text);
+            });
             terminalInput.addEventListener("compositionstart", () => { composing = true; });
             terminalInput.addEventListener("compositionend", event => {
                 composing = false;
