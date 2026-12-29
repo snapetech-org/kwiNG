@@ -310,6 +310,9 @@ to a new window with its processes intact. Pin, unpin, group or review a
 bulk close. Changing the filter clears the selection. Right-click a grouped
 tab and choose **Collapse Group** or **Expand Group**. Active tabs, pins and
 ringing tabs remain visible. Other tabs are still available in Organize Tabs.
+Saved layouts and crash recovery preserve collapsed groups, tab colours and
+custom icons. Adding a layout to an open window keeps the current state of
+any matching groups.
 
 Right-click any tab to act on it while leaving the selected tab in place. With keyboard focus on the tab, press **Shift+F10** or the **Menu** key. Right-click empty space in the tab bar to create a tab, choose a preset, reopen a layout, search or organize tabs, or change the bar position.
 

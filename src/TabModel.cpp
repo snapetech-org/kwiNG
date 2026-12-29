@@ -349,6 +349,7 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
         const int active = qBound(0, entry.value(QStringLiteral("active")).toInt(), count - 1);
         const auto group = entry.value(QStringLiteral("group")).toString();
         if (group.size() > 48 || (!group.isEmpty() && !WorkflowStore::validName(group))
+            || (entry.contains(QStringLiteral("collapsed")) && !entry.value(QStringLiteral("collapsed")).isBool())
             || (!entry.value(QStringLiteral("pinned")).isUndefined() && !entry.value(QStringLiteral("pinned")).isBool())) return std::nullopt;
         const auto launchTitle = entry.value(QStringLiteral("launchTitle")).toString();
         const auto color = entry.value(QStringLiteral("tabColor")).toString();
@@ -360,6 +361,7 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
             || !TerminalTab::validTabColor(color) || !TerminalTab::validTabIcon(icon)) return std::nullopt;
         sanitized.append(QJsonObject{{QStringLiteral("title"), title}, {QStringLiteral("launchTitle"), launchTitle},
             {QStringLiteral("tabColor"), color}, {QStringLiteral("customIcon"), icon}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree},
+            {QStringLiteral("collapsed"), entry.value(QStringLiteral("collapsed")).toBool()},
             {QStringLiteral("group"), group}, {QStringLiteral("pinned"), entry.value(QStringLiteral("pinned")).toBool()}});
     }
     return QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
@@ -660,6 +662,8 @@ void TabModel::writeRecoverySnapshot()
         const auto tree = exportPane(tab->root(), m_presets, 0, panes);
         if (tree.isEmpty()) return;
         tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
+                                {QStringLiteral("tabColor"), tab->tabColor()}, {QStringLiteral("customIcon"), tab->customIcon()},
+                                {QStringLiteral("collapsed"), m_collapsedGroups.contains(tab->group())},
                                 {QStringLiteral("group"), tab->group()},
                                 {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
@@ -1628,6 +1632,7 @@ QByteArray TabModel::workspaceDocument(const QString &name) const
         tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
                                 {QStringLiteral("launchTitle"), tab->launchTitle()},
                                 {QStringLiteral("tabColor"), tab->tabColor()}, {QStringLiteral("customIcon"), tab->customIcon()},
+                                {QStringLiteral("collapsed"), m_collapsedGroups.contains(tab->group())},
                                 {QStringLiteral("group"), tab->group()}, {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("tree"), tree}});
@@ -1764,6 +1769,9 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
     if (!WorkflowStore::muxSessionsExist(requestedTmuxSessions.values())) return false;
     if (!WorkflowStore::zellijSessionsExist(requestedZellijSessions.values())) return false;
 
+    // Keep the user's current view of an existing group when appending a layout.
+    const auto existingGroups = tabGroups();
+    QStringList folded;
     int remaining = MaxLayoutPanes;
     std::vector<std::unique_ptr<TerminalTab>> tabs;
     for (const auto &value : entries) {
@@ -1810,7 +1818,11 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
         tab->setCustomIcon(entry.value(QStringLiteral("customIcon")).toString());
         tab->setCustomTitle(entry.value(QStringLiteral("title")).toString());
         const auto group = entry.value(QStringLiteral("group")).toString();
-        if (group.size() <= 48 && (group.isEmpty() || WorkflowStore::validName(group))) tab->setGroup(group);
+        if (!group.isEmpty() && group.size() <= 48 && WorkflowStore::validName(group)) {
+            tab->setGroup(group);
+            if (entry.value(QStringLiteral("collapsed")).toBool() && !existingGroups.contains(group) && !folded.contains(group))
+                folded.append(group);
+        }
         tab->setPinned(entry.value(QStringLiteral("pinned")).toBool());
         tab->setCurrentSession(handles.value(entry.value(QStringLiteral("active")).toInt(), handles.constFirst()));
         tabs.push_back(std::move(tab));
@@ -1820,6 +1832,10 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
         adoptTab(tab.release(), count());
     }
     setCurrentIndex(indexOfTab(active));
+    if (!folded.isEmpty()) {
+        m_collapsedGroups.append(folded);
+        Q_EMIT collapsedGroupsChanged();
+    }
     return true;
 }
 

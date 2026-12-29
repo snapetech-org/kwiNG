@@ -3807,6 +3807,22 @@ void TabModelTest::tabOrganizationAndSafeReopen()
     QVERIFY(model.updateTabs(both, QStringLiteral("group"), QStringLiteral("Build")));
     QVERIFY(model.toggleTabGroup(QStringLiteral("Build")));
     QVERIFY(model.collapsedGroups().contains(QStringLiteral("Build")));
+    {
+        TabModel restored{&settings, &presets};
+        QTRY_COMPARE(second->currentSession()->state(), Session::State::Running);
+        QTRY_COMPARE(first->currentSession()->state(), Session::State::Running);
+        const auto checkpoint = model.refreshRecoverySnapshot();
+        QVERIFY(!checkpoint.isEmpty());
+        const auto name = QStringLiteral("recovery:") + checkpoint;
+        const auto bytes = model.workspaceDocument();
+        const auto review = restored.reviewWorkspaceDocument(bytes);
+        QVERIFY(review.value(QStringLiteral("valid")).toBool());
+        QVERIFY(restored.restoreWorkspaceDocument(bytes, review.value(QStringLiteral("revision")).toString(), false));
+        QCOMPARE(restored.count(), 2);
+        QCOMPARE(restored.collapsedGroups(), QStringList{QStringLiteral("Build")});
+        QVERIFY(!restored.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
+        restored.closeAll(true);
+    }
     QVERIFY(!model.updateTabs({both.first(), both.first()}, QStringLiteral("close"), {}));
     QVERIFY(model.updateTabs(both, QStringLiteral("pin"), {}));
     QCOMPARE(model.pinnedCount(), 2);

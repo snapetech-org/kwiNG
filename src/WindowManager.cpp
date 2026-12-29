@@ -2548,7 +2548,11 @@ bool WindowManager::detachTabs(TabModel *source, const QVariantList &tabs)
     auto *destination = createWindow();
     if (!destination) return false;
     auto *current = source->currentTab();
+    const auto folded = source->collapsedGroups();
     for (auto *tab : selected) destination->sessions->adoptTab(source->takeTab(source->indexOfTab(tab)));
+    for (const auto &group : folded) {
+        if (destination->sessions->tabGroups().contains(group)) destination->sessions->toggleTabGroup(group);
+    }
     if (selected.contains(current)) destination->sessions->setCurrentIndex(destination->sessions->indexOfTab(current));
     initializeWindow(destination);
     activate(destination);

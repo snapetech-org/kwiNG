@@ -1982,6 +1982,11 @@ void WindowManagerTest::workspaceSetCrashRecovery()
     auto *secondModel = fixture.manager.sessions(second);
     QVERIFY(firstModel && secondModel);
 
+    QVERIFY(firstModel->setTabGroup(firstModel->currentTab(), QStringLiteral("Build")));
+    QVERIFY(firstModel->toggleTabGroup(QStringLiteral("Build")));
+    firstModel->currentTab()->setTabColor(QStringLiteral("#2365ae"));
+    firstModel->currentTab()->setCustomIcon(QStringLiteral("network-server"));
+
     const auto directory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("workspace-sets"));
     QTRY_VERIFY_WITH_TIMEOUT(!QDir(directory).entryList({QStringLiteral("workspace-set-recovery-*.json")}, QDir::Files).isEmpty(), 6000);
     const auto activeFiles = QDir(directory).entryInfoList({QStringLiteral("workspace-set-recovery-*.json")}, QDir::Files, QDir::Name);
@@ -2097,6 +2102,11 @@ void WindowManagerTest::workspaceSetCrashRecovery()
     QCOMPARE(fixture.manager.count(), 1);
     QCOMPARE(fixture.manager.sessions(startup)->count(), 1);
     QVERIFY(!single.exists());
+    auto *recovered = fixture.manager.sessions(startup);
+    QCOMPARE(recovered->collapsedGroups(), QStringList{QStringLiteral("Build")});
+    QCOMPARE(recovered->currentTab()->tabColor(), QStringLiteral("#2365ae"));
+    QCOMPARE(recovered->currentTab()->customIcon(), QStringLiteral("network-server"));
+    QVERIFY(recovered->currentSession()->executable() != QStringLiteral("/bin/cat"));
     fixture.settings.setAutoRecoverWorkspaces(false);
 }
 
