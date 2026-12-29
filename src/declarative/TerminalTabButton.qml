@@ -17,7 +17,8 @@ AccentedTabButton {
     required property int index
     required property TerminalTab tab
     readonly property TerminalSession session: tab?.currentSession ?? null
-    readonly property string title: tab?.group ? tab.group + " · " + tab.title : tab?.title ?? ""
+    property bool collapsed: false
+    readonly property string title: tab?.group ? (collapsed ? "▸ " : "") + tab.group + " · " + tab.title : tab?.title ?? ""
     readonly property string pinDescription: tab?.pinned ? KI18n.i18nc("@info:tooltip", "Pinned tab — unpin to close") : ""
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""

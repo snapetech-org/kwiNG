@@ -42,6 +42,7 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(bool containersRefreshing READ containersRefreshing NOTIFY availableContainersChanged)
     Q_PROPERTY(QVariantList closedTabs READ closedTabs NOTIFY closedTabsChanged)
     Q_PROPERTY(bool unsavedWork MEMBER m_unsavedWork NOTIFY unsavedWorkChanged)
+    Q_PROPERTY(QStringList collapsedGroups READ collapsedGroups NOTIFY collapsedGroupsChanged)
     Q_PROPERTY(int pinnedCount READ pinnedCount NOTIFY pinBoundaryChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
@@ -198,6 +199,10 @@ public:
     [[nodiscard]] Q_INVOKABLE int closeCandidateCount(Kwi::TerminalTab *keep, bool following) const;
     Q_INVOKABLE void requestCloseTabs(Kwi::TerminalTab *keep, bool following);
     Q_INVOKABLE bool setTabPinned(Kwi::TerminalTab *tab, bool pinned);
+    [[nodiscard]] QStringList collapsedGroups() const { return m_collapsedGroups; }
+    Q_INVOKABLE bool toggleTabGroup(const QString &group);
+    [[nodiscard]] QList<TerminalTab *> orderedSelection(const QVariantList &tabs) const;
+    Q_INVOKABLE bool updateTabs(const QVariantList &tabs, const QString &operation, const QString &group);
     Q_INVOKABLE bool setTabGroup(Kwi::TerminalTab *tab, const QString &group);
     Q_INVOKABLE bool sortTabs(const QString &mode);
     [[nodiscard]] QVariantList closedTabs() const;
@@ -217,6 +222,7 @@ Q_SIGNALS:
     void unsavedWorkChanged();
     void unsavedCloseBlocked();
     void pinBoundaryChanged();
+    void collapsedGroupsChanged();
     void countChanged();
     void localFilesReady(const QVariantMap &page);
     void tabPaneCountChanged();
@@ -248,6 +254,7 @@ private:
         bool following{false};
         QList<QPointer<TerminalTab>> targets{};
         QList<QPointer<TerminalSession>> panes{};
+        bool selectedOnly{false};
     };
 
     bool launchProvider(QStringList command, const QString &title);
@@ -259,6 +266,9 @@ private:
     [[nodiscard]] QByteArray freshLayout(TerminalTab *tab, QStringList &directories) const;
     void rememberClosedTab(TerminalTab *tab);
     void rememberClosedPane(TerminalTab *tab, TerminalSession *session);
+    void pruneCollapsedGroups();
+    void reviewTabClosure(CloseRequest request);
+    QStringList m_collapsedGroups;
     void moveTabUnchecked(int from, int to);
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);

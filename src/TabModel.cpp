@@ -2153,10 +2153,73 @@ bool TabModel::splitTabPane(TerminalSession *session, Qt::Edge edge)
     return splitPane(session, edge, {.contextDirectory = session->workingDirectory()});
 }
 
+void TabModel::pruneCollapsedGroups()
+{
+    if (m_collapsedGroups.removeIf([this](const QString &name) {
+            return std::ranges::none_of(m_tabs, [&](const TerminalTab *tab) { return tab->group() == name; });
+        })) Q_EMIT collapsedGroupsChanged();
+}
+
+bool TabModel::toggleTabGroup(const QString &group)
+{
+    if (!tabGroups().contains(group)) return false;
+    if (!m_collapsedGroups.removeOne(group)) m_collapsedGroups.append(group);
+    Q_EMIT collapsedGroupsChanged();
+    return true;
+}
+
+QList<TerminalTab *> TabModel::orderedSelection(const QVariantList &tabs) const
+{
+    QSet<TerminalTab *> wanted;
+    for (const auto &value : tabs) {
+        auto *tab = value.value<TerminalTab *>();
+        if (!tab || !m_tabs.contains(tab) || wanted.contains(tab)) return {};
+        wanted.insert(tab);
+    }
+    QList<TerminalTab *> result;
+    for (auto *tab : m_tabs) if (wanted.contains(tab)) result.append(tab);
+    return result;
+}
+
+bool TabModel::updateTabs(const QVariantList &tabs, const QString &operation, const QString &group)
+{
+    const auto selected = orderedSelection(tabs);
+    if (selected.isEmpty()) return false;
+    if (operation == QLatin1String("group")) {
+        if (group.size() > 48 || (!group.isEmpty() && !WorkflowStore::validName(group))) return false;
+        for (auto *tab : selected) setTabGroup(tab, group);
+    } else if (operation == QLatin1String("pin")) {
+        for (auto *tab : selected) setTabPinned(tab, true);
+    } else if (operation == QLatin1String("unpin")) {
+        for (auto it = selected.crbegin(); it != selected.crend(); ++it) setTabPinned(*it, false);
+    } else if (operation == QLatin1String("first") || operation == QLatin1String("last")) {
+        const bool first = operation == QLatin1String("first");
+        const QSet<TerminalTab *> wanted(selected.cbegin(), selected.cend());
+        auto order = m_tabs;
+        const int boundary = pinnedCount();
+        const auto leading = [&](TerminalTab *tab) { return wanted.contains(tab) == first; };
+        std::stable_partition(order.begin(), order.begin() + boundary, leading);
+        std::stable_partition(order.begin() + boundary, order.end(), leading);
+        for (int i = 0; i < order.size(); ++i) moveTabUnchecked(indexOfTab(order.at(i)), i);
+    } else if (operation == QLatin1String("close")) {
+        QList<QPointer<TerminalTab>> targets;
+        for (auto *tab : selected) if (!tab->pinned()) targets.append(tab);
+        if (targets.isEmpty() || (targets.size() == count() && blockUnsavedClose())) return false;
+        cancelClose();
+        CloseRequest request{m_closeRequestSerial, CloseScope::Tabs, nullptr, nullptr, false, targets};
+        request.selectedOnly = true;
+        reviewTabClosure(request);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 bool TabModel::setTabGroup(TerminalTab *tab, const QString &group)
 {
     if (indexOfTab(tab) < 0 || group.size() > 48 || (!group.isEmpty() && !WorkflowStore::validName(group))) return false;
     tab->setGroup(group);
+    pruneCollapsedGroups();
     return true;
 }
 
@@ -2354,10 +2417,11 @@ int TabModel::closeCandidateCount(TerminalTab *keep, bool following) const
 
 bool TabModel::matchesCloseRequest(const CloseRequest &request) const
 {
-    if (!request.tab || request.targets.isEmpty() || request.targets != closeCandidates(request.tab, request.following)) return false;
+    if (request.targets.isEmpty()) return false;
+    if (!request.selectedOnly && (!request.tab || request.targets != closeCandidates(request.tab, request.following))) return false;
     QList<QPointer<TerminalSession>> panes;
     for (const auto &tab : request.targets) {
-        if (!tab) return false;
+        if (!tab || tab->pinned() || indexOfTab(tab) < 0) return false;
         for (auto *pane : tab->sessions()) panes.append(pane);
     }
     return panes == request.panes;
@@ -2368,8 +2432,12 @@ void TabModel::requestCloseTabs(TerminalTab *keep, bool following)
     const auto targets = closeCandidates(keep, following);
     if (targets.isEmpty()) return;
     cancelClose();
-    CloseRequest request{m_closeRequestSerial, CloseScope::Tabs, nullptr, keep, following, targets};
-    for (const auto &tab : targets) {
+    reviewTabClosure({m_closeRequestSerial, CloseScope::Tabs, nullptr, keep, following, targets});
+}
+
+void TabModel::reviewTabClosure(CloseRequest request)
+{
+    for (const auto &tab : request.targets) {
         for (auto *pane : tab->sessions()) request.panes.append(pane);
     }
     checkRunningCommands(request.panes, this, [this, request](bool running) {
@@ -2421,7 +2489,7 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
         if (!request.tab->pinned()) removeTab(request.tab, true);
         break;
     case CloseScope::Tabs:
-        if (!matchesCloseRequest(request)) return;
+        if (!matchesCloseRequest(request) || (request.targets.size() == count() && blockUnsavedClose())) return;
         for (const auto &tab : request.targets) {
             if (tab && !tab->pinned() && indexOfTab(tab) >= 0) removeTab(tab, true);
         }
@@ -2600,6 +2668,7 @@ void TabModel::eraseTab(TerminalTab *tab)
     m_activationHistory.removeOne(tab);
     m_currentIndex = m_tabs.indexOf(current == tab ? m_activationHistory.value(0) : current);
     endRemoveRows();
+    pruneCollapsedGroups();
     disconnect(tab, nullptr, this, nullptr);
 
     const auto sessions = tab->sessions();

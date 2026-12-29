@@ -280,6 +280,15 @@ TabPopupMenu {
         icon.name: "pin"
         onTriggered: if (tabMenu.valid()) tabMenu.sessions.setTabPinned(tabMenu.targetTab, !tabMenu.targetTab.pinned)
     }
+    Controls.MenuItem {
+        objectName: "toggleCollapsedGroup"
+        visible: !!tabMenu.targetTab?.group
+        enabled: visible
+        height: visible ? implicitHeight : 0
+        text: tabMenu.sessions.collapsedGroups.includes(tabMenu.targetTab?.group ?? "")
+            ? KI18n.i18nc("@action:inmenu", "Expand Group") : KI18n.i18nc("@action:inmenu", "Collapse Group")
+        onTriggered: if (tabMenu.valid()) tabMenu.sessions.toggleTabGroup(tabMenu.targetTab.group)
+    }
     TabPopupMenu {
         id: groupMenu
         title: KI18n.i18nc("@title:menu", "Assign Group")

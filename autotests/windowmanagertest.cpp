@@ -514,6 +514,15 @@ void WindowManagerTest::tabContextMenu()
     auto *active = model->currentTab();
     const auto first = [window] { return findVisualItem(window->contentItem(), QStringLiteral("terminalTab0")); };
     const auto menu = [window] { return window->findChild<QObject *>(QStringLiteral("tabContextMenu")); };
+    QVERIFY(model->setTabGroup(background, QStringLiteral("Test")));
+    QVERIFY(model->setTabGroup(active, QStringLiteral("Test")));
+    QVERIFY(model->toggleTabGroup(QStringLiteral("Test")));
+    QTRY_VERIFY(first() && first()->width() == 0);
+    background->currentSession()->markBellPending();
+    QTRY_VERIFY(first()->width() > 0);
+    QVERIFY(model->toggleTabGroup(QStringLiteral("Test")));
+    QVERIFY(model->setTabGroup(background, {}));
+    QVERIFY(model->setTabGroup(active, {}));
     const auto opened = [&menu] { return menu() && menu()->property("opened").toBool(); };
     QTRY_VERIFY(first() && first()->width() > 0);
     window->requestActivate();

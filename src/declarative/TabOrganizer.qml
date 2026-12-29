@@ -12,6 +12,32 @@ Controls.Dialog {
     id: dialog
     objectName: "tabOrganizer"
     required property TabModel sessionModel
+    required property WindowManager windows
+    property var picked: []
+    function pick(tab: TerminalTab): void {
+        picked = picked.includes(tab) ? picked.filter(other => other !== tab) : picked.concat([tab]);
+        selectTab(tab);
+    }
+    function pickVisible(): void {
+        const rows = [];
+        for (let i = 0; i < sessionModel.count; ++i) {
+            const tab = sessionModel.tabAt(i);
+            if ((tab.title + " " + tab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())) rows.push(tab);
+        }
+        picked = rows;
+        if (rows.length) selectTab(rows[0]);
+    }
+    function batch(operation: string): void {
+        const targets = picked.slice();
+        const ok = operation === "detach" ? windows.detachTabs(sessionModel, targets)
+            : sessionModel.updateTabs(targets, operation, groupField.text.trim());
+        if (!ok) {
+            message = KI18n.i18nc("@info", "Check the selected tabs and group name. Pinned tabs cannot be closed.");
+            return;
+        }
+        if (operation === "close" || operation === "detach") dialog.close();
+        else if (operation === "group") picked = [];
+    }
     property TerminalTab targetTab: null
     readonly property bool filteredOut: mode === "all" && !!targetTab && filter.text.length > 0
         && !(targetTab.title + " " + targetTab.group).toLocaleLowerCase().includes(filter.text.toLocaleLowerCase())
@@ -46,11 +72,12 @@ Controls.Dialog {
             groupField.forceActiveFocus();
         } else if (!recentOnly) filter.forceActiveFocus();
     }
-    onClosed: { mode = "all"; targetTab = null; recent = []; groupField.clear(); message = ""; }
+    onClosed: { picked = []; mode = "all"; targetTab = null; recent = []; groupField.clear(); message = ""; }
     Connections {
         target: dialog.sessionModel
         function onClosedTabsChanged(): void { if (dialog.visible) dialog.refresh(); }
         function onCountChanged(): void {
+            dialog.picked = dialog.picked.filter(tab => tab && dialog.sessionModel.indexOfTab(tab) >= 0);
             if (dialog.visible && (!dialog.targetTab || dialog.sessionModel.indexOfTab(dialog.targetTab) < 0)) {
                 if (dialog.mode === "group") dialog.reject();
                 else dialog.selectTab(null);
@@ -66,7 +93,7 @@ Controls.Dialog {
             Controls.Label {
                 visible: dialog.mode === "all"
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Pinned tabs stay at the start of the tab strip and are protected from individual closure. Unpin to close. Groups travel with saved layouts; sort to bring related tabs together.")
+                text: KI18n.i18nc("@info", "Check tabs to work on them together. Pinned tabs stay at the start. Collapsing a group keeps the active tab, pinned tabs and pending bells visible.")
                 wrapMode: Text.WordWrap
             }
             RowLayout {
@@ -74,6 +101,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Controls.TextField {
                     id: filter
+                    onTextEdited: dialog.picked = []
                     Layout.fillWidth: true
                     placeholderText: KI18n.i18nc("@info:placeholder", "Filter tabs by title or group")
                     Accessible.name: placeholderText
@@ -94,6 +122,40 @@ Controls.Dialog {
                     onClicked: dialog.sessionModel.sortTabs(order.currentValue)
                 }
             }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: dialog.mode === "all"
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Select visible")
+                    onClicked: dialog.pickVisible()
+                }
+                Controls.Button {
+                    visible: dialog.picked.length > 0
+                    text: KI18n.i18nc("@action:button", "Clear")
+                    onClicked: dialog.picked = []
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@info", "%1 selected", dialog.picked.length)
+                }
+                Controls.Button {
+                    visible: !!dialog.targetTab?.group
+                    text: dialog.sessionModel.collapsedGroups.includes(dialog.targetTab?.group ?? "")
+                        ? KI18n.i18nc("@action:button", "Expand group") : KI18n.i18nc("@action:button", "Collapse group")
+                    onClicked: dialog.sessionModel.toggleTabGroup(dialog.targetTab.group)
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: dialog.mode === "all" && dialog.picked.length > 0
+                spacing: Kirigami.Units.smallSpacing
+                Controls.Button { text: KI18n.i18nc("@action:button", "Move to start"); onClicked: dialog.batch("first") }
+                Controls.Button { text: KI18n.i18nc("@action:button", "Move to end"); onClicked: dialog.batch("last") }
+                Controls.Button { text: KI18n.i18nc("@action:button", "Move to new window"); onClicked: dialog.batch("detach") }
+                Controls.Button { text: KI18n.i18nc("@action:button", "Pin"); onClicked: dialog.batch("pin") }
+                Controls.Button { text: KI18n.i18nc("@action:button", "Unpin"); onClicked: dialog.batch("unpin") }
+                Controls.Button { text: KI18n.i18nc("@action:button", "Close selected…"); onClicked: dialog.batch("close") }
+            }
             Repeater {
                 model: dialog.mode === "all" ? dialog.sessionModel : null
                 delegate: Controls.ItemDelegate {
@@ -109,6 +171,12 @@ Controls.Dialog {
                           + (tab.group.length ? " · " + tab.group : "")
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing
+                        Controls.CheckBox {
+                            objectName: "pickTab"
+                            checked: dialog.picked.includes(tabRow.tab)
+                            Accessible.name: KI18n.i18nc("@action:button", "Select %1", tabRow.tab?.title ?? "")
+                            onToggled: dialog.pick(tabRow.tab)
+                        }
                         BellIndicator {
                             id: bell
                             objectName: "organizerBell"
@@ -147,7 +215,7 @@ Controls.Dialog {
                 Controls.TextField {
                     id: groupField
                     Layout.fillWidth: true
-                    enabled: dialog.targetTab !== null
+                    enabled: dialog.targetTab !== null || dialog.picked.length > 0
                     maximumLength: 48
                     placeholderText: dialog.mode === "group" ? KI18n.i18nc("@info:placeholder", "Group name") : KI18n.i18nc("@info:placeholder", "Group name (empty to remove)")
                     Accessible.name: placeholderText
@@ -155,9 +223,10 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     id: applyGroup
-                    text: KI18n.i18nc("@action:button", "Apply group")
-                    enabled: dialog.targetTab !== null && (dialog.mode !== "group" || groupField.text.trim().length > 0)
+                    text: dialog.picked.length ? KI18n.i18nc("@action:button", "Group selected") : KI18n.i18nc("@action:button", "Apply group")
+                    enabled: (dialog.targetTab !== null || dialog.picked.length > 0) && (dialog.mode !== "group" || groupField.text.trim().length > 0)
                     onClicked: {
+                        if (dialog.picked.length) { dialog.batch("group"); return; }
                         if (dialog.sessionModel.setTabGroup(dialog.targetTab, groupField.text.trim())) {
                             if (dialog.mode === "group") dialog.close();
                             else dialog.message = KI18n.i18nc("@info:status", "Group updated.");
@@ -165,7 +234,7 @@ Controls.Dialog {
                     }
                 }
                 Controls.Button {
-                    visible: dialog.mode === "all"
+                    visible: dialog.mode === "all" && !dialog.picked.length
                     text: dialog.targetTab?.pinned ? KI18n.i18nc("@action:button", "Unpin") : KI18n.i18nc("@action:button", "Pin")
                     enabled: dialog.targetTab !== null
                     onClicked: dialog.sessionModel.setTabPinned(dialog.targetTab, !dialog.targetTab.pinned)

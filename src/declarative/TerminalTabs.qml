@@ -28,6 +28,28 @@ GridLayout {
     property bool showStatusIcons: true
     property string renameShortcut: ""
     readonly property int count: tabBar.count
+    property int orderRevision: 0
+    // Preserve model indexes for drag/drop and context commands. Keep the
+    // active tab, pins and pending bells visible even inside collapsed groups.
+    readonly property var folded: {
+        const groups = sessions.collapsedGroups;
+        if (!groups.length) return [];
+        const revision = orderRevision;
+        const rows = [];
+        const leaders = new Map();
+        for (let i = 0; i < sessions.count; ++i) {
+            const tab = sessions.tabAt(i);
+            rows.push(tab);
+            if (!tab?.pinned && groups.includes(tab?.group) && (!leaders.has(tab.group) || i === currentIndex))
+                leaders.set(tab.group, i);
+        }
+        return rows.map((tab, i) => !!tab && !tab.pinned && !tab.bellPending && leaders.has(tab.group) && leaders.get(tab.group) !== i);
+    }
+    readonly property int visibleCount: count - folded.filter(hidden => hidden).length
+    function nextVisible(index: int, step: int): int {
+        while (index >= 0 && index < count && folded[index]) index += step;
+        return index >= 0 && index < count ? index : currentIndex;
+    }
     readonly property bool localDragActive: dragHelper.local
     readonly property bool reversed: !vertical && tabBar.mirrored
     readonly property Item selectedButton: tabBar.currentItem
@@ -42,7 +64,7 @@ GridLayout {
     readonly property real maximumTabWidth: Kirigami.Units.gridUnit * 9
     readonly property real horizontalSpacing: Math.max(0, count - 1) * (view?.spacing ?? 0)
     // Use the width before the scroll buttons appear so their visibility cannot change the threshold.
-    readonly property bool overflowing: vertical ? contentExtent > height : count * minimumTabWidth + horizontalSpacing + tabBar.leftPadding + tabBar.rightPadding > width
+    readonly property bool overflowing: vertical ? contentExtent > height : visibleCount * minimumTabWidth + horizontalSpacing + tabBar.leftPadding + tabBar.rightPadding > width
 
     // Clip the selected tab's frame opening to the scrolled viewport.
     readonly property real viewportStart: vertical ? tabBar.y + view.y : tabBar.x + view.x
@@ -262,12 +284,12 @@ GridLayout {
                 return root.maximumTabWidth;
 
             let remaining = availableWidth - root.horizontalSpacing;
-            if (remaining <= count * root.minimumTabWidth)
+            if (remaining <= root.visibleCount * root.minimumTabWidth)
                 return root.minimumTabWidth;
 
             const widths = [];
             for (let i = 0; i < count; ++i)
-                widths.push(Math.max(root.minimumTabWidth, Math.min(root.maximumTabWidth, Math.ceil(itemAt(i)?.implicitWidth ?? root.minimumTabWidth))));
+                if (!root.folded[i]) widths.push(Math.max(root.minimumTabWidth, Math.min(root.maximumTabWidth, Math.ceil(itemAt(i)?.implicitWidth ?? root.minimumTabWidth))));
             widths.sort((a, b) => a - b);
 
             for (let i = 0; i < widths.length; ++i) {
@@ -303,6 +325,7 @@ GridLayout {
         Connections {
             target: root.sessions
 
+            function onRowsMoved(): void { ++root.orderRevision; }
             function onCurrentIndexChanged(): void {
                 tabBar.revealCurrent();
             }
@@ -311,16 +334,16 @@ GridLayout {
         function navigateKey(key: int): bool {
             switch (key) {
             case root.vertical ? Qt.Key_Up : root.reversed ? Qt.Key_Right : Qt.Key_Left:
-                navigateTo(Math.max(0, root.currentIndex - 1));
+                navigateTo(root.nextVisible(root.currentIndex - 1, -1));
                 break;
             case root.vertical ? Qt.Key_Down : root.reversed ? Qt.Key_Left : Qt.Key_Right:
-                navigateTo(Math.min(root.count - 1, root.currentIndex + 1));
+                navigateTo(root.nextVisible(root.currentIndex + 1, 1));
                 break;
             case Qt.Key_Home:
-                navigateTo(0);
+                navigateTo(root.nextVisible(0, 1));
                 break;
             case Qt.Key_End:
-                navigateTo(root.count - 1);
+                navigateTo(root.nextVisible(root.count - 1, -1));
                 break;
             default:
                 return false;
@@ -337,10 +360,14 @@ GridLayout {
             delegate: TerminalTabButton {
                 id: tabButton
 
-                width: root.vertical ? tabBar.availableWidth : Math.max(root.minimumTabWidth, Math.min(tabBar.tabWidthLimit, Math.ceil(implicitWidth)))
+                readonly property bool foldedAway: !!root.folded[index]
+                visible: !foldedAway
+                enabled: !foldedAway
+                collapsed: !!tab?.group && root.sessions.collapsedGroups.includes(tab.group)
+                width: foldedAway ? 0 : root.vertical ? tabBar.availableWidth : Math.max(root.minimumTabWidth, Math.min(tabBar.tabWidthLimit, Math.ceil(implicitWidth)))
                 // Reset the explicit height when leaving the horizontal toolbar.
                 // Restoring the old value keeps the height explicit in Qt's TabBar.
-                height: root.vertical ? undefined : tabBar.availableHeight
+                height: foldedAway ? 0 : root.vertical ? undefined : tabBar.availableHeight
                 sidebar: root.vertical
                 outerPadding: root.outerPadding
                 // Keep the native background height exact at fractional scales.
@@ -479,7 +506,7 @@ GridLayout {
             function insertionAt(position: real): int {
                 for (let index = 0; index < root.count; ++index) {
                     const tab = tabBar.itemAt(index);
-                    if (!tab)
+                    if (!tab || root.folded[index])
                         continue;
 
                     const tabPosition = root.vertical ? tab.y : tab.x;

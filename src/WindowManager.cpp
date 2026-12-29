@@ -2492,6 +2492,22 @@ bool WindowManager::moveTabToWindow(TabModel *source, TerminalTab *tab, const QS
     return false;
 }
 
+bool WindowManager::detachTabs(TabModel *source, const QVariantList &tabs)
+{
+    if (!source || !contextForSessions(source) || m_draggedTab || m_dragSource) return false;
+    const auto selected = source->orderedSelection(tabs);
+    if (selected.isEmpty() || (source->count() == selected.size() && source->blockUnsavedClose())) return false;
+    auto *destination = createWindow();
+    if (!destination) return false;
+    auto *current = source->currentTab();
+    for (auto *tab : selected) destination->sessions->adoptTab(source->takeTab(source->indexOfTab(tab)));
+    if (selected.contains(current)) destination->sessions->setCurrentIndex(destination->sessions->indexOfTab(current));
+    initializeWindow(destination);
+    activate(destination);
+    QMetaObject::invokeMethod(destination->window, "focusTerminal", Qt::QueuedConnection);
+    return true;
+}
+
 void WindowManager::detach(WindowContext *source, TerminalTab *tab)
 {
     const int index{source->sessions->indexOfTab(tab)};

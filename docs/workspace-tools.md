@@ -293,6 +293,13 @@ sets the initial mode for newly opened windows.
 
 Scroll over the tab bar to see hidden tabs while keeping your current terminal active. The wheel moves up and down in the sidebar or across the top or bottom bar. Click a tab to switch to it.
 
+Use **Tabs → Organize Tabs** to check individual tabs or **Select visible**
+after filtering. Move the selection to either end of its pin section or
+to a new window with its processes intact. Pin, unpin, group or review a
+bulk close. Changing the filter clears the selection. Right-click a grouped
+tab and choose **Collapse Group** or **Expand Group**. Active tabs, pins and
+ringing tabs remain visible. Other tabs are still available in Organize Tabs.
+
 Right-click any tab to act on it while leaving the selected tab in place. With keyboard focus on the tab, press **Shift+F10** or the **Menu** key. Right-click empty space in the tab bar to create a tab, choose a preset, reopen a layout, search or organize tabs, or change the bar position.
 
 When the bar is full or hidden, choose **Tabs → Tab Options** for the active tab or **Tabs → Tab Bar Options** for the entire bar. Both actions are also in **Find an Action**. With a hidden bar, right-click the terminal to reach both menus. In **Search Tabs** and **Organize Tabs**, right-click any open tab’s row or use its **…** button to manage it without switching to it.

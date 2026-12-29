@@ -117,6 +117,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QQuickItem *paneContent(Kwi::PaneNode *pane);
     [[nodiscard]] Q_INVOKABLE QVariantList tabDestinations(Kwi::TabModel *source) const;
     Q_INVOKABLE bool moveTabToWindow(Kwi::TabModel *source, Kwi::TerminalTab *tab, const QString &windowId);
+    Q_INVOKABLE bool detachTabs(Kwi::TabModel *source, const QVariantList &tabs);
     Q_INVOKABLE void detachPane(Kwi::TabModel *source, Kwi::TerminalSession *session);
 
     [[nodiscard]] TerminalTab *draggedTab() const;
