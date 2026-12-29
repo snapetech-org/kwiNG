@@ -150,8 +150,9 @@ and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/
 Native terminal surfaces expose the visible text viewport to screen readers as
 a single accessible text value. In the browser, Tab from the terminal canvas to
 the **Terminal output** region to open a focusable text transcript; Shift+Tab
-returns to the canvas. These surfaces do not yet provide semantic terminal
-ranges or qualified screen-reader behavior on every target.
+returns to the canvas. The browser review dialog uses labeled HTML controls and
+a read-only text area so selection, search and copy use browser-native input.
+Screen-reader behavior still needs qualification on every target.
 
 Drag across terminal cells or choose **Select** in the status bar to review a
 read-only snapshot. In App mode, Ctrl+Shift+C also opens it. The shell keeps
@@ -160,21 +161,26 @@ keyboard, then use **Copy** or the platform copy shortcut. Use **Find exact
 text** to step through individual case-sensitive occurrences, including
 repeated matches on a line. Soft wraps join across scrollback pages. The
 alternate screen only exposes its own rows. **Done** or Escape clears the
-snapshot without sending input. The operating system or browser controls
-clipboard access.
+snapshot without sending input. Native builds copy through the platform
+clipboard. In the browser, **Copy selection** uses the Clipboard API when the
+page is a secure context and permission is available; the text area also
+supports the browser's normal copy shortcut.
 
 This client is an initial transport and UI slice, not feature parity with the
 existing Qt/KDE application. Its native SSH path supports password
 authentication after an exact host-key fingerprint match and saves verified
 host pins, but it has no key or agent authentication, keyboard-interactive/MFA,
-settings, tabs, or panes. Find searches the bounded
-scrollback one terminal row at a time; Ctrl+F opens it while App shortcuts are
-active. The browser path uses the separately hosted SSH gateway described
+settings, tabs, or panes. Toolbar Find searches the bounded scrollback one
+terminal row at a time; Ctrl+F opens it while App shortcuts are active. The
+review dialog's **Find exact text** searches its full snapshot across wrapped
+rows. The browser path uses the separately hosted SSH gateway described
 above. The client also does not include the existing libghostty-vt engine.
 These areas need to move behind portable session and UI interfaces before this
 client can replace the Linux application.
 
-The WebAssembly backend draws its interactive controls into a canvas. The HTML
-host exposes terminal output in a separate focusable transcript region, but
-connection, toolbar and status controls still need an accessible browser
-interaction surface and screen-reader qualification.
+The WebAssembly backend draws its main interactive controls into a canvas. The
+HTML host exposes terminal output in a separate focusable transcript region and
+provides a DOM-backed review dialog for selection, search and copy. Connection,
+toolbar and status controls still need an accessible browser interaction
+surface, and the browser transcript and review dialog need screen-reader
+qualification.

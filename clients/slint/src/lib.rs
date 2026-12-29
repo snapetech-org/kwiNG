@@ -82,6 +82,8 @@ fn update_review(window: &MainWindow, parser: &mut vt100::Parser) {
     window.set_review_text(text.into());
     window.set_review_pending(false);
     window.invoke_mark_range(start as i32, end as i32);
+    #[cfg(target_arch = "wasm32")]
+    web_accessibility::show_review(window.get_review_text().as_str(), start, end);
 }
 
 fn terminal_grid(window: &MainWindow) -> (u16, u16) {
@@ -710,6 +712,8 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         BinaryType, CloseEvent, Event, Headers, MessageEvent, Request, RequestInit, Response, Url,
         WebSocket,
     };
+
+    web_accessibility::install_review_close(window);
     use zeroize::Zeroize;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1161,6 +1165,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let mut search_query = String::new();
     let mut selected_search_row = None;
     let mut previous_search_generation = timer_search_generation.get();
+    let mut previous_review_visible = false;
     let mut previous_state = BrowserState::Idle;
     let mut reported_size = None;
     let timer = slint::Timer::default();
@@ -1210,6 +1215,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             previous_state = current_state.clone();
             timer_application_cursor.set(parser.screen().application_cursor());
             let Some(window) = weak_window.upgrade() else { return };
+            let review_visible = window.get_review_visible();
+            if previous_review_visible && !review_visible {
+                web_accessibility::hide_review();
+            }
+            previous_review_visible = review_visible;
             let current_search_generation = timer_search_generation.get();
             if current_search_generation != previous_search_generation {
                 previous_search_generation = current_search_generation;

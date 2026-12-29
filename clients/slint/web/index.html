@@ -36,11 +36,82 @@
         border: 1px solid #394453;
         font: 14px/1.4 monospace;
       }
+      #kwing-terminal-review[hidden] { display: none !important; }
+      #kwing-terminal-review {
+        position: fixed;
+        z-index: 2;
+        inset: 8px;
+        inset: clamp(8px, 2vw, 24px);
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+        padding: clamp(8px, 2vw, 20px);
+        overflow: hidden;
+        color: #e6edf3;
+        background: #11151b;
+        border: 1px solid #394453;
+        border-radius: 8px;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #kwing-terminal-review h1 { margin: 0; font-size: 1.15rem; }
+      #kwing-terminal-review p { margin: 0; color: #a9b5c3; }
+      #kwing-terminal-review .review-tools,
+      #kwing-terminal-review .review-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      #kwing-terminal-review input,
+      #kwing-terminal-review button {
+        min-height: 38px;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        color: inherit;
+        background: #202833;
+        border: 1px solid #526071;
+        border-radius: 4px;
+        font: inherit;
+      }
+      #kwing-review-search { min-width: 8rem; flex: 1; }
+      #kwing-review-copy { background: #174b6a; }
+      #kwing-review-text {
+        width: 100%;
+        min-height: 0;
+        flex: 1;
+        box-sizing: border-box;
+        resize: none;
+        padding: 8px;
+        color: #e6edf3;
+        background: #151b23;
+        border: 1px solid #394453;
+        font: 14px/1.3 monospace;
+        white-space: pre;
+      }
+      #kwing-terminal-review :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
     </style>
   </head>
   <body>
     <canvas id="canvas" role="application" aria-label="kwiNG terminal" tabindex="0"></canvas>
     <div id="kwing-terminal-transcript" role="region" aria-label="Terminal output" tabindex="0"></div>
+    <section id="kwing-terminal-review" role="dialog" aria-modal="true" aria-labelledby="kwing-review-title" hidden>
+      <h1 id="kwing-review-title">Select and copy terminal output</h1>
+      <p id="kwing-review-status" role="status" aria-live="polite">Select text to copy it.</p>
+      <div class="review-tools">
+        <label for="kwing-review-search">Find exact text</label>
+        <input id="kwing-review-search" type="search" autocomplete="off" />
+        <button id="kwing-review-previous" type="button" aria-label="Previous occurrence">↑ Previous</button>
+        <button id="kwing-review-next" type="button" aria-label="Next occurrence">Next ↓</button>
+      </div>
+      <textarea id="kwing-review-text" aria-label="Terminal history snapshot" readonly spellcheck="false" wrap="off"></textarea>
+      <div class="review-actions">
+        <button id="kwing-review-select-all" type="button">Select all</button>
+        <button id="kwing-review-copy" type="button">Copy selection</button>
+        <button id="kwing-review-close" type="button">Done</button>
+      </div>
+    </section>
     <script type="module">
       import init from "./pkg/kwing_slint_client.js";
       await init();

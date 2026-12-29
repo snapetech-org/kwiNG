@@ -145,6 +145,14 @@ pub fn occurrence(text: &str, query: &str, current: i32, backwards: bool) -> Opt
     Some((text.match_indices(query).nth(index)?.0, index, total))
 }
 
+/// Translate a Rust UTF-8 byte offset to the UTF-16 code-unit offset used by
+/// browser text controls. Invalid byte boundaries map to the start of the text.
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn utf16_offset(text: &str, byte_offset: usize) -> usize {
+    text.get(..byte_offset)
+        .map_or(0, |prefix| prefix.encode_utf16().count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::navigate;
@@ -212,5 +220,13 @@ mod tests {
         assert_eq!(super::occurrence("界aa", "a", -1, true), Some((4, 1, 2)));
         assert_eq!(super::occurrence("界aa", "a", 1, false), Some((3, 0, 2)));
         assert_eq!(super::occurrence("界aa", "", 0, true), None);
+    }
+
+    #[test]
+    fn translates_utf8_selection_offsets_to_browser_utf16_offsets() {
+        let text = "ab界🦀z";
+        let byte_offset = "ab界🦀".len();
+        assert_eq!(super::utf16_offset(text, byte_offset), 5);
+        assert_eq!(super::utf16_offset(text, 4), 0);
     }
 }

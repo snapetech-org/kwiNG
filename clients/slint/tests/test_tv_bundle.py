@@ -119,6 +119,20 @@ class WebAccessibilityTest(unittest.TestCase):
         self.assertIn("region.textContent = text", source)
         self.assertNotIn("innerHTML", source)
 
+    def test_review_dialog_uses_dom_selection_and_system_clipboard(self) -> None:
+        html = WEB_HOST.read_text(encoding="utf-8")
+        source = WEB_ACCESSIBILITY.read_text(encoding="utf-8")
+        self.assertIn('id="kwing-terminal-review" role="dialog" aria-modal="true"', html)
+        self.assertIn('id="kwing-review-text" aria-label="Terminal history snapshot" readonly', html)
+        self.assertIn('aria-live="polite"', html)
+        self.assertIn("editor.setSelectionRange(start, end)", source)
+        self.assertIn("navigator.clipboard.writeText", source)
+        self.assertIn('document.execCommand("copy")', source)
+        self.assertIn('window.dispatchEvent(new Event("kwing-review-close"))', source)
+        self.assertIn('window.addEventListener("kwing-review-close", callback)', source)
+        self.assertIn('editor.value = ""', source)
+        self.assertNotIn("innerHTML", source)
+
 
 if __name__ == "__main__":
     unittest.main()
