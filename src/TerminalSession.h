@@ -55,6 +55,11 @@ class TerminalSession final : public Session
     Q_PROPERTY(qreal presetBackgroundImageOpacity READ presetBackgroundImageOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetBackgroundImageStretchMode READ presetBackgroundImageStretchMode NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetBackgroundImageAlignment READ presetBackgroundImageAlignment NOTIFY currentPresetChanged)
+    Q_PROPERTY(bool presetUnfocusedBackgroundImageOverride READ presetUnfocusedBackgroundImageOverride NOTIFY currentPresetChanged)
+    Q_PROPERTY(QUrl presetUnfocusedBackgroundImageSource READ presetUnfocusedBackgroundImageSource NOTIFY currentPresetChanged)
+    Q_PROPERTY(qreal presetUnfocusedBackgroundImageOpacity READ presetUnfocusedBackgroundImageOpacity NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetUnfocusedBackgroundImageStretchMode READ presetUnfocusedBackgroundImageStretchMode NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetUnfocusedBackgroundImageAlignment READ presetUnfocusedBackgroundImageAlignment NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
@@ -152,6 +157,11 @@ public:
     [[nodiscard]] qreal presetBackgroundImageOpacity() const;
     [[nodiscard]] QString presetBackgroundImageStretchMode() const;
     [[nodiscard]] QString presetBackgroundImageAlignment() const;
+    [[nodiscard]] bool presetUnfocusedBackgroundImageOverride() const;
+    [[nodiscard]] QUrl presetUnfocusedBackgroundImageSource() const;
+    [[nodiscard]] qreal presetUnfocusedBackgroundImageOpacity() const;
+    [[nodiscard]] QString presetUnfocusedBackgroundImageStretchMode() const;
+    [[nodiscard]] QString presetUnfocusedBackgroundImageAlignment() const;
     [[nodiscard]] bool backgroundTransparencySuppressed() const;
     Q_INVOKABLE void toggleBackgroundTransparency();
     [[nodiscard]] QString presetPath() const;

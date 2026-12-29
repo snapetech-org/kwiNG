@@ -19,10 +19,15 @@ TerminalComponents.Terminal {
         ? applicationSession.presetScrollbarState !== "hidden" : settings ? settings.showScrollBar : true
     autoHideScrollBar: applicationSession?.presetScrollbarState === "always" ? false
         : applicationSession?.presetScrollbarState === "hidden" ? true : settings ? settings.autoHideScrollBar : true
-    backgroundImageSource: applicationSession && !applicationSession.backgroundTransparencySuppressed ? applicationSession.presetBackgroundImageSource : ""
-    backgroundImageOpacity: applicationSession ? applicationSession.presetBackgroundImageOpacity : 1
-    backgroundImageStretchMode: applicationSession ? applicationSession.presetBackgroundImageStretchMode : "uniformToFill"
-    backgroundImageAlignment: applicationSession ? applicationSession.presetBackgroundImageAlignment : "center"
+    backgroundImageSource: applicationSession && !applicationSession.backgroundTransparencySuppressed
+        ? (!activePane && applicationSession.presetUnfocusedBackgroundImageOverride
+            ? applicationSession.presetUnfocusedBackgroundImageSource : applicationSession.presetBackgroundImageSource) : ""
+    backgroundImageOpacity: applicationSession && !activePane && applicationSession.presetUnfocusedBackgroundImageOverride
+        ? applicationSession.presetUnfocusedBackgroundImageOpacity : applicationSession ? applicationSession.presetBackgroundImageOpacity : 1
+    backgroundImageStretchMode: applicationSession && !activePane && applicationSession.presetUnfocusedBackgroundImageOverride
+        ? applicationSession.presetUnfocusedBackgroundImageStretchMode : applicationSession ? applicationSession.presetBackgroundImageStretchMode : "uniformToFill"
+    backgroundImageAlignment: applicationSession && !activePane && applicationSession.presetUnfocusedBackgroundImageOverride
+        ? applicationSession.presetUnfocusedBackgroundImageAlignment : applicationSession ? applicationSession.presetBackgroundImageAlignment : "center"
     visualBell: settings ? settings.visualBell : true
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
     view.Accessible.description: [

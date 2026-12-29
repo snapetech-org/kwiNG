@@ -47,6 +47,11 @@ class PresetEditor final : public QObject
     Q_PROPERTY(qreal backgroundImageOpacity READ backgroundImageOpacity WRITE setBackgroundImageOpacity NOTIFY changed)
     Q_PROPERTY(QString backgroundImageStretchMode READ backgroundImageStretchMode WRITE setBackgroundImageStretchMode NOTIFY changed)
     Q_PROPERTY(QString backgroundImageAlignment READ backgroundImageAlignment WRITE setBackgroundImageAlignment NOTIFY changed)
+    Q_PROPERTY(bool unfocusedBackgroundImageOverride READ unfocusedBackgroundImageOverride WRITE setUnfocusedBackgroundImageOverride NOTIFY changed)
+    Q_PROPERTY(QString unfocusedBackgroundImageSource READ unfocusedBackgroundImageSource WRITE setUnfocusedBackgroundImageSource NOTIFY changed)
+    Q_PROPERTY(qreal unfocusedBackgroundImageOpacity READ unfocusedBackgroundImageOpacity WRITE setUnfocusedBackgroundImageOpacity NOTIFY changed)
+    Q_PROPERTY(QString unfocusedBackgroundImageStretchMode READ unfocusedBackgroundImageStretchMode WRITE setUnfocusedBackgroundImageStretchMode NOTIFY changed)
+    Q_PROPERTY(QString unfocusedBackgroundImageAlignment READ unfocusedBackgroundImageAlignment WRITE setUnfocusedBackgroundImageAlignment NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -81,6 +86,11 @@ public:
     [[nodiscard]] qreal backgroundImageOpacity() const;
     [[nodiscard]] QString backgroundImageStretchMode() const;
     [[nodiscard]] QString backgroundImageAlignment() const;
+    [[nodiscard]] bool unfocusedBackgroundImageOverride() const;
+    [[nodiscard]] QString unfocusedBackgroundImageSource() const;
+    [[nodiscard]] qreal unfocusedBackgroundImageOpacity() const;
+    [[nodiscard]] QString unfocusedBackgroundImageStretchMode() const;
+    [[nodiscard]] QString unfocusedBackgroundImageAlignment() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -111,6 +121,11 @@ public:
     void setBackgroundImageOpacity(qreal opacity);
     void setBackgroundImageStretchMode(const QString &mode);
     void setBackgroundImageAlignment(const QString &alignment);
+    void setUnfocusedBackgroundImageOverride(bool enabled);
+    void setUnfocusedBackgroundImageSource(const QString &source);
+    void setUnfocusedBackgroundImageOpacity(qreal opacity);
+    void setUnfocusedBackgroundImageStretchMode(const QString &mode);
+    void setUnfocusedBackgroundImageAlignment(const QString &alignment);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -182,6 +197,10 @@ private:
     QString m_savedScrollbarState{};
     TerminalBackgroundImage m_backgroundImage{};
     TerminalBackgroundImage m_savedBackgroundImage{};
+    bool m_unfocusedBackgroundImageOverride{false};
+    bool m_savedUnfocusedBackgroundImageOverride{false};
+    TerminalBackgroundImage m_unfocusedBackgroundImage{};
+    TerminalBackgroundImage m_savedUnfocusedBackgroundImage{};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

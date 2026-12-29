@@ -538,6 +538,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     profileImage.fill(QColor{QStringLiteral("#356a91")});
     const auto backgroundImagePath = source.filePath(QStringLiteral("background.png"));
     QVERIFY(profileImage.save(backgroundImagePath));
+    const auto unfocusedBackgroundImagePath = source.filePath(QStringLiteral("unfocused-background.png"));
+    profileImage.fill(QColor{QStringLiteral("#8b4d35")});
+    QVERIFY(profileImage.save(unfocusedBackgroundImagePath));
     QJsonObject palette{{QStringLiteral("name"), QStringLiteral("Review Palette")},
                         {QStringLiteral("foreground"), QStringLiteral("#eeeeee")},
                         {QStringLiteral("background"), QStringLiteral("#111111")},
@@ -599,7 +602,11 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("cursorColor"), QStringLiteral("#445566")},
         {QStringLiteral("unfocusedAppearance"),
          QJsonObject{{QStringLiteral("foreground"), QStringLiteral("#aabbcc")}, {QStringLiteral("background"), QStringLiteral("#0a0b0c")},
-                     {QStringLiteral("opacity"), 50}}},
+                     {QStringLiteral("opacity"), 50},
+                     {QStringLiteral("backgroundImage"), QStringLiteral("unfocused-background.png")},
+                     {QStringLiteral("backgroundImageOpacity"), 0.65},
+                     {QStringLiteral("backgroundImageAlignment"), QStringLiteral("topLeft")},
+                     {QStringLiteral("backgroundImageStretchMode"), QStringLiteral("fill")}}},
         {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
     const QJsonObject builtInProfile{{QStringLiteral("guid"), QStringLiteral("{33333333-3333-3333-3333-333333333333}")},
                                      {QStringLiteral("name"), QStringLiteral("Windows Built-in")},
@@ -637,6 +644,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("valid")).toBool());
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
+    QVERIFY(review->property("review").toMap().value(QStringLiteral("unfocusedBackgroundImageOverride")).toBool());
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedBackgroundImageSource")).toString(), unfocusedBackgroundImagePath);
+    QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
     QVERIFY(reviewPalettes.contains(QStringLiteral("dark")));
@@ -669,6 +679,11 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->backgroundImage.opacity, 0.35);
     QCOMPARE(imported->backgroundImage.alignment, QStringLiteral("bottomRight"));
     QCOMPARE(imported->backgroundImage.stretchMode, QStringLiteral("uniformToFill"));
+    QVERIFY(imported->unfocusedBackgroundImageOverride);
+    QCOMPARE(imported->unfocusedBackgroundImage.source, unfocusedBackgroundImagePath);
+    QCOMPARE(imported->unfocusedBackgroundImage.opacity, 0.65);
+    QCOMPARE(imported->unfocusedBackgroundImage.alignment, QStringLiteral("topLeft"));
+    QCOMPARE(imported->unfocusedBackgroundImage.stretchMode, QStringLiteral("fill"));
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
@@ -696,6 +711,21 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *backgroundImageAlignment = page->findChild<QObject *>(QStringLiteral("presetBackgroundImageAlignment"));
     QVERIFY(backgroundImageAlignment);
     QCOMPARE(backgroundImageAlignment->property("currentIndex").toInt(), 8);
+    auto *unfocusedImageOverride = page->findChild<QObject *>(QStringLiteral("presetUnfocusedBackgroundImageOverride"));
+    QVERIFY(unfocusedImageOverride);
+    QVERIFY(unfocusedImageOverride->property("checked").toBool());
+    auto *unfocusedImageSource = page->findChild<QObject *>(QStringLiteral("presetUnfocusedBackgroundImageSource"));
+    QVERIFY(unfocusedImageSource);
+    QCOMPARE(unfocusedImageSource->property("text").toString(), unfocusedBackgroundImagePath);
+    auto *unfocusedImageOpacity = page->findChild<QObject *>(QStringLiteral("presetUnfocusedBackgroundImageOpacity"));
+    QVERIFY(unfocusedImageOpacity);
+    QCOMPARE(unfocusedImageOpacity->property("value").toInt(), 65);
+    auto *unfocusedImageStretchMode = page->findChild<QObject *>(QStringLiteral("presetUnfocusedBackgroundImageStretchMode"));
+    QVERIFY(unfocusedImageStretchMode);
+    QCOMPARE(unfocusedImageStretchMode->property("currentIndex").toInt(), 0);
+    auto *unfocusedImageAlignment = page->findChild<QObject *>(QStringLiteral("presetUnfocusedBackgroundImageAlignment"));
+    QVERIFY(unfocusedImageAlignment);
+    QCOMPARE(unfocusedImageAlignment->property("currentIndex").toInt(), 1);
     QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
     QVERIFY(imported->unfocusedLightColorScheme.startsWith(QStringLiteral("user:")));
     QVERIFY(imported->unfocusedDarkColorScheme.startsWith(QStringLiteral("user:")));
@@ -713,6 +743,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(session);
     QCOMPARE(session->presetPadding(), QStringLiteral("1, 2, 3, 4"));
     QCOMPARE(session->presetScrollbarState(), QStringLiteral("hidden"));
+    QVERIFY(session->presetUnfocusedBackgroundImageOverride());
+    QCOMPARE(session->presetUnfocusedBackgroundImageSource().toLocalFile(), unfocusedBackgroundImagePath);
+    QCOMPARE(session->presetUnfocusedBackgroundImageOpacity(), 0.65);
 
     selector->setProperty("currentIndex", 1);
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));

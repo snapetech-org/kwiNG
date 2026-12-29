@@ -1787,7 +1787,7 @@ void TabModelTest::continuousProfileSync()
         return presets.savePreset(name,launch,true,current->colorScheme,current->fontFamily,current->fontPointSize,current->backgroundOpacity,
             current->lightColorScheme,current->darkColorScheme,current->unfocusedColorScheme,current->unfocusedLightColorScheme,
             current->unfocusedDarkColorScheme,current->fontWeight,current->fontFeatures,current->fontAxes,current->unfocusedBackgroundOpacity,
-            current->padding,current->scrollbarState,current->backgroundImage);
+            current->padding,current->scrollbarState,current->backgroundImage,current->unfocusedBackgroundImageOverride,current->unfocusedBackgroundImage);
     };
     QVERIFY(sync.start(&model,QUrl::fromLocalFile(dir.path()),channel,name,QString::fromLatin1(pass),true));
     QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
@@ -1798,6 +1798,13 @@ void TabModelTest::continuousProfileSync()
     auto appearance=remote.value(QStringLiteral("appearance")).toObject();appearance.insert(QStringLiteral("fontWeight"),700);remote.insert(QStringLiteral("appearance"),appearance);
     appearance.insert(QStringLiteral("scrollbarState"),QStringLiteral("hidden"));remote.insert(QStringLiteral("appearance"),appearance);
     appearance.insert(QStringLiteral("backgroundImageOpacity"),0.6);remote.insert(QStringLiteral("appearance"),appearance);
+    const auto remoteUnfocusedImage=QDir(dir.path()).filePath(QStringLiteral("inactive.png"));
+    appearance.insert(QStringLiteral("unfocusedBackgroundImageOverride"),true);
+    appearance.insert(QStringLiteral("unfocusedBackgroundImageSource"),remoteUnfocusedImage);
+    appearance.insert(QStringLiteral("unfocusedBackgroundImageOpacity"),0.3);
+    appearance.insert(QStringLiteral("unfocusedBackgroundImageAlignment"),QStringLiteral("bottomRight"));
+    appearance.insert(QStringLiteral("unfocusedBackgroundImageStretchMode"),QStringLiteral("uniform"));
+    remote.insert(QStringLiteral("appearance"),appearance);
     ProfileSync::Node branch{QStringLiteral("11111111111111111111111111111111"),{id},remote,{}};
     QVERIFY(ProfileSync::writeNode(dir.path(),channel,name,branch,pass));
     auto local=initial;local.command.append(QStringLiteral("-i"));
@@ -1808,7 +1815,8 @@ void TabModelTest::continuousProfileSync()
     QVERIFY(presets.savePreset(name,local,true,localPreset->colorScheme,localPreset->fontFamily,localPreset->fontPointSize,
         localPreset->backgroundOpacity,localPreset->lightColorScheme,localPreset->darkColorScheme,localPreset->unfocusedColorScheme,
         localPreset->unfocusedLightColorScheme,localPreset->unfocusedDarkColorScheme,localPreset->fontWeight,localPreset->fontFeatures,
-        localAxes,localPreset->unfocusedBackgroundOpacity,QStringLiteral("1, 2, 3, 4"),localPreset->scrollbarState,localImage));
+        localAxes,localPreset->unfocusedBackgroundOpacity,QStringLiteral("1, 2, 3, 4"),localPreset->scrollbarState,localImage,
+        localPreset->unfocusedBackgroundImageOverride,localPreset->unfocusedBackgroundImage));
     sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
     // A published merge and local update must both have completed.
     QVERIFY2(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,qPrintable(sync.message()));
@@ -1821,6 +1829,11 @@ void TabModelTest::continuousProfileSync()
     QCOMPARE(presets.preset(name)->backgroundImage.opacity,0.6);
     QCOMPARE(presets.preset(name)->backgroundImage.alignment,QStringLiteral("topLeft"));
     QCOMPARE(presets.preset(name)->backgroundImage.stretchMode,QStringLiteral("fill"));
+    QVERIFY(presets.preset(name)->unfocusedBackgroundImageOverride);
+    QCOMPARE(presets.preset(name)->unfocusedBackgroundImage.source,remoteUnfocusedImage);
+    QCOMPARE(presets.preset(name)->unfocusedBackgroundImage.opacity,0.3);
+    QCOMPARE(presets.preset(name)->unfocusedBackgroundImage.alignment,QStringLiteral("bottomRight"));
+    QCOMPARE(presets.preset(name)->unfocusedBackgroundImage.stretchMode,QStringLiteral("uniform"));
     graph=ProfileSync::readGraph(dir.path(),channel,name,pass);QVERIFY2(graph.ok,qPrintable(graph.error));
     QCOMPARE(graph.nodes.size(),3);id=ProfileSync::heads(graph.nodes).first();
     remote=graph.nodes.value(id).document;launch=remote.value(QStringLiteral("launch")).toObject();

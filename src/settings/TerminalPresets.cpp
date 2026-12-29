@@ -145,7 +145,9 @@ bool validAppearance(const QString &colorScheme,
                      qreal unfocusedBackgroundOpacity = -1,
                      const QString &padding = {},
                      const QString &scrollbarState = {},
-                     const TerminalBackgroundImage &backgroundImage = {})
+                     const TerminalBackgroundImage &backgroundImage = {},
+                     bool unfocusedBackgroundImageOverride = false,
+                     const TerminalBackgroundImage &unfocusedBackgroundImage = {})
 {
     const auto hasUnsafeCharacter = [](const QString &value) {
         return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
@@ -161,6 +163,8 @@ bool validAppearance(const QString &colorScheme,
         || !normalizedPadding(padding) || (scrollbarState != QLatin1String("") && scrollbarState != QLatin1String("visible")
             && scrollbarState != QLatin1String("hidden") && scrollbarState != QLatin1String("always"))
         || !validBackgroundImage(backgroundImage)
+        || ((unfocusedBackgroundImageOverride || unfocusedBackgroundImage != TerminalBackgroundImage{})
+            && !validBackgroundImage(unfocusedBackgroundImage))
         || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme) || !validPaletteReference(unfocusedColorScheme)
         || !validPaletteReference(unfocusedLightColorScheme) || !validPaletteReference(unfocusedDarkColorScheme)) {
         return false;
@@ -183,7 +187,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 8)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 9)) {
         return {};
     }
 
@@ -241,6 +245,13 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.backgroundImage.alignment = appearance.readEntry("BackgroundImageAlignment", QStringLiteral("center"));
             preset.backgroundImage.stretchMode = appearance.readEntry("BackgroundImageStretchMode", QStringLiteral("uniformToFill"));
         }
+        if (version >= 9) {
+            preset.unfocusedBackgroundImageOverride = appearance.readEntry("UnfocusedBackgroundImageOverride", false);
+            preset.unfocusedBackgroundImage.source = appearance.readEntry("UnfocusedBackgroundImageSource", QString{});
+            preset.unfocusedBackgroundImage.opacity = appearance.readEntry("UnfocusedBackgroundImageOpacity", 1.0);
+            preset.unfocusedBackgroundImage.alignment = appearance.readEntry("UnfocusedBackgroundImageAlignment", QStringLiteral("center"));
+            preset.unfocusedBackgroundImage.stretchMode = appearance.readEntry("UnfocusedBackgroundImageStretchMode", QStringLiteral("uniformToFill"));
+        }
         const auto normalized = normalizedPadding(preset.padding);
         if (!normalized)
             return {};
@@ -260,7 +271,9 @@ std::optional<TerminalPreset> readPreset(const QString &path)
                              preset.unfocusedBackgroundOpacity,
                              preset.padding,
                              preset.scrollbarState,
-                             preset.backgroundImage))
+                             preset.backgroundImage,
+                             preset.unfocusedBackgroundImageOverride,
+                             preset.unfocusedBackgroundImage))
             return {};
     }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
@@ -296,7 +309,9 @@ bool writePreset(const QString &path,
                  qreal unfocusedBackgroundOpacity = -1,
                  const QString &padding = {},
                  const QString &scrollbarState = {},
-                 const TerminalBackgroundImage &backgroundImage = {})
+                 const TerminalBackgroundImage &backgroundImage = {},
+                 bool unfocusedBackgroundImageOverride = false,
+                 const TerminalBackgroundImage &unfocusedBackgroundImage = {})
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme,
@@ -314,7 +329,9 @@ bool writePreset(const QString &path,
                             unfocusedBackgroundOpacity,
                             padding,
                             scrollbarState,
-                            backgroundImage))
+                            backgroundImage,
+                            unfocusedBackgroundImageOverride,
+                            unfocusedBackgroundImage))
         return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
@@ -324,7 +341,7 @@ bool writePreset(const QString &path,
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 8);
+    general.writeEntry("Version", 9);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -356,6 +373,11 @@ bool writePreset(const QString &path,
     appearance.writeEntry("BackgroundImageOpacity", backgroundImage.opacity);
     appearance.writeEntry("BackgroundImageAlignment", backgroundImage.alignment);
     appearance.writeEntry("BackgroundImageStretchMode", backgroundImage.stretchMode);
+    appearance.writeEntry("UnfocusedBackgroundImageOverride", unfocusedBackgroundImageOverride);
+    appearance.writeEntry("UnfocusedBackgroundImageSource", unfocusedBackgroundImage.source);
+    appearance.writeEntry("UnfocusedBackgroundImageOpacity", unfocusedBackgroundImage.opacity);
+    appearance.writeEntry("UnfocusedBackgroundImageAlignment", unfocusedBackgroundImage.alignment);
+    appearance.writeEntry("UnfocusedBackgroundImageStretchMode", unfocusedBackgroundImage.stretchMode);
 
     if (!syncConfig(config))
         return false;
@@ -486,6 +508,8 @@ struct Import {
     QString padding;
     QString scrollbarState;
     TerminalBackgroundImage backgroundImage;
+    bool unfocusedBackgroundImageOverride{false};
+    TerminalBackgroundImage unfocusedBackgroundImage;
     int environmentCount{};
     QString sourceFormat{QStringLiteral("kwiNG")};
     QString profileId;
@@ -1016,6 +1040,69 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                 else
                     result.omittedFields.append(QStringLiteral("unfocusedAppearance.opacity (unsupported value)"));
             }
+            [&]() {
+                TerminalBackgroundImage image{result.backgroundImage};
+                bool hasOverride = false;
+                const auto sourceValue = unfocused.value(QStringLiteral("backgroundImage"));
+                if (!sourceValue.isUndefined()) {
+                    hasOverride = true;
+                    if (!sourceValue.isString()) {
+                        result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImage (unsupported value)"));
+                    } else {
+                        const QString source{sourceValue.toString()};
+                        const QUrl sourceUrl{source};
+                        const bool windowsAbsolute = source.size() > 2 && source.at(1) == QLatin1Char(':')
+                            && (source.at(2) == QLatin1Char('/') || source.at(2) == QLatin1Char('\\'));
+                        if (source == QLatin1String("desktopWallpaper")) {
+                            image.source = source;
+                            result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImage (desktop wallpaper source is not available on this platform)"));
+                        } else if (sourceUrl.isLocalFile()) {
+                            image.source = sourceUrl.toLocalFile();
+                        } else if (windowsAbsolute || QDir::isAbsolutePath(source)) {
+                            image.source = source;
+                        } else if (!sourceUrl.scheme().isEmpty()) {
+                            hasOverride = false;
+                            result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImage (only local image paths are supported)"));
+                        } else if (!settingsPath.isEmpty()) {
+                            image.source = QFileInfo(QDir(QFileInfo(settingsPath).absolutePath()).filePath(source)).absoluteFilePath();
+                        } else {
+                            hasOverride = false;
+                            result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImage (relative source path has no settings file base)"));
+                        }
+                    }
+                }
+                const auto opacity = unfocused.value(QStringLiteral("backgroundImageOpacity"));
+                if (!opacity.isUndefined()) {
+                    if (opacity.isDouble() && opacity.toDouble() >= 0 && opacity.toDouble() <= 1) {
+                        image.opacity = opacity.toDouble();
+                        hasOverride = true;
+                    } else {
+                        result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImageOpacity (unsupported value)"));
+                    }
+                }
+                const auto alignment = unfocused.value(QStringLiteral("backgroundImageAlignment"));
+                if (!alignment.isUndefined()) {
+                    const QString value{alignment.toString()};
+                    if (alignment.isString() && validBackgroundImage(TerminalBackgroundImage{QString{}, 1, value, QStringLiteral("uniformToFill")})) {
+                        image.alignment = value;
+                        hasOverride = true;
+                    } else {
+                        result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImageAlignment (unsupported value)"));
+                    }
+                }
+                const auto stretchMode = unfocused.value(QStringLiteral("backgroundImageStretchMode"));
+                if (!stretchMode.isUndefined()) {
+                    const QString value{stretchMode.toString()};
+                    if (stretchMode.isString() && validBackgroundImage(TerminalBackgroundImage{QString{}, 1, QStringLiteral("center"), value})) {
+                        image.stretchMode = value;
+                        hasOverride = true;
+                    } else {
+                        result.omittedFields.append(QStringLiteral("unfocusedAppearance.backgroundImageStretchMode (unsupported value)"));
+                    }
+                }
+                result.unfocusedBackgroundImageOverride = hasOverride;
+                result.unfocusedBackgroundImage = image;
+            }();
             const auto unfocusedScheme = unfocused.value(QStringLiteral("colorScheme"));
             const auto unfocusedColors = readColorOverrides(unfocused, QStringLiteral("unfocusedAppearance."));
             const bool needsUnfocusedPalette = !unfocusedScheme.isUndefined() || !unfocusedColors.isEmpty();
@@ -1061,7 +1148,9 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             for (auto it = unfocused.begin(); it != unfocused.end(); ++it) {
                 if (it.key() != QLatin1String("colorScheme") && it.key() != QLatin1String("foreground") && it.key() != QLatin1String("background")
                     && it.key() != QLatin1String("selectionBackground") && it.key() != QLatin1String("cursorColor"))
-                    if (it.key() != QLatin1String("opacity"))
+                    if (it.key() != QLatin1String("opacity") && it.key() != QLatin1String("backgroundImage")
+                        && it.key() != QLatin1String("backgroundImageOpacity") && it.key() != QLatin1String("backgroundImageAlignment")
+                        && it.key() != QLatin1String("backgroundImageStretchMode"))
                         result.omittedFields.append(QStringLiteral("unfocusedAppearance.%1").arg(it.key()));
             }
         }
@@ -1121,7 +1210,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 8) return std::nullopt;
+        if (version < 1 || version > 9) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -1210,6 +1299,17 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                     return std::nullopt;
                 result.backgroundImage = {sourceValue.toString(), opacityValue.toDouble(), alignmentValue.toString(), stretchValue.toString()};
             }
+            if (version >= 9) {
+                const auto overrideValue = appearance.value(QStringLiteral("unfocusedBackgroundImageOverride"));
+                const auto sourceValue = appearance.value(QStringLiteral("unfocusedBackgroundImageSource"));
+                const auto opacityValue = appearance.value(QStringLiteral("unfocusedBackgroundImageOpacity"));
+                const auto alignmentValue = appearance.value(QStringLiteral("unfocusedBackgroundImageAlignment"));
+                const auto stretchValue = appearance.value(QStringLiteral("unfocusedBackgroundImageStretchMode"));
+                if (!overrideValue.isBool() || !sourceValue.isString() || !opacityValue.isDouble() || !alignmentValue.isString() || !stretchValue.isString())
+                    return std::nullopt;
+                result.unfocusedBackgroundImageOverride = overrideValue.toBool();
+                result.unfocusedBackgroundImage = {sourceValue.toString(), opacityValue.toDouble(), alignmentValue.toString(), stretchValue.toString()};
+            }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
                                  result.fontPointSize,
@@ -1225,7 +1325,9 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                                  result.unfocusedBackgroundOpacity,
                                  result.padding,
                                  result.scrollbarState,
-                                 result.backgroundImage))
+                                 result.backgroundImage,
+                                 result.unfocusedBackgroundImageOverride,
+                                 result.unfocusedBackgroundImage))
                 return std::nullopt;
         }
         // Portable documents never accept environment data, even when an untrusted source includes it.
@@ -1260,6 +1362,8 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     result.padding = preset->padding;
     result.scrollbarState = preset->scrollbarState;
     result.backgroundImage = preset->backgroundImage;
+    result.unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
+    result.unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
     result.environmentCount = static_cast<int>(preset->launch.environment.size());
     result.launch.environment.clear();
     return result;
@@ -1302,7 +1406,9 @@ QVariantMap summary(const QString &name,
                     qreal unfocusedBackgroundOpacity = -1,
                     const QString &padding = {},
                     const QString &scrollbarState = {},
-                    const TerminalBackgroundImage &backgroundImage = {})
+                    const TerminalBackgroundImage &backgroundImage = {},
+                    bool unfocusedBackgroundImageOverride = false,
+                    const TerminalBackgroundImage &unfocusedBackgroundImage = {})
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true},
@@ -1331,12 +1437,18 @@ QVariantMap summary(const QString &name,
             {QStringLiteral("backgroundImageOpacity"), backgroundImage.opacity},
             {QStringLiteral("backgroundImageAlignment"), backgroundImage.alignment},
             {QStringLiteral("backgroundImageStretchMode"), backgroundImage.stretchMode},
+            {QStringLiteral("unfocusedBackgroundImageOverride"), unfocusedBackgroundImageOverride},
+            {QStringLiteral("unfocusedBackgroundImageSource"), unfocusedBackgroundImage.source},
+            {QStringLiteral("unfocusedBackgroundImageOpacity"), unfocusedBackgroundImage.opacity},
+            {QStringLiteral("unfocusedBackgroundImageAlignment"), unfocusedBackgroundImage.alignment},
+            {QStringLiteral("unfocusedBackgroundImageStretchMode"), unfocusedBackgroundImage.stretchMode},
             {QStringLiteral("hasAppearance"),
              !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0 || !lightColorScheme.isEmpty()
                  || !darkColorScheme.isEmpty() || !unfocusedColorScheme.isEmpty() || !unfocusedLightColorScheme.isEmpty() || !unfocusedDarkColorScheme.isEmpty()
                  || fontWeight != 0 || !fontFeatures.isEmpty() || !fontAxes.isEmpty() || unfocusedBackgroundOpacity >= 0
                  || !padding.isEmpty() || !scrollbarState.isEmpty()
                  || !backgroundImage.source.isEmpty()
+                 || unfocusedBackgroundImageOverride
                  || !windowsTerminalPalettes.isEmpty() || !windowsTerminalPaletteOverrides.isEmpty()},
             {QStringLiteral("omittedEnvironment"), ignoredEnvironment},
             {QStringLiteral("sourceFormat"), sourceFormat},
@@ -1363,6 +1475,8 @@ struct AppearanceSettings {
     QString padding;
     QString scrollbarState;
     TerminalBackgroundImage backgroundImage;
+    bool unfocusedBackgroundImageOverride{false};
+    TerminalBackgroundImage unfocusedBackgroundImage;
 };
 AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include)
 {
@@ -1381,7 +1495,9 @@ AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include
                                         source.unfocusedBackgroundOpacity,
                                         source.padding,
                                         source.scrollbarState,
-                                        source.backgroundImage}
+                                        source.backgroundImage,
+                                        source.unfocusedBackgroundImageOverride,
+                                        source.unfocusedBackgroundImage}
                    : AppearanceSettings{};
 }
 QByteArray portable(const QString &name,
@@ -1401,7 +1517,9 @@ QByteArray portable(const QString &name,
                     qreal unfocusedBackgroundOpacity = -1,
                     const QString &padding = {},
                     const QString &scrollbarState = {},
-                    const TerminalBackgroundImage &backgroundImage = {})
+                    const TerminalBackgroundImage &backgroundImage = {},
+                    bool unfocusedBackgroundImageOverride = false,
+                    const TerminalBackgroundImage &unfocusedBackgroundImage = {})
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
                                    {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)},
@@ -1426,8 +1544,13 @@ QByteArray portable(const QString &name,
                                        {QStringLiteral("backgroundImageSource"), backgroundImage.source},
                                        {QStringLiteral("backgroundImageOpacity"), backgroundImage.opacity},
                                        {QStringLiteral("backgroundImageAlignment"), backgroundImage.alignment},
-                                       {QStringLiteral("backgroundImageStretchMode"), backgroundImage.stretchMode}};
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 8},
+                                       {QStringLiteral("backgroundImageStretchMode"), backgroundImage.stretchMode},
+                                       {QStringLiteral("unfocusedBackgroundImageOverride"), unfocusedBackgroundImageOverride},
+                                       {QStringLiteral("unfocusedBackgroundImageSource"), unfocusedBackgroundImage.source},
+                                       {QStringLiteral("unfocusedBackgroundImageOpacity"), unfocusedBackgroundImage.opacity},
+                                       {QStringLiteral("unfocusedBackgroundImageAlignment"), unfocusedBackgroundImage.alignment},
+                                       {QStringLiteral("unfocusedBackgroundImageStretchMode"), unfocusedBackgroundImage.stretchMode}};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 9},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObject}})
         .toJson(QJsonDocument::Indented);
@@ -1608,7 +1731,9 @@ bool TerminalPresets::savePreset(const QString &name,
                                  qreal unfocusedBackgroundOpacity,
                                  const QString &padding,
                                  const QString &scrollbarState,
-                                 const TerminalBackgroundImage &backgroundImage)
+                                 const TerminalBackgroundImage &backgroundImage,
+                                 bool unfocusedBackgroundImageOverride,
+                                 const TerminalBackgroundImage &unfocusedBackgroundImage)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -1633,7 +1758,9 @@ bool TerminalPresets::savePreset(const QString &name,
                             unfocusedBackgroundOpacity,
                             padding,
                             scrollbarState,
-                            backgroundImage)) {
+                            backgroundImage,
+                            unfocusedBackgroundImageOverride,
+                            unfocusedBackgroundImage)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -1674,7 +1801,9 @@ bool TerminalPresets::savePreset(const QString &name,
                      unfocusedBackgroundOpacity,
                      padding,
                      scrollbarState,
-                     backgroundImage)) {
+                     backgroundImage,
+                     unfocusedBackgroundImageOverride,
+                     unfocusedBackgroundImage)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -1702,7 +1831,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                                    qreal unfocusedBackgroundOpacity,
                                    const QString &padding,
                                    const QString &scrollbarState,
-                                   const TerminalBackgroundImage &backgroundImage)
+                                   const TerminalBackgroundImage &backgroundImage,
+                                   bool unfocusedBackgroundImageOverride,
+                                   const TerminalBackgroundImage &unfocusedBackgroundImage)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0))
@@ -1732,7 +1863,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                             unfocusedBackgroundOpacity,
                             padding,
                             scrollbarState,
-                            backgroundImage)) {
+                            backgroundImage,
+                            unfocusedBackgroundImageOverride,
+                            unfocusedBackgroundImage)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -1756,7 +1889,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                      unfocusedBackgroundOpacity,
                      padding,
                      scrollbarState,
-                     backgroundImage)) {
+                     backgroundImage,
+                     unfocusedBackgroundImageOverride,
+                     unfocusedBackgroundImage)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -1822,7 +1957,16 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                           {},
                           incoming->unfocusedColorScheme,
                           incoming->unfocusedLightColorScheme,
-                          incoming->unfocusedDarkColorScheme);
+                          incoming->unfocusedDarkColorScheme,
+                          incoming->fontWeight,
+                          incoming->fontFeatures,
+                          incoming->fontAxes,
+                          incoming->unfocusedBackgroundOpacity,
+                          incoming->padding,
+                          incoming->scrollbarState,
+                          incoming->backgroundImage,
+                          incoming->unfocusedBackgroundImageOverride,
+                          incoming->unfocusedBackgroundImage);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -1850,7 +1994,8 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
                           imported->windowsTerminalPalettes,
                           imported->windowsTerminalPaletteOverrides,
                           {}, {}, {}, imported->fontWeight, imported->fontFeatures, imported->fontAxes,
-                          imported->unfocusedBackgroundOpacity, imported->padding, imported->scrollbarState, imported->backgroundImage);
+                          imported->unfocusedBackgroundOpacity, imported->padding, imported->scrollbarState, imported->backgroundImage,
+                          imported->unfocusedBackgroundImageOverride, imported->unfocusedBackgroundImage);
     review.insert(QStringLiteral("windowsTerminalSchemeNames"), imported->windowsTerminalSchemeNames);
     if (!imported->windowsTerminalSchemeNames.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -1892,7 +2037,9 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                     appearance ? imported->unfocusedBackgroundOpacity : -1,
                                     appearance ? imported->padding : QString{},
                                     appearance ? imported->scrollbarState : QString{},
-                                    appearance ? imported->backgroundImage : TerminalBackgroundImage{}};
+                                    appearance ? imported->backgroundImage : TerminalBackgroundImage{},
+                                    appearance && imported->unfocusedBackgroundImageOverride,
+                                    appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
     return savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -1911,7 +2058,9 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                       visual.unfocusedBackgroundOpacity,
                       visual.padding,
                       visual.scrollbarState,
-                      visual.backgroundImage);
+                      visual.backgroundImage,
+                      visual.unfocusedBackgroundImageOverride,
+                      visual.unfocusedBackgroundImage);
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                                                            const QString &revision,
@@ -1954,7 +2103,9 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance ? imported->unfocusedBackgroundOpacity : -1,
                       appearance ? imported->padding : QString{},
                       appearance ? imported->scrollbarState : QString{},
-                      appearance ? imported->backgroundImage : TerminalBackgroundImage{});
+                      appearance ? imported->backgroundImage : TerminalBackgroundImage{},
+                      appearance && imported->unfocusedBackgroundImageOverride,
+                      appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{});
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -1986,7 +2137,9 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                           visual.unfocusedBackgroundOpacity,
                           visual.padding,
                           visual.scrollbarState,
-                          visual.backgroundImage);
+                          visual.backgroundImage,
+                          visual.unfocusedBackgroundImageOverride,
+                          visual.unfocusedBackgroundImage);
     review.insert(QStringLiteral("revision"),
                   hash(portable(name,
                                 launch,
@@ -2005,7 +2158,9 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                 visual.unfocusedBackgroundOpacity,
                                 visual.padding,
                                 visual.scrollbarState,
-                                visual.backgroundImage)));
+                                visual.backgroundImage,
+                                visual.unfocusedBackgroundImageOverride,
+                                visual.unfocusedBackgroundImage)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -2031,7 +2186,9 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
                     visual.unfocusedBackgroundOpacity,
                     visual.padding,
                     visual.scrollbarState,
-                    visual.backgroundImage);
+                    visual.backgroundImage,
+                    visual.unfocusedBackgroundImageOverride,
+                    visual.unfocusedBackgroundImage);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -2065,7 +2222,9 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
                           incoming->unfocusedBackgroundOpacity,
                           incoming->padding,
                           incoming->scrollbarState,
-                          incoming->backgroundImage);
+                          incoming->backgroundImage,
+                          incoming->unfocusedBackgroundImageOverride,
+                          incoming->unfocusedBackgroundImage);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -2101,7 +2260,9 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                     appearance ? imported->unfocusedBackgroundOpacity : -1,
                                     appearance ? imported->padding : QString{},
                                     appearance ? imported->scrollbarState : QString{},
-                                    appearance ? imported->backgroundImage : TerminalBackgroundImage{}};
+                                    appearance ? imported->backgroundImage : TerminalBackgroundImage{},
+                                    appearance && imported->unfocusedBackgroundImageOverride,
+                                    appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
     return savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -2120,7 +2281,9 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.unfocusedBackgroundOpacity,
                       visual.padding,
                       visual.scrollbarState,
-                      visual.backgroundImage);
+                      visual.backgroundImage,
+                      visual.unfocusedBackgroundImageOverride,
+                      visual.unfocusedBackgroundImage);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &expected, const QByteArray &incoming)
@@ -2156,7 +2319,9 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                             decoded->unfocusedBackgroundOpacity,
                             decoded->padding,
                             decoded->scrollbarState,
-                            decoded->backgroundImage)
+                            decoded->backgroundImage,
+                            decoded->unfocusedBackgroundImageOverride,
+                            decoded->unfocusedBackgroundImage)
         || !writePreset(current->path,
                         name,
                         launch,
@@ -2175,7 +2340,9 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                         decoded->unfocusedBackgroundOpacity,
                         decoded->padding,
                         decoded->scrollbarState,
-                        decoded->backgroundImage))
+                        decoded->backgroundImage,
+                        decoded->unfocusedBackgroundImageOverride,
+                        decoded->unfocusedBackgroundImage))
         return false;
     refresh();
     return true;
@@ -2193,7 +2360,7 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
                                 visual.lightColorScheme, visual.darkColorScheme, visual.unfocusedColorScheme,
                                 visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme, visual.fontWeight,
                                 visual.fontFeatures, visual.fontAxes, visual.unfocusedBackgroundOpacity, visual.padding, visual.scrollbarState,
-                                visual.backgroundImage);
+                                visual.backgroundImage, visual.unfocusedBackgroundImageOverride, visual.unfocusedBackgroundImage);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

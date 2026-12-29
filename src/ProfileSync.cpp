@@ -50,7 +50,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>8)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>9)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -94,7 +94,23 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("backgroundImageSource")).isString()&&appearance.value(QStringLiteral("backgroundImageOpacity")).isDouble()
         &&appearance.value(QStringLiteral("backgroundImageAlignment")).isString()
         &&appearance.value(QStringLiteral("backgroundImageStretchMode")).isString();
-    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance)
+    const bool v9Appearance=version==9&&appearance.size()==24&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedLightColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedDarkColorScheme")).isString()
+        &&appearance.value(QStringLiteral("fontWeight")).isDouble()&&appearance.value(QStringLiteral("fontFeatures")).isObject()
+        &&appearance.value(QStringLiteral("fontAxes")).isObject()&&appearance.value(QStringLiteral("unfocusedBackgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("padding")).isString()&&appearance.value(QStringLiteral("scrollbarState")).isString()
+        &&appearance.value(QStringLiteral("backgroundImageSource")).isString()&&appearance.value(QStringLiteral("backgroundImageOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("backgroundImageAlignment")).isString()
+        &&appearance.value(QStringLiteral("backgroundImageStretchMode")).isString()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageOverride")).isBool()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageSource")).isString()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageAlignment")).isString()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageStretchMode")).isString();
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance)
         &&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
@@ -111,7 +127,10 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("unfocusedBackgroundOpacity"),-1.0},{QStringLiteral("padding"),QString{}},
             {QStringLiteral("scrollbarState"),QString{}},{QStringLiteral("backgroundImageSource"),QString{}},
             {QStringLiteral("backgroundImageOpacity"),1.0},{QStringLiteral("backgroundImageAlignment"),QStringLiteral("center")},
-            {QStringLiteral("backgroundImageStretchMode"),QStringLiteral("uniformToFill")}});
+            {QStringLiteral("backgroundImageStretchMode"),QStringLiteral("uniformToFill")},
+            {QStringLiteral("unfocusedBackgroundImageOverride"),false},{QStringLiteral("unfocusedBackgroundImageSource"),QString{}},
+            {QStringLiteral("unfocusedBackgroundImageOpacity"),1.0},{QStringLiteral("unfocusedBackgroundImageAlignment"),QStringLiteral("center")},
+            {QStringLiteral("unfocusedBackgroundImageStretchMode"),QStringLiteral("uniformToFill")}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
@@ -124,9 +143,14 @@ QJsonObject normalizeDocument(QJsonObject obj){
         if(version<8){appearance.insert(QStringLiteral("backgroundImageSource"),QString{});appearance.insert(QStringLiteral("backgroundImageOpacity"),1.0);
             appearance.insert(QStringLiteral("backgroundImageAlignment"),QStringLiteral("center"));
             appearance.insert(QStringLiteral("backgroundImageStretchMode"),QStringLiteral("uniformToFill"));}
+        if(version<9){appearance.insert(QStringLiteral("unfocusedBackgroundImageOverride"),false);
+            appearance.insert(QStringLiteral("unfocusedBackgroundImageSource"),QString{});
+            appearance.insert(QStringLiteral("unfocusedBackgroundImageOpacity"),1.0);
+            appearance.insert(QStringLiteral("unfocusedBackgroundImageAlignment"),QStringLiteral("center"));
+            appearance.insert(QStringLiteral("unfocusedBackgroundImageStretchMode"),QStringLiteral("uniformToFill"));}
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<8)obj.insert(QStringLiteral("version"),8);
+    if(version<9)obj.insert(QStringLiteral("version"),9);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -166,7 +190,10 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("unfocusedColorScheme")},{QStringLiteral("unfocusedLightColorScheme")},{QStringLiteral("unfocusedDarkColorScheme")},
         {QStringLiteral("fontWeight")},{QStringLiteral("fontFeatures")},{QStringLiteral("fontAxes")},{QStringLiteral("unfocusedBackgroundOpacity")},
         {QStringLiteral("padding")},{QStringLiteral("scrollbarState")},{QStringLiteral("backgroundImageSource")},
-        {QStringLiteral("backgroundImageOpacity")},{QStringLiteral("backgroundImageAlignment")},{QStringLiteral("backgroundImageStretchMode")}};
+        {QStringLiteral("backgroundImageOpacity")},{QStringLiteral("backgroundImageAlignment")},{QStringLiteral("backgroundImageStretchMode")},
+        {QStringLiteral("unfocusedBackgroundImageOverride"),QStringLiteral("unfocusedBackgroundImageSource"),
+         QStringLiteral("unfocusedBackgroundImageOpacity"),QStringLiteral("unfocusedBackgroundImageAlignment"),
+         QStringLiteral("unfocusedBackgroundImageStretchMode")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

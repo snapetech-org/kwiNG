@@ -701,6 +701,95 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Unfocused image override:")
+
+                contentItem: Controls.CheckBox {
+                    objectName: "presetUnfocusedBackgroundImageOverride"
+                    text: KI18n.i18nc("@option", "Use different image settings when this pane is inactive")
+                    checked: root.editor.unfocusedBackgroundImageOverride
+                    onToggled: root.editor.unfocusedBackgroundImageOverride = checked
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.editor.unfocusedBackgroundImageOverride
+                title: KI18n.i18nc("@label", "Unfocused background image:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetUnfocusedBackgroundImageSource"
+                    Layout.fillWidth: true
+                    text: root.editor.unfocusedBackgroundImageSource
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Absolute path to a local image")
+                    onTextEdited: root.editor.unfocusedBackgroundImageSource = text
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.editor.unfocusedBackgroundImageOverride
+                title: KI18n.i18nc("@label:slider", "Unfocused image opacity:")
+
+                contentItem: RowLayout {
+                    Controls.Slider {
+                        objectName: "presetUnfocusedBackgroundImageOpacity"
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 100
+                        stepSize: 1
+                        value: Math.round(root.editor.unfocusedBackgroundImageOpacity * 100)
+                        onMoved: root.editor.unfocusedBackgroundImageOpacity = value / 100
+                    }
+                    Controls.Label {
+                        text: KI18n.i18nc("@label", "%1%", Math.round(root.editor.unfocusedBackgroundImageOpacity * 100))
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.editor.unfocusedBackgroundImageOverride
+                title: KI18n.i18nc("@label:listbox", "Unfocused image scaling:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedBackgroundImageStretchMode"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Fill"), value: "fill"},
+                        {label: KI18n.i18nc("@item", "Uniform"), value: "uniform"},
+                        {label: KI18n.i18nc("@item", "Uniform to fill"), value: "uniformToFill"},
+                        {label: KI18n.i18nc("@item", "Original size"), value: "none"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.unfocusedBackgroundImageStretchMode))
+                    onActivated: index => root.editor.unfocusedBackgroundImageStretchMode = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.editor.unfocusedBackgroundImageOverride
+                title: KI18n.i18nc("@label:listbox", "Unfocused image alignment:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedBackgroundImageAlignment"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Center"), value: "center"},
+                        {label: KI18n.i18nc("@item", "Top left"), value: "topLeft"},
+                        {label: KI18n.i18nc("@item", "Top"), value: "top"},
+                        {label: KI18n.i18nc("@item", "Top right"), value: "topRight"},
+                        {label: KI18n.i18nc("@item", "Left"), value: "left"},
+                        {label: KI18n.i18nc("@item", "Right"), value: "right"},
+                        {label: KI18n.i18nc("@item", "Bottom left"), value: "bottomLeft"},
+                        {label: KI18n.i18nc("@item", "Bottom"), value: "bottom"},
+                        {label: KI18n.i18nc("@item", "Bottom right"), value: "bottomRight"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.unfocusedBackgroundImageAlignment))
+                    onActivated: index => root.editor.unfocusedBackgroundImageAlignment = model[index].value
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
                 text: KI18n.i18nc("@info", "Leave color schemes, font family and size, weight, features, axes, opacity, padding, and scrollbar visibility at Application default to follow application settings. Padding accepts one value, horizontal and vertical values, or left, top, right, bottom values (0–64). Font sizes are 6–48 pt, or 0 to follow the application. Background images use local paths; every device needs access to the image file for preset sync. Missing fonts, images, or color schemes use platform fallback.")
@@ -1334,7 +1423,10 @@ SettingsPage {
                            transferReview.review.backgroundImageSource || KI18n.i18nc("@info", "No background image"),
                            KI18n.i18nc("@info", "%1% image opacity", Math.round(transferReview.review.backgroundImageOpacity * 100)),
                            transferReview.review.backgroundImageStretchMode,
-                           transferReview.review.backgroundImageAlignment].join(" · ")
+                           transferReview.review.backgroundImageAlignment,
+                           transferReview.review.unfocusedBackgroundImageOverride
+                               ? KI18n.i18nc("@info", "Unfocused image: %1, %2% opacity, %3, %4", transferReview.review.unfocusedBackgroundImageSource || KI18n.i18nc("@info", "None"), Math.round(transferReview.review.unfocusedBackgroundImageOpacity * 100), transferReview.review.unfocusedBackgroundImageStretchMode, transferReview.review.unfocusedBackgroundImageAlignment)
+                               : KI18n.i18nc("@info", "Unfocused image follows focused")].join(" · ")
                         : [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
                            transferReview.review.lightColorScheme
                                ? KI18n.i18nc("@info", "Light: %1", root.presetColorSchemeName(transferReview.review.lightColorScheme))
@@ -1354,7 +1446,10 @@ SettingsPage {
                            transferReview.review.backgroundImageSource || KI18n.i18nc("@info", "No background image"),
                            KI18n.i18nc("@info", "%1% image opacity", Math.round(transferReview.review.backgroundImageOpacity * 100)),
                            transferReview.review.backgroundImageStretchMode,
-                           transferReview.review.backgroundImageAlignment].join(" · ")
+                           transferReview.review.backgroundImageAlignment,
+                           transferReview.review.unfocusedBackgroundImageOverride
+                               ? KI18n.i18nc("@info", "Unfocused image: %1, %2% opacity, %3, %4", transferReview.review.unfocusedBackgroundImageSource || KI18n.i18nc("@info", "None"), Math.round(transferReview.review.unfocusedBackgroundImageOpacity * 100), transferReview.review.unfocusedBackgroundImageStretchMode, transferReview.review.unfocusedBackgroundImageAlignment)
+                               : KI18n.i18nc("@info", "Unfocused image follows focused")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

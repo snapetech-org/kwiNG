@@ -126,6 +126,16 @@ QString PresetEditor::backgroundImageStretchMode() const { return m_backgroundIm
 
 QString PresetEditor::backgroundImageAlignment() const { return m_backgroundImage.alignment; }
 
+bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
+
+QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
+
+qreal PresetEditor::unfocusedBackgroundImageOpacity() const { return m_unfocusedBackgroundImage.opacity; }
+
+QString PresetEditor::unfocusedBackgroundImageStretchMode() const { return m_unfocusedBackgroundImage.stretchMode; }
+
+QString PresetEditor::unfocusedBackgroundImageAlignment() const { return m_unfocusedBackgroundImage.alignment; }
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -166,7 +176,9 @@ bool PresetEditor::isDirty() const
         || m_fontWeight != m_savedFontWeight || m_fontFeatures != m_savedFontFeatures || m_fontAxes != m_savedFontAxes
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
         || !qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, m_savedUnfocusedBackgroundOpacity + 2)
-        || m_padding != m_savedPadding || m_scrollbarState != m_savedScrollbarState || m_backgroundImage != m_savedBackgroundImage;
+        || m_padding != m_savedPadding || m_scrollbarState != m_savedScrollbarState || m_backgroundImage != m_savedBackgroundImage
+        || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
+        || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -399,6 +411,53 @@ void PresetEditor::setBackgroundImageAlignment(const QString &alignment)
     Q_EMIT changed();
 }
 
+void PresetEditor::setUnfocusedBackgroundImageOverride(bool enabled)
+{
+    if (m_unfocusedBackgroundImageOverride == enabled)
+        return;
+    if (enabled && !m_unfocusedBackgroundImageOverride)
+        m_unfocusedBackgroundImage = m_backgroundImage;
+    m_unfocusedBackgroundImageOverride = enabled;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedBackgroundImageSource(const QString &source)
+{
+    if (m_unfocusedBackgroundImage.source == source)
+        return;
+    m_unfocusedBackgroundImage.source = source;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedBackgroundImageOpacity(qreal opacity)
+{
+    if (!std::isfinite(opacity) || opacity < 0 || opacity > 1 || qFuzzyCompare(m_unfocusedBackgroundImage.opacity + 1, opacity + 1))
+        return;
+    m_unfocusedBackgroundImage.opacity = opacity;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedBackgroundImageStretchMode(const QString &mode)
+{
+    if (mode != QLatin1String("none") && mode != QLatin1String("fill") && mode != QLatin1String("uniform") && mode != QLatin1String("uniformToFill"))
+        return;
+    if (m_unfocusedBackgroundImage.stretchMode == mode)
+        return;
+    m_unfocusedBackgroundImage.stretchMode = mode;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedBackgroundImageAlignment(const QString &alignment)
+{
+    static const QStringList alignments{QStringLiteral("center"), QStringLiteral("left"), QStringLiteral("top"), QStringLiteral("right"),
+                                        QStringLiteral("bottom"), QStringLiteral("topLeft"), QStringLiteral("topRight"),
+                                        QStringLiteral("bottomLeft"), QStringLiteral("bottomRight")};
+    if (!alignments.contains(alignment) || m_unfocusedBackgroundImage.alignment == alignment)
+        return;
+    m_unfocusedBackgroundImage.alignment = alignment;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -535,6 +594,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedScrollbarState = m_scrollbarState;
     m_backgroundImage = preset->backgroundImage;
     m_savedBackgroundImage = m_backgroundImage;
+    m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
+    m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
+    m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
+    m_savedUnfocusedBackgroundImage = m_unfocusedBackgroundImage;
     setError({});
 
     Q_EMIT changed();
@@ -646,7 +709,9 @@ bool PresetEditor::save()
                                                                    m_unfocusedBackgroundOpacity,
                                                                    m_padding,
                                                                    m_scrollbarState,
-                                                                   m_backgroundImage)
+                                                                   m_backgroundImage,
+                                                                   m_unfocusedBackgroundImageOverride,
+                                                                   m_unfocusedBackgroundImage)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -665,7 +730,9 @@ bool PresetEditor::save()
                                                                  m_unfocusedBackgroundOpacity,
                                                                  m_padding,
                                                                  m_scrollbarState,
-                                                                 m_backgroundImage)};
+                                                                 m_backgroundImage,
+                                                                 m_unfocusedBackgroundImageOverride,
+                                                                 m_unfocusedBackgroundImage)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 
