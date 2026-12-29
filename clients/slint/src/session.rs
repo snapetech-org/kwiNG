@@ -225,7 +225,7 @@ mod ssh {
     use russh::{ChannelMsg, Disconnect};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
-    use tokio::sync::mpsc;
+    use tokio::sync::{mpsc, watch};
 
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
     const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -266,6 +266,7 @@ mod ssh {
         output: mpsc::Receiver<Vec<u8>>,
         pending_output: Option<Vec<u8>>,
         state: Arc<Mutex<TransportState>>,
+        cancelled: watch::Sender<bool>,
         closed: bool,
     }
 
@@ -308,6 +309,7 @@ mod ssh {
 
             let (command_tx, command_rx) = mpsc::channel(INPUT_QUEUE_CAPACITY);
             let (output_tx, output_rx) = mpsc::channel(OUTPUT_QUEUE_CAPACITY);
+            let (cancel_tx, cancel_rx) = watch::channel(false);
             let state = Arc::new(Mutex::new(TransportState::Connecting));
             let worker_state = Arc::clone(&state);
             std::thread::Builder::new()
@@ -328,6 +330,7 @@ mod ssh {
                             command_rx,
                             output_tx,
                             Arc::clone(&worker_state),
+                            cancel_rx,
                         )),
                         Err(error) => Err(error.into()),
                     };
@@ -344,6 +347,7 @@ mod ssh {
                 output: output_rx,
                 pending_output: None,
                 state,
+                cancelled: cancel_tx,
                 closed: false,
             })
         }
@@ -398,6 +402,7 @@ mod ssh {
                 return;
             }
             self.closed = true;
+            let _ = self.cancelled.send(true);
             let _ = self.commands.try_send(Command::Close);
         }
     }
@@ -419,6 +424,7 @@ mod ssh {
         mut commands: mpsc::Receiver<Command>,
         output: mpsc::Sender<Vec<u8>>,
         state: Arc<Mutex<TransportState>>,
+        mut cancelled: watch::Receiver<bool>,
     ) -> Result<()> {
         let observed = Arc::new(Mutex::new(None));
         let handler = VerifyPinnedHostKey {
@@ -428,12 +434,13 @@ mod ssh {
         let mut config = client::Config::default();
         config.inactivity_timeout = Some(Duration::from_secs(45));
         config.keepalive_interval = Some(Duration::from_secs(15));
-        let connection = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            client::connect(Arc::new(config), (host.as_str(), port), handler),
-        )
-        .await
-        .context("SSH connection timed out")?;
+        let connection = tokio::select! {
+            result = tokio::time::timeout(
+                CONNECT_TIMEOUT,
+                client::connect(Arc::new(config), (host.as_str(), port), handler),
+            ) => result.context("SSH connection timed out")?,
+            _ = cancelled.changed() => bail!("SSH connection cancelled"),
+        };
         let mut session = match connection {
             Ok(session) => session,
             Err(error) => {
@@ -447,12 +454,13 @@ mod ssh {
             }
         };
 
-        let authenticated = tokio::time::timeout(
-            AUTH_TIMEOUT,
-            session.authenticate_password(username, password),
-        )
-        .await
-        .context("SSH authentication timed out")??;
+        let authenticated = tokio::select! {
+            result = tokio::time::timeout(
+                AUTH_TIMEOUT,
+                session.authenticate_password(username, password),
+            ) => result.context("SSH authentication timed out")??,
+            _ = cancelled.changed() => bail!("SSH connection cancelled"),
+        };
         if !authenticated.success() {
             bail!("SSH server rejected password authentication");
         }
@@ -486,6 +494,11 @@ mod ssh {
                             break;
                         }
                     }
+                }
+                _ = cancelled.changed() => {
+                    let _ = channel.eof().await;
+                    let _ = channel.close().await;
+                    break;
                 }
                 message = channel.wait() => {
                     match message {
