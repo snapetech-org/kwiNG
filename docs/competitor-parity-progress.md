@@ -1924,3 +1924,40 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   K01 remains open for the 10% comparative bar, compositor and first-prompt
   measurements, warm launches, multi-pane and idle behavior, and native
   hardware qualification.
+- Hosted paired run
+  [52529561217](https://github.com/snapetech-org/kwiNG/actions/runs/52529561217)
+  compared `5b92abb` with `e85d8e6` over 120 pairs. Launch-to-child changed
+  **-4.86%** (95% CI **[-5.85%, -4.36%]**) and app first-frame changed
+  **-5.35%** (**[-6.32%, -4.67%]**), both below the 10% bar. First input was
+  neutral (**+0.30%**, **[-0.71%, +0.98%]**). First shortcut changed **+4.20%**
+  (**[+0.56%, +8.14%]**), while the local paired result was **+0.80%**
+  (**[-1.56%, +1.67%]**). The then-current shortcut marker was emitted after
+  both the picker opened and the pane-actions loader finished, so it did not
+  isolate those intervals. The benchmark now records picker-open and both
+  action-loader-ready times separately; the next hosted paired run will check
+  both on the same runner.
+
+### December 29 second-window startup probe
+
+- The paired-startup harness now includes a randomized before/after probe for
+  opening a second window after the first window and shared manager are ready.
+  It records the time from the `WindowManager::launch` call to that new
+  window's first `QQuickWindow::frameSwapped` signal, then verifies its window
+  and pane action loaders and session model finish setup. The measurement is
+  app-internal and does not represent compositor presentation or a usable
+  shell prompt.
+- The focused Release/offscreen probe passed at **118.074 ms**; a later
+  combined first-shortcut/second-window smoke passed and measured **235.861 ms**
+  to picker open, **235.933 ms** to action-loader readiness, and **63.451 ms**
+  for the second window's first frame. These are individual local probes, not
+  paired performance results. The full Release CTest suite passed **59/59**
+  under Qt's offscreen platform with a private runtime directory, and all
+  benchmark tests passed **37/37**. Exact logs:
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-second-window-benchmark-probe.log`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/ctest-second-window-registered-offscreen.log`,
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/build-second-window-registered-offscreen.log`,
+  and `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/first-shortcut-split-and-second-window-smoke.log`.
+- Hosted run `52529561217` predates both the second-window probe and the
+  separated picker-open/action-loader-ready measurements. A fresh immutable
+  hosted comparison is required to establish paired second-window results and
+  isolate the first-shortcut delay. K01 remains open.

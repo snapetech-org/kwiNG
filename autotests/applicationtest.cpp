@@ -110,6 +110,7 @@ private Q_SLOTS:
     void actionPickerFirstInput();
     void firstInputLatency();
     void firstShortcutLatency();
+    void secondWindowLatency();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -515,10 +516,59 @@ void ApplicationTest::firstShortcutLatency()
         picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
         return picker && picker->property("opened").toBool();
     }());
+    const double pickerOpenedMs = timer.nsecsElapsed() / 1'000'000.0;
+    if (qEnvironmentVariableIsSet("KWI_FIRST_SHORTCUT_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-first-shortcut latency_ms=%1").arg(pickerOpenedMs, 0, 'f', 3);
+    }
+
+    auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(windowActionsLoader);
+    QTRY_VERIFY(windowActionsLoader->property("active").toBool());
+    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
     QTRY_VERIFY(paneActionsLoader->property("active").toBool());
     QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
+    const double actionsReadyMs = timer.nsecsElapsed() / 1'000'000.0;
     if (qEnvironmentVariableIsSet("KWI_FIRST_SHORTCUT_BENCHMARK")) {
-        qInfo().noquote() << QStringLiteral("kwing-first-shortcut latency_ms=%1").arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
+        qInfo().noquote() << QStringLiteral("kwing-first-shortcut-ready latency_ms=%1").arg(actionsReadyMs, 0, 'f', 3);
+    }
+}
+
+// Measure a second window's app-internal first frame after the shared manager is warm.
+void ApplicationTest::secondWindowLatency()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> firstWindow{fixture.windows.launch(fixture.shell())};
+    QVERIFY(firstWindow);
+    QVERIFY(QTest::qWaitForWindowExposed(firstWindow));
+    firstWindow->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(firstWindow));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(firstWindow->activeFocusItem()));
+    QTRY_VERIFY(firstWindow->property("terminalActionsEnabled").toBool());
+
+    QElapsedTimer timer;
+    timer.start();
+    QPointer<QQuickWindow> secondWindow{fixture.windows.launch(fixture.shell())};
+    QVERIFY(secondWindow);
+    QVERIFY(secondWindow != firstWindow);
+    QTRY_COMPARE(fixture.windows.count(), 2);
+    QSignalSpy frameSpy{secondWindow, &QQuickWindow::frameSwapped};
+    QTRY_VERIFY_WITH_TIMEOUT(frameSpy.count() > 0, 5000);
+    const double frameLatencyMs = timer.nsecsElapsed() / 1'000'000.0;
+
+    auto *windowActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(windowActionsLoader);
+    QTRY_VERIFY(windowActionsLoader->property("active").toBool());
+    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    auto *paneActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
+    QVERIFY(paneActionsLoader);
+    QTRY_VERIFY(paneActionsLoader->property("active").toBool());
+    QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
+    auto *secondSessions = fixture.windows.sessions(secondWindow);
+    QVERIFY(secondSessions);
+    QTRY_COMPARE(secondSessions->count(), 1);
+    if (qEnvironmentVariableIsSet("KWI_SECOND_WINDOW_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-second-window latency_ms=%1").arg(frameLatencyMs, 0, 'f', 3);
     }
 }
 

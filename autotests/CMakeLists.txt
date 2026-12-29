@@ -61,7 +61,7 @@ if(BUILD_APP)
     ecm_mark_as_test(applicationtest)
     foreach(workflow IN ITEMS
             keyboardTabsAndSearch inputMethodComposition actionPicker actionPickerFirstInput
-            firstInputLatency firstShortcutLatency keyToolBarLazyInitialization
+            firstInputLatency firstShortcutLatency secondWindowLatency keyToolBarLazyInitialization
             keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback
             desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}
