@@ -351,8 +351,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .borrow()
             .active()
             .borrow()
-            .parser
-            .screen()
+            .terminal
             .application_cursor();
         let bytes = input::encode(text.as_str(), name.as_str(), control, alt, shift, cursor);
         send(&bytes);
