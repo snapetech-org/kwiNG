@@ -12,7 +12,7 @@ use ghostty_vt::{
         Event as MouseEvent, Position as MousePosition,
     },
     render::{CellIterator, RenderState, RowIterator},
-    screen::CellWide,
+    screen::{CellWide, RowSemanticPrompt},
     search::{Search, Status as SearchStatus},
     selection::Selection,
     style::RgbColor,
@@ -501,6 +501,11 @@ impl TerminalCore {
                 }
                 let row_index = viewport_y as usize;
                 let absolute_row = viewport_top.saturating_add(row_index);
+                let semantic_prompt = row
+                    .raw_row()
+                    .context("read terminal row")?
+                    .semantic_prompt()
+                    .context("read terminal row semantic prompt")?;
                 let mut segments = Vec::<TerminalSegment>::new();
                 let mut styles = Vec::<SegmentStyle>::new();
                 let mut accessible_line = String::new();
@@ -586,7 +591,15 @@ impl TerminalCore {
                     search_highlight: selected_search_row == Some(absolute_row),
                     segments: Rc::new(slint::VecModel::from(segments)).into(),
                 });
-                accessible_rows.push(accessible_line.trim_end().to_owned());
+                let accessible_line = accessible_line.trim_end();
+                let accessible_line = match semantic_prompt {
+                    RowSemanticPrompt::Prompt => format!("Prompt: {accessible_line}"),
+                    RowSemanticPrompt::Continuation => {
+                        format!("Prompt continuation: {accessible_line}")
+                    }
+                    RowSemanticPrompt::None => accessible_line.to_owned(),
+                };
+                accessible_rows.push(accessible_line);
             }
         }
         snapshot
@@ -857,6 +870,16 @@ mod tests {
             terminal.encode_key("", "up", false, false, false),
             b"\x1bOA"
         );
+    }
+
+    #[test]
+    fn accessible_text_announces_semantic_prompt_rows() {
+        let mut terminal = TerminalCore::new(2, 32);
+        terminal.process(b"\x1b]133;A\x07user@host$ \x1b]133;B\x07whoami\x1b]133;C\x07\r\nuser");
+
+        let (accessible_text, _) = terminal.render().unwrap();
+        assert!(accessible_text.starts_with("Prompt: user@host$ whoami"));
+        assert!(accessible_text.contains("\nuser"));
     }
 
     #[test]

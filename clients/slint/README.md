@@ -184,8 +184,9 @@ Scrollback Find has exact search, previous/next navigation, status, and Escape
 handling. The connection form has labeled gateway and SSH fields, saved-host-key
 lookup, validation status, Escape handling, and a focus trap.
 The terminal transcript and review dialog use DOM text and controls so browser
-assistive technology can reach and select output. Screen-reader behavior still
-needs qualification on every browser and TV target.
+assistive technology can reach and select output. When a shell emits OSC 133
+markers, the accessible transcript labels primary and continuation prompt rows.
+Screen-reader behavior still needs qualification on every browser and TV target.
 
 In a browser session, **Type to terminal** opens a masked DOM text field so
 touch keyboards can send text to the canvas terminal. Characters and completed
