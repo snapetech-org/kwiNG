@@ -130,8 +130,9 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - Reviewed `newTabMenu` import now preserves the ordered tree, nested folders,
   separators, icons, and the `allowEmpty`/`inline` folder semantics. Exact
   `matchProfiles` and source-order `remainingProfiles` entries expand from the
-  reviewed settings snapshot. Existing same-name kwiNG presets are required;
-  unresolved profile references and action definitions block the import.
+  reviewed settings snapshot. Each source profile can map to any visible
+  kwiNG preset, with exact-name matches selected automatically. Unresolved
+  profile references and action definitions block the import.
 - Action menu entries map through a reviewed allowlist of no-argument kwiNG
   actions. Dynamic groups do not refresh after import, and custom or
   argument-bearing actions still need a broader mapping workflow.

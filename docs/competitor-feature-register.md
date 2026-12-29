@@ -74,13 +74,13 @@ preserves ordered profile entries, nested folders, separators, profile/folder
 icons, `allowEmpty`, and single-entry inlining. `matchProfiles` uses exact
 name, command-line, and source criteria; `remainingProfiles` follows source
 profile order. Both dynamic entry types are expanded from the reviewed file as
-a snapshot. Profiles must already exist as kwiNG presets with matching names.
-Action entries import only when their source definition maps to a supported
+a snapshot. Each referenced source profile maps to a visible kwiNG preset in
+the review UI; exact name matches are selected automatically. Action entries
+import only when their source definition maps to a supported
 no-argument kwiNG action; custom commands and argument-bearing actions are
 reported for review and block import. Remaining menu gaps are live refresh of
-dynamic profile groups, flexible profile-to-preset mapping, and broader action
-mapping. Desktop wallpaper resolution is currently qualified to Plasma
-desktops.
+dynamic profile groups and broader action mapping. Desktop wallpaper
+resolution is currently qualified to Plasma desktops.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).

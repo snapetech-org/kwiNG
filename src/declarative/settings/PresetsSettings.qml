@@ -1597,6 +1597,7 @@ SettingsPage {
         onAccepted: {
             windowsTerminalMenuReview.sourceFile = selectedFile;
             windowsTerminalMenuReview.review = root.terminalPresets.reviewWindowsTerminalMenu(selectedFile);
+            windowsTerminalMenuReview.profileMappings = windowsTerminalMenuReview.review.profileMappings ?? ({});
             windowsTerminalMenuReview.message = "";
             windowsTerminalMenuReview.open();
         }
@@ -1613,6 +1614,7 @@ SettingsPage {
         title: KI18n.i18nc("@title:window", "Review Windows Terminal New Tab Menu")
         property url sourceFile
         property var review: ({valid: false, importable: false, entries: [], issues: []})
+        property var profileMappings: ({})
         property string message: ""
         focus: true
         closePolicy: Controls.Popup.CloseOnEscape
@@ -1639,6 +1641,46 @@ SettingsPage {
                     color: Kirigami.Theme.negativeTextColor
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: (windowsTerminalMenuReview.review.profileReferences?.length ?? 0) > 0
+                    text: KI18n.i18nc("@info", "Map each Windows Terminal profile to a visible kwiNG preset. Matching names are selected automatically.")
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: windowsTerminalMenuReview.review.profileReferences ?? []
+
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: modelData.sourceName
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+                        Controls.ComboBox {
+                            objectName: "windowsTerminalMenuPresetMapping"
+                            Layout.fillWidth: true
+                            model: windowsTerminalMenuReview.review.availablePresets ?? []
+                            textRole: "name"
+                            valueRole: "id"
+                            currentIndex: {
+                                const selectedId = windowsTerminalMenuReview.profileMappings[modelData.id] ?? modelData.presetId;
+                                return model.findIndex(item => item.id === selectedId);
+                            }
+                            Accessible.name: KI18n.i18nc("@label", "Preset for %1", modelData.sourceName)
+                            onActivated: index => {
+                                const mappings = Object.assign({}, windowsTerminalMenuReview.profileMappings);
+                                mappings[modelData.id] = model[index].id;
+                                windowsTerminalMenuReview.profileMappings = mappings;
+                                windowsTerminalMenuReview.review = root.terminalPresets.reviewWindowsTerminalMenu(
+                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.profileMappings);
+                                windowsTerminalMenuReview.message = "";
+                            }
+                        }
+                    }
                 }
                 Controls.TextArea {
                     Layout.fillWidth: true
@@ -1670,7 +1712,8 @@ SettingsPage {
                         enabled: windowsTerminalMenuReview.review.valid && windowsTerminalMenuReview.review.importable
                         onClicked: {
                             if (root.terminalPresets.importReviewedWindowsTerminalMenu(
-                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.review.revision)) {
+                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.review.revision,
+                                    windowsTerminalMenuReview.profileMappings)) {
                                 windowsTerminalMenuReview.close();
                             } else {
                                 windowsTerminalMenuReview.message = root.terminalPresets.errorString;

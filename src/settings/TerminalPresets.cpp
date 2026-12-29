@@ -3265,6 +3265,10 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
 }
 QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
 {
+    return reviewWindowsTerminalMenu(url, {});
+}
+QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QVariantMap &profileMappings) const
+{
     const auto bytes = readImport(url);
     const auto document = parseJsonc(bytes);
     if (!document || !document->isObject())
@@ -3352,6 +3356,34 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
         }
         return matches.size() == 1 ? std::optional<QPair<QString, QJsonObject>>(matches.first()) : std::nullopt;
     };
+    QVariantList profileReferences;
+    QVariantMap selectedProfileMappings;
+    QSet<QString> seenProfileReferences;
+    const auto targetPresetFor = [&](const QString &sourceId, const QString &sourceName) -> std::optional<TerminalPreset> {
+        const auto requestedId = profileMappings.value(sourceId).toString();
+        auto target = requestedId.isEmpty() ? preset(sourceName) : presetById(requestedId);
+        if (target && target->hidden)
+            target.reset();
+        if (target && !seenProfileReferences.contains(sourceId)) {
+            seenProfileReferences.insert(sourceId);
+            selectedProfileMappings.insert(sourceId, target->id);
+            profileReferences.append(QVariantMap{{QStringLiteral("id"), sourceId},
+                                                 {QStringLiteral("sourceName"), sourceName},
+                                                 {QStringLiteral("presetId"), target->id},
+                                                 {QStringLiteral("presetName"), target->name}});
+        } else if (!target && !seenProfileReferences.contains(sourceId)) {
+            seenProfileReferences.insert(sourceId);
+            selectedProfileMappings.insert(sourceId, QString{});
+            profileReferences.append(QVariantMap{{QStringLiteral("id"), sourceId},
+                                                 {QStringLiteral("sourceName"), sourceName},
+                                                 {QStringLiteral("presetId"), QString{}},
+                                                 {QStringLiteral("presetName"), QString{}}});
+            issues.append(requestedId.isEmpty()
+                ? i18n("Map the Windows Terminal profile “%1” to an available kwiNG preset before importing this menu.", sourceName)
+                : i18n("The selected kwiNG preset for “%1” is no longer available.", sourceName));
+        }
+        return target;
+    };
     std::function<QVariantList(const QJsonArray &, const QString &, int)> convertEntries;
     convertEntries = [&](const QJsonArray &entries, const QString &parentPath, int depth) -> QVariantList {
         QVariantList result;
@@ -3388,9 +3420,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
                     continue;
                 }
                 const auto name = sourceProfile->second.value(QStringLiteral("name")).toString();
-                const auto targetPreset = preset(name);
-                if (!targetPreset)
-                    issues.append(i18n("Import or create the kwiNG preset “%1” before importing this menu.", name));
+                const auto targetPreset = targetPresetFor(sourceProfile->first, name);
                 const auto icon = normalizeIcon(entry.value(QStringLiteral("icon")), i18n("Profile “%1”", name));
                 representedProfileIds.insert(sourceProfile->first);
                 result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("preset")},
@@ -3447,9 +3477,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
                             continue;
                     }
                     representedProfileIds.insert(id);
-                    const auto targetPreset = preset(name);
-                    if (!targetPreset)
-                        issues.append(i18n("Import or create the kwiNG preset “%1” before importing this menu.", name));
+                    const auto targetPreset = targetPresetFor(id, name);
                     result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("preset")},
                                               {QStringLiteral("id"), targetPreset ? targetPreset->id : QString{}},
                                               {QStringLiteral("name"), name},
@@ -3495,15 +3523,22 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
             {QStringLiteral("importable"), issues.isEmpty()},
             {QStringLiteral("revision"), hash(bytes)},
             {QStringLiteral("entries"), menu},
+            {QStringLiteral("profileReferences"), profileReferences},
+            {QStringLiteral("profileMappings"), selectedProfileMappings},
+            {QStringLiteral("availablePresets"), visibleEntries()},
             {QStringLiteral("issues"), issues},
             {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")}};
 }
 bool TerminalPresets::importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision)
 {
+    return importReviewedWindowsTerminalMenu(url, revision, {});
+}
+bool TerminalPresets::importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision, const QVariantMap &profileMappings)
+{
     const auto bytes = readImport(url);
     if (revision.isEmpty() || hash(bytes) != revision)
         return setError(i18n("The Windows Terminal settings changed or cannot be read. Review the menu again."));
-    const auto review = reviewWindowsTerminalMenu(url);
+    const auto review = reviewWindowsTerminalMenu(url, profileMappings);
     if (!review.value(QStringLiteral("valid")).toBool() || !review.value(QStringLiteral("importable")).toBool())
         return setError(review.value(QStringLiteral("issues")).toStringList().join(QLatin1Char('\n')));
 

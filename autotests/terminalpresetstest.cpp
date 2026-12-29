@@ -764,16 +764,38 @@ void TerminalPresetsTest::reviewedWindowsTerminalNewTabMenu()
     QVERIFY(presets.hasImportedWindowsTerminalMenu());
     QCOMPARE(presets.importedWindowsTerminalMenu(), entries);
 
+    QVERIFY(presets.removePreset(QStringLiteral("Ubuntu")));
+    QVERIFY(presets.savePreset(QStringLiteral("WSL Shell"), recipe, false));
+    const auto unmappedReview = presets.reviewWindowsTerminalMenu(url);
+    QVERIFY(unmappedReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!unmappedReview.value(QStringLiteral("importable")).toBool());
+    const auto profileReferences = unmappedReview.value(QStringLiteral("profileReferences")).toList();
+    const auto ubuntuReference = std::find_if(profileReferences.cbegin(), profileReferences.cend(), [](const QVariant &value) {
+        return value.toMap().value(QStringLiteral("sourceName")).toString() == QLatin1String("Ubuntu");
+    });
+    QVERIFY(ubuntuReference != profileReferences.cend());
+    const QVariantMap profileMappings{{ubuntuReference->toMap().value(QStringLiteral("id")).toString(),
+                                       presets.preset(QStringLiteral("WSL Shell"))->id}};
+    const auto mappedReview = presets.reviewWindowsTerminalMenu(url, profileMappings);
+    QVERIFY(mappedReview.value(QStringLiteral("importable")).toBool());
+    QVERIFY(presets.importReviewedWindowsTerminalMenu(url,
+                                                      mappedReview.value(QStringLiteral("revision")).toString(),
+                                                      profileMappings));
+    const auto mappedTree = presets.importedWindowsTerminalMenu();
+    const auto mappedFolderEntries = mappedTree.at(2).toMap().value(QStringLiteral("entries")).toList();
+    QCOMPARE(mappedFolderEntries.at(0).toMap().value(QStringLiteral("id")).toString(),
+             presets.preset(QStringLiteral("WSL Shell"))->id);
+
     auto unsupported = menuJson;
     unsupported.replace("\"command\": \"openSettings\"", "\"command\": \"wt\"");
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     QCOMPARE(file.write(unsupported), unsupported.size());
     file.close();
-    const auto unsupportedReview = presets.reviewWindowsTerminalMenu(url);
+    const auto unsupportedReview = presets.reviewWindowsTerminalMenu(url, profileMappings);
     QVERIFY(unsupportedReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(!unsupportedReview.value(QStringLiteral("importable")).toBool());
-    QVERIFY(!presets.importReviewedWindowsTerminalMenu(url, unsupportedReview.value(QStringLiteral("revision")).toString()));
-    QCOMPARE(presets.importedWindowsTerminalMenu(), entries);
+    QVERIFY(!presets.importReviewedWindowsTerminalMenu(url, unsupportedReview.value(QStringLiteral("revision")).toString(), profileMappings));
+    QCOMPARE(presets.importedWindowsTerminalMenu(), mappedTree);
 
     QVERIFY(presets.clearImportedWindowsTerminalMenu());
     QVERIFY(!presets.hasImportedWindowsTerminalMenu());
