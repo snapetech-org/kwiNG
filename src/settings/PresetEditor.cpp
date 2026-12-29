@@ -76,6 +76,21 @@ QString PresetEditor::darkColorScheme() const
     return m_darkColorScheme;
 }
 
+QString PresetEditor::unfocusedColorScheme() const
+{
+    return m_unfocusedColorScheme;
+}
+
+QString PresetEditor::unfocusedLightColorScheme() const
+{
+    return m_unfocusedLightColorScheme;
+}
+
+QString PresetEditor::unfocusedDarkColorScheme() const
+{
+    return m_unfocusedDarkColorScheme;
+}
+
 QString PresetEditor::fontFamily() const
 {
     return m_fontFamily;
@@ -124,9 +139,10 @@ bool PresetEditor::isDirty() const
 {
     return m_selectedId.isEmpty() || m_name != m_selectedName || m_command != m_savedCommand || m_container != m_savedContainer
         || m_inheritContainerContext != m_savedInheritContainerContext || m_directoryMode != m_savedDirectoryMode || m_directory != m_savedDirectory
-        || m_environment != m_savedEnvironment || m_colorScheme != m_savedColorScheme
-        || m_lightColorScheme != m_savedLightColorScheme || m_darkColorScheme != m_savedDarkColorScheme || m_fontFamily != m_savedFontFamily
-        || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
+        || m_environment != m_savedEnvironment || m_colorScheme != m_savedColorScheme || m_lightColorScheme != m_savedLightColorScheme
+        || m_darkColorScheme != m_savedDarkColorScheme || m_unfocusedColorScheme != m_savedUnfocusedColorScheme
+        || m_unfocusedLightColorScheme != m_savedUnfocusedLightColorScheme || m_unfocusedDarkColorScheme != m_savedUnfocusedDarkColorScheme
+        || m_fontFamily != m_savedFontFamily || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2);
 }
 
@@ -215,6 +231,30 @@ void PresetEditor::setDarkColorScheme(const QString &newColorScheme)
 {
     if (m_darkColorScheme != newColorScheme) {
         m_darkColorScheme = newColorScheme;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setUnfocusedColorScheme(const QString &newColorScheme)
+{
+    if (m_unfocusedColorScheme != newColorScheme) {
+        m_unfocusedColorScheme = newColorScheme;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setUnfocusedLightColorScheme(const QString &newColorScheme)
+{
+    if (m_unfocusedLightColorScheme != newColorScheme) {
+        m_unfocusedLightColorScheme = newColorScheme;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setUnfocusedDarkColorScheme(const QString &newColorScheme)
+{
+    if (m_unfocusedDarkColorScheme != newColorScheme) {
+        m_unfocusedDarkColorScheme = newColorScheme;
         Q_EMIT changed();
     }
 }
@@ -359,6 +399,12 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedLightColorScheme = m_lightColorScheme;
     m_darkColorScheme = preset->darkColorScheme;
     m_savedDarkColorScheme = m_darkColorScheme;
+    m_unfocusedColorScheme = preset->unfocusedColorScheme;
+    m_savedUnfocusedColorScheme = m_unfocusedColorScheme;
+    m_unfocusedLightColorScheme = preset->unfocusedLightColorScheme;
+    m_savedUnfocusedLightColorScheme = m_unfocusedLightColorScheme;
+    m_unfocusedDarkColorScheme = preset->unfocusedDarkColorScheme;
+    m_savedUnfocusedDarkColorScheme = m_unfocusedDarkColorScheme;
     m_fontFamily = preset->fontFamily;
     m_savedFontFamily = m_fontFamily;
     m_fontPointSize = preset->fontPointSize;
@@ -458,11 +504,30 @@ bool PresetEditor::save()
 
     const bool makeDefault{detach && m_presets->defaultPresetName() == current->name};
     m_saving = true;
-    const bool result{current && !detach
-                          ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                    m_lightColorScheme, m_darkColorScheme)
-                          : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                  m_lightColorScheme, m_darkColorScheme)};
+    const bool result{current && !detach ? m_presets->updatePreset(current->name,
+                                                                   m_name,
+                                                                   launch,
+                                                                   m_colorScheme,
+                                                                   m_fontFamily,
+                                                                   m_fontPointSize,
+                                                                   m_backgroundOpacity,
+                                                                   m_lightColorScheme,
+                                                                   m_darkColorScheme,
+                                                                   m_unfocusedColorScheme,
+                                                                   m_unfocusedLightColorScheme,
+                                                                   m_unfocusedDarkColorScheme)
+                                         : m_presets->savePreset(m_name,
+                                                                 launch,
+                                                                 true,
+                                                                 m_colorScheme,
+                                                                 m_fontFamily,
+                                                                 m_fontPointSize,
+                                                                 m_backgroundOpacity,
+                                                                 m_lightColorScheme,
+                                                                 m_darkColorScheme,
+                                                                 m_unfocusedColorScheme,
+                                                                 m_unfocusedLightColorScheme,
+                                                                 m_unfocusedDarkColorScheme)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

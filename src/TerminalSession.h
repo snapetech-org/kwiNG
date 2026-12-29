@@ -37,6 +37,9 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetColorScheme READ presetColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetLightColorScheme READ presetLightColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetDarkColorScheme READ presetDarkColorScheme NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetUnfocusedColorScheme READ presetUnfocusedColorScheme NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetUnfocusedLightColorScheme READ presetUnfocusedLightColorScheme NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetUnfocusedDarkColorScheme READ presetUnfocusedDarkColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
@@ -121,6 +124,9 @@ public:
     [[nodiscard]] QString presetColorScheme() const;
     [[nodiscard]] QString presetLightColorScheme() const;
     [[nodiscard]] QString presetDarkColorScheme() const;
+    [[nodiscard]] QString presetUnfocusedColorScheme() const;
+    [[nodiscard]] QString presetUnfocusedLightColorScheme() const;
+    [[nodiscard]] QString presetUnfocusedDarkColorScheme() const;
     [[nodiscard]] QString presetFontFamily() const;
     [[nodiscard]] qreal presetFontPointSize() const;
     [[nodiscard]] qreal presetBackgroundOpacity() const;

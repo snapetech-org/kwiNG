@@ -27,6 +27,9 @@ struct TerminalPreset {
     QString colorScheme{};
     QString lightColorScheme{};
     QString darkColorScheme{};
+    QString unfocusedColorScheme{};
+    QString unfocusedLightColorScheme{};
+    QString unfocusedDarkColorScheme{};
     QString fontFamily{};
     qreal fontPointSize{};
     qreal backgroundOpacity{-1};
@@ -58,10 +61,14 @@ public:
 
     bool savePreset(const QString &name, const LaunchSettings &launch, bool replaceExisting = true, const QString &colorScheme = {},
                     const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
-                    const QString &lightColorScheme = {}, const QString &darkColorScheme = {});
+                    const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
+                    const QString &unfocusedColorScheme = {}, const QString &unfocusedLightColorScheme = {},
+                    const QString &unfocusedDarkColorScheme = {});
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
-                      const QString &lightColorScheme = {}, const QString &darkColorScheme = {});
+                      const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
+                      const QString &unfocusedColorScheme = {}, const QString &unfocusedLightColorScheme = {},
+                      const QString &unfocusedDarkColorScheme = {});
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
@@ -71,7 +78,8 @@ public:
     Q_INVOKABLE bool importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,
                                                           const QString &name, bool command, bool directory, bool appearance,
                                                           const QString &colorScheme, const QString &lightColorScheme,
-                                                          const QString &darkColorScheme);
+                                                          const QString &darkColorScheme, const QString &unfocusedColorScheme = {},
+                                                          const QString &unfocusedLightColorScheme = {}, const QString &unfocusedDarkColorScheme = {});
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const;
     Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container, bool appearance);
     [[nodiscard]] QByteArray portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance = true) const;

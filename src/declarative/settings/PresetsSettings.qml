@@ -393,6 +393,48 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Unfocused terminal scheme:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedColorScheme"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.presetColorSchemes
+                    currentIndex: root.presetColorSchemes.findIndex(entry => entry.id === root.editor.unfocusedColorScheme)
+                    onActivated: index => root.editor.unfocusedColorScheme = model[index].id
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Unfocused light scheme:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedLightColorScheme"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.presetColorSchemes
+                    currentIndex: root.presetColorSchemes.findIndex(entry => entry.id === root.editor.unfocusedLightColorScheme)
+                    onActivated: index => root.editor.unfocusedLightColorScheme = model[index].id
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Unfocused dark scheme:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedDarkColorScheme"
+                    Layout.fillWidth: true
+                    textRole: "name"
+                    valueRole: "id"
+                    model: root.presetColorSchemes
+                    currentIndex: root.presetColorSchemes.findIndex(entry => entry.id === root.editor.unfocusedDarkColorScheme)
+                    onActivated: index => root.editor.unfocusedDarkColorScheme = model[index].id
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Terminal font:")
 
                 contentItem: Controls.ComboBox {
@@ -787,8 +829,12 @@ SettingsPage {
             const names = review.windowsTerminalSchemeNames ?? ({});
             const palettes = review.windowsTerminalPalettes ?? ({});
             const entries = root.terminalPalettes.entries ?? [];
-            const roles = [["default", "colorScheme", "colorScheme ("], ["light", "lightColorScheme", "colorScheme.light ("], ["dark", "darkColorScheme", "colorScheme.dark ("]];
+            const roles = [["default", "colorScheme", "colorScheme ("], ["light", "lightColorScheme", "colorScheme.light ("],
+                ["dark", "darkColorScheme", "colorScheme.dark ("], ["unfocused", "unfocusedColorScheme", "unfocusedAppearance.colorScheme ("],
+                ["unfocusedLight", "unfocusedLightColorScheme", "unfocusedAppearance.colorScheme.light ("],
+                ["unfocusedDark", "unfocusedDarkColorScheme", "unfocusedAppearance.colorScheme.dark ("]];
             const resolved = {};
+            const overrides = review.windowsTerminalPaletteOverrides ?? ({});
             const labels = Object.values(palettes).map(item => item.name);
             for (let index = 0; index < roles.length; ++index) {
                 const role = roles[index][0];
@@ -798,7 +844,7 @@ SettingsPage {
                 const matches = entries.filter(entry => entry.name.toLocaleLowerCase() === preferred.toLocaleLowerCase());
                 if (matches.length === 1) {
                     resolved[role] = matches[0].id;
-                    labels.push(sourceName);
+                    labels.push(sourceName + (overrides[role] ? " · profile overrides" : ""));
                 }
             }
             const omitted = (review.omittedFields ?? []).filter(field => {
@@ -813,21 +859,67 @@ SettingsPage {
                 omittedFields: omitted
             });
         }
+        function colorString(value): string {
+            if (typeof value === "string") return value;
+            if (value && typeof value.name === "function") return value.name();
+            return value ? value.toString() : "";
+        }
+        function deriveWindowsTerminalPalette(baseId: string, role: string, overrides: var): string {
+            const base = root.terminalPalettes.schemeData(baseId);
+            if (!base || !base.ansi || base.ansi.length !== 16) return "";
+            const data = {
+                name: (base.name ?? "Windows Terminal palette") + " · " + review.name + " overrides",
+                foreground: colorString(base.foreground),
+                background: colorString(base.background),
+                ansi: base.ansi.map(colorString)
+            };
+            if (base.selectionBackground) data.selectionBackground = colorString(base.selectionBackground);
+            if (base.cursor) data.cursorColor = colorString(base.cursor);
+            Object.assign(data, overrides);
+            return root.terminalPalettes.importWindowsTerminalScheme(data);
+        }
+        function windowsTerminalOverrideSummary(): string {
+            const overrides = review.windowsTerminalPaletteOverrides ?? ({});
+            const focused = ["default", "light", "dark"];
+            const unfocused = ["unfocused", "unfocusedLight", "unfocusedDark"];
+            const describe = roles => roles.flatMap(role => Object.entries(overrides[role] ?? {}).map(([key, value]) => key + " " + value));
+            const focusedValues = describe(focused);
+            const unfocusedValues = describe(unfocused);
+            return [focusedValues.length ? KI18n.i18nc("@info", "Focused overrides: %1", focusedValues.join(" · ")) : "",
+                unfocusedValues.length ? KI18n.i18nc("@info", "Unfocused overrides: %1", unfocusedValues.join(" · ")) : ""].filter(Boolean).join(" · ");
+        }
         function chooseWindowsTerminalProfile(): void {
             if (profileSelector.currentIndex < 0 || profileSelector.currentIndex >= profileSelector.profileList.length) return;
             const selected = profileSelector.profileList[profileSelector.currentIndex];
             openImport(sourceFile, selected.id);
         }
         function createWindowsTerminalPalettes() {
-            const references = {colorScheme: "", lightColorScheme: "", darkColorScheme: ""};
+            const references = {colorScheme: "", lightColorScheme: "", darkColorScheme: "", unfocusedColorScheme: "",
+                unfocusedLightColorScheme: "", unfocusedDarkColorScheme: ""};
             const created = [];
             const source = review.windowsTerminalPalettes ?? ({});
             const resolved = review.windowsTerminalResolvedSchemes ?? ({});
-            const roles = [["default", "colorScheme"], ["light", "lightColorScheme"], ["dark", "darkColorScheme"]];
+            const overrides = review.windowsTerminalPaletteOverrides ?? ({});
+            const roles = [["default", "colorScheme"], ["light", "lightColorScheme"], ["dark", "darkColorScheme"],
+                ["unfocused", "unfocusedColorScheme"], ["unfocusedLight", "unfocusedLightColorScheme"],
+                ["unfocusedDark", "unfocusedDarkColorScheme"]];
             for (let index = 0; index < roles.length; ++index) {
-                const data = source[roles[index][0]];
+                const role = roles[index][0];
+                const reference = roles[index][1];
+                const data = source[role];
                 if (!data) {
-                    references[roles[index][1]] = resolved[roles[index][0]] ?? "";
+                    const baseId = resolved[role] ?? "";
+                    if (baseId && overrides[role]) {
+                        const derivedId = deriveWindowsTerminalPalette(baseId, role, overrides[role]);
+                        if (!derivedId) {
+                            created.forEach(paletteId => root.terminalPalettes.removeScheme(paletteId));
+                            return null;
+                        }
+                        created.push(derivedId);
+                        references[reference] = derivedId;
+                    } else {
+                        references[reference] = baseId;
+                    }
                     continue;
                 }
                 const id = root.terminalPalettes.importWindowsTerminalScheme(data);
@@ -836,7 +928,7 @@ SettingsPage {
                     return null;
                 }
                 created.push(id);
-                references[roles[index][1]] = id;
+                references[reference] = id;
             }
             return {references: references, created: created};
         }
@@ -860,7 +952,8 @@ SettingsPage {
                     ? root.terminalPresets.importReviewedWindowsTerminalProfile(sourceFile, review.revision, sourceProfileId,
                         nameField.text.trim(), includeCommand.checked, includeDirectory.checked, includeAppearance.checked,
                         paletteImport.references.colorScheme, paletteImport.references.lightColorScheme,
-                        paletteImport.references.darkColorScheme)
+                        paletteImport.references.darkColorScheme, paletteImport.references.unfocusedColorScheme,
+                        paletteImport.references.unfocusedLightColorScheme, paletteImport.references.unfocusedDarkColorScheme)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
@@ -1030,6 +1123,7 @@ SettingsPage {
                     text: transferReview.review.sourceFormat === "Windows Terminal"
                         && (transferReview.review.windowsTerminalPaletteNames?.length ?? 0) > 0
                         ? [KI18n.i18nc("@info", "Color schemes: %1", transferReview.review.windowsTerminalPaletteNames.join(" · ")),
+                           transferReview.windowsTerminalOverrideSummary(),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")

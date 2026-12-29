@@ -16,6 +16,7 @@
 #include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QStandardPaths>
 #include <QString>
@@ -69,7 +70,18 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                                 QStringLiteral("MANY=a=b"),
                                                 QStringLiteral("LITERAL=$HOME"),
                                                 QStringLiteral("ONE=last")}};
-    QVERIFY(presets.savePreset(QStringLiteral("Shell"), recipe));
+    QVERIFY(presets.savePreset(QStringLiteral("Shell"),
+                               recipe,
+                               true,
+                               QStringLiteral("konsole:Focused.colorscheme"),
+                               QStringLiteral("Cascadia Mono"),
+                               13,
+                               0.85,
+                               {},
+                               {},
+                               QStringLiteral("user:Unfocused.colorscheme"),
+                               QStringLiteral("user:Unfocused-Light.colorscheme"),
+                               QStringLiteral("user:Unfocused-Dark.colorscheme")));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -77,6 +89,13 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     const auto loaded = reopened.preset(QStringLiteral("Shell"));
     QVERIFY(loaded);
     QCOMPARE(loaded->launch, recipe);
+    QCOMPARE(loaded->unfocusedColorScheme, QStringLiteral("user:Unfocused.colorscheme"));
+    QCOMPARE(loaded->unfocusedLightColorScheme, QStringLiteral("user:Unfocused-Light.colorscheme"));
+    QCOMPARE(loaded->unfocusedDarkColorScheme, QStringLiteral("user:Unfocused-Dark.colorscheme"));
+    const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 5);
+    const auto portableReview = presets.reviewPortablePreset(portable);
+    QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));
@@ -122,8 +141,11 @@ void TerminalPresetsTest::reviewedPortablePresets()
     QTemporaryDir output;
     QVERIFY(output.isValid());
     const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh"), QStringLiteral("-i")},
-        .directoryMode = LaunchSettings::DirectoryMode::Custom, .directory = QDir::tempPath(),
-        .environment = {QStringLiteral("TOKEN=secret-value")}, .container = QStringLiteral("toolbox:dev"), .inheritContainerContext = true};
+                                .directoryMode = LaunchSettings::DirectoryMode::Custom,
+                                .directory = QDir::tempPath(),
+                                .environment = {QStringLiteral("TOKEN=secret-value")},
+                                .container = QStringLiteral("toolbox:dev"),
+                                .inheritContainerContext = true};
     QVERIFY(presets.savePreset(QStringLiteral("Project"), recipe));
     const auto original = presets.preset(QStringLiteral("Project"));
     QVERIFY(original);
@@ -144,7 +166,8 @@ void TerminalPresetsTest::reviewedPortablePresets()
     const auto incoming = presets.reviewPresetImport(file);
     QVERIFY(incoming.value(QStringLiteral("conflict")).toBool());
     QVERIFY(!presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), original->name, true, true, true, false));
-    QVERIFY(presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), QStringLiteral("Safe shell"), false, false, false, false));
+    QVERIFY(
+        presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), QStringLiteral("Safe shell"), false, false, false, false));
     QCOMPARE(presets.preset(QStringLiteral("Safe shell"))->launch, LaunchSettings{});
     QVERIFY(presets.importReviewedPreset(file, incoming.value(QStringLiteral("revision")).toString(), QStringLiteral("Reviewed"), true, true, true, false));
     auto expected = recipe;
@@ -158,7 +181,13 @@ void TerminalPresetsTest::reviewedPortablePresets()
     const auto legacy = presets.reviewPresetImport(QUrl::fromLocalFile(original->path));
     QVERIFY(legacy.value(QStringLiteral("valid")).toBool());
     QCOMPARE(legacy.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
-    QVERIFY(presets.importReviewedPreset(QUrl::fromLocalFile(original->path), legacy.value(QStringLiteral("revision")).toString(), QStringLiteral("Legacy safe"), true, false, false, false));
+    QVERIFY(presets.importReviewedPreset(QUrl::fromLocalFile(original->path),
+                                         legacy.value(QStringLiteral("revision")).toString(),
+                                         QStringLiteral("Legacy safe"),
+                                         true,
+                                         false,
+                                         false,
+                                         false));
     QCOMPARE(presets.preset(QStringLiteral("Legacy safe"))->launch.command, recipe.command);
     QVERIFY(presets.preset(QStringLiteral("Legacy safe"))->launch.environment.isEmpty());
 }
@@ -182,6 +211,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
       "acrylicOpacity": 0.65,
       "useAcrylic": true,
       "colorScheme": "Campbell",
+      "unfocusedAppearance": { "background": "#222222", },
     },
     "list": [
       {
@@ -193,10 +223,16 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
         "font": { "size": 15, },
         "opacity": 78,
         "colorScheme": "Test Scheme",
+        "foreground": "#123456",
+        "background": "#234567",
+        "selectionBackground": "#345678",
+        "cursorColor": "#456789",
+        "unfocusedAppearance": { "foreground": "#654321", "cursorColor": "#fedcba", "opacity": 50, },
         "useAcrylic": true,
         "experimental": { "useAtlasEngine": true, },
       },
       { "name": "Default Command", "colorScheme": { "light": "Test Scheme", "dark": "Test Scheme" }, },
+      { "name": "Terminal Default" },
     ],
   },
   "schemes": [
@@ -212,7 +248,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
       "brightBlue": "#0000ff", "brightPurple": "#ff00ff", "brightCyan": "#00ffff", "brightWhite": "#ffffff",
     },
   ],
-})JSON").arg(QDir::tempPath(), commandJson);
+})JSON")
+                           .arg(QDir::tempPath(), commandJson);
     const QUrl file = QUrl::fromLocalFile(source.filePath(QStringLiteral("settings.json")));
     QFile settingsFile{file.toLocalFile()};
     QVERIFY(settingsFile.open(QIODevice::WriteOnly));
@@ -223,11 +260,12 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(!selection.value(QStringLiteral("valid")).toBool());
     QCOMPARE(selection.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
     const auto profiles = selection.value(QStringLiteral("profiles")).toList();
-    QCOMPARE(profiles.size(), 2);
+    QCOMPARE(profiles.size(), 3);
     const auto shellId = profiles.first().toMap().value(QStringLiteral("id")).toString();
     const auto review = presets.reviewWindowsTerminalProfile(file, shellId);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
-    QCOMPARE(review.value(QStringLiteral("command")).toStringList(), QStringList({QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("touch %1").arg(marker)}));
+    QCOMPARE(review.value(QStringLiteral("command")).toStringList(),
+             QStringList({QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("touch %1").arg(marker)}));
     QCOMPARE(review.value(QStringLiteral("directoryMode")).toInt(), static_cast<int>(LaunchSettings::DirectoryMode::Custom));
     QCOMPARE(review.value(QStringLiteral("directory")).toString(), QDir::tempPath());
     QCOMPARE(review.value(QStringLiteral("fontFamily")).toString(), QStringLiteral("Cascadia Mono"));
@@ -240,12 +278,30 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(omitted.contains(QStringLiteral("experimental")));
     const auto palettes = review.value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(palettes.contains(QStringLiteral("default")));
-    QCOMPARE(palettes.value(QStringLiteral("default")).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Test Scheme"));
+    const auto focused = palettes.value(QStringLiteral("default")).toMap();
+    QCOMPARE(focused.value(QStringLiteral("name")).toString(), QStringLiteral("Test Scheme · Reviewed Shell overrides"));
+    QCOMPARE(focused.value(QStringLiteral("foreground")).toString(), QStringLiteral("#123456"));
+    QCOMPARE(focused.value(QStringLiteral("background")).toString(), QStringLiteral("#234567"));
+    QCOMPARE(focused.value(QStringLiteral("selectionBackground")).toString(), QStringLiteral("#345678"));
+    QCOMPARE(focused.value(QStringLiteral("cursorColor")).toString(), QStringLiteral("#456789"));
+    const auto unfocused = palettes.value(QStringLiteral("unfocused")).toMap();
+    QCOMPARE(unfocused.value(QStringLiteral("foreground")).toString(), QStringLiteral("#654321"));
+    QCOMPARE(unfocused.value(QStringLiteral("background")).toString(), QStringLiteral("#222222"));
+    QCOMPARE(unfocused.value(QStringLiteral("cursorColor")).toString(), QStringLiteral("#fedcba"));
+    QVERIFY(review.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.opacity")));
     QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("profile-secret"));
     QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("default-secret"));
 
-    QVERIFY(presets.importReviewedWindowsTerminalProfile(file, review.value(QStringLiteral("revision")).toString(), shellId,
-                                                         QStringLiteral("Imported Shell"), true, true, true, {}, {}, {}));
+    QVERIFY(presets.importReviewedWindowsTerminalProfile(file,
+                                                         review.value(QStringLiteral("revision")).toString(),
+                                                         shellId,
+                                                         QStringLiteral("Imported Shell"),
+                                                         true,
+                                                         true,
+                                                         true,
+                                                         {},
+                                                         {},
+                                                         {}));
     const auto imported = presets.preset(QStringLiteral("Imported Shell"));
     QVERIFY(imported);
     QCOMPARE(imported->launch.command, review.value(QStringLiteral("command")).toStringList());
@@ -257,16 +313,20 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(imported->colorScheme.isEmpty());
     QVERIFY(!QFileInfo::exists(marker));
 
-    const auto defaultId = profiles.last().toMap().value(QStringLiteral("id")).toString();
+    const auto defaultId = profiles.at(1).toMap().value(QStringLiteral("id")).toString();
     const auto defaultReview = presets.reviewWindowsTerminalProfile(file, defaultId);
     QVERIFY(defaultReview.value(QStringLiteral("valid")).toBool());
     QCOMPARE(defaultReview.value(QStringLiteral("command")).toStringList(), QStringList{QStringLiteral("cmd.exe")});
-    QVERIFY(defaultReview.value(QStringLiteral("omittedFields")).toStringList().contains(
-        QStringLiteral("startingDirectory (launch-context default)")));
+    QVERIFY(defaultReview.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("startingDirectory (launch-context default)")));
     QCOMPARE(defaultReview.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.65);
     const auto pairedPalettes = defaultReview.value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(pairedPalettes.contains(QStringLiteral("light")));
     QVERIFY(pairedPalettes.contains(QStringLiteral("dark")));
+
+    const auto terminalDefaultId = profiles.last().toMap().value(QStringLiteral("id")).toString();
+    const auto terminalDefaultReview = presets.reviewWindowsTerminalProfile(file, terminalDefaultId);
+    QCOMPARE(terminalDefaultReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("default")).toString(),
+             QStringLiteral("Campbell"));
 
     auto malformedCommand = QJsonDocument(QJsonArray{QStringLiteral("\"unterminated")}).toJson(QJsonDocument::Compact).mid(1);
     malformedCommand.chop(1);
@@ -284,8 +344,16 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(settingsFile.open(QIODevice::Append));
     QCOMPARE(settingsFile.write("\n"), 1);
     settingsFile.close();
-    QVERIFY(!presets.importReviewedWindowsTerminalProfile(file, review.value(QStringLiteral("revision")).toString(), shellId,
-                                                          QStringLiteral("Stale Shell"), true, true, true, {}, {}, {}));
+    QVERIFY(!presets.importReviewedWindowsTerminalProfile(file,
+                                                          review.value(QStringLiteral("revision")).toString(),
+                                                          shellId,
+                                                          QStringLiteral("Stale Shell"),
+                                                          true,
+                                                          true,
+                                                          true,
+                                                          {},
+                                                          {},
+                                                          {}));
     QVERIFY(!presets.preset(QStringLiteral("Stale Shell")));
     QVERIFY(!QFileInfo::exists(marker));
 }

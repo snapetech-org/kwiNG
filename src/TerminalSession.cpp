@@ -785,6 +785,21 @@ QString TerminalSession::presetDarkColorScheme() const
     return m_preset.darkColorScheme;
 }
 
+QString TerminalSession::presetUnfocusedColorScheme() const
+{
+    return m_preset.unfocusedColorScheme;
+}
+
+QString TerminalSession::presetUnfocusedLightColorScheme() const
+{
+    return m_preset.unfocusedLightColorScheme;
+}
+
+QString TerminalSession::presetUnfocusedDarkColorScheme() const
+{
+    return m_preset.unfocusedDarkColorScheme;
+}
+
 QString TerminalSession::presetFontFamily() const
 {
     return m_preset.fontFamily;
@@ -857,9 +872,10 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
-    const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme
-                       || m_preset.lightColorScheme != preset.lightColorScheme || m_preset.darkColorScheme != preset.darkColorScheme
-                       || m_preset.fontFamily != preset.fontFamily
+    const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme || m_preset.lightColorScheme != preset.lightColorScheme
+                       || m_preset.darkColorScheme != preset.darkColorScheme || m_preset.unfocusedColorScheme != preset.unfocusedColorScheme
+                       || m_preset.unfocusedLightColorScheme != preset.unfocusedLightColorScheme
+                       || m_preset.unfocusedDarkColorScheme != preset.unfocusedDarkColorScheme || m_preset.fontFamily != preset.fontFamily
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)};
     m_preset = std::move(preset);

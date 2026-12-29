@@ -539,21 +539,52 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                         {QStringLiteral("background"), QStringLiteral("#111111")},
                         {QStringLiteral("selectionBackground"), QStringLiteral("#404040")},
                         {QStringLiteral("cursorColor"), QStringLiteral("#ffffff")}};
-    const QStringList paletteColors{QStringLiteral("#000000"), QStringLiteral("#800000"), QStringLiteral("#008000"), QStringLiteral("#808000"),
-                                    QStringLiteral("#000080"), QStringLiteral("#800080"), QStringLiteral("#008080"), QStringLiteral("#c0c0c0"),
-                                    QStringLiteral("#808080"), QStringLiteral("#ff0000"), QStringLiteral("#00ff00"), QStringLiteral("#ffff00"),
-                                    QStringLiteral("#0000ff"), QStringLiteral("#ff00ff"), QStringLiteral("#00ffff"), QStringLiteral("#ffffff")};
-    const QStringList paletteKeys{QStringLiteral("black"), QStringLiteral("red"), QStringLiteral("green"), QStringLiteral("yellow"),
-                                  QStringLiteral("blue"), QStringLiteral("purple"), QStringLiteral("cyan"), QStringLiteral("white"),
-                                  QStringLiteral("brightBlack"), QStringLiteral("brightRed"), QStringLiteral("brightGreen"),
-                                  QStringLiteral("brightYellow"), QStringLiteral("brightBlue"), QStringLiteral("brightPurple"),
-                                  QStringLiteral("brightCyan"), QStringLiteral("brightWhite")};
-    for (qsizetype index = 0; index < paletteKeys.size(); ++index) palette.insert(paletteKeys.at(index), paletteColors.at(index));
-    const QJsonObject profile{{QStringLiteral("guid"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
-                              {QStringLiteral("name"), QStringLiteral("Windows Review")},
-                              {QStringLiteral("colorScheme"), QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")},
-                                                                           {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
-                              {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
+    const QStringList paletteColors{QStringLiteral("#000000"),
+                                    QStringLiteral("#800000"),
+                                    QStringLiteral("#008000"),
+                                    QStringLiteral("#808000"),
+                                    QStringLiteral("#000080"),
+                                    QStringLiteral("#800080"),
+                                    QStringLiteral("#008080"),
+                                    QStringLiteral("#c0c0c0"),
+                                    QStringLiteral("#808080"),
+                                    QStringLiteral("#ff0000"),
+                                    QStringLiteral("#00ff00"),
+                                    QStringLiteral("#ffff00"),
+                                    QStringLiteral("#0000ff"),
+                                    QStringLiteral("#ff00ff"),
+                                    QStringLiteral("#00ffff"),
+                                    QStringLiteral("#ffffff")};
+    const QStringList paletteKeys{QStringLiteral("black"),
+                                  QStringLiteral("red"),
+                                  QStringLiteral("green"),
+                                  QStringLiteral("yellow"),
+                                  QStringLiteral("blue"),
+                                  QStringLiteral("purple"),
+                                  QStringLiteral("cyan"),
+                                  QStringLiteral("white"),
+                                  QStringLiteral("brightBlack"),
+                                  QStringLiteral("brightRed"),
+                                  QStringLiteral("brightGreen"),
+                                  QStringLiteral("brightYellow"),
+                                  QStringLiteral("brightBlue"),
+                                  QStringLiteral("brightPurple"),
+                                  QStringLiteral("brightCyan"),
+                                  QStringLiteral("brightWhite")};
+    for (qsizetype index = 0; index < paletteKeys.size(); ++index)
+        palette.insert(paletteKeys.at(index), paletteColors.at(index));
+    const QJsonObject profile{
+        {QStringLiteral("guid"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
+        {QStringLiteral("name"), QStringLiteral("Windows Review")},
+        {QStringLiteral("colorScheme"),
+         QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
+        {QStringLiteral("foreground"), QStringLiteral("#112233")},
+        {QStringLiteral("background"), QStringLiteral("#223344")},
+        {QStringLiteral("selectionBackground"), QStringLiteral("#334455")},
+        {QStringLiteral("cursorColor"), QStringLiteral("#445566")},
+        {QStringLiteral("unfocusedAppearance"),
+         QJsonObject{{QStringLiteral("foreground"), QStringLiteral("#aabbcc")}, {QStringLiteral("background"), QStringLiteral("#0a0b0c")}}},
+        {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
     const QJsonObject builtInProfile{{QStringLiteral("guid"), QStringLiteral("{33333333-3333-3333-3333-333333333333}")},
                                      {QStringLiteral("name"), QStringLiteral("Windows Built-in")},
                                      {QStringLiteral("colorScheme"), QStringLiteral("Campbell Powershell")}};
@@ -562,9 +593,15 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("name"), QStringLiteral("Windows Built-in Pair")},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Campbell Powershell")}, {QStringLiteral("dark"), QStringLiteral("One Half Dark")}}}};
+    const QJsonObject defaultOverrideProfile{{QStringLiteral("guid"), QStringLiteral("{55555555-5555-5555-5555-555555555555}")},
+                                             {QStringLiteral("name"), QStringLiteral("Windows Default Override")},
+                                             {QStringLiteral("foreground"), QStringLiteral("#010203")}};
+    const QJsonObject defaultProfile{{QStringLiteral("guid"), QStringLiteral("{66666666-6666-6666-6666-666666666666}")},
+                                     {QStringLiteral("name"), QStringLiteral("Windows Terminal Default")}};
     const QJsonObject root{
         {QStringLiteral("profiles"),
-         QJsonObject{{QStringLiteral("defaults"), QJsonObject{}}, {QStringLiteral("list"), QJsonArray{profile, builtInProfile, builtInPairProfile}}}},
+         QJsonObject{{QStringLiteral("defaults"), QJsonObject{}},
+                     {QStringLiteral("list"), QJsonArray{profile, builtInProfile, builtInPairProfile, defaultOverrideProfile, defaultProfile}}}},
         {QStringLiteral("schemes"), QJsonArray{palette}}};
     const auto filePath = source.filePath(QStringLiteral("settings.json"));
     QFile file{filePath};
@@ -579,7 +616,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
     auto *selector = page->findChild<QObject *>(QStringLiteral("windowsTerminalProfileSelector"));
     QVERIFY(selector);
-    QCOMPARE(selector->property("profileList").toList().size(), 3);
+    QCOMPARE(selector->property("profileList").toList().size(), 5);
     selector->setProperty("currentIndex", 0);
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("valid")).toBool());
@@ -601,8 +638,19 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(imported->colorScheme.isEmpty());
     QVERIFY(imported->lightColorScheme.startsWith(QStringLiteral("user:")));
     QVERIFY(imported->darkColorScheme.startsWith(QStringLiteral("user:")));
-    QVERIFY(fixture.palettes.schemeData(imported->lightColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
+    const auto importedLight = fixture.palettes.schemeData(imported->lightColorScheme);
+    const auto importedDark = fixture.palettes.schemeData(imported->darkColorScheme);
+    QCOMPARE(importedLight.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#112233")});
+    QCOMPARE(importedDark.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#223344")});
+    QCOMPARE(importedLight.value(QStringLiteral("selectionBackground")).value<QColor>(), QColor{QStringLiteral("#334455")});
+    QCOMPARE(importedDark.value(QStringLiteral("cursor")).value<QColor>(), QColor{QStringLiteral("#445566")});
     QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
+    QVERIFY(imported->unfocusedLightColorScheme.startsWith(QStringLiteral("user:")));
+    QVERIFY(imported->unfocusedDarkColorScheme.startsWith(QStringLiteral("user:")));
+    const auto unfocusedLight = fixture.palettes.schemeData(imported->unfocusedLightColorScheme);
+    const auto unfocusedDark = fixture.palettes.schemeData(imported->unfocusedDarkColorScheme);
+    QCOMPARE(unfocusedLight.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#aabbcc")});
+    QCOMPARE(unfocusedDark.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#0a0b0c")});
     QCOMPARE(fixture.settings.colorScheme(), originalPalette);
     QVERIFY(!QFileInfo::exists(marker));
 
@@ -646,6 +694,35 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(importedBuiltInPair);
     QCOMPARE(importedBuiltInPair->lightColorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell-Powershell.colorscheme"));
     QCOMPARE(importedBuiltInPair->darkColorScheme, QStringLiteral("konsole:WindowsTerminal-One-Half-Dark.colorscheme"));
+
+    selector->setProperty("currentIndex", 3);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    const auto defaultOverrideReview = review->property("review").toMap();
+    QCOMPARE(defaultOverrideReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("default")).toString(),
+             QStringLiteral("Campbell"));
+    nameField->setProperty("text", QStringLiteral("Reviewed Windows Default Override"));
+    appearance->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    const auto importedDefaultOverride = fixture.presets.preset(QStringLiteral("Reviewed Windows Default Override"));
+    QVERIFY(importedDefaultOverride);
+    QVERIFY(importedDefaultOverride->colorScheme.startsWith(QStringLiteral("user:")));
+    const auto defaultOverrideColors = fixture.palettes.schemeData(importedDefaultOverride->colorScheme);
+    const auto stockCampbell = fixture.palettes.schemeData(QStringLiteral("konsole:WindowsTerminal-Campbell.colorscheme"));
+    QCOMPARE(defaultOverrideColors.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#010203")});
+    QCOMPARE(defaultOverrideColors.value(QStringLiteral("ansi")).toList().at(1).value<QColor>(),
+             stockCampbell.value(QStringLiteral("ansi")).toList().at(1).value<QColor>());
+
+    selector->setProperty("currentIndex", 4);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    const auto defaultReview = review->property("review").toMap();
+    QCOMPARE(defaultReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("default")).toString(),
+             QStringLiteral("Campbell"));
+    nameField->setProperty("text", QStringLiteral("Reviewed Windows Terminal Default"));
+    appearance->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    const auto importedDefault = fixture.presets.preset(QStringLiteral("Reviewed Windows Terminal Default"));
+    QVERIFY(importedDefault);
+    QCOMPARE(importedDefault->colorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell.colorscheme"));
 
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);

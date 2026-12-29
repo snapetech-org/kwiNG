@@ -32,9 +32,15 @@ TerminalComponents.Terminal {
     view.fontPointSize: applicationSession?.presetFontPointSize > 0 ? applicationSession.presetFontPointSize
         : settings && !settings.useSystemFont ? settings.fontPointSize : 0
     view.fontFeatures: settings ? settings.terminalFont.features : ({})
-    view.colorScheme: settings ? settings.resolveColorScheme(applicationSession?.presetLightColorScheme ?? "",
-        applicationSession?.presetDarkColorScheme ?? "",
-        applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings.activeColorScheme) : "system"
+    view.colorScheme: {
+        if (!settings) return "system";
+        const focused = settings.resolveColorScheme(applicationSession?.presetLightColorScheme ?? "",
+            applicationSession?.presetDarkColorScheme ?? "",
+            applicationSession?.presetColorScheme.length ? applicationSession.presetColorScheme : settings.activeColorScheme);
+        return activePane ? focused : settings.resolveColorScheme(applicationSession?.presetUnfocusedLightColorScheme ?? "",
+            applicationSession?.presetUnfocusedDarkColorScheme ?? "",
+            applicationSession?.presetUnfocusedColorScheme.length ? applicationSession.presetUnfocusedColorScheme : focused);
+    }
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
     view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
     view.backgroundOpacity: applicationSession?.backgroundTransparencySuppressed ? 1

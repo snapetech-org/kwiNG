@@ -31,6 +31,9 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY changed)
     Q_PROPERTY(QString lightColorScheme READ lightColorScheme WRITE setLightColorScheme NOTIFY changed)
     Q_PROPERTY(QString darkColorScheme READ darkColorScheme WRITE setDarkColorScheme NOTIFY changed)
+    Q_PROPERTY(QString unfocusedColorScheme READ unfocusedColorScheme WRITE setUnfocusedColorScheme NOTIFY changed)
+    Q_PROPERTY(QString unfocusedLightColorScheme READ unfocusedLightColorScheme WRITE setUnfocusedLightColorScheme NOTIFY changed)
+    Q_PROPERTY(QString unfocusedDarkColorScheme READ unfocusedDarkColorScheme WRITE setUnfocusedDarkColorScheme NOTIFY changed)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY changed)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY changed)
@@ -52,6 +55,9 @@ public:
     [[nodiscard]] QString colorScheme() const;
     [[nodiscard]] QString lightColorScheme() const;
     [[nodiscard]] QString darkColorScheme() const;
+    [[nodiscard]] QString unfocusedColorScheme() const;
+    [[nodiscard]] QString unfocusedLightColorScheme() const;
+    [[nodiscard]] QString unfocusedDarkColorScheme() const;
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
     [[nodiscard]] qreal backgroundOpacity() const;
@@ -69,6 +75,9 @@ public:
     void setColorScheme(const QString &newColorScheme);
     void setLightColorScheme(const QString &newColorScheme);
     void setDarkColorScheme(const QString &newColorScheme);
+    void setUnfocusedColorScheme(const QString &newColorScheme);
+    void setUnfocusedLightColorScheme(const QString &newColorScheme);
+    void setUnfocusedDarkColorScheme(const QString &newColorScheme);
     void setFontFamily(const QString &newFontFamily);
     void setFontPointSize(qreal newFontPointSize);
     void setBackgroundOpacity(qreal newBackgroundOpacity);
@@ -117,6 +126,12 @@ private:
     QString m_savedLightColorScheme{};
     QString m_darkColorScheme{};
     QString m_savedDarkColorScheme{};
+    QString m_unfocusedColorScheme{};
+    QString m_savedUnfocusedColorScheme{};
+    QString m_unfocusedLightColorScheme{};
+    QString m_savedUnfocusedLightColorScheme{};
+    QString m_unfocusedDarkColorScheme{};
+    QString m_savedUnfocusedDarkColorScheme{};
     QString m_fontFamily{};
     QString m_savedFontFamily{};
     qreal m_fontPointSize{};
