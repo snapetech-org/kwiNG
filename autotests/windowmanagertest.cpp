@@ -312,6 +312,20 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
+        if (item.first == QLatin1String("groupInputAction")) {
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));
+            auto *review = dialog->findChild<QObject *>(QStringLiteral("groupSubmitReview"));
+            QVERIFY(review);
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitCommandPreview")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitRecipientsPreview")));
+            QVERIFY(QMetaObject::invokeMethod(review, "open"));
+            QTRY_VERIFY(review->property("visible").toBool());
+            auto *confirm = review->findChild<QObject *>(QStringLiteral("groupSubmitConfirmButton"));
+            QVERIFY(confirm);
+            QVERIFY(!confirm->property("enabled").toBool());
+            QVERIFY(QMetaObject::invokeMethod(review, "close"));
+            QTRY_VERIFY(!review->property("visible").toBool());
+        }
         QVERIFY(!window->property("terminalActionsEnabled").toBool());
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());

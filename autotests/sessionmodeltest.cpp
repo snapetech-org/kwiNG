@@ -111,6 +111,7 @@ private Q_SLOTS:
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
+    void groupInputSubmit();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
@@ -1140,6 +1141,43 @@ void TabModelTest::groupInputPreflight()
     session->setPrivatePane(false);
     session->setReadOnly(true);
     QVERIFY(!model.pasteToPanes({recipient}, QStringLiteral("text")).value(QStringLiteral("error")).toString().isEmpty());
+}
+
+void TabModelTest::groupInputSubmit()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *first = model.currentSession();
+    QTRY_COMPARE(first->state(), Session::State::Running);
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *second = model.currentSession();
+    QTRY_COMPARE(second->state(), Session::State::Running);
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    const auto recipients = model.inputRecipients();
+    QCOMPARE(recipients.size(), 2);
+    const auto command = QStringLiteral("printf 'KWI_GROUP_SUBMIT_OK\\n'");
+    const auto submitted = model.submitToPanes(recipients, command);
+    QVERIFY2(submitted.value(QStringLiteral("error")).toString().isEmpty(),
+             qPrintable(submitted.value(QStringLiteral("error")).toString()));
+    QCOMPARE(submitted.value(QStringLiteral("accepted")).toInt(), 2);
+    QCOMPARE(submitted.value(QStringLiteral("failed")).toInt(), 0);
+    QCOMPARE(submitted.value(QStringLiteral("partial")).toInt(), 0);
+    QTRY_VERIFY(first->historyText().contains(QStringLiteral("KWI_GROUP_SUBMIT_OK")));
+    QTRY_VERIFY(second->historyText().contains(QStringLiteral("KWI_GROUP_SUBMIT_OK")));
+
+    first->setReadOnly(true);
+    const auto refused = model.submitToPanes(recipients, QStringLiteral("printf 'KWI_GROUP_SUBMIT_REFUSED\\n'"));
+    QVERIFY(!refused.value(QStringLiteral("error")).toString().isEmpty());
+    QVERIFY(!first->historyText().contains(QStringLiteral("KWI_GROUP_SUBMIT_REFUSED")));
+    QVERIFY(!second->historyText().contains(QStringLiteral("KWI_GROUP_SUBMIT_REFUSED")));
+    QVERIFY(!model.submitToPanes(recipients, QStringLiteral("bad\ncommand"))
+                 .value(QStringLiteral("error")).toString().isEmpty());
 }
 
 void TabModelTest::crossPaneSearchAndOneShotWatch()

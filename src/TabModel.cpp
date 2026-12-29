@@ -201,7 +201,9 @@ bool acceptsGroupInput(const TerminalSession &session)
 {
     return localShellRecipe(session) && session.state() == Session::State::Running && !session.isReadOnly()
         && !session.alternateScreen() && !session.isBusy() && session.processId() > 0
-        && session.foregroundCommandId() == session.processId();
+        // Idle process backends deliberately report no foreground PID after
+        // verifying that the shell owns the foreground terminal group.
+        && (session.foregroundCommandId() < 0 || session.foregroundCommandId() == session.processId());
 }
 
 QString inputRevision(const TerminalSession &session)
@@ -1170,6 +1172,67 @@ QVariantMap TabModel::pasteToPanes(const QVariantList &recipients, const QString
         }
     }
     return {{QStringLiteral("accepted"), accepted}, {QStringLiteral("failed"), targets.size() - accepted}, {QStringLiteral("error"), QString{}}};
+}
+
+QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QString &text)
+{
+    const auto result = [](int accepted, int failed, int partial, const QString &error = QString{}) {
+        return QVariantMap{{QStringLiteral("accepted"), accepted}, {QStringLiteral("failed"), failed},
+                           {QStringLiteral("partial"), partial}, {QStringLiteral("error"), error}};
+    };
+    if (recipients.isEmpty() || recipients.size() > 16 || text.isEmpty() || text.size() > 1024
+        || !WorkflowStore::validText(text) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))
+        || text.contains(QLatin1Char('\t'))) {
+        return result(0, 0, 0, i18nc("@info", "Select up to 16 eligible panes and enter a single-line command without tabs."));
+    }
+
+    const auto sessions = sessionSnapshot();
+    QList<QPointer<TerminalSession>> targets;
+    QStringList revisions;
+    for (const auto &recipient : recipients) {
+        const auto request = recipient.toMap();
+        const QUuid id(request.value(QStringLiteral("id")).toString());
+        const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
+        if (id.isNull() || it == sessions.cend() || !*it || targets.contains(*it) || !acceptsGroupInput(**it)
+            || inputRevision(**it) != request.value(QStringLiteral("revision")).toString()) {
+            return result(0, 0, 0, i18nc("@info", "A target changed or is no longer eligible. No command was sent; refresh the recipient list."));
+        }
+        targets.append(*it);
+        revisions.append(request.value(QStringLiteral("revision")).toString());
+    }
+
+    // Recheck the full reviewed set immediately before the first write. PTY
+    // writes cannot be rolled back if a target disappears during dispatch.
+    for (qsizetype i = 0; i < targets.size(); ++i) {
+        const auto &target = targets.at(i);
+        if (!target || !acceptsGroupInput(*target) || inputRevision(*target) != revisions.at(i)) {
+            return result(0, targets.size(), 0,
+                          i18nc("@info", "A target changed before dispatch. No command was sent; refresh the recipient list."));
+        }
+    }
+
+    int accepted = 0;
+    int failed = 0;
+    int partial = 0;
+    for (qsizetype i = 0; i < targets.size(); ++i) {
+        const auto &target = targets.at(i);
+        if (!target || !acceptsGroupInput(*target) || inputRevision(*target) != revisions.at(i)) {
+            failed += targets.size() - i;
+            return result(accepted, failed, partial,
+                          i18nc("@info", "A target changed during dispatch. Stop and inspect every selected shell before retrying."));
+        }
+        if (!target->pasteApprovedText(text)) {
+            ++failed;
+            continue;
+        }
+        if (!target->sendInput(QStringLiteral("\r"))) {
+            ++failed;
+            ++partial;
+            continue;
+        }
+        ++accepted;
+    }
+    return result(accepted, failed, partial);
 }
 
 QVariantMap TabModel::searchPaneHistory(const QString &query, bool matchCase, bool wholeWord)

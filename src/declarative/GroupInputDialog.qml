@@ -38,6 +38,7 @@ Controls.Dialog {
         refresh();
     }
     onClosed: {
+        submitReview.close();
         inputField.clear();
         records = [];
         selectedIds = [];
@@ -49,7 +50,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. This is a one-time paste, not live keyboard broadcast. Private, remote, read-only, busy and full-screen panes cannot receive group input.")
+            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. Paste queues text without Enter; Submit opens a second review before sending a command and Enter. This is not live keyboard broadcast. Private, remote, read-only, busy and full-screen panes cannot receive group input.")
         }
 
         RowLayout {
@@ -105,7 +106,7 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@label:textbox", "Text to paste into every selected pane")
+            text: KI18n.i18nc("@label:textbox", "Text to paste or command to submit to every selected pane")
             wrapMode: Text.WordWrap
         }
         Controls.TextField {
@@ -113,7 +114,7 @@ Controls.Dialog {
             objectName: "groupInputText"
             Layout.fillWidth: true
             maximumLength: 1024
-            placeholderText: KI18n.i18nc("@info:placeholder", "Single line; no Enter is sent")
+            placeholderText: KI18n.i18nc("@info:placeholder", "Single line; Submit sends Enter after review")
             Accessible.name: KI18n.i18nc("@info:accessibility", "Reviewed group input")
         }
         Controls.Label {
@@ -130,6 +131,82 @@ Controls.Dialog {
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
             onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+        }
+    }
+
+    Controls.Dialog {
+        id: submitReview
+        objectName: "groupSubmitReview"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
+        title: KI18n.i18nc("@title:window", "Review Command Submission")
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "This sends the command and then Enter to every listed local shell. It may run immediately. Check the exact text and recipients. A failed or changed target can leave partial results; commands cannot be recalled.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Command")
+            }
+            Controls.TextArea {
+                objectName: "groupSubmitCommandPreview"
+                Layout.fillWidth: true
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
+                text: inputField.text
+                textFormat: TextEdit.PlainText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Command to submit")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Recipients")
+            }
+            Controls.Label {
+                objectName: "groupSubmitRecipientsPreview"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: dialog.records.filter(record => dialog.selectedIds.includes(record.id))
+                    .map(record => TextFormatting.escapeBidiControls(record.label) + " — "
+                         + TextFormatting.escapeBidiControls(record.context) + " [" + record.id.slice(0, 8) + "]").join("\n")
+            }
+        }
+
+        footer: RowLayout {
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Cancel")
+                onClicked: submitReview.close()
+            }
+            Controls.Button {
+                objectName: "groupSubmitConfirmButton"
+                text: KI18n.i18ncp("@action:button", "Submit to %1 Pane", "Submit to %1 Panes", dialog.selectedIds.length)
+                enabled: dialog.validInput && dialog.selectedIds.length > 0
+                onClicked: {
+                    const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
+                    const result = dialog.sessionModel.submitToPanes(selected, inputField.text);
+                    if (result.error.length > 0) {
+                        dialog.message = result.error;
+                        if (result.accepted > 0 || result.partial > 0)
+                            dialog.message += KI18n.i18nc("@info", " Earlier commands may already have been submitted. Inspect every selected shell before retrying.");
+                    } else if (result.partial > 0) {
+                        dialog.message = KI18n.i18nc("@info", "%1 command(s) submitted; %2 rejected. Text was pasted without Enter into %3 pane(s). Inspect every selected shell before retrying.")
+                            .arg(result.accepted).arg(result.failed).arg(result.partial);
+                    } else {
+                        dialog.message = KI18n.i18nc("@info", "Command submitted to %1 pane(s); %2 rejected.")
+                            .arg(result.accepted).arg(result.failed);
+                    }
+                    if (result.error.length === 0 || result.accepted > 0 || result.partial > 0)
+                        inputField.clear();
+                    submitReview.close();
+                    dialog.refresh();
+                }
+            }
         }
     }
 
@@ -154,6 +231,13 @@ Controls.Dialog {
                 }
                 dialog.refresh();
             }
+        }
+        Controls.Button {
+            objectName: "groupSubmitButton"
+            text: KI18n.i18ncp("@action:button", "Review and Submit to %1 Pane…", "Review and Submit to %1 Panes…", dialog.selectedIds.length)
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+            enabled: dialog.validInput && dialog.selectedIds.length > 0
+            onClicked: submitReview.open()
         }
     }
 }
