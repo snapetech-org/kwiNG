@@ -51,7 +51,10 @@ failure message on a narrow display.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
 SSH form. Desktop builds also offer **Use desktop SSH agent**, and all native
-builds offer **Use keyboard-interactive / MFA**. Enter the server's SHA256
+builds offer **Use keyboard-interactive / MFA** and **Choose private-key file**.
+Imported private-key text and its optional passphrase stay in memory for one
+connection attempt and clear when the form closes or the attempt starts; they
+are never included in a profile. Enter the server's SHA256
 host-key fingerprint from a trusted channel; the client checks it before
 authentication. For an OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
@@ -66,13 +69,15 @@ versioned and exclude passwords and gateway tokens. **Export profile JSON**
 fills the JSON field; **Copy profile JSON** copies it to the clipboard. Paste it
 into another client and choose whether matching names may be replaced before
 importing. Desktop agent authentication reads `SSH_AUTH_SOCK` on Unix-like
-systems and the standard OpenSSH agent pipe on Windows. The private keys remain
-in the agent. Native keyboard-interactive authentication supports repeated
-server challenges and can complete additional factors after password or agent
-auth when the server requests them; responses are cleared after submission and
-never saved.
-Android and iOS use password or keyboard-interactive authentication. Browser
-gateway connections use password auth. Private-key import is not implemented yet.
+systems and the standard OpenSSH agent pipe on Windows. Agent private keys stay
+in the agent. Native private-key auth supports OpenSSH and PuTTY text key files
+after the host pin matches; Android and iOS use their system document picker.
+Linux and BSD use the XDG document portal with a Zenity fallback.
+Native keyboard-interactive authentication supports repeated server challenges
+and can complete additional factors after password, agent or private-key auth
+when the server requests them; responses are cleared after submission and
+never saved. Browser gateway connections use password authentication only, so
+the browser never sends a private key to the gateway.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
@@ -135,12 +140,12 @@ binary and still needs an operator-managed TLS proxy and deployment.
 
 | Target | UI/build path | Session transport |
 | --- | --- | --- |
-| Linux desktop | Slint Winit, X11 or Wayland | Local PTY; pinned SSH password, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
-| Windows desktop | Slint Winit | ConPTY through `portable-pty`; pinned SSH password, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
-| macOS desktop | Slint Winit | Local PTY; pinned SSH password, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
-| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY; pinned SSH password, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input and device qualification pending |
-| Android | NativeActivity and Gradle project; Slint Android backend; arm64, Android API 26+ | Pinned SSH password or keyboard-interactive/MFA; touch keyboard input |
-| iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password or keyboard-interactive/MFA; touch keyboard input |
+| Linux desktop | Slint Winit, X11 or Wayland | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| Windows desktop | Slint Winit | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
+| macOS desktop | Slint Winit | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input and device qualification pending |
+| Android | NativeActivity and Gradle project; Slint Android backend; arm64, Android API 26+ | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
+| iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Password-only gateway transport; gateway deployment and end-to-end session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
@@ -192,9 +197,9 @@ supports the browser's normal copy shortcut.
 
 This client is an initial transport and UI slice, not feature parity with the
 existing Qt/KDE application. Native SSH supports password, keyboard-interactive
-authentication and, on desktop, SSH-agent authentication after an exact
-host-key fingerprint match. It saves verified host pins but still lacks
-private-key import, settings, tabs and panes.
+and imported private-key authentication, plus desktop SSH-agent authentication,
+after an exact host-key fingerprint match. It saves verified host pins but
+still lacks settings, tabs and panes.
 Toolbar Find searches the bounded scrollback one
 terminal row at a time; Ctrl+F opens it while App shortcuts are active. The
 review dialog's **Find exact text** searches its full snapshot across wrapped

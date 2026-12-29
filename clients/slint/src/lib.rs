@@ -5,6 +5,8 @@ slint::include_modules!();
 mod appearance;
 mod host_keys;
 mod input;
+#[cfg(not(target_arch = "wasm32"))]
+mod private_key_import;
 mod profiles;
 mod terminal_search;
 #[cfg(target_arch = "wasm32")]
@@ -229,8 +231,33 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+    use zeroize::Zeroizing;
 
     let initial_size = terminal_grid(window);
+    let (private_key_sender, private_key_receiver) = std::sync::mpsc::sync_channel(1);
+    private_key_import::install(private_key_sender).map_err(anyhow::Error::msg)?;
+    let selected_private_key = Rc::new(RefCell::new(None::<Zeroizing<String>>));
+    window.set_ssh_private_key_supported(true);
+    let import_window = window.as_weak();
+    window.on_import_ssh_private_key(move || {
+        let Some(window) = import_window.upgrade() else { return };
+        if window.get_connecting() {
+            return;
+        }
+        window.set_status("Choose an SSH private-key file. It will stay on this device.".into());
+        if let Err(error) = private_key_import::request() {
+            window.set_status(error.into());
+        }
+    });
+    let clear_key = Rc::clone(&selected_private_key);
+    let clear_key_window = window.as_weak();
+    window.on_clear_ssh_private_key(move || {
+        clear_key.borrow_mut().take();
+        if let Some(window) = clear_key_window.upgrade() {
+            window.set_ssh_private_key_selected(false);
+            window.set_ssh_private_key_passphrase("".into());
+        }
+    });
     let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
     let callback_search_request = Rc::clone(&search_request);
     window.on_search_terminal(move |query, backwards| {
@@ -352,6 +379,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     }
 
     let connect_pending = pending.clone();
+    let connect_private_key = Rc::clone(&selected_private_key);
     let connect_window = window.as_weak();
     window.on_connect_ssh(
         move |gateway_url,
@@ -362,15 +390,25 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
               expected_fingerprint,
               password,
               use_agent,
-              use_keyboard_interactive| {
+              use_keyboard_interactive,
+              use_private_key,
+              private_key_passphrase| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
             if window.get_connecting() {
                 return;
             }
-            if use_agent && use_keyboard_interactive {
+            if [use_agent, use_keyboard_interactive, use_private_key]
+                .into_iter()
+                .filter(|selected| *selected)
+                .count() > 1
+            {
                 window.set_status("Choose one SSH authentication method.".into());
+                return;
+            }
+            if use_private_key && connect_private_key.borrow().is_none() {
+                window.set_status("Choose an SSH private-key file before connecting.".into());
                 return;
             }
             window.set_input_error("".into());
@@ -388,18 +426,28 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             let expected_fingerprint = expected_fingerprint.to_string();
             let label = format!("SSH · {username}@{host}:{port}");
             let (rows, cols) = terminal_grid(&window);
+            let private_key = connect_private_key.borrow_mut().take();
+            window.set_ssh_private_key_selected(false);
+            let private_key_passphrase = if use_private_key && !private_key_passphrase.is_empty() {
+                Some(Zeroizing::new(private_key_passphrase.to_string()))
+            } else {
+                None
+            };
             match spawn_ssh_session(
                 host.clone(),
                 port,
                 username,
                 expected_fingerprint.clone(),
                 password.to_string(),
-                match (use_agent, use_keyboard_interactive) {
-                    (true, false) => AuthenticationMethod::Agent,
-                    (false, true) => AuthenticationMethod::KeyboardInteractive,
-                    (false, false) => AuthenticationMethod::Password,
-                    (true, true) => unreachable!("authentication methods validated above"),
+                match (use_agent, use_keyboard_interactive, use_private_key) {
+                    (true, false, false) => AuthenticationMethod::Agent,
+                    (false, true, false) => AuthenticationMethod::KeyboardInteractive,
+                    (false, false, true) => AuthenticationMethod::PrivateKey,
+                    (false, false, false) => AuthenticationMethod::Password,
+                    _ => unreachable!("authentication methods validated above"),
                 },
+                private_key,
+                private_key_passphrase,
                 rows,
                 cols,
             ) {
@@ -411,12 +459,14 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     ));
                     window.set_connecting(true);
                     window.set_ssh_password("".into());
+                    window.set_ssh_private_key_passphrase("".into());
                     window.set_gateway_token("".into());
                     window.set_connection_panel_visible(false);
                     window.set_status("SSH · Verifying host and opening shell…".into());
                 }
                 Err(error) => {
                     window.set_ssh_password("".into());
+                    window.set_ssh_private_key_passphrase("".into());
                     window.set_gateway_token("".into());
                     window.set_status(format!("Could not start SSH session: {error}").into());
                 }
@@ -497,6 +547,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_application_cursor = Arc::clone(&application_cursor);
     let timer_session_label = Arc::clone(&session_label);
     let timer_search_request = Rc::clone(&search_request);
+    let timer_private_key = Rc::clone(&selected_private_key);
     let mut search_query = String::new();
     let mut selected_search_row = None;
     let mut previous_state = None;
@@ -509,6 +560,24 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         move || {
             let mut changed = false;
             if let Some(window) = weak_window.upgrade() {
+                while let Ok(result) = private_key_receiver.try_recv() {
+                    match result {
+                        Ok(mut bytes) => match private_key_import::parse_key_file(std::mem::take(&mut *bytes)) {
+                            Ok(key) => {
+                                *timer_private_key.borrow_mut() = Some(key);
+                                window.set_ssh_private_key_selected(true);
+                                window.set_use_ssh_private_key(true);
+                                window.set_status("SSH private key loaded for the next connection attempt.".into());
+                            }
+                            Err(error) => {
+                                timer_private_key.borrow_mut().take();
+                                window.set_ssh_private_key_selected(false);
+                                window.set_status(error.into());
+                            }
+                        },
+                        Err(error) => window.set_status(error.into()),
+                    }
+                }
                 let (rows, cols) = terminal_grid(&window);
                 // Spawning a worker only starts the handshake. Keep the old PTY
                 // and its history until the candidate actually owns a shell.
@@ -1045,15 +1114,17 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
               expected_fingerprint,
               password,
               use_agent,
-              use_keyboard_interactive| {
+              use_keyboard_interactive,
+              use_private_key,
+              private_key_passphrase| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
-            if use_agent || use_keyboard_interactive {
+            if use_agent || use_keyboard_interactive || use_private_key || !private_key_passphrase.is_empty() {
                 window.set_status(
-                    "Desktop SSH agents and keyboard-interactive authentication are not available through the browser gateway.".into(),
+                    "Native SSH agents, private keys and keyboard-interactive authentication are not available through the browser gateway.".into(),
                 );
                 return;
             }

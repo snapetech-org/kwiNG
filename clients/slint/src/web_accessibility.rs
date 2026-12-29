@@ -807,6 +807,8 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     password.into(),
                     false,
                     false,
+                    false,
+                    "".into(),
                 );
             }
             "kwing-connection-lookup-host-key" => {

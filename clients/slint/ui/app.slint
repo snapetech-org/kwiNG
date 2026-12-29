@@ -142,6 +142,7 @@ export component MainWindow inherits Window {
     changed use-ssh-agent => {
         if (root.use-ssh-agent) {
             root.use-ssh-keyboard-interactive = false;
+            root.use-ssh-private-key = false;
             root.ssh-password = "";
         }
     }
@@ -150,7 +151,23 @@ export component MainWindow inherits Window {
     changed use-ssh-keyboard-interactive => {
         if (root.use-ssh-keyboard-interactive) {
             root.use-ssh-agent = false;
+            root.use-ssh-private-key = false;
             root.ssh-password = "";
+        }
+    }
+    in property <bool> ssh-private-key-supported: false;
+    in-out property <bool> ssh-private-key-selected: false;
+    in-out property <bool> use-ssh-private-key: false;
+    in-out property <string> ssh-private-key-passphrase: "";
+    callback import-ssh-private-key();
+    callback clear-ssh-private-key();
+    changed use-ssh-private-key => {
+        if (root.use-ssh-private-key) {
+            root.use-ssh-agent = false;
+            root.use-ssh-keyboard-interactive = false;
+            root.ssh-password = "";
+        } else {
+            root.ssh-private-key-passphrase = "";
         }
     }
     in-out property <bool> authentication-prompt-visible: false;
@@ -352,7 +369,7 @@ export component MainWindow inherits Window {
             root.send-key(value, root.key-name(value), control, alt, shift);
         }
     }
-    callback connect-ssh(string, string, string, string, string, string, string, bool, bool);
+    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string);
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
     callback disconnect-session();
@@ -376,7 +393,10 @@ export component MainWindow inherits Window {
         root.port-error = false;
         root.use-ssh-agent = false;
         root.use-ssh-keyboard-interactive = false;
+        root.use-ssh-private-key = false;
+        root.ssh-private-key-passphrase = "";
         root.ssh-password = "";
+        root.clear-ssh-private-key();
         replace-session.checked = false;
         root.connection-panel-visible = true;
         host-input.focus();
@@ -385,7 +405,10 @@ export component MainWindow inherits Window {
     public function cancel-panel() {
         root.port-error = false;
         root.ssh-password = "";
+        root.ssh-private-key-passphrase = "";
         root.gateway-token = "";
+        root.use-ssh-private-key = false;
+        root.clear-ssh-private-key();
         root.connection-panel-visible = false;
         terminal-area.focus();
     }
@@ -1249,8 +1272,43 @@ export component MainWindow inherits Window {
                         text: "Use keyboard-interactive / MFA";
                         checked <=> root.use-ssh-keyboard-interactive;
                     }
+                    CheckBox {
+                        visible: root.ssh-private-key-supported;
+                        enabled: root.ssh-private-key-selected;
+                        text: "Use imported SSH private key";
+                        checked <=> root.use-ssh-private-key;
+                    }
+                    HorizontalLayout {
+                        visible: root.ssh-private-key-supported;
+                        spacing: 8px;
+                        Button {
+                            text: "Choose private-key file";
+                            clicked => { root.import-ssh-private-key(); }
+                        }
+                        Text {
+                            text: root.ssh-private-key-selected ? "SSH private key loaded for this attempt" : "Key file is not saved";
+                            color: #a9b5c3;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            visible: root.ssh-private-key-selected;
+                            text: "Clear key";
+                            clicked => {
+                                root.clear-ssh-private-key();
+                                root.ssh-private-key-selected = false;
+                                root.use-ssh-private-key = false;
+                            }
+                        }
+                    }
                     PasswordInput {
-                        visible: !root.use-ssh-agent && !root.use-ssh-keyboard-interactive;
+                        visible: root.use-ssh-private-key;
+                        text <=> root.ssh-private-key-passphrase;
+                        input-label: "SSH private-key passphrase";
+                        input-placeholder: "Passphrase is not saved";
+                    }
+                    PasswordInput {
+                        visible: !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         text <=> root.ssh-password;
                         input-label: "SSH password";
                     }
@@ -1273,9 +1331,12 @@ export component MainWindow inherits Window {
                         }
                         Button {
                             text: "Connect";
-                            enabled: !root.connecting && (!root.session-active || replace-session.checked);
+                            enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase);
+                                root.ssh-private-key-passphrase = "";
+                                root.use-ssh-private-key = false;
+                                root.ssh-private-key-selected = false;
                             }
                         }
                     }

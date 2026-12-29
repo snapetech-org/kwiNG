@@ -27,6 +27,7 @@ pub enum AuthenticationMethod {
     PasswordOnly,
     Agent,
     KeyboardInteractive,
+    PrivateKey,
 }
 
 /// The byte and resize contract shared by local and remote terminal sessions.
@@ -246,7 +247,7 @@ mod ssh {
     use anyhow::{Context, Result, bail};
     use russh::client::{self, AuthResult, Handler, KeyboardInteractiveAuthResponse};
     use russh::keys::agent::{AgentIdentity, client::AgentClient};
-    use russh::keys::{PublicKeyOrCertificate, ssh_key::HashAlg};
+    use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -314,6 +315,8 @@ mod ssh {
             expected_fingerprint: String,
             password: String,
             authentication: AuthenticationMethod,
+            private_key: Option<zeroize::Zeroizing<String>>,
+            private_key_passphrase: Option<zeroize::Zeroizing<String>>,
             rows: u16,
             columns: u16,
         ) -> Result<Self> {
@@ -344,6 +347,19 @@ mod ssh {
             {
                 bail!("enter a valid SSH password");
             }
+            if authentication == AuthenticationMethod::PrivateKey
+                && private_key.as_ref().is_none_or(|key| {
+                    key.is_empty() || key.len() > 128 * 1024 || key.contains('\0')
+                })
+            {
+                bail!("select a valid SSH private-key file");
+            }
+            if private_key_passphrase
+                .as_ref()
+                .is_some_and(|value| value.len() > 4096 || value.contains('\0'))
+            {
+                bail!("enter a valid private-key passphrase");
+            }
             if rows == 0 || columns == 0 {
                 bail!("terminal size must be nonzero");
             }
@@ -367,6 +383,8 @@ mod ssh {
                             expected_fingerprint,
                             password,
                             authentication,
+                            private_key,
+                            private_key_passphrase,
                             rows,
                             columns,
                             command_rx,
@@ -479,6 +497,8 @@ mod ssh {
         expected_fingerprint: String,
         password: String,
         authentication: AuthenticationMethod,
+        private_key: Option<zeroize::Zeroizing<String>>,
+        private_key_passphrase: Option<zeroize::Zeroizing<String>>,
         rows: u16,
         columns: u16,
         mut commands: mpsc::Receiver<Command>,
@@ -561,7 +581,37 @@ mod ssh {
                 _ = cancelled.changed() => bail!("SSH connection cancelled"),
             },
             AuthenticationMethod::KeyboardInteractive => true,
+            AuthenticationMethod::PrivateKey => tokio::select! {
+                result = tokio::time::timeout(AUTH_TIMEOUT, async {
+                    async {
+                        let encoded = private_key
+                            .as_ref()
+                            .context("SSH private-key material is unavailable")?;
+                        let key = russh::keys::decode_secret_key(
+                            encoded.as_str(),
+                            private_key_passphrase.as_ref().map(|value| value.as_str()),
+                        )
+                        .context("could not read the SSH private key; check the file and passphrase")?;
+                        let hash_alg = if key.algorithm().is_rsa() {
+                            session.best_supported_rsa_hash().await?.unwrap_or(Some(HashAlg::Sha512))
+                        } else {
+                            None
+                        };
+                        session.authenticate_publickey(
+                            username.clone(),
+                            PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
+                        ).await.map_err(anyhow::Error::from)
+                    }.await
+                }) => match result.context("SSH private-key authentication timed out")?? {
+                    AuthResult::Success => false,
+                    AuthResult::Failure { partial_success: true, .. } => true,
+                    AuthResult::Failure { .. } => bail!("SSH server rejected the private key"),
+                },
+                _ = cancelled.changed() => bail!("SSH connection cancelled"),
+            },
         };
+        drop(private_key);
+        drop(private_key_passphrase);
         if needs_keyboard_interactive {
             authenticate_keyboard_interactive(
                 &mut session,
@@ -881,6 +931,8 @@ pub fn spawn_ssh_session(
     expected_fingerprint: String,
     password: String,
     authentication: AuthenticationMethod,
+    private_key: Option<zeroize::Zeroizing<String>>,
+    private_key_passphrase: Option<zeroize::Zeroizing<String>>,
     rows: u16,
     columns: u16,
 ) -> Result<Box<dyn SessionTransport>> {
@@ -891,6 +943,8 @@ pub fn spawn_ssh_session(
         expected_fingerprint,
         password,
         authentication,
+        private_key,
+        private_key_passphrase,
         rows,
         columns,
     )?))

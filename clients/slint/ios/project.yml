@@ -29,7 +29,8 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Slint
                 UISceneDelegateClassName: SlintWindowSceneDelegate
-    sources: []
+    sources:
+      - PrivateKeyPicker.swift
     postCompileScripts:
       - script: ./build-for-ios.sh
         name: Build Slint Rust app
