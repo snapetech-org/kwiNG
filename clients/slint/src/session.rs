@@ -10,6 +10,12 @@ pub enum TransportState {
     Failed(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthenticationMethod {
+    Password,
+    Agent,
+}
+
 /// The byte and resize contract shared by local and remote terminal sessions.
 ///
 /// Network transports can feed this interface from their own background task;
@@ -218,9 +224,10 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
-    use super::{SessionTransport, TransportState};
+    use super::{AuthenticationMethod, SessionTransport, TransportState};
     use anyhow::{Context, Result, bail};
-    use russh::client::{self, Handler};
+    use russh::client::{self, AuthResult, Handler};
+    use russh::keys::agent::{AgentIdentity, client::AgentClient};
     use russh::keys::{PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
     use std::sync::{Arc, Mutex};
@@ -277,6 +284,7 @@ mod ssh {
             username: String,
             expected_fingerprint: String,
             password: String,
+            authentication: AuthenticationMethod,
             rows: u16,
             columns: u16,
         ) -> Result<Self> {
@@ -300,7 +308,9 @@ mod ssh {
             {
                 bail!("enter the complete SHA256 SSH host-key fingerprint");
             }
-            if password.is_empty() || password.len() > 4096 || password.contains('\0') {
+            if authentication == AuthenticationMethod::Password
+                && (password.is_empty() || password.len() > 4096 || password.contains('\0'))
+            {
                 bail!("enter a valid SSH password");
             }
             if rows == 0 || columns == 0 {
@@ -325,6 +335,7 @@ mod ssh {
                             username,
                             expected_fingerprint,
                             password,
+                            authentication,
                             rows,
                             columns,
                             command_rx,
@@ -422,6 +433,7 @@ mod ssh {
         username: String,
         expected_fingerprint: String,
         password: String,
+        authentication: AuthenticationMethod,
         rows: u16,
         columns: u16,
         mut commands: mpsc::Receiver<Command>,
@@ -457,15 +469,25 @@ mod ssh {
             }
         };
 
-        let authenticated = tokio::select! {
-            result = tokio::time::timeout(
-                AUTH_TIMEOUT,
-                session.authenticate_password(username, password),
-            ) => result.context("SSH authentication timed out")??,
-            _ = cancelled.changed() => bail!("SSH connection cancelled"),
-        };
-        if !authenticated.success() {
-            bail!("SSH server rejected password authentication");
+        if authentication == AuthenticationMethod::Agent {
+            tokio::select! {
+                result = tokio::time::timeout(AUTH_TIMEOUT, async {
+                    let mut agent = connect_ssh_agent().await?;
+                    authenticate_with_agent(&mut session, &username, &mut agent).await
+                }) => result.context("SSH agent authentication timed out")??,
+                _ = cancelled.changed() => bail!("SSH connection cancelled"),
+            }
+        } else {
+            let authenticated = tokio::select! {
+                result = tokio::time::timeout(
+                    AUTH_TIMEOUT,
+                    session.authenticate_password(username.clone(), password),
+                ) => result.context("SSH authentication timed out")??,
+                _ = cancelled.changed() => bail!("SSH connection cancelled"),
+            };
+            if !authenticated.success() {
+                bail!("SSH server rejected password authentication");
+            }
         }
 
         let mut channel = tokio::select! {
@@ -542,6 +564,77 @@ mod ssh {
         Ok(())
     }
 
+    #[cfg(unix)]
+    async fn connect_ssh_agent() -> Result<AgentClient<tokio::net::UnixStream>> {
+        AgentClient::connect_env()
+            .await
+            .context("Could not connect to the SSH agent. Check SSH_AUTH_SOCK and retry.")
+    }
+
+    #[cfg(windows)]
+    async fn connect_ssh_agent()
+    -> Result<AgentClient<tokio::net::windows::named_pipe::NamedPipeClient>> {
+        AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
+            .await
+            .context("Could not connect to the Windows OpenSSH agent service.")
+    }
+
+    async fn authenticate_with_agent<H, S>(
+        session: &mut client::Handle<H>,
+        username: &str,
+        agent: &mut AgentClient<S>,
+    ) -> Result<()>
+    where
+        H: Handler,
+        S: russh::keys::agent::client::AgentStream + Send + Unpin,
+    {
+        let identities = agent
+            .request_identities()
+            .await
+            .context("Could not list identities from the SSH agent")?;
+        if identities.is_empty() {
+            bail!("The SSH agent has no identities loaded.");
+        }
+
+        let mut last_error = None;
+        for identity in identities {
+            let result = match identity {
+                AgentIdentity::PublicKey { key, .. } => {
+                    session
+                        .authenticate_publickey_with(username, key, None, agent)
+                        .await
+                }
+                AgentIdentity::Certificate { certificate, .. } => {
+                    session
+                        .authenticate_certificate_with(username, certificate, None, agent)
+                        .await
+                }
+            };
+            let result = match result {
+                Ok(result) => result,
+                Err(error) => {
+                    last_error = Some(error.to_string());
+                    continue;
+                }
+            };
+            match result {
+                AuthResult::Success => return Ok(()),
+                AuthResult::Failure {
+                    partial_success: true,
+                    ..
+                } => bail!(
+                    "The server accepted the SSH agent key but requires another authentication step."
+                ),
+                AuthResult::Failure { .. } => {}
+            }
+        }
+
+        if let Some(error) = last_error {
+            bail!("SSH agent signing failed for all identities: {error}");
+        }
+        bail!("The SSH server rejected all identities from the SSH agent.");
+    }
+
     fn set_state(state: &Mutex<TransportState>, value: TransportState) {
         if let Ok(mut current) = state.lock() {
             *current = value;
@@ -566,6 +659,7 @@ pub fn spawn_ssh_session(
     username: String,
     expected_fingerprint: String,
     password: String,
+    authentication: AuthenticationMethod,
     rows: u16,
     columns: u16,
 ) -> Result<Box<dyn SessionTransport>> {
@@ -575,6 +669,7 @@ pub fn spawn_ssh_session(
         username,
         expected_fingerprint,
         password,
+        authentication,
         rows,
         columns,
     )?))

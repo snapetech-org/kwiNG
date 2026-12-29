@@ -7,7 +7,9 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use kwing_slint_client::session::{SessionTransport, TransportState, spawn_ssh_session};
+use kwing_slint_client::session::{
+    AuthenticationMethod, SessionTransport, TransportState, spawn_ssh_session,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -246,6 +248,7 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
         request.username,
         request.expected_fingerprint,
         request.password,
+        AuthenticationMethod::Password,
         request.rows.clamp(1, 100),
         request.columns.clamp(2, 240),
     ) {

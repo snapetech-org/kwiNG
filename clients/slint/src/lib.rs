@@ -49,6 +49,12 @@ pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
     window.set_ssh_supported(true);
 
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        not(any(target_os = "android", target_os = "ios"))
+    ))]
+    window.set_ssh_agent_supported(true);
+
     #[cfg(any(target_os = "android", target_os = "ios"))]
     window.set_mobile_input_supported(true);
 
@@ -213,7 +219,7 @@ fn terminal_grid(window: &MainWindow) -> (u16, u16) {
 fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use session::spawn_local_shell;
-    use session::{TransportState, spawn_ssh_session};
+    use session::{AuthenticationMethod, TransportState, spawn_ssh_session};
     use std::cell::RefCell;
     use std::num::NonZeroU16;
     use std::rc::Rc;
@@ -345,7 +351,14 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let connect_pending = pending.clone();
     let connect_window = window.as_weak();
     window.on_connect_ssh(
-        move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
+        move |gateway_url,
+              gateway_token,
+              host,
+              port,
+              username,
+              expected_fingerprint,
+              password,
+              use_agent| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
@@ -373,6 +386,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 username,
                 expected_fingerprint.clone(),
                 password.to_string(),
+                if use_agent {
+                    AuthenticationMethod::Agent
+                } else {
+                    AuthenticationMethod::Password
+                },
                 rows,
                 cols,
             ) {
@@ -957,12 +975,25 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let connect_label = Rc::clone(&session_label);
     let connect_window = window.as_weak();
     window.on_connect_ssh(
-        move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
+        move |gateway_url,
+              gateway_token,
+              host,
+              port,
+              username,
+              expected_fingerprint,
+              password,
+              use_agent| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
+            if use_agent {
+                window.set_status(
+                    "SSH agent authentication is not available through the browser gateway.".into(),
+                );
+                return;
+            }
             if matches!(*connect_state.borrow(), BrowserState::Connecting | BrowserState::Running) {
                 window.set_status("Disconnect the current gateway session first".into());
                 return;

@@ -50,9 +50,10 @@ setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
-password connection form. Enter the server's SHA256 host-key fingerprint from
-a trusted channel; the client checks it before sending the password. For an
-OpenSSH server, an administrator can read it on that server with
+password connection form; desktop builds also offer **Use desktop SSH agent**.
+Enter the server's SHA256 host-key fingerprint from a trusted channel; the
+client checks it before either authentication method. For an OpenSSH server,
+an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
 after each attempt and is not saved. An invalid port keeps the form open
 and focuses the port field so you can correct it before attempting a connection.
@@ -63,9 +64,11 @@ never stored. The Connect SSH form can save and load named connection profiles
 with the host, port, user, pin and optional HTTPS gateway URL. Profile files are
 versioned and exclude passwords and gateway tokens. **Export profile JSON**
 fills the JSON field; **Copy profile JSON** copies it to the clipboard. Paste it
-into another client and choose whether matching names may be replaced before importing.
-Key-agent, private-key and keyboard-interactive authentication are not
-implemented yet.
+into another client and choose whether matching names may be replaced before
+importing. Desktop agent authentication reads `SSH_AUTH_SOCK` on Unix-like
+systems and the standard OpenSSH agent pipe on Windows. The private keys remain
+in the agent. Android, iOS and browser gateway connections use password auth;
+private-key import and keyboard-interactive/MFA are not implemented yet.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
@@ -184,10 +187,11 @@ page is a secure context and permission is available; the text area also
 supports the browser's normal copy shortcut.
 
 This client is an initial transport and UI slice, not feature parity with the
-existing Qt/KDE application. Its native SSH path supports password
-authentication after an exact host-key fingerprint match and saves verified
-host pins, but it has no key or agent authentication, keyboard-interactive/MFA,
-settings, tabs, or panes. Toolbar Find searches the bounded scrollback one
+existing Qt/KDE application. Native desktop SSH supports password or desktop
+agent authentication after an exact host-key fingerprint match; Android and
+iOS support password authentication. It saves verified host pins but still
+lacks private-key import, keyboard-interactive/MFA, settings, tabs and panes.
+Toolbar Find searches the bounded scrollback one
 terminal row at a time; Ctrl+F opens it while App shortcuts are active. The
 review dialog's **Find exact text** searches its full snapshot across wrapped
 rows. The browser path uses the separately hosted SSH gateway described

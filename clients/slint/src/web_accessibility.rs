@@ -805,6 +805,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     username.into(),
                     fingerprint.into(),
                     password.into(),
+                    false,
                 );
             }
             "kwing-connection-lookup-host-key" => {

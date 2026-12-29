@@ -3146,6 +3146,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tokio",
+ "url",
  "vt100",
  "wasm-bindgen",
  "wasm-bindgen-futures",

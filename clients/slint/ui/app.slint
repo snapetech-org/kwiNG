@@ -136,6 +136,9 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-user: "";
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
+    in property <bool> ssh-agent-supported: false;
+    in-out property <bool> use-ssh-agent: false;
+    changed use-ssh-agent => { if (root.use-ssh-agent) { root.ssh-password = ""; } }
     in-out property <string> gateway-url: "";
     in-out property <[string]> saved-profiles: [];
     in-out property <string> saved-profile-json: "[]";
@@ -329,7 +332,7 @@ export component MainWindow inherits Window {
             root.send-key(value, root.key-name(value), control, alt, shift);
         }
     }
-    callback connect-ssh(string, string, string, string, string, string, string);
+    callback connect-ssh(string, string, string, string, string, string, string, bool);
     callback disconnect-session();
     out property <bool> disconnect-review: false;
     private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.review-visible;
@@ -349,6 +352,8 @@ export component MainWindow inherits Window {
 
     public function open-panel() {
         root.port-error = false;
+        root.use-ssh-agent = false;
+        root.ssh-password = "";
         replace-session.checked = false;
         root.connection-panel-visible = true;
         host-input.focus();
@@ -1128,7 +1133,13 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    CheckBox {
+                        visible: root.ssh-agent-supported;
+                        text: "Use desktop SSH agent";
+                        checked <=> root.use-ssh-agent;
+                    }
                     PasswordInput {
+                        visible: !root.use-ssh-agent;
                         text <=> root.ssh-password;
                         input-label: "SSH password";
                     }
@@ -1153,7 +1164,7 @@ export component MainWindow inherits Window {
                             text: "Connect";
                             enabled: !root.connecting && (!root.session-active || replace-session.checked);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent);
                             }
                         }
                     }
