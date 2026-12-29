@@ -126,7 +126,7 @@ jobs:
           cmake -S "$RUNNER_TEMP/kwing-before-src" -B "$RUNNER_TEMP/kwing-before-build" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kwing-before"
-          cmake --build "$RUNNER_TEMP/kwing-before-build" --target kwi applicationtest --parallel 4
+          cmake --build "$RUNNER_TEMP/kwing-before-build" --target kwi applicationtest kwi-terminalplugin --parallel 4
           cmake --install "$RUNNER_TEMP/kwing-before-build"
       - name: Build and install the candidate in an isolated prefix
         run: |
@@ -135,7 +135,7 @@ jobs:
           cmake -S "$RUNNER_TEMP/kwing-after-src" -B "$RUNNER_TEMP/kwing-after-build" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kwing-after"
-          cmake --build "$RUNNER_TEMP/kwing-after-build" --target kwi applicationtest --parallel 4
+          cmake --build "$RUNNER_TEMP/kwing-after-build" --target kwi applicationtest kwi-terminalplugin --parallel 4
           cmake --install "$RUNNER_TEMP/kwing-after-build"
       - name: Test paired-analysis calculations
         run: python -m unittest discover -s benchmarks -v

@@ -1637,9 +1637,11 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - The first corrected hosted dispatch stopped before measurements because the
   workflow requested the nonexistent CMake target `kwing`; CMake defines target
   `kwi` with executable output `kwing`. The target is corrected in both source
-  builds. A fresh immutable hosted comparison of `613f1ac` and `0a9fae2` is
-  pending. K01 remains open along with first-prompt, multi-pane, idle and native
-  hardware qualification.
+  builds. The next dispatch built both binaries but install failed because its
+  target list omitted `kwi-terminalplugin`, a required install artifact. Both
+  builds now include that plugin target. A fresh immutable hosted comparison of
+  `613f1ac` and `0a9fae2` is pending. K01 remains open along with first-prompt,
+  multi-pane, idle and native hardware qualification.
 - After rebasing on the integrated `464bada0` head, rebuilding all targets
   exposed test-order state leakage: the font-size test saved unrelated tour
   state before the workflow-dialog test. The workflow-dialog fixture now persists its explicit
