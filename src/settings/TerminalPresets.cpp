@@ -347,16 +347,6 @@ TerminalPresets::TerminalPresets(TerminalSettings *settings, QObject *parent)
 {
     Q_ASSERT(settings);
 
-    auto *watcher = new KDirWatch(this);
-    const QStringList directories{QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation)};
-
-    for (const QString &directory : directories) {
-        watcher->addDir(directory + QStringLiteral("/kwi/presets"), KDirWatch::WatchFiles);
-    }
-
-    connect(watcher, &KDirWatch::dirty, this, &TerminalPresets::refresh);
-    connect(watcher, &KDirWatch::created, this, &TerminalPresets::refresh);
-    connect(watcher, &KDirWatch::deleted, this, &TerminalPresets::refresh);
     connect(settings, &TerminalSettings::defaultPresetChanged, this, &TerminalPresets::defaultPresetNameChanged);
 
     m_presets.append({m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, {}, {}, {}, {}, 0, -1, false});
@@ -480,6 +470,24 @@ void TerminalPresets::refresh()
     loadPresets(true);
 }
 
+void TerminalPresets::ensureWatching()
+{
+    if (m_watcher) {
+        return;
+    }
+
+    m_watcher = new KDirWatch(this);
+    const QStringList directories{QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation)};
+
+    for (const QString &directory : directories) {
+        m_watcher->addDir(directory + QStringLiteral("/kwi/presets"), KDirWatch::WatchFiles);
+    }
+
+    connect(m_watcher, &KDirWatch::dirty, this, &TerminalPresets::refresh);
+    connect(m_watcher, &KDirWatch::created, this, &TerminalPresets::refresh);
+    connect(m_watcher, &KDirWatch::deleted, this, &TerminalPresets::refresh);
+}
+
 void TerminalPresets::ensureLoaded() const
 {
     if (!m_loaded) {
@@ -489,6 +497,8 @@ void TerminalPresets::ensureLoaded() const
 
 void TerminalPresets::loadPresets(bool notify)
 {
+    ensureWatching();
+
     const auto previousDefault = m_loaded ? defaultPresetName() : builtinPresetName();
     QList<TerminalPreset> presets{{m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, {}, {}, {}, {}, 0, -1, false}};
     const QStringList directories{

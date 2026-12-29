@@ -125,6 +125,16 @@ void TerminalPresetsTest::defersPresetDiscoveryUntilNeeded()
     QVERIFY(loaded);
     QVERIFY(presets.isLoaded());
     QCOMPARE(loaded->name, QStringLiteral("Late"));
+
+    KConfig watchedPreset{directory + QStringLiteral("/watched.preset"), KConfig::SimpleConfig};
+    KConfigGroup watchedGeneral{&watchedPreset, QStringLiteral("General")};
+    watchedGeneral.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
+    watchedGeneral.writeEntry("Version", 1);
+    watchedGeneral.writeEntry("Name", QStringLiteral("Watched"));
+    KConfigGroup watchedLaunch{&watchedPreset, QStringLiteral("Launch")};
+    watchedLaunch.writeEntry("DirectoryMode", QStringLiteral("Current"));
+    QVERIFY(Kwi::syncConfig(watchedPreset));
+    QTRY_VERIFY_WITH_TIMEOUT(presets.names().contains(QStringLiteral("Watched")), 5000);
 }
 
 // Oversized preset files are excluded from discovery and rejected on import.

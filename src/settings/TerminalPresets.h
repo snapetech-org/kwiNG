@@ -15,6 +15,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <optional>
 
+class KDirWatch;
+
 namespace Kwi
 {
 class TerminalSettings;
@@ -84,11 +86,13 @@ Q_SIGNALS:
 
 private:
     void ensureLoaded() const;
+    void ensureWatching();
     void loadPresets(bool notify);
     bool setError(const QString &error);
 
     QList<TerminalPreset> m_presets{};
     TerminalSettings *m_settings;
+    KDirWatch *m_watcher{};
     QString m_error{};
     bool m_loaded{false};
 };
