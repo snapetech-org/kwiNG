@@ -28,8 +28,12 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-pack
 cd clients/slint && wasm-pack build --target web --out-dir web/pkg
 
-# Android arm64 APK; requires Android SDK/NDK, Gradle 8.10.2, and cargo-ndk.
+# Android arm64 APK; requires Android SDK API 35, NDK r30+, Gradle 8.10.2,
+# and cargo-ndk.
 cargo install cargo-ndk
+export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/30.0.16248370"
+export ANDROID_PLATFORM=35
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 cd clients/slint/android && gradle :app:assembleDebug
 
 # iOS simulator; run on macOS with Xcode and XcodeGen installed.
