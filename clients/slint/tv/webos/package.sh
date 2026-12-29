@@ -17,8 +17,9 @@ if ! command -v "$ares_package" >/dev/null 2>&1; then
 fi
 
 mkdir -p "$output_parent"
-output_dir=$(mktemp -d "$output_parent/kwing-webos.XXXXXX")
-app_dir="$output_dir/app"
+stage=$(mktemp -d "${TMPDIR:-/tmp}/kwing-webos.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+app_dir="$stage/app"
 mkdir -p "$app_dir"
 cp "$app_source/appinfo.json" "$app_dir/appinfo.json"
 cp "$web_source/index.html" "$app_dir/index.html"
@@ -27,5 +28,14 @@ cp "$repo_root/logo.png" "$app_dir/largeIcon.png"
 cp -a "$web_source/pkg" "$app_dir/pkg"
 
 "$ares_package" --check "$app_dir"
-"$ares_package" --outdir "$output_dir" "$app_dir"
-printf 'Created webOS package in %s\n' "$output_dir"
+"$ares_package" --outdir "$stage" "$app_dir"
+shopt -s nullglob
+packages=("$stage"/*.ipk)
+if (( ${#packages[@]} == 0 )); then
+    echo "webOS CLI completed without producing an IPK package" >&2
+    exit 1
+fi
+for package in "${packages[@]}"; do
+    cp "$package" "$output_parent/"
+done
+printf 'Created %d webOS package(s) in %s\n' "${#packages[@]}" "$output_parent"
