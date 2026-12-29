@@ -3232,6 +3232,42 @@ void TabModelTest::tabOrganizationAndSafeReopen()
     QCOMPARE(model.currentTab()->group(), QStringLiteral("Ops"));
     QVERIFY(model.closedTabs().isEmpty());
     QCOMPARE(model.currentSession()->currentPresetName(), TerminalPresets::builtinPresetName());
+
+    auto *tab = model.currentTab();
+    auto *left = model.currentSession();
+    QVERIFY(model.splitPane(Qt::RightEdge));
+    auto *right = model.currentSession();
+    QVERIFY(model.splitPane(Qt::BottomEdge));
+    auto *bottom = model.currentSession();
+    tab->root()->setRatio(0.35);
+    QTRY_COMPARE(left->state(), Session::State::Running);
+    QTRY_COMPARE(right->state(), Session::State::Running);
+    QTRY_COMPARE(bottom->state(), Session::State::Running);
+    model.closePane(left);
+    QCOMPARE(tab->paneCount(), 2);
+    QCOMPARE(model.closedTabs().size(), 1);
+    const auto pane = model.closedTabs().first().toMap();
+    QVERIFY(pane.value(QStringLiteral("pane")).toBool());
+    QVERIFY(model.reopenClosedTab(pane.value(QStringLiteral("id")).toString()));
+    QCOMPARE(model.currentTab(), tab);
+    QCOMPARE(tab->paneCount(), 3);
+    QCOMPARE(tab->root()->ratio(), 0.35);
+    QCOMPARE(tab->root()->second()->first()->session(), right);
+    QCOMPARE(tab->root()->second()->second()->session(), bottom);
+    QCOMPARE(tab->root()->first()->session(), model.currentSession());
+    QCOMPARE(model.currentSession()->currentPresetName(), TerminalPresets::builtinPresetName());
+    model.currentSession()->setPrivatePane(true);
+    model.closePane(model.currentSession());
+    QVERIFY(model.closedTabs().isEmpty());
+    model.closePane(bottom);
+    QCOMPARE(model.closedTabs().size(), 1);
+    const auto fallback = model.closedTabs().first().toMap().value(QStringLiteral("id")).toString();
+    model.closeTab(model.currentIndex());
+    const int countBefore = model.count();
+    QVERIFY(model.reopenClosedTab(fallback));
+    QCOMPARE(model.count(), countBefore + 1);
+    QCOMPARE(model.currentTab()->paneCount(), 1);
+    QVERIFY(!model.reopenClosedTab(fallback));
     model.closeAll(true);
 }
 

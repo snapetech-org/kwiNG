@@ -85,6 +85,8 @@ public:
     [[nodiscard]] int indexOf(TerminalSession *session) const;
     [[nodiscard]] QRectF normalizedGeometry(const PaneNode *pane) const;
 
+    [[nodiscard]] bool containsNode(PaneNode *node) const;
+    bool restoreSplit(PaneNode *sibling, TerminalSession *session, Qt::Edge edge, qreal ratio);
     bool splitPane(TerminalSession *target, TerminalSession *session, Qt::Edge edge);
     [[nodiscard]] PaneNode *takePane(TerminalSession *session);
     [[nodiscard]] PaneNode *takeRoot();

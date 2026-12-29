@@ -37,6 +37,7 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(QVariantList availableContainers READ availableContainers NOTIFY availableContainersChanged)
     Q_PROPERTY(bool containersRefreshing READ containersRefreshing NOTIFY availableContainersChanged)
     Q_PROPERTY(QVariantList closedTabs READ closedTabs NOTIFY closedTabsChanged)
+    Q_PROPERTY(bool unsavedWork MEMBER m_unsavedWork NOTIFY unsavedWorkChanged)
     Q_PROPERTY(int pinnedCount READ pinnedCount NOTIFY pinBoundaryChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
@@ -193,10 +194,13 @@ public:
     Q_INVOKABLE void confirmClose(quint64 requestId, bool doNotAskAgain = false);
     Q_INVOKABLE void cancelClose(quint64 requestId = 0);
     Q_INVOKABLE void closeTab(int index);
+    bool blockUnsavedClose();
     Q_INVOKABLE void closeAll(bool force = false);
     void requestCloseConfirmation(CloseScope scope, TerminalSession *session = nullptr);
 
 Q_SIGNALS:
+    void unsavedWorkChanged();
+    void unsavedCloseBlocked();
     void pinBoundaryChanged();
     void countChanged();
     void closedTabsChanged();
@@ -233,6 +237,7 @@ private:
     [[nodiscard]] bool matchesCloseRequest(const CloseRequest &request) const;
     [[nodiscard]] QByteArray freshLayout(TerminalTab *tab, QStringList &directories) const;
     void rememberClosedTab(TerminalTab *tab);
+    void rememberClosedPane(TerminalTab *tab, TerminalSession *session);
     void moveTabUnchecked(int from, int to);
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
@@ -249,7 +254,12 @@ private:
         QString label;
         QStringList directories;
         QByteArray layout;
+        QPointer<TerminalTab> tab{};
+        QPointer<PaneNode> sibling{};
+        Qt::Edge edge{Qt::RightEdge};
+        qreal ratio{0.5};
     };
+    bool m_unsavedWork{false};
     QList<ClosedTab> m_closedTabs;
     QList<TerminalTab *> m_tabs{};
     QList<TerminalTab *> m_activationHistory{};

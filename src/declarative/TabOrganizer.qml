@@ -25,7 +25,7 @@ Controls.Dialog {
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 38)
     height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * (mode === "group" ? 16 : 32))
-    title: recentOnly ? KI18n.i18nc("@title:window", "Recently Closed Tabs")
+    title: recentOnly ? KI18n.i18nc("@title:window", "Recently Closed Tabs and Panes")
         : mode === "group" ? KI18n.i18nc("@title:window", "New Group") : KI18n.i18nc("@title:window", "Organize Tabs")
     standardButtons: Controls.Dialog.Close
 
@@ -198,13 +198,13 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 visible: dialog.mode !== "group"
-                text: KI18n.i18nc("@info", "Only local shell layouts explicitly closed in this window. Reopening starts fresh system shells, never previous commands, connections or history. Private panes are excluded. This list is cleared when the window closes.")
+                text: KI18n.i18nc("@info", "A pane reopens beside its original neighbour, or in a new tab if that neighbour is gone. Reopening starts fresh system shells, never previous commands, connections or history. Private panes are excluded. This list is cleared when the window closes.")
                 wrapMode: Text.WordWrap
             }
             Controls.Label {
                 Layout.fillWidth: true
                 visible: dialog.mode !== "group" && dialog.recent.length === 0
-                text: KI18n.i18nc("@info", "No recently closed local tabs.")
+                text: KI18n.i18nc("@info", "No recently closed local tabs or panes.")
                 opacity: 0.7
             }
             Repeater {
@@ -218,7 +218,7 @@ Controls.Dialog {
                         Controls.Label { Layout.fillWidth: true; text: modelData.directories.join("\n"); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere; opacity: 0.7 }
                     }
                     Controls.Button {
-                        text: KI18n.i18nc("@action:button", "Reopen fresh")
+                        text: modelData.pane ? KI18n.i18nc("@action:button", "Reopen pane") : KI18n.i18nc("@action:button", "Reopen tab")
                         enabled: modelData.available
                         Accessible.description: enabled ? "" : KI18n.i18nc("@info", "A saved directory is missing.")
                         onClicked: {

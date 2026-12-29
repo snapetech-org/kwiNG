@@ -13,6 +13,12 @@ Controls.Dialog {
     id: dialog
     objectName: "remoteFilesDialog"
     required property RemoteFiles browser
+    readonly property bool dirty: editDialog.visible && (editDialog.saving || draft.text !== browser.previewText
+        || (!replace.checked && newName.text !== browser.previewName + ".edited"))
+    function reviewClose(): void {
+        editDialog.feedback = KI18n.i18nc("@info", "Finish saving or discard the remote draft before closing this window.");
+        draft.forceActiveFocus(Qt.OtherFocusReason);
+    }
     readonly property string helpTopic: editDialog.visible ? "remote-edit" : "remoteFilesAction"
     required property TabModel sessionModel
     property var selected: null
@@ -224,7 +230,7 @@ Controls.Dialog {
                         text: editDialog.discarding ? KI18n.i18nc("@action:button", "Confirm discard") : KI18n.i18nc("@action:button", "Discard draft")
                         enabled: !editDialog.saving
                         onClicked: {
-                            if (!editDialog.discarding && draft.text !== dialog.browser.previewText) {
+                            if (!editDialog.discarding && dialog.dirty) {
                                 editDialog.discarding = true;
                                 editDialog.feedback = KI18n.i18nc("@info", "Confirm to discard the unsaved draft.");
                             } else editDialog.reject();

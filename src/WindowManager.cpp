@@ -1011,6 +1011,13 @@ void WindowManager::requestQuit(WindowContext *context, bool force)
         candidate->sessions->cancelClose();
     }
 
+    // Preflight every window before tearing any of them down, including after async checks.
+    for (auto *candidate : std::as_const(m_windows)) {
+        if (candidate->sessions->blockUnsavedClose()) {
+            activate(candidate);
+            return;
+        }
+    }
     const auto serial = ++m_quitRequestSerial;
 
     if (!force && m_settings->confirmCloseRunning()) {
@@ -1024,7 +1031,9 @@ void WindowManager::requestQuit(WindowContext *context, bool force)
 
             if (snapshot != sessionSnapshot()) {
                 requestQuit(requester, false);
-            } else if (m_settings->confirmCloseRunning() && running) {
+            } else if (m_settings->confirmCloseRunning() && (running || std::ranges::any_of(m_windows, [](auto *window) {
+                return window->sessions->pinnedCount() > 0;
+            }))) {
                 requester->sessions->requestCloseConfirmation(TabModel::CloseScope::Application);
             } else {
                 requestQuit(requester, true);

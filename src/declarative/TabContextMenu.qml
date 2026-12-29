@@ -358,7 +358,7 @@ TabPopupMenu {
     Controls.MenuSeparator {}
     Controls.MenuItem {
         objectName: "tabContextReopen"
-        text: KI18n.i18nc("@action:inmenu", "Reopen Closed Tab…")
+        text: KI18n.i18nc("@action:inmenu", "Reopen Closed Tab or Pane…")
         enabled: tabMenu.sessions.closedTabs.length > 0
         icon.name: "edit-undo"
         onTriggered: tabMenu.recentRequested()

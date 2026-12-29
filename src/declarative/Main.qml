@@ -348,7 +348,7 @@ Kirigami.ApplicationWindow {
         if (action === quickTerminalAction) return KI18n.i18nc("@info:keywords", "summon dropdown quick terminal hotkey minimize quake");
         if (action === tabOptionsAction) return KI18n.i18nc("@info:keywords", "tab context menu pin rename automatic title colour icon group duplicate layout move window close other tabs");
         if (action === tabBarOptionsAction) return KI18n.i18nc("@info:keywords", "tab bar position top bottom left new preset recently closed");
-        if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs");
+        if (action === organizeTabsAction) return KI18n.i18nc("@info:keywords", "pin groups sort reopen closed tabs panes splits");
         if (action === workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
         if (action === groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
@@ -673,6 +673,16 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    property var loadedPresetEditor: null
+    readonly property bool hasDirtyPreset: loadedPresetEditor?.dirty ?? false
+    Binding {
+        target: root.sessionModel
+        property: "unsavedWork"
+        value: (draftDialog.showing && !!draftDialog.item?.dirty)
+            || (localFilesDialog.showing && !!localFilesDialog.item?.dirty)
+            || !!remoteFilesDialog.item?.dirty || root.hasDirtyPreset
+    }
+
     onClosing: event => {
         event.accepted = false;
         root.sessionModel.closeAll();
@@ -680,6 +690,19 @@ Kirigami.ApplicationWindow {
 
     Connections {
         target: root.sessionModel
+
+        function onUnsavedCloseBlocked(): void {
+            if (draftDialog.showing && draftDialog.item.dirty)
+                draftDialog.item.reviewClose();
+            else if (localFilesDialog.showing && localFilesDialog.item.dirty)
+                localFilesDialog.item.reviewClose();
+            else if (remoteFilesDialog.item?.dirty)
+                remoteFilesDialog.item.reviewClose();
+            else if (root.hasDirtyPreset) {
+                root.openSettings("presets");
+                root.showPassiveNotification(KI18n.i18nc("@info", "Save or reset the edited preset before closing."));
+            }
+        }
 
         function onRowsAboutToBeRemoved(parent: var, first: int, last: int): void {
             if (last - first + 1 === root.sessionModel.count) {
@@ -2593,7 +2616,10 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Presets")
                 icon.name: "view-list-details"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "PresetsSettings")
-                initialProperties: () => ({ appSettings: root.appSettings, terminalPresets: root.terminalPresets, editor: root.windowManager.presetEditorFor(root.sessionModel) })
+                initialProperties: () => {
+                    root.loadedPresetEditor = root.windowManager.presetEditorFor(root.sessionModel);
+                    return { appSettings: root.appSettings, terminalPresets: root.terminalPresets, editor: root.loadedPresetEditor };
+                }
             },
 
             Settings.ConfigurationModule {
@@ -3429,7 +3455,7 @@ Kirigami.ApplicationWindow {
 
             objectName: "closeConfirmationMessage"
             Layout.fillWidth: true
-            text: closeDialog.scope === TabModel.Tabs ? closeDialog.sessionTitle : closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will stop its running commands.") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
+            text: closeDialog.scope === TabModel.Tabs ? closeDialog.sessionTitle : closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting closes every window, including pinned tabs, and stops running commands.") : closeDialog.scope === TabModel.Window ? KI18n.i18ncp("@info", "Closing this window closes %1 tab and stops its commands.", "Closing this window closes %1 tabs and stops their commands.", root.sessionModel.count) + (root.sessionModel.pinnedCount ? " " + KI18n.i18ncp("@info", "This includes %1 pinned tab.", "This includes %1 pinned tabs.", root.sessionModel.pinnedCount) : "") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
 
@@ -3570,7 +3596,7 @@ Kirigami.ApplicationWindow {
             Controls.MenuItem { action: newTabAction }
             NewTabPresetMenu {}
             Controls.MenuItem {
-                text: KI18n.i18nc("@action:inmenu", "Recently Closed Tabs…")
+                text: KI18n.i18nc("@action:inmenu", "Recently Closed Tabs and Panes…")
                 icon.name: "edit-undo"
                 enabled: root.sessionModel.closedTabs.length > 0
                 onTriggered: root.organizeTabs(null, "recent")

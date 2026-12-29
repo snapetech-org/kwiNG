@@ -365,6 +365,22 @@ bool TerminalTab::splitPane(TerminalSession *target, TerminalSession *session, Q
     return true;
 }
 
+bool TerminalTab::containsNode(PaneNode *node) const
+{
+    if (!node) return false;
+    while (node->parentNode()) node = node->parentNode();
+    return node == m_root;
+}
+
+bool TerminalTab::restoreSplit(PaneNode *sibling, TerminalSession *session, Qt::Edge edge, qreal ratio)
+{
+    if (!containsNode(sibling) || !session || session->parent() || !validEdge(edge)) return false;
+    auto *leaf = new PaneNode(session);
+    insertSubtree(leaf, sibling, edge);
+    leaf->parentNode()->setRatio(ratio);
+    return true;
+}
+
 PaneNode *TerminalTab::takePane(TerminalSession *session)
 {
     const int row{indexOf(session)};
@@ -426,7 +442,9 @@ bool TerminalTab::insertPane(PaneNode *subtree, TerminalSession *target, Qt::Edg
 void TerminalTab::insertSubtree(PaneNode *subtree, PaneNode *target, Qt::Edge edge)
 {
     const auto entries = subtree->sessions();
-    const int row{target ? indexOf(target->session()) + (before(edge) ? 0 : 1) : 0};
+    // The surviving sibling of a restored pane can itself be a split.
+    const auto adjacent = target ? target->sessions() : QList<TerminalSession *>{};
+    const int row = target ? indexOf(adjacent.first()) + (before(edge) ? 0 : int(adjacent.size())) : 0;
     beginInsertRows({}, row, row + entries.size() - 1);
 
     if (target) {

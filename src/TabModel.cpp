@@ -159,6 +159,8 @@ bool localShellRecipe(const TerminalSession &session, bool forLayout = false)
     static const QStringList interactiveOptions{QStringLiteral("-i"), QStringLiteral("-l"), QStringLiteral("-il"), QStringLiteral("-li"),
                                                 QStringLiteral("--login"), QStringLiteral("--interactive")};
     const auto arguments = session.arguments();
+    // An empty executable requests the system shell. Keep group input opt-in for known shells only.
+    if (forLayout && session.executable().isEmpty() && arguments.isEmpty()) return true;
     const auto program = QFileInfo(session.executable()).fileName();
     return (shells.contains(program) || (forLayout && layoutShells.contains(program, Qt::CaseInsensitive)))
         && std::ranges::all_of(arguments, [](const QString &arg) { return interactiveOptions.contains(arg); });
@@ -1511,6 +1513,8 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
 void TabModel::watchSession(TerminalSession &session)
 {
     connect(&session, &TerminalSession::exited, this, [this, &session] {
+        // Keep the window and its editors alive even if the last shell exits on its own.
+        if (m_unsavedWork && count() == 1 && currentTab()->paneCount() == 1) return;
         if (!session.holdOpen() && session.state() != Session::State::Failed
             && (!tabForSession(&session) || !tabForSession(&session)->pinned())) {
             removeSession(&session);
@@ -1793,7 +1797,7 @@ QVariantList TabModel::closedTabs() const
     QVariantList result;
     for (const auto &item : m_closedTabs) {
         result.append(QVariantMap{{QStringLiteral("id"), item.id}, {QStringLiteral("label"), item.label},
-            {QStringLiteral("directories"), item.directories},
+            {QStringLiteral("directories"), item.directories}, {QStringLiteral("pane"), item.layout.isEmpty()},
             {QStringLiteral("available"), std::ranges::all_of(item.directories, validDirectory)}});
     }
     return result;
@@ -1867,12 +1871,47 @@ void TabModel::rememberClosedTab(TerminalTab *tab)
     Q_EMIT closedTabsChanged();
 }
 
+void TabModel::rememberClosedPane(TerminalTab *tab, TerminalSession *session)
+{
+    auto *pane = tab->paneForSession(session);
+    auto *parent = pane ? pane->parentNode() : nullptr;
+    if (!parent || !localShellRecipe(*session, true)) return;
+    const auto directory = localTabDirectory(session);
+    if (directory.isEmpty()) return;
+
+    const bool first = parent->first() == pane;
+    const auto edge = parent->orientation() == Qt::Horizontal ? (first ? Qt::LeftEdge : Qt::RightEdge)
+                                                            : (first ? Qt::TopEdge : Qt::BottomEdge);
+    const auto label = QFileInfo(directory).fileName();
+    m_closedTabs.prepend({QUuid::createUuid().toString(QUuid::WithoutBraces), label.isEmpty() ? directory : label,
+                          {directory}, {}, tab, first ? parent->second() : parent->first(), edge, parent->ratio()});
+    while (m_closedTabs.size() > 16) m_closedTabs.removeLast();
+    Q_EMIT closedTabsChanged();
+}
+
 bool TabModel::reopenClosedTab(const QString &id)
 {
     const auto found = std::ranges::find_if(m_closedTabs, [&](const auto &item) { return item.id == id; });
     if (found == m_closedTabs.end()) return false;
-    const auto bytes = found->layout;
-    if (!std::ranges::all_of(found->directories, validDirectory) || !restorePreparedWorkspace(bytes, false)) return false;
+    const auto item = *found;
+    if (!std::ranges::all_of(item.directories, validDirectory)) return false;
+    if (!item.layout.isEmpty()) {
+        if (!restorePreparedWorkspace(item.layout, false)) return false;
+    } else {
+        // Always launch a clean local shell. Never inherit a neighbouring SSH or container session.
+        const LaunchRequest request{.command = QStringList{}, .directory = item.directories.first()};
+        const auto preset = TerminalPresets::builtinPresetName();
+        auto *tab = item.tab.data();
+        auto *sibling = item.sibling.data();
+        if (tab && indexOfTab(tab) >= 0 && sibling && tab->containsNode(sibling)) {
+            auto session = makeSession(m_settings, m_presets, request, preset, m_containers);
+            if (!session || !tab->restoreSplit(sibling, session.get(), item.edge, item.ratio)) return false;
+            watchSession(*session.release());
+            setCurrentIndex(indexOfTab(tab));
+        } else if (!launchTab(request, preset)) {
+            return false;
+        }
+    }
     // Use stable ID in case signal handlers changed the list.
     m_closedTabs.removeIf([&](const auto &item) { return item.id == id; });
     Q_EMIT closedTabsChanged();
@@ -2114,9 +2153,17 @@ void TabModel::closeTab(TerminalTab *tab, bool force)
     removeTab(tab, true);
 }
 
+bool TabModel::blockUnsavedClose()
+{
+    if (!m_unsavedWork) return false;
+    Q_EMIT unsavedCloseBlocked();
+    return true;
+}
+
 void TabModel::closeAll(bool force)
 {
     cancelClose();
+    if (blockUnsavedClose()) return;
 
     if (!force && m_settings->confirmCloseRunning()) {
         const auto serial = m_closeRequestSerial;
@@ -2128,7 +2175,7 @@ void TabModel::closeAll(bool force)
 
             if (snapshot != sessionSnapshot()) {
                 closeAll();
-            } else if (m_settings->confirmCloseRunning() && running) {
+            } else if (m_settings->confirmCloseRunning() && (running || pinnedCount() > 0)) {
                 requestCloseConfirmation(CloseScope::Window);
             } else {
                 closeAll(true);
@@ -2215,6 +2262,7 @@ void TabModel::removeSession(TerminalSession *session, bool remember)
         cancelClose();
     }
 
+    if (remember) rememberClosedPane(tab, session);
     unwatchSession(session);
     auto *pane = tab->takePane(session);
     pane->setParent(this);

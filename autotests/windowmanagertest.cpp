@@ -183,6 +183,7 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
     void defaultFontSize();
+    void protectUnsavedWork();
     void tabBarWheel_data();
     void tabBarWheel();
     void tabContextMenu();
@@ -309,6 +310,75 @@ void WindowManagerTest::defaultFontSize()
     }
     TerminalSettings reloaded;
     QCOMPARE(reloaded.fontPointSize(), 16.5);
+}
+
+void WindowManagerTest::protectUnsavedWork()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *sessions = fixture.manager.sessions(window);
+    auto *action = window->findChild<QObject *>(QStringLiteral("draftAction"));
+    QVERIFY(action && QMetaObject::invokeMethod(action, "trigger"));
+    auto *draft = window->findChild<QObject *>(QStringLiteral("commandDraft"));
+    QVERIFY(draft);
+    QTRY_VERIFY(draft->property("opened").toBool());
+    auto *editor = draft->findChild<QQuickItem *>(QStringLiteral("draftEditor"));
+    QVERIFY(editor);
+    const auto text = QStringLiteral("unsubmitted example");
+    editor->setProperty("text", text);
+    QTRY_VERIFY(sessions->property("unsavedWork").toBool());
+    editor->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Escape);
+    auto *review = draft->findChild<QObject *>(QStringLiteral("discardDraftReview"));
+    QVERIFY(review);
+    QTRY_VERIFY(review->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "reject"));
+    QTRY_VERIFY(!review->property("visible").toBool());
+    QCOMPARE(editor->property("text").toString(), text);
+    auto *other = fixture.manager.launch({.launch = {}, .presetName = QStringLiteral("Transfer test")});
+    QVERIFY(other && other != window);
+    fixture.manager.sessions(other)->closeApplication();
+    QTRY_VERIFY(review->property("opened").toBool());
+    QCOMPARE(fixture.manager.count(), 2);
+    QCOMPARE(fixture.manager.sessions(other)->count(), 1);
+    QVERIFY(QMetaObject::invokeMethod(review, "accept"));
+    QTRY_VERIFY(!sessions->property("unsavedWork").toBool());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QTRY_VERIFY(editor->property("text").toString().isEmpty());
+
+    auto *files = window->findChild<QObject *>(QStringLiteral("localFilesAction"));
+    QVERIFY(files && QMetaObject::invokeMethod(files, "trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("localFilesDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QFile file(folder.filePath(QStringLiteral("sample.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("original");
+    file.close();
+    const QVariantMap record{{QStringLiteral("path"), file.fileName()}, {QStringLiteral("previewable"), true}};
+    QVERIFY(QMetaObject::invokeMethod(dialog, "choose", Q_ARG(QVariant, QVariant(record))));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "openSelected"));
+    dialog->setProperty("editing", true);
+    auto *fileEditor = dialog->findChild<QObject *>(QStringLiteral("localFileEditor"));
+    QVERIFY(fileEditor);
+    fileEditor->setProperty("text", text);
+    QTRY_VERIFY(sessions->property("unsavedWork").toBool());
+    window->close();
+    auto *discard = dialog->findChild<QObject *>(QStringLiteral("localDiscardReview"));
+    QVERIFY(discard);
+    QTRY_VERIFY(discard->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(discard, "reject"));
+    QTRY_VERIFY(!discard->property("visible").toBool());
+    QCOMPARE(fileEditor->property("text").toString(), text);
+    QCOMPARE(sessions->count(), 1);
+    window->close();
+    QTRY_VERIFY(discard->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(discard, "accept"));
+    QTRY_VERIFY(!sessions->property("unsavedWork").toBool());
+    QCOMPARE(fileEditor->property("text").toString(), QStringLiteral("original"));
 }
 
 void WindowManagerTest::tabContextMenu()

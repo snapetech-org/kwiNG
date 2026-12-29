@@ -26,6 +26,47 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window", "Local Files")
     closePolicy: dirty ? Controls.Popup.NoAutoClose : Controls.Popup.CloseOnEscape
 
+    function reviewClose(): void {
+        if (!dirty || discardReview.visible) return;
+        confirmingSave = false;
+        discardReview.open();
+    }
+    Controls.Dialog {
+        id: discardReview
+        objectName: "localDiscardReview"
+        parent: Controls.Overlay.overlay
+        modal: true
+        anchors.centerIn: parent
+        closePolicy: Controls.Popup.CloseOnEscape
+        title: KI18n.i18nc("@title:window", "Discard file changes?")
+        width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 28)
+        contentItem: Controls.Label {
+            text: KI18n.i18nc("@info", "Keep editing to save the file or copy the text. Discarding loses your changes to %1.", TextFormatting.escapeBidiControls(dialog.selected?.path ?? ""))
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+        }
+        footer: Controls.DialogButtonBox {
+            Controls.Button {
+                id: keepFile
+                text: KI18n.i18nc("@action:button", "Keep Editing")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Discard Edits")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.DestructiveRole
+                onClicked: discardReview.accept()
+            }
+        }
+        onOpened: keepFile.forceActiveFocus()
+        onRejected: fileEditor.forceActiveFocus()
+        onAccepted: {
+            dialog.editing = false;
+            fileEditor.text = dialog.preview.text;
+            fileList.forceActiveFocus(Qt.TabFocusReason);
+            dialog.message = "";
+        }
+    }
+
     function resetSelection(): void {
         editing = false;
         confirmingSave = false;
@@ -195,6 +236,8 @@ Controls.Dialog {
                 contentWidth: availableWidth
                 WorkspaceTextArea {
                     id: fileEditor
+                    objectName: "localFileEditor"
+                    Keys.onEscapePressed: dialog.reviewClose()
                     readOnly: !dialog.editing
                     textFormat: TextEdit.PlainText
                     selectByMouse: true
@@ -258,11 +301,8 @@ Controls.Dialog {
                 visible: dialog.editing
                 text: KI18n.i18nc("@action:button", "Discard Edits")
                 onClicked: {
-                    dialog.editing = false;
-                    fileEditor.text = dialog.preview.text;
-                    dialog.confirmingSave = false;
-                    fileList.forceActiveFocus(Qt.TabFocusReason);
-                    dialog.message = "";
+                    if (dialog.dirty) dialog.reviewClose();
+                    else dialog.editing = false;
                 }
             }
         }
