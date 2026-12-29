@@ -82,6 +82,17 @@ public:
     TerminalPaletteModel palettes{&settings};
     WindowManager windows{&settings, &presets, &palettes};
 };
+
+constexpr int TerminalFirstShortcutMode = 0;
+constexpr int ApplicationFirstShortcutMode = 2;
+
+// The paired benchmark copies these tests onto older revisions that may lack this setting.
+void setShortcutModeIfSupported(TerminalSettings &settings, int mode)
+{
+    if (settings.metaObject()->indexOfProperty("shortcutMode") >= 0) {
+        settings.setProperty("shortcutMode", mode);
+    }
+}
 }
 
 class ApplicationTest : public QObject
@@ -323,7 +334,7 @@ void ApplicationTest::actionPickerFirstInput()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
-    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
+    setShortcutModeIfSupported(fixture.settings, TerminalFirstShortcutMode);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
 
@@ -417,7 +428,7 @@ void ApplicationTest::firstInputLatency()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
-    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
+    setShortcutModeIfSupported(fixture.settings, TerminalFirstShortcutMode);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
 
@@ -469,7 +480,7 @@ void ApplicationTest::firstShortcutLatency()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
-    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
+    setShortcutModeIfSupported(fixture.settings, TerminalFirstShortcutMode);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
 
@@ -556,7 +567,7 @@ void ApplicationTest::keyboardTabsAndSearch()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
-    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
+    setShortcutModeIfSupported(fixture.settings, ApplicationFirstShortcutMode);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
     QVERIFY(QTest::qWaitForWindowExposed(window));
@@ -669,7 +680,7 @@ void ApplicationTest::keyboardPanes()
 {
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
-    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
+    setShortcutModeIfSupported(fixture.settings, ApplicationFirstShortcutMode);
     fixture.settings.setConfirmCloseRunning(false);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
@@ -761,7 +772,7 @@ void ApplicationTest::closePaneButton()
     QFETCH(bool, confirmRunning);
     ApplicationFixture fixture;
     QVERIFY(fixture.prepareShell());
-    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
+    setShortcutModeIfSupported(fixture.settings, ApplicationFirstShortcutMode);
     fixture.settings.setConfirmCloseRunning(confirmRunning);
     QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
     QVERIFY(window);
