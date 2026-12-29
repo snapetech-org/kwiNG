@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
@@ -22,10 +24,9 @@ trap 'rm -rf -- "$stage"' EXIT
 app_dir="$stage/app"
 mkdir -p "$app_dir"
 cp "$app_source/appinfo.json" "$app_dir/appinfo.json"
-cp "$web_source/index.html" "$app_dir/index.html"
+python3 "$repo_root/clients/slint/tv/embed_web_bundle.py" "$web_source" "$app_dir/index.html"
 cp "$repo_root/logo.png" "$app_dir/icon.png"
 cp "$repo_root/logo.png" "$app_dir/largeIcon.png"
-cp -a "$web_source/pkg" "$app_dir/pkg"
 
 "$ares_package" --check "$app_dir"
 "$ares_package" --outdir "$stage" "$app_dir"

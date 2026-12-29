@@ -23,8 +23,9 @@ and make `ares-package` available on `PATH`, then run:
 clients/slint/tv/webos/package.sh
 ```
 
-The script stages the HTML, WebAssembly bundle and app metadata in a temporary
-directory, validates it with the vendor CLI, and copies only the `.ipk` to
+The script generates a self-contained HTML entry point from the WebAssembly
+bundle, stages it with app metadata in a temporary directory, validates it
+with the vendor CLI, and copies only the `.ipk` to
 `clients/slint/tv/webos/build/`. Set `ARES_PACKAGE` if the CLI executable has
 a different name or path. The **Slint clients** workflow also uploads the
 resulting `.ipk` artifact after the browser build passes. Signing and store

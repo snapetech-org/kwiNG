@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
@@ -31,8 +33,7 @@ stage=$(mktemp -d "$output_parent/kwing-tizen.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 sed "s/__KWINGPKG__/$package_id/g" "$app_source/config.xml" > "$stage/config.xml"
 cp "$repo_root/clients/slint/tv/icon.png" "$stage/icon.png"
-cp "$web_source/index.html" "$stage/index.html"
-cp -a "$web_source/pkg" "$stage/pkg"
+python3 "$repo_root/clients/slint/tv/embed_web_bundle.py" "$web_source" "$stage/index.html"
 
 "$tizen_cli" build-web -- "$stage"
 "$tizen_cli" package -t wgt -s "$certificate_profile" -- "$stage/.buildResult"

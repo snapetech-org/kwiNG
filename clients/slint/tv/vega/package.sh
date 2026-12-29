@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: GPL-3.0-only
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
@@ -27,7 +29,7 @@ project="$stage/project"
     --packageId org.snapetech.kwing \
     --outputDir "$project"
 mkdir -p "$project/assets/web" "$project/assets/image"
-cp -a "$web_source/." "$project/assets/web/"
+python3 "$repo_root/clients/slint/tv/embed_web_bundle.py" "$web_source" "$project/assets/web/index.html"
 cp "$repo_root/clients/slint/tv/icon.png" "$project/assets/image/kwing.png"
 cp "$app_source/manifest.toml" "$project/manifest.toml"
 cp "$app_source/src/App.tsx" "$project/src/App.tsx"

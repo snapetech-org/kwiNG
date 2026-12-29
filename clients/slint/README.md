@@ -126,10 +126,10 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; hosted simulator and unsigned arm64 device builds | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
-| Samsung Tizen TV | Tizen TV manifest and WGT packaging script for the shared WebAssembly build | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
-| LG webOS TV | Local IPK generated with the official webOS CLI from the Slint WebAssembly build | Hosted artifact, supported-engine baseline, D-pad and text-entry behavior, and TV qualification pending |
+| Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
+| LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build | Hosted artifact, supported-engine baseline, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android arm64 debug APK build; Fire OS installation is unqualified | Remote-control navigation, Fire OS qualification, and signed Appstore package pending |
-| Amazon Fire TV (Vega OS) | React Native WebView wrapper and hosted VPKG build lane for the shared WebAssembly build | Package run, D-pad, text-entry, accessibility and physical Fire TV qualification pending |
+| Amazon Fire TV (Vega OS) | React Native WebView wrapper embeds the shared WebAssembly build into one HTML asset; hosted VPKG lane | Package run, D-pad, text-entry, accessibility and physical Fire TV qualification pending |
 
 Slint supports desktop, mobile, and WebAssembly applications, but that does not
 make the terminal transport, app-store packaging, or remote-control behavior

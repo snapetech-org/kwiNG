@@ -3,6 +3,8 @@
 # kwiNG for Samsung Tizen TV
 
 This wrapper packages the shared Slint WebAssembly client as a Tizen TV WGT.
+The packager creates a single HTML file with the wasm-bindgen JavaScript and
+Wasm bytes embedded, so startup does not fetch sibling local files.
 Samsung documents TV WebAssembly support from Tizen 5.5 and requires a signed
 WGT for installation on a TV.
 
