@@ -39,6 +39,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QWindow>
+#include <algorithm>
 #include <memory>
 
 using namespace Kwi;
@@ -105,6 +106,7 @@ private Q_SLOTS:
     void groupInputKeyboardBroadcastReview();
     void keyboardRouteInspectorLayers();
     void windowsTerminalPresetImportReview();
+    void windowsTerminalBuiltInPaletteCatalog();
     void terminalThemeImport_data();
     void terminalThemeImport();
 };
@@ -217,6 +219,43 @@ void ApplicationTest::terminalThemeImport()
         QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(8).value<QColor>(), QColor{QStringLiteral("#000000")});
     } else {
         QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(15).value<QColor>(), QColor{QStringLiteral("#ffffff")});
+    }
+}
+
+void ApplicationTest::windowsTerminalBuiltInPaletteCatalog()
+{
+    ApplicationFixture fixture;
+    const QStringList names{QStringLiteral("Dimidium"),
+                            QStringLiteral("Ottosson"),
+                            QStringLiteral("Campbell"),
+                            QStringLiteral("Campbell Powershell"),
+                            QStringLiteral("Vintage"),
+                            QStringLiteral("One Half Dark"),
+                            QStringLiteral("One Half Light"),
+                            QStringLiteral("Solarized Dark"),
+                            QStringLiteral("Solarized Light"),
+                            QStringLiteral("Tango Dark"),
+                            QStringLiteral("Tango Light"),
+                            QStringLiteral("Dark+"),
+                            QStringLiteral("VSCode Dark Modern"),
+                            QStringLiteral("VSCode Light Modern"),
+                            QStringLiteral("CGA"),
+                            QStringLiteral("IBM 5153")};
+    const auto entries = fixture.palettes.entries();
+    for (const auto &name : names) {
+        const QString localName = QStringLiteral("Windows Terminal: ") + name;
+        const auto matches = std::ranges::count_if(entries, [&localName](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("name")).toString() == localName;
+        });
+        QCOMPARE(matches, 1);
+        const auto found = std::ranges::find_if(entries, [&localName](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("name")).toString() == localName;
+        });
+        QVERIFY(found != entries.end());
+        const auto data = fixture.palettes.schemeData(found->toMap().value(QStringLiteral("id")).toString());
+        QVERIFY(data.value(QStringLiteral("foreground")).value<QColor>().isValid());
+        QVERIFY(data.value(QStringLiteral("background")).value<QColor>().isValid());
+        QCOMPARE(data.value(QStringLiteral("ansi")).toList().size(), 16);
     }
 }
 
@@ -515,9 +554,18 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                               {QStringLiteral("colorScheme"), QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")},
                                                                            {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
                               {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
-    const QJsonObject root{{QStringLiteral("profiles"), QJsonObject{{QStringLiteral("defaults"), QJsonObject{}},
-                                                                    {QStringLiteral("list"), QJsonArray{profile}}}},
-                           {QStringLiteral("schemes"), QJsonArray{palette}}};
+    const QJsonObject builtInProfile{{QStringLiteral("guid"), QStringLiteral("{33333333-3333-3333-3333-333333333333}")},
+                                     {QStringLiteral("name"), QStringLiteral("Windows Built-in")},
+                                     {QStringLiteral("colorScheme"), QStringLiteral("Campbell Powershell")}};
+    const QJsonObject builtInPairProfile{
+        {QStringLiteral("guid"), QStringLiteral("{44444444-4444-4444-4444-444444444444}")},
+        {QStringLiteral("name"), QStringLiteral("Windows Built-in Pair")},
+        {QStringLiteral("colorScheme"),
+         QJsonObject{{QStringLiteral("light"), QStringLiteral("Campbell Powershell")}, {QStringLiteral("dark"), QStringLiteral("One Half Dark")}}}};
+    const QJsonObject root{
+        {QStringLiteral("profiles"),
+         QJsonObject{{QStringLiteral("defaults"), QJsonObject{}}, {QStringLiteral("list"), QJsonArray{profile, builtInProfile, builtInPairProfile}}}},
+        {QStringLiteral("schemes"), QJsonArray{palette}}};
     const auto filePath = source.filePath(QStringLiteral("settings.json"));
     QFile file{filePath};
     QVERIFY(file.open(QIODevice::WriteOnly));
@@ -531,7 +579,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
     auto *selector = page->findChild<QObject *>(QStringLiteral("windowsTerminalProfileSelector"));
     QVERIFY(selector);
-    QCOMPARE(selector->property("profileList").toList().size(), 1);
+    QCOMPARE(selector->property("profileList").toList().size(), 3);
     selector->setProperty("currentIndex", 0);
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("valid")).toBool());
@@ -557,6 +605,47 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
     QCOMPARE(fixture.settings.colorScheme(), originalPalette);
     QVERIFY(!QFileInfo::exists(marker));
+
+    selector->setProperty("currentIndex", 1);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    QVERIFY(review->property("review").toMap().value(QStringLiteral("valid")).toBool());
+    const auto builtInReview = review->property("review").toMap();
+    QCOMPARE(builtInReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("default")).toString(),
+             QStringLiteral("Campbell Powershell"));
+    const auto builtInOmissions = builtInReview.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(std::ranges::none_of(builtInOmissions, [](const QString &field) {
+        return field.startsWith(QStringLiteral("colorScheme"));
+    }));
+    QVERIFY(builtInReview.value(QStringLiteral("hasAppearance")).toBool());
+    const auto builtInLabels = builtInReview.value(QStringLiteral("windowsTerminalPaletteNames")).toStringList();
+    QCOMPARE(builtInLabels, QStringList{QStringLiteral("Campbell Powershell")});
+    nameField->setProperty("text", QStringLiteral("Reviewed Windows Built-in"));
+    appearance->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    const auto importedBuiltIn = fixture.presets.preset(QStringLiteral("Reviewed Windows Built-in"));
+    QVERIFY(importedBuiltIn);
+    QCOMPARE(importedBuiltIn->colorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell-Powershell.colorscheme"));
+    const auto builtInColors = fixture.palettes.schemeData(importedBuiltIn->colorScheme);
+    QCOMPARE(builtInColors.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#CCCCCC")});
+    QCOMPARE(builtInColors.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#012456")});
+
+    selector->setProperty("currentIndex", 2);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    const auto builtInPairReview = review->property("review").toMap();
+    QVERIFY(builtInPairReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(builtInPairReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("light")).toString(),
+             QStringLiteral("Campbell Powershell"));
+    QCOMPARE(builtInPairReview.value(QStringLiteral("windowsTerminalSchemeNames")).toMap().value(QStringLiteral("dark")).toString(),
+             QStringLiteral("One Half Dark"));
+    QCOMPARE(builtInPairReview.value(QStringLiteral("windowsTerminalPaletteNames")).toStringList(),
+             (QStringList{QStringLiteral("Campbell Powershell"), QStringLiteral("One Half Dark")}));
+    nameField->setProperty("text", QStringLiteral("Reviewed Windows Built-in Pair"));
+    appearance->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    const auto importedBuiltInPair = fixture.presets.preset(QStringLiteral("Reviewed Windows Built-in Pair"));
+    QVERIFY(importedBuiltInPair);
+    QCOMPARE(importedBuiltInPair->lightColorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell-Powershell.colorscheme"));
+    QCOMPARE(importedBuiltInPair->darkColorScheme, QStringLiteral("konsole:WindowsTerminal-One-Half-Dark.colorscheme"));
 
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);

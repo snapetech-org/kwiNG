@@ -306,6 +306,7 @@ struct Import {
     QString sourceDirectory;
     QStringList omittedFields;
     QVariantMap windowsTerminalPalettes;
+    QVariantMap windowsTerminalSchemeNames;
 };
 QString windowsTerminalProfileId(const QJsonObject &profile, qsizetype index)
 {
@@ -359,53 +360,77 @@ std::optional<QString> windowsTerminalHexColor(const QJsonValue &value)
     if (!color.isValid() || color.alpha() != 255) return std::nullopt;
     return text;
 }
-QVariantMap windowsTerminalScheme(const QByteArray &bytes, const QString &name)
+QVariantMap windowsTerminalScheme(const QByteArray &bytes, const QString &name, bool *defined = nullptr)
 {
     const auto document = parseJsonc(bytes);
-    if (!document || !document->isObject()) return {};
+    if (!document || !document->isObject())
+        return {};
     const auto schemes = document->object().value(QStringLiteral("schemes"));
-    if (!schemes.isArray() || schemes.toArray().size() > 512) return {};
+    if (!schemes.isArray() || schemes.toArray().size() > 512)
+        return {};
     QJsonObject match;
     qsizetype matches = 0;
     for (const auto &value : schemes.toArray()) {
         const auto scheme = value.toObject();
-        if (scheme.value(QStringLiteral("name")).toString() != name) continue;
+        if (scheme.value(QStringLiteral("name")).toString() != name)
+            continue;
         match = scheme;
         ++matches;
     }
-    if (matches != 1) return {};
+    if (defined)
+        *defined = matches > 0;
+    if (matches != 1)
+        return {};
     const auto foreground = windowsTerminalHexColor(match.value(QStringLiteral("foreground")));
     const auto background = windowsTerminalHexColor(match.value(QStringLiteral("background")));
-    if (!foreground || !background) return {};
+    if (!foreground || !background)
+        return {};
     QStringList ansi;
-    for (const auto &key : {QStringLiteral("black"), QStringLiteral("red"), QStringLiteral("green"), QStringLiteral("yellow"),
-                            QStringLiteral("blue"), QStringLiteral("purple"), QStringLiteral("cyan"), QStringLiteral("white"),
-                            QStringLiteral("brightBlack"), QStringLiteral("brightRed"), QStringLiteral("brightGreen"),
-                            QStringLiteral("brightYellow"), QStringLiteral("brightBlue"), QStringLiteral("brightPurple"),
-                            QStringLiteral("brightCyan"), QStringLiteral("brightWhite")}) {
+    for (const auto &key : {QStringLiteral("black"),
+                            QStringLiteral("red"),
+                            QStringLiteral("green"),
+                            QStringLiteral("yellow"),
+                            QStringLiteral("blue"),
+                            QStringLiteral("purple"),
+                            QStringLiteral("cyan"),
+                            QStringLiteral("white"),
+                            QStringLiteral("brightBlack"),
+                            QStringLiteral("brightRed"),
+                            QStringLiteral("brightGreen"),
+                            QStringLiteral("brightYellow"),
+                            QStringLiteral("brightBlue"),
+                            QStringLiteral("brightPurple"),
+                            QStringLiteral("brightCyan"),
+                            QStringLiteral("brightWhite")}) {
         const auto color = windowsTerminalHexColor(match.value(key));
-        if (!color) return {};
+        if (!color)
+            return {};
         ansi.append(*color);
     }
     const auto selectionBackground = match.value(QStringLiteral("selectionBackground"));
     const auto cursorColor = match.value(QStringLiteral("cursorColor"));
-    QVariantMap result{{QStringLiteral("name"), name}, {QStringLiteral("foreground"), *foreground},
-                       {QStringLiteral("background"), *background}, {QStringLiteral("ansi"), ansi}};
+    QVariantMap result{{QStringLiteral("name"), name},
+                       {QStringLiteral("foreground"), *foreground},
+                       {QStringLiteral("background"), *background},
+                       {QStringLiteral("ansi"), ansi}};
     if (!selectionBackground.isUndefined()) {
         const auto color = windowsTerminalHexColor(selectionBackground);
-        if (!color) return {};
+        if (!color)
+            return {};
         result.insert(QStringLiteral("selectionBackground"), *color);
     }
     if (!cursorColor.isUndefined()) {
         const auto color = windowsTerminalHexColor(cursorColor);
-        if (!color) return {};
+        if (!color)
+            return {};
         result.insert(QStringLiteral("cursorColor"), *color);
     }
     return result;
 }
 std::optional<QStringList> splitWindowsCommandLine(QStringView commandLine)
 {
-    if (commandLine.size() > 65536) return std::nullopt;
+    if (commandLine.size() > 65536)
+        return std::nullopt;
     QStringList arguments;
     qsizetype position = 0;
     while (position < commandLine.size()) {
@@ -549,8 +574,11 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         const auto colorScheme = profile.value(QStringLiteral("colorScheme"));
         if (colorScheme.isString()) {
             const auto sourceName = colorScheme.toString();
-            const auto palette = windowsTerminalScheme(bytes, sourceName);
+            bool defined = false;
+            const auto palette = windowsTerminalScheme(bytes, sourceName, &defined);
             if (palette.isEmpty()) {
+                if (!defined && !sourceName.trimmed().isEmpty())
+                    result.windowsTerminalSchemeNames.insert(QStringLiteral("default"), sourceName);
                 result.omittedFields.append(QStringLiteral("colorScheme (%1 is not defined as a complete scheme in this settings file)").arg(sourceName));
             } else {
                 result.windowsTerminalPalettes.insert(QStringLiteral("default"), palette);
@@ -559,17 +587,23 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             const auto schemes = colorScheme.toObject();
             for (const auto &mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
                 const auto value = schemes.value(mode);
-                if (value.isUndefined()) continue;
-                if (!value.isString()) return std::nullopt;
-                const auto palette = windowsTerminalScheme(bytes, value.toString());
+                if (value.isUndefined())
+                    continue;
+                if (!value.isString())
+                    return std::nullopt;
+                bool defined = false;
+                const auto palette = windowsTerminalScheme(bytes, value.toString(), &defined);
                 if (palette.isEmpty()) {
-                    result.omittedFields.append(QStringLiteral("colorScheme.%1 (%2 is not defined as a complete scheme in this settings file)")
-                                                    .arg(mode, value.toString()));
+                    if (!defined && !value.toString().trimmed().isEmpty())
+                        result.windowsTerminalSchemeNames.insert(mode, value.toString());
+                    result.omittedFields.append(
+                        QStringLiteral("colorScheme.%1 (%2 is not defined as a complete scheme in this settings file)").arg(mode, value.toString()));
                 } else {
                     result.windowsTerminalPalettes.insert(mode, palette);
                 }
             }
-            if (schemes.isEmpty()) return std::nullopt;
+            if (schemes.isEmpty())
+                return std::nullopt;
         } else if (!colorScheme.isUndefined()) {
             return std::nullopt;
         }
@@ -1006,11 +1040,26 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
 {
     const auto bytes = readImport(url);
     const auto imported = decodeWindowsTerminalProfile(bytes, profileId);
-    if (!imported) return {{QStringLiteral("valid"), false}, {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")},
-                           {QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes)}};
-    auto review = summary(imported->name, imported->launch, imported->environmentCount,
-                          {}, imported->fontFamily, imported->fontPointSize, imported->backgroundOpacity, {}, {}, imported->sourceFormat,
-                          imported->sourceDirectory, imported->omittedFields, imported->windowsTerminalPalettes);
+    if (!imported)
+        return {{QStringLiteral("valid"), false},
+                {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")},
+                {QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes)}};
+    auto review = summary(imported->name,
+                          imported->launch,
+                          imported->environmentCount,
+                          {},
+                          imported->fontFamily,
+                          imported->fontPointSize,
+                          imported->backgroundOpacity,
+                          {},
+                          {},
+                          imported->sourceFormat,
+                          imported->sourceDirectory,
+                          imported->omittedFields,
+                          imported->windowsTerminalPalettes);
+    review.insert(QStringLiteral("windowsTerminalSchemeNames"), imported->windowsTerminalSchemeNames);
+    if (!imported->windowsTerminalSchemeNames.isEmpty())
+        review.insert(QStringLiteral("hasAppearance"), true);
     review.insert(QStringLiteral("profileId"), imported->profileId);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes));

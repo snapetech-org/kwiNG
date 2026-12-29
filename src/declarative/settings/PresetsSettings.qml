@@ -778,9 +778,40 @@ SettingsPage {
             review = profileId.length > 0
                 ? root.terminalPresets.reviewWindowsTerminalProfile(file, profileId)
                 : root.terminalPresets.reviewPresetImport(file);
+            if (review.valid && review.sourceFormat === "Windows Terminal") resolveWindowsTerminalSchemeNames();
             resetChoices();
             nameField.text = review.name ?? "";
             open();
+        }
+        function resolveWindowsTerminalSchemeNames(): void {
+            const names = review.windowsTerminalSchemeNames ?? ({});
+            const palettes = review.windowsTerminalPalettes ?? ({});
+            const entries = root.terminalPalettes.entries ?? [];
+            const roles = [["default", "colorScheme", "colorScheme ("], ["light", "lightColorScheme", "colorScheme.light ("], ["dark", "darkColorScheme", "colorScheme.dark ("]];
+            const resolved = {};
+            const labels = Object.values(palettes).map(item => item.name);
+            for (let index = 0; index < roles.length; ++index) {
+                const role = roles[index][0];
+                const sourceName = names[role];
+                if (!sourceName || palettes[role]) continue;
+                const preferred = "Windows Terminal: " + sourceName;
+                const matches = entries.filter(entry => entry.name.toLocaleLowerCase() === preferred.toLocaleLowerCase());
+                if (matches.length === 1) {
+                    resolved[role] = matches[0].id;
+                    labels.push(sourceName);
+                }
+            }
+            const omitted = (review.omittedFields ?? []).filter(field => {
+                for (let index = 0; index < roles.length; ++index) {
+                    if (resolved[roles[index][0]] && field.startsWith(roles[index][2])) return false;
+                }
+                return true;
+            });
+            review = Object.assign({}, review, {
+                windowsTerminalResolvedSchemes: resolved,
+                windowsTerminalPaletteNames: labels.filter((name, index) => labels.indexOf(name) === index),
+                omittedFields: omitted
+            });
         }
         function chooseWindowsTerminalProfile(): void {
             if (profileSelector.currentIndex < 0 || profileSelector.currentIndex >= profileSelector.profileList.length) return;
@@ -791,10 +822,14 @@ SettingsPage {
             const references = {colorScheme: "", lightColorScheme: "", darkColorScheme: ""};
             const created = [];
             const source = review.windowsTerminalPalettes ?? ({});
+            const resolved = review.windowsTerminalResolvedSchemes ?? ({});
             const roles = [["default", "colorScheme"], ["light", "lightColorScheme"], ["dark", "darkColorScheme"]];
             for (let index = 0; index < roles.length; ++index) {
                 const data = source[roles[index][0]];
-                if (!data) continue;
+                if (!data) {
+                    references[roles[index][1]] = resolved[roles[index][0]] ?? "";
+                    continue;
+                }
                 const id = root.terminalPalettes.importWindowsTerminalScheme(data);
                 if (!id) {
                     created.forEach(paletteId => root.terminalPalettes.removeScheme(paletteId));
@@ -993,8 +1028,8 @@ SettingsPage {
                     Layout.fillWidth: true
                     visible: transferReview.review.hasAppearance
                     text: transferReview.review.sourceFormat === "Windows Terminal"
-                        && Object.keys(transferReview.review.windowsTerminalPalettes ?? {}).length > 0
-                        ? [KI18n.i18nc("@info", "Import color schemes: %1", Object.values(transferReview.review.windowsTerminalPalettes).map(item => item.name).join(" · ")),
+                        && (transferReview.review.windowsTerminalPaletteNames?.length ?? 0) > 0
+                        ? [KI18n.i18nc("@info", "Color schemes: %1", transferReview.review.windowsTerminalPaletteNames.join(" · ")),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")
