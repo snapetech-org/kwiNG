@@ -27,7 +27,7 @@ Controls.Dialog {
     closePolicy: dirty ? Controls.Popup.NoAutoClose : Controls.Popup.CloseOnEscape
 
     function reviewClose(): void {
-        if (!dirty || discardReview.visible) return;
+        if (!dirty || discardReview.visible || versions.visible) return;
         confirmingSave = false;
         discardReview.open();
     }
@@ -73,6 +73,179 @@ Controls.Dialog {
             fileEditor.text = dialog.preview.text;
             fileList.forceActiveFocus(Qt.TabFocusReason);
             dialog.message = "";
+        }
+    }
+
+    Controls.Dialog {
+        id: versions
+        objectName: "localVersionReview"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 48)
+        height: Math.min(parent.height - 24, Kirigami.Units.gridUnit * 32)
+        title: KI18n.i18nc("@title:window", "Compare File Versions")
+        property var disk: null
+        property bool reloadPending: false
+        property string feedback: ""
+        function inspect(): void {
+            dialog.confirmingSave = false;
+            disk = dialog.sessionModel.previewLocalFile(dialog.selected.path);
+            sourceVersion.currentIndex = disk.ok ? 0 : 1;
+            siblingName.text = (dialog.selected.name ?? "") + ".edited";
+            open();
+        }
+        function reload(): void {
+            if (!reloadPending) {
+                reloadPending = true;
+                feedback = KI18n.i18nc("@info", "Reloading replaces your draft with the file on disk. Confirm to discard your changes.");
+                return;
+            }
+            const fresh = dialog.sessionModel.previewLocalFile(dialog.selected.path);
+            reloadPending = false;
+            if (!fresh.ok || fresh.revision !== disk.revision) {
+                disk = fresh;
+                feedback = KI18n.i18nc("@info", "The file changed again. Your draft is intact. Check the latest version.");
+                return;
+            }
+            dialog.editing = false;
+            dialog.preview = fresh;
+            fileEditor.text = fresh.text;
+            dialog.message = KI18n.i18nc("@info", "Reloaded the file from disk.");
+            accept();
+        }
+        function saveCopy(): void {
+            reloadPending = false;
+            const result = dialog.sessionModel.saveLocalCopy(dialog.selected.path, siblingName.text,
+                fileEditor.text, !!dialog.preview.crlf, !!dialog.preview.bom);
+            if (!result.ok) {
+                feedback = result.error;
+                return;
+            }
+            dialog.editing = false;
+            const listing = dialog.sessionModel.localFiles(dialog.directory.path, hiddenFiles.checked);
+            if (listing.ok) dialog.directory = listing;
+            dialog.selected = {name: siblingName.text, path: result.path, previewable: true, directory: false};
+            const row = fileList.model.findIndex(entry => entry.path === result.path);
+            if (row >= 0) fileList.currentIndex = row;
+            dialog.preview = Object.assign({}, dialog.preview, {text: fileEditor.text, revision: result.revision});
+            dialog.message = KI18n.i18nc("@info", "Saved a separate copy. The original is unchanged.");
+            accept();
+        }
+        onOpened: keepDraft.forceActiveFocus()
+        onClosed: {
+            feedback = "";
+            reloadPending = false;
+            disk = null;
+            siblingName.clear();
+            if (dialog.editing) fileEditor.forceActiveFocus();
+            else fileList.forceActiveFocus();
+        }
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                elide: Text.ElideMiddle
+                textFormat: Text.PlainText
+                text: TextFormatting.escapeBidiControls(dialog.selected?.path ?? "")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: !versions.disk?.ok ? (versions.disk?.error ?? "")
+                    : versions.disk.revision === dialog.preview?.revision
+                    ? KI18n.i18nc("@info", "The file on disk still matches the original.")
+                    : KI18n.i18nc("@info", "The file on disk changed since you started editing.")
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                columns: width >= Kirigami.Units.gridUnit * 34 ? 2 : 1
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Controls.ComboBox {
+                        id: sourceVersion
+                        model: [KI18n.i18nc("@item", "On disk"), KI18n.i18nc("@item", "Original")]
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Version to compare")
+                        onActivated: versions.reloadPending = false
+                    }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        WorkspaceTextArea {
+                            objectName: "comparisonSource"
+                            readOnly: true
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.WrapAnywhere
+                            font.family: "monospace"
+                            Accessible.name: sourceVersion.currentText
+                            text: sourceVersion.currentIndex === 0 ? (versions.disk?.text ?? "") : (dialog.preview?.text ?? "")
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Controls.Label {
+                        Layout.preferredHeight: sourceVersion.implicitHeight
+                        verticalAlignment: Text.AlignVCenter
+                        text: KI18n.i18nc("@title", "Your draft")
+                    }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        WorkspaceTextArea {
+                            objectName: "comparisonDraft"
+                            readOnly: true
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.WrapAnywhere
+                            font.family: "monospace"
+                            Accessible.name: KI18n.i18nc("@info:accessibility", "Your draft")
+                            text: versions.visible ? fileEditor.text : ""
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Controls.TextField {
+                    id: siblingName
+                    objectName: "localCopyName"
+                    Layout.fillWidth: true
+                    maximumLength: 255
+                    placeholderText: KI18n.i18nc("@info:placeholder", "New filename in this folder")
+                    Accessible.name: placeholderText
+                    onTextEdited: { versions.reloadPending = false; versions.feedback = ""; }
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Save a Copy")
+                    enabled: siblingName.text.trim().length > 0
+                    onClicked: versions.saveCopy()
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: versions.feedback
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                Accessible.role: Accessible.StatusBar
+                onTextChanged: if (visible && text.length) Accessible.announce(text, Accessible.Polite)
+            }
+            RowLayout {
+                Controls.Button {
+                    id: keepDraft
+                    text: KI18n.i18nc("@action:button", "Keep Editing")
+                    onClicked: versions.reject()
+                }
+                Controls.Button {
+                    enabled: !!versions.disk?.ok && sourceVersion.currentIndex === 0
+                    text: versions.reloadPending ? KI18n.i18nc("@action:button", "Confirm Reload") : KI18n.i18nc("@action:button", "Reload from Disk")
+                    onClicked: versions.reload()
+                }
+            }
         }
     }
 
@@ -271,9 +444,13 @@ Controls.Dialog {
             Layout.fillWidth: true
             columns: dialog.width >= Kirigami.Units.gridUnit * 40 ? 5 : 2
             Controls.Button {
-                text: dialog.selected?.directory ? KI18n.i18nc("@action:button", "Open Folder") : KI18n.i18nc("@action:button", "Preview")
-                enabled: !dialog.dirty && !!dialog.selected && (dialog.selected.directory || dialog.selected.previewable)
-                onClicked: dialog.openSelected()
+                text: dialog.editing ? KI18n.i18nc("@action:button", "Compare / Save a Copy…")
+                    : dialog.selected?.directory ? KI18n.i18nc("@action:button", "Open Folder") : KI18n.i18nc("@action:button", "Preview")
+                enabled: !!dialog.selected && (dialog.selected.directory || dialog.selected.previewable)
+                onClicked: {
+                    if (dialog.editing) versions.inspect();
+                    else dialog.openSelected();
+                }
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Copy Path")
@@ -282,9 +459,16 @@ Controls.Dialog {
                     ? KI18n.i18nc("@info", "Path copied.") : KI18n.i18nc("@info", "Could not copy this path.")
             }
             Controls.Button {
-                text: KI18n.i18nc("@action:button", "Edit")
-                enabled: !!dialog.preview && dialog.preview.editable && !dialog.editing
+                text: dialog.editing ? KI18n.i18nc("@action:button", "Copy Draft") : KI18n.i18nc("@action:button", "Edit")
+                enabled: !!dialog.preview && dialog.preview.editable
                 onClicked: {
+                    if (dialog.editing) {
+                        fileEditor.selectAll();
+                        fileEditor.copy();
+                        fileEditor.deselect();
+                        fileEditor.forceActiveFocus();
+                        return;
+                    }
                     dialog.editing = true;
                     fileEditor.forceActiveFocus();
                 }
@@ -302,10 +486,11 @@ Controls.Dialog {
                     dialog.confirmingSave = false;
                     if (result.ok) {
                         dialog.editing = false;
-                        dialog.preview = {ok: true, text: fileEditor.text, revision: result.revision, editable: true};
+                        dialog.preview = Object.assign({}, dialog.preview, {text: fileEditor.text, revision: result.revision});
                         dialog.message = KI18n.i18nc("@info", "File replaced successfully.");
                     } else {
                         dialog.message = result.error;
+                        if (result.conflict) versions.inspect();
                     }
                 }
             }

@@ -356,7 +356,21 @@ void TabModelTest::localFileReviewAndConflict()
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("external"));
     file.close();
+    QVERIFY(reviewed.value(QStringLiteral("crlf")).toBool());
+    const auto copy = LocalFiles::saveCopy(path, QStringLiteral("saved.txt"), QStringLiteral("my draft\n"), true, true);
+    QVERIFY(copy.value(QStringLiteral("ok")).toBool());
+    for (const QString &bad : {QStringLiteral("sample.txt"), QStringLiteral("saved.txt"), QStringLiteral("../oops"),
+                               QStringLiteral("/elsewhere"), QStringLiteral("folder/name"), QStringLiteral("..")}) {
+        QVERIFY(!LocalFiles::saveCopy(path, bad, QStringLiteral("must not overwrite"), false, false).value(QStringLiteral("ok")).toBool());
+    }
+    QFile saved(dir.filePath(QStringLiteral("saved.txt")));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(saved.readAll(), QByteArray("\xef\xbb\xbfmy draft\r\n"));
+    saved.close();
+    QVERIFY(!LocalFiles::saveCopy(path, QStringLiteral("large"), QString(LocalFiles::MaxPreviewBytes, QChar(0x00e9)), false, false)
+                 .value(QStringLiteral("ok")).toBool());
     const auto updated = LocalFiles::preview(path);
+    QCOMPARE(updated.value(QStringLiteral("text")).toString(), QStringLiteral("external"));
     QVERIFY(LocalFiles::save(path, updated.value(QStringLiteral("revision")).toString(), QStringLiteral("reviewed\n")).value(QStringLiteral("ok")).toBool());
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("reviewed\n"));
@@ -364,6 +378,11 @@ void TabModelTest::localFileReviewAndConflict()
     const QString link = dir.filePath(QStringLiteral("link.txt"));
     QVERIFY(QFile::link(path, link));
     QVERIFY(!LocalFiles::preview(link).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!LocalFiles::saveCopy(path, QStringLiteral("link.txt"), QStringLiteral("overwrite"), false, false).value(QStringLiteral("ok")).toBool());
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write("incomplete\xc3"), 11);
+    file.close();
+    QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
     file.close();

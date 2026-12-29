@@ -843,6 +843,11 @@ WindowManager::WindowContext *WindowManager::createWindow()
     });
 
     connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::updateProgress);
+    // sessionRemoved can precede removal of a split from its pane tree.
+    // Recount once the owning model has committed the structural change.
+    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::tabPaneCountChanged, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::rowsMoved, this, &WindowManager::panePickerChanged);
     connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
         connect(session, &TerminalSession::attentionChanged, context, [this] {
             Q_EMIT panePickerChanged();
@@ -850,14 +855,12 @@ WindowManager::WindowContext *WindowManager::createWindow()
         connect(session, &TerminalSession::privatePaneChanged, context, [this] {
             Q_EMIT panePickerChanged();
         });
-        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
         connect(session, &TerminalSession::progressChanged, context, [this] {
             updateProgress();
         });
     });
-    connect(context->sessions, &TabModel::sessionRemoved, context, [this, context](TerminalSession *session) {
+    connect(context->sessions, &TabModel::sessionRemoved, context, [context](TerminalSession *session) {
         disconnect(session, nullptr, context, nullptr);
-        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
     });
 
     connect(context->sessions,

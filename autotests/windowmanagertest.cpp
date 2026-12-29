@@ -896,6 +896,11 @@ void WindowManagerTest::crossWindowPanePicker()
     QTRY_COMPARE(other->currentSession(), remote);
     QTRY_VERIFY(!remote->bellPending());
     QVERIFY(sibling->bellPending());
+    sibling->setPrivatePane(false);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 1);
+    other->closePane(sibling);
+    QCOMPARE(other->currentTab()->paneCount(), 1);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 0);
 }
 
 void WindowManagerTest::bellBurst_data()

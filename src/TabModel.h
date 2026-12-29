@@ -120,6 +120,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap localFiles(const QString &directory, bool hidden) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap previewLocalFile(const QString &path) const;
     Q_INVOKABLE QVariantMap saveLocalFile(const QString &path, const QString &revision, const QString &text);
+    Q_INVOKABLE QVariantMap saveLocalCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom);
     Q_INVOKABLE bool openLocalShell(const QString &directory);
     [[nodiscard]] Q_INVOKABLE bool validDraft(const QString &text) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap templateInfo(const QString &text) const;
@@ -203,6 +204,7 @@ Q_SIGNALS:
     void unsavedCloseBlocked();
     void pinBoundaryChanged();
     void countChanged();
+    void tabPaneCountChanged();
     void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();

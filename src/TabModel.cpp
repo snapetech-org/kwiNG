@@ -906,6 +906,11 @@ QVariantMap TabModel::saveLocalFile(const QString &path, const QString &revision
     return LocalFiles::save(path, revision, text);
 }
 
+QVariantMap TabModel::saveLocalCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom)
+{
+    return LocalFiles::saveCopy(source, name, text, crlf, bom);
+}
+
 bool TabModel::openLocalShell(const QString &directory)
 {
     const QFileInfo info(directory);
@@ -1487,6 +1492,7 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
     m_currentIndex = m_tabs.indexOf(current);
     endInsertRows();
 
+    connect(tab, &TerminalTab::paneCountChanged, this, &TabModel::tabPaneCountChanged);
     connect(tab, &TerminalTab::currentSessionChanged, this, [this, tab] {
         if (tab == currentTab()) {
             Q_EMIT currentSessionChanged();

@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QStringDecoder>
+#include <QTemporaryFile>
 #include <QVariantList>
 #include <algorithm>
 #include <optional>
@@ -25,9 +26,9 @@ namespace
 {
 constexpr qsizetype MaxEntries = 1000;
 
-QVariantMap failure(const QString &error)
+QVariantMap failure(const QString &error, bool conflict = false)
 {
-    return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), error}};
+    return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), error}, {QStringLiteral("conflict"), conflict}};
 }
 
 std::optional<QByteArray> readSmallFile(const QString &path)
@@ -87,7 +88,7 @@ struct Content {
 
 std::optional<Content> decode(const QByteArray &bytes)
 {
-    QStringDecoder decoder(QStringDecoder::Utf8);
+    QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
     QString text = decoder(bytes);
     if (decoder.hasError() || !validText(text)) {
         return std::nullopt;
@@ -100,6 +101,25 @@ std::optional<Content> decode(const QByteArray &bytes)
     result.mixed |= text.contains(QLatin1Char('\r'));
     result.text = text;
     return result;
+}
+
+std::optional<QByteArray> encode(const QString &text, bool crlf, bool bom)
+{
+    if (text.size() > MaxPreviewBytes || !text.isValidUtf16() || !validText(text) || text.contains(QLatin1Char('\r'))) {
+        return std::nullopt;
+    }
+    QString output = text;
+    if (crlf) {
+        output.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
+    }
+    QByteArray encoded = output.toUtf8();
+    if (bom) {
+        encoded.prepend("\xef\xbb\xbf");
+    }
+    if (encoded.size() > MaxPreviewBytes) {
+        return std::nullopt;
+    }
+    return encoded;
 }
 }
 
@@ -154,44 +174,72 @@ QVariantMap preview(const QString &path)
         return failure(i18n("Only UTF-8 text is supported by the integrated preview."));
     }
     return {{QStringLiteral("ok"), true}, {QStringLiteral("text"), content->text}, {QStringLiteral("revision"), revision(*bytes)},
+            {QStringLiteral("crlf"), content->crlf}, {QStringLiteral("bom"), content->bom},
             {QStringLiteral("editable"), !content->mixed && QFileInfo(path).isWritable()}};
+}
+
+QVariantMap saveCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom)
+{
+    const QFileInfo original(source);
+    if (!original.isAbsolute() || original.fileName().isEmpty() || name == original.fileName()
+        || name.isEmpty() || name.size() > 255 || name.trimmed() != name || name == QLatin1String(".")
+        || name == QLatin1String("..") || name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\'))
+        || name.contains(QLatin1Char(':')) || !name.isValidUtf16()
+        || std::ranges::any_of(name, [](QChar c) { return !c.isPrint(); })) {
+        return failure(i18n("Enter a different filename without directory separators."));
+    }
+    const auto encoded = encode(text, crlf, bom);
+    if (!encoded) {
+        return failure(i18n("Use UTF-8 text up to 128 KiB without control characters."));
+    }
+    const auto folder = original.absoluteDir();
+    const auto target = folder.filePath(name);
+    if (QFileInfo::exists(target) || QFileInfo(target).isSymLink()) {
+        return failure(i18n("That name is already in use. Choose another filename."));
+    }
+    // Stage beside the original. QFile rename refuses an existing destination.
+    QTemporaryFile copy(folder.filePath(QStringLiteral(".kwing-edit-XXXXXX")));
+    if (!copy.open() || !copy.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        || copy.write(*encoded) != encoded->size() || !copy.flush()) {
+        return failure(i18n("Cannot write a new copy in this folder. Your draft is still open."));
+    }
+    copy.close();
+    if (!copy.rename(target)) {
+        return failure(i18n("Cannot create the copy. Check the filename and folder permissions."));
+    }
+    copy.setAutoRemove(false);
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("path"), target},
+            {QStringLiteral("revision"), revision(*encoded)}};
 }
 
 QVariantMap save(const QString &path, const QString &expectedRevision, const QString &text)
 {
     const auto bytes = readSmallFile(path);
     if (!bytes || revision(*bytes) != expectedRevision) {
-        return failure(i18n("The file changed or disappeared since preview. Reopen it before editing."));
+        return failure(i18n("The file changed or disappeared since preview. Compare versions or save a new copy."), true);
     }
     const auto content = decode(*bytes);
-    if (!content || content->mixed || text.size() > MaxPreviewBytes || !validText(text) || text.contains(QLatin1Char('\r')) || !QFileInfo(path).isWritable()) {
-        return failure(i18n("This file or edited text is not supported for inline editing."));
+    if (!content || content->mixed || QFileInfo(path).isSymLink() || !QFileInfo(path).isWritable()) {
+        return failure(i18n("This file is not supported for inline editing."));
     }
-    QString output = text;
-    if (content->crlf) {
-        output.replace(QStringLiteral("\n"), QStringLiteral("\r\n"));
-    }
-    QByteArray encoded = output.toUtf8();
-    if (content->bom) {
-        encoded.prepend("\xef\xbb\xbf");
-    }
-    if (encoded.size() > MaxPreviewBytes || QFileInfo(path).isSymLink()) {
-        return failure(i18n("Cannot save: the file is too large or its path changed."));
+    const auto encoded = encode(text, content->crlf, content->bom);
+    if (!encoded) {
+        return failure(i18n("Use UTF-8 text up to 128 KiB without control characters."));
     }
     QSaveFile file(path);
     // Never fall back to partially overwriting an original.
     file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly) || file.write(encoded) != encoded.size()) {
+    if (!file.open(QIODevice::WriteOnly) || file.write(*encoded) != encoded->size()) {
         return failure(i18n("Could not write the temporary file."));
     }
     const auto latest = readSmallFile(path);
     if (!latest || revision(*latest) != expectedRevision) {
         file.cancelWriting();
-        return failure(i18n("The original file changed during editing. No changes were saved."));
+        return failure(i18n("The original file changed during editing. No changes were saved."), true);
     }
     if (!file.commit()) {
         return failure(i18n("Could not atomically replace the original file."));
     }
-    return {{QStringLiteral("ok"), true}, {QStringLiteral("revision"), revision(encoded)}};
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("revision"), revision(*encoded)}};
 }
 }

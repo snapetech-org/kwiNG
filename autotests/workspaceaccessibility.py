@@ -128,7 +128,12 @@ ApplicationWindow {
  width: 1050; height:700; visible: true
  TextField {objectName:"base";focus:true}
  QtObject {id: sample
-  function previewLocalFile(path){return {ok:true, text:"from disk",revision:1,editable:true}}
+  property int version: 1
+  function previewLocalFile(path){return {ok:true, text:version===1?"from disk":"external",revision:version,editable:true}}
+  function saveLocalFile(...args){version++; return {ok:false, conflict:true, error:"File changed"}}
+  function saveLocalCopy(source, name, text, crlf, bom){
+    return name === "copy.txt" && text === "draft" ? {ok:true,path:"/copy.txt",revision:3} : {ok:false,error:"Already exists"}
+  }
   function validDraft(t){return true}
   function localBrowserStart(){return "/"}
   function localFiles(...args){return {ok:true, path:"/",parent:"/",entries:[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]}}
@@ -385,6 +390,43 @@ assert not local.property("dirty") and current_name() == "readme", (
     current_name(),
     warnings,
 )
+reach("Edit")
+key(Qt.Key_Space)
+file_editor = find("localFileEditor")
+file_editor.setProperty("text", "draft")
+reach("Save Changes")
+key(Qt.Key_Space)
+assert local.property("confirmingSave")
+key(Qt.Key_Space)
+QTest.qWait(200)
+versions = find("localVersionReview")
+assert versions.property("opened") and current_name() == "Keep Editing", (current_name(), warnings)
+assert find("comparisonSource").property("text") == "external"
+assert find("comparisonDraft").property("text") == "draft"
+key(Qt.Key_Escape)
+QTest.qWait(200)
+assert local.property("dirty") and file_editor.property("text") == "draft"
+reach("Compare / Save a Copy…")
+key(Qt.Key_Space)
+QTest.qWait(200)
+reach("Reload from Disk")
+key(Qt.Key_Space)
+assert versions.property("reloadPending") and local.property("dirty")
+key(Qt.Key_Escape)
+QTest.qWait(200)
+assert file_editor.property("text") == "draft"
+reach("Compare / Save a Copy…")
+key(Qt.Key_Space)
+QTest.qWait(200)
+reach("Save a Copy")
+key(Qt.Key_Space)
+assert versions.property("feedback") == "Already exists" and local.property("dirty")
+find("localCopyName").setProperty("text","copy.txt")
+key(Qt.Key_Space)
+QTest.qWait(200)
+assert not versions.property("visible") and not local.property("dirty")
+assert props(local, "selected")["path"] == "/copy.txt"
+assert file_editor.property("text") == "draft"
 reach("Filter listed names")
 key(Qt.Key_H)
 assert props(local, "selected") is None
