@@ -38,6 +38,7 @@ public:
 
     void refresh();
     Q_INVOKABLE bool importScheme(const QUrl &url);
+    Q_INVOKABLE QString importWindowsTerminalScheme(const QVariantMap &scheme);
     Q_INVOKABLE bool exportScheme(const QString &id, const QUrl &url);
     Q_INVOKABLE bool removeScheme(const QString &id);
 
@@ -54,7 +55,8 @@ public:
                                 bool createCopy = false,
                                 const QVariantMap &faintColors = {},
                                 const QColor &cursor = {},
-                                const QColor &cursorText = {});
+                                const QColor &cursorText = {},
+                                bool selectAfterSave = true);
 
     Q_INVOKABLE void clearError();
 

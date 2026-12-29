@@ -787,6 +787,24 @@ SettingsPage {
             const selected = profileSelector.profileList[profileSelector.currentIndex];
             openImport(sourceFile, selected.id);
         }
+        function createWindowsTerminalPalettes() {
+            const references = {colorScheme: "", lightColorScheme: "", darkColorScheme: ""};
+            const created = [];
+            const source = review.windowsTerminalPalettes ?? ({});
+            const roles = [["default", "colorScheme"], ["light", "lightColorScheme"], ["dark", "darkColorScheme"]];
+            for (let index = 0; index < roles.length; ++index) {
+                const data = source[roles[index][0]];
+                if (!data) continue;
+                const id = root.terminalPalettes.importWindowsTerminalScheme(data);
+                if (!id) {
+                    created.forEach(paletteId => root.terminalPalettes.removeScheme(paletteId));
+                    return null;
+                }
+                created.push(id);
+                references[roles[index][1]] = id;
+            }
+            return {references: references, created: created};
+        }
         function openExport(name: string): void {
             importing = false;
             sourceName = name;
@@ -798,15 +816,25 @@ SettingsPage {
         function commit(): void {
             if (!review.valid) return;
             if (importing) {
+                let paletteImport = {references: {colorScheme: "", lightColorScheme: "", darkColorScheme: ""}, created: []};
+                if (review.sourceFormat === "Windows Terminal" && includeAppearance.checked) {
+                    paletteImport = createWindowsTerminalPalettes();
+                    if (!paletteImport) { message = root.terminalPalettes.errorString; return; }
+                }
                 const imported = review.sourceFormat === "Windows Terminal"
                     ? root.terminalPresets.importReviewedWindowsTerminalProfile(sourceFile, review.revision, sourceProfileId,
-                        nameField.text.trim(), includeCommand.checked, includeDirectory.checked, includeAppearance.checked)
+                        nameField.text.trim(), includeCommand.checked, includeDirectory.checked, includeAppearance.checked,
+                        paletteImport.references.colorScheme, paletteImport.references.lightColorScheme,
+                        paletteImport.references.darkColorScheme)
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
                     root.editor.load(nameField.text.trim());
                     close();
-                } else message = root.terminalPresets.errorString;
+                } else {
+                    paletteImport.created.forEach(paletteId => root.terminalPalettes.removeScheme(paletteId));
+                    message = root.terminalPresets.errorString;
+                }
             } else {
                 const plan = root.terminalPresets.reviewPresetExport(sourceName, includeCommand.checked, includeDirectory.checked,
                     includeContainer.checked, includeAppearance.checked);
@@ -952,6 +980,7 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: includeAppearance
+                    objectName: "presetImportAppearance"
                     text: KI18n.i18nc("@option:check", "Include terminal appearance overrides")
                     enabled: transferReview.review.valid && transferReview.review.hasAppearance
                     Accessible.description: !transferReview.review.valid
@@ -963,7 +992,13 @@ SettingsPage {
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: transferReview.review.hasAppearance
-                    text: [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
+                    text: transferReview.review.sourceFormat === "Windows Terminal"
+                        && Object.keys(transferReview.review.windowsTerminalPalettes ?? {}).length > 0
+                        ? [KI18n.i18nc("@info", "Import color schemes: %1", Object.values(transferReview.review.windowsTerminalPalettes).map(item => item.name).join(" · ")),
+                           transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
+                           transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
+                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")
+                        : [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
                            transferReview.review.lightColorScheme
                                ? KI18n.i18nc("@info", "Light: %1", root.presetColorSchemeName(transferReview.review.lightColorScheme))
                                : KI18n.i18nc("@info", "Application light scheme"),

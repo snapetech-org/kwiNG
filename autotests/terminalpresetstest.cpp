@@ -192,13 +192,26 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
         "environment": { "PROFILE_TOKEN": "profile-secret", },
         "font": { "size": 15, },
         "opacity": 78,
-        "colorScheme": { "light": "One Half Light", "dark": "One Half Dark" },
+        "colorScheme": "Test Scheme",
         "useAcrylic": true,
         "experimental": { "useAtlasEngine": true, },
       },
-      { "name": "Default Command", },
+      { "name": "Default Command", "colorScheme": { "light": "Test Scheme", "dark": "Test Scheme" }, },
     ],
   },
+  "schemes": [
+    {
+      "name": "Test Scheme",
+      "foreground": "#f0f0f0",
+      "background": "#101010",
+      "selectionBackground": "#404040",
+      "cursorColor": "#ffffff",
+      "black": "#000000", "red": "#800000", "green": "#008000", "yellow": "#808000",
+      "blue": "#000080", "purple": "#800080", "cyan": "#008080", "white": "#c0c0c0",
+      "brightBlack": "#808080", "brightRed": "#ff0000", "brightGreen": "#00ff00", "brightYellow": "#ffff00",
+      "brightBlue": "#0000ff", "brightPurple": "#ff00ff", "brightCyan": "#00ffff", "brightWhite": "#ffffff",
+    },
+  ],
 })JSON").arg(QDir::tempPath(), commandJson);
     const QUrl file = QUrl::fromLocalFile(source.filePath(QStringLiteral("settings.json")));
     QFile settingsFile{file.toLocalFile()};
@@ -223,14 +236,16 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
     const auto omitted = review.value(QStringLiteral("omittedFields")).toStringList();
     QVERIFY(omitted.contains(QStringLiteral("font.weight")));
-    QVERIFY(omitted.contains(QStringLiteral("colorScheme")));
     QVERIFY(omitted.contains(QStringLiteral("useAcrylic")));
     QVERIFY(omitted.contains(QStringLiteral("experimental")));
+    const auto palettes = review.value(QStringLiteral("windowsTerminalPalettes")).toMap();
+    QVERIFY(palettes.contains(QStringLiteral("default")));
+    QCOMPARE(palettes.value(QStringLiteral("default")).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Test Scheme"));
     QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("profile-secret"));
     QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("default-secret"));
 
     QVERIFY(presets.importReviewedWindowsTerminalProfile(file, review.value(QStringLiteral("revision")).toString(), shellId,
-                                                         QStringLiteral("Imported Shell"), true, true, true));
+                                                         QStringLiteral("Imported Shell"), true, true, true, {}, {}, {}));
     const auto imported = presets.preset(QStringLiteral("Imported Shell"));
     QVERIFY(imported);
     QCOMPARE(imported->launch.command, review.value(QStringLiteral("command")).toStringList());
@@ -249,6 +264,9 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(defaultReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("startingDirectory (launch-context default)")));
     QCOMPARE(defaultReview.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.65);
+    const auto pairedPalettes = defaultReview.value(QStringLiteral("windowsTerminalPalettes")).toMap();
+    QVERIFY(pairedPalettes.contains(QStringLiteral("light")));
+    QVERIFY(pairedPalettes.contains(QStringLiteral("dark")));
 
     auto malformedCommand = QJsonDocument(QJsonArray{QStringLiteral("\"unterminated")}).toJson(QJsonDocument::Compact).mid(1);
     malformedCommand.chop(1);
@@ -267,7 +285,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(settingsFile.write("\n"), 1);
     settingsFile.close();
     QVERIFY(!presets.importReviewedWindowsTerminalProfile(file, review.value(QStringLiteral("revision")).toString(), shellId,
-                                                          QStringLiteral("Stale Shell"), true, true, true));
+                                                          QStringLiteral("Stale Shell"), true, true, true, {}, {}, {}));
     QVERIFY(!presets.preset(QStringLiteral("Stale Shell")));
     QVERIFY(!QFileInfo::exists(marker));
 }

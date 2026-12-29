@@ -69,7 +69,9 @@ public:
     Q_INVOKABLE bool importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
                                          bool command, bool directory, bool container, bool appearance);
     Q_INVOKABLE bool importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,
-                                                          const QString &name, bool command, bool directory, bool appearance);
+                                                          const QString &name, bool command, bool directory, bool appearance,
+                                                          const QString &colorScheme, const QString &lightColorScheme,
+                                                          const QString &darkColorScheme);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const;
     Q_INVOKABLE bool exportPreset(const QString &name, const QUrl &url, const QString &revision, bool command, bool directory, bool container, bool appearance);
     [[nodiscard]] QByteArray portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance = true) const;

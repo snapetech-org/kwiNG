@@ -382,11 +382,29 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QTemporaryDir source;
     QVERIFY(source.isValid());
     const auto marker = source.filePath(QStringLiteral("must-not-run"));
+    QJsonObject palette{{QStringLiteral("name"), QStringLiteral("Review Palette")},
+                        {QStringLiteral("foreground"), QStringLiteral("#eeeeee")},
+                        {QStringLiteral("background"), QStringLiteral("#111111")},
+                        {QStringLiteral("selectionBackground"), QStringLiteral("#404040")},
+                        {QStringLiteral("cursorColor"), QStringLiteral("#ffffff")}};
+    const QStringList paletteColors{QStringLiteral("#000000"), QStringLiteral("#800000"), QStringLiteral("#008000"), QStringLiteral("#808000"),
+                                    QStringLiteral("#000080"), QStringLiteral("#800080"), QStringLiteral("#008080"), QStringLiteral("#c0c0c0"),
+                                    QStringLiteral("#808080"), QStringLiteral("#ff0000"), QStringLiteral("#00ff00"), QStringLiteral("#ffff00"),
+                                    QStringLiteral("#0000ff"), QStringLiteral("#ff00ff"), QStringLiteral("#00ffff"), QStringLiteral("#ffffff")};
+    const QStringList paletteKeys{QStringLiteral("black"), QStringLiteral("red"), QStringLiteral("green"), QStringLiteral("yellow"),
+                                  QStringLiteral("blue"), QStringLiteral("purple"), QStringLiteral("cyan"), QStringLiteral("white"),
+                                  QStringLiteral("brightBlack"), QStringLiteral("brightRed"), QStringLiteral("brightGreen"),
+                                  QStringLiteral("brightYellow"), QStringLiteral("brightBlue"), QStringLiteral("brightPurple"),
+                                  QStringLiteral("brightCyan"), QStringLiteral("brightWhite")};
+    for (qsizetype index = 0; index < paletteKeys.size(); ++index) palette.insert(paletteKeys.at(index), paletteColors.at(index));
     const QJsonObject profile{{QStringLiteral("guid"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
                               {QStringLiteral("name"), QStringLiteral("Windows Review")},
+                              {QStringLiteral("colorScheme"), QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")},
+                                                                           {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
                               {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
     const QJsonObject root{{QStringLiteral("profiles"), QJsonObject{{QStringLiteral("defaults"), QJsonObject{}},
-                                                                    {QStringLiteral("list"), QJsonArray{profile}}}}};
+                                                                    {QStringLiteral("list"), QJsonArray{profile}}}},
+                           {QStringLiteral("schemes"), QJsonArray{palette}}};
     const auto filePath = source.filePath(QStringLiteral("settings.json"));
     QFile file{filePath};
     QVERIFY(file.open(QIODevice::WriteOnly));
@@ -405,12 +423,26 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("valid")).toBool());
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
+    const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
+    QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
+    QVERIFY(reviewPalettes.contains(QStringLiteral("dark")));
     auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
     QVERIFY(nameField);
     nameField->setProperty("text", QStringLiteral("Reviewed Windows Preset"));
+    auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
+    QVERIFY(appearance);
+    const auto originalPalette = fixture.settings.colorScheme();
+    appearance->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset")));
-    QVERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"))->launch.command.isEmpty());
+    const auto imported = fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"));
+    QVERIFY(imported->launch.command.isEmpty());
+    QVERIFY(imported->colorScheme.isEmpty());
+    QVERIFY(imported->lightColorScheme.startsWith(QStringLiteral("user:")));
+    QVERIFY(imported->darkColorScheme.startsWith(QStringLiteral("user:")));
+    QVERIFY(fixture.palettes.schemeData(imported->lightColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
+    QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
+    QCOMPARE(fixture.settings.colorScheme(), originalPalette);
     QVERIFY(!QFileInfo::exists(marker));
 
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());

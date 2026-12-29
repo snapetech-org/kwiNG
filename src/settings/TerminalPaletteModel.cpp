@@ -230,6 +230,54 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
     return true;
 }
 
+QString TerminalPaletteModel::importWindowsTerminalScheme(const QVariantMap &scheme)
+{
+    const auto sourceName = scheme.value(QStringLiteral("name")).toString().trimmed();
+    if (sourceName.isEmpty() || sourceName.size() > 200) {
+        setError(i18nc("@info", "The Windows Terminal color scheme has no usable name."));
+        return {};
+    }
+    const QColor foreground{scheme.value(QStringLiteral("foreground")).toString()};
+    const QColor background{scheme.value(QStringLiteral("background")).toString()};
+    const auto sourceAnsi = scheme.value(QStringLiteral("ansi")).toList();
+    QVariantList ansi;
+    ansi.reserve(sourceAnsi.size());
+    for (const auto &value : sourceAnsi) {
+        const QColor color{value.toString()};
+        if (!color.isValid() || color.alpha() != 255) {
+            setError(i18nc("@info", "The Windows Terminal color scheme contains an invalid palette color."));
+            return {};
+        }
+        ansi.append(color);
+    }
+    const auto selectionValue = scheme.value(QStringLiteral("selectionBackground"));
+    const QColor selectionBackground = selectionValue.isValid() ? QColor{selectionValue.toString()} : background;
+    const auto cursorValue = scheme.value(QStringLiteral("cursorColor"));
+    const QColor cursor = cursorValue.isValid() ? QColor{cursorValue.toString()} : QColor{};
+    if (!foreground.isValid() || !background.isValid() || foreground.alpha() != 255 || background.alpha() != 255
+        || (selectionValue.isValid() && (!selectionBackground.isValid() || selectionBackground.alpha() != 255))
+        || (cursorValue.isValid() && (!cursor.isValid() || cursor.alpha() != 255)) || ansi.size() != 16) {
+        setError(i18nc("@info", "The Windows Terminal color scheme is incomplete."));
+        return {};
+    }
+
+    QString base = i18nc("@item color scheme", "Windows Terminal: %1", sourceName).left(80).trimmed();
+    auto name = base;
+    for (int suffix = 2; std::ranges::any_of(entries(), [&name](const QVariant &entry) {
+             return entry.toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0;
+         }); ++suffix) {
+        const auto postfix = QStringLiteral(" %1").arg(suffix);
+        name = base.left(80 - postfix.size()).trimmed() + postfix;
+    }
+    if (!saveScheme({}, name, foreground, background, foreground, selectionBackground, ansi, {}, true, {}, cursor, {}, false)) return {};
+    for (const auto &entry : entries()) {
+        const auto values = entry.toMap();
+        if (values.value(QStringLiteral("name")).toString() == name) return values.value(QStringLiteral("id")).toString();
+    }
+    setError(i18nc("@info", "The Windows Terminal color scheme was saved but could not be found."));
+    return {};
+}
+
 bool TerminalPaletteModel::exportScheme(const QString &id, const QUrl &url)
 {
     const auto palette = loadTerminalPalette(id, QGuiApplication::palette());
@@ -418,7 +466,8 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
                                       bool createCopy,
                                       const QVariantMap &faintColors,
                                       const QColor &cursor,
-                                      const QColor &cursorText)
+                                      const QColor &cursorText,
+                                      bool selectAfterSave)
 {
     const QString trimmedName{name.trimmed()};
     QString savedId{createCopy ? QString{} : id};
@@ -523,8 +572,10 @@ bool TerminalPaletteModel::saveScheme(const QString &id,
     }
 
     refresh();
-    m_settings->setColorScheme(savedId);
-    m_settings->save();
+    if (selectAfterSave) {
+        m_settings->setColorScheme(savedId);
+        m_settings->save();
+    }
     clearError();
 
     return true;

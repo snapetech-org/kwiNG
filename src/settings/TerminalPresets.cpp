@@ -10,6 +10,7 @@
 #include <KConfigGroup>
 #include <KDirWatch>
 #include <KLocalizedString>
+#include <QColor>
 #include <QDir>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -304,6 +305,7 @@ struct Import {
     QString profileId;
     QString sourceDirectory;
     QStringList omittedFields;
+    QVariantMap windowsTerminalPalettes;
 };
 QString windowsTerminalProfileId(const QJsonObject &profile, qsizetype index)
 {
@@ -347,6 +349,59 @@ QJsonObject mergedWindowsTerminalProfile(const QJsonObject &profiles, const QJso
         merged.insert(QStringLiteral("font"), font);
     }
     return merged;
+}
+std::optional<QString> windowsTerminalHexColor(const QJsonValue &value)
+{
+    if (!value.isString()) return std::nullopt;
+    const auto text = value.toString();
+    if ((text.size() != 4 && text.size() != 7) || !text.startsWith(QLatin1Char('#'))) return std::nullopt;
+    const QColor color{text};
+    if (!color.isValid() || color.alpha() != 255) return std::nullopt;
+    return text;
+}
+QVariantMap windowsTerminalScheme(const QByteArray &bytes, const QString &name)
+{
+    const auto document = parseJsonc(bytes);
+    if (!document || !document->isObject()) return {};
+    const auto schemes = document->object().value(QStringLiteral("schemes"));
+    if (!schemes.isArray() || schemes.toArray().size() > 512) return {};
+    QJsonObject match;
+    qsizetype matches = 0;
+    for (const auto &value : schemes.toArray()) {
+        const auto scheme = value.toObject();
+        if (scheme.value(QStringLiteral("name")).toString() != name) continue;
+        match = scheme;
+        ++matches;
+    }
+    if (matches != 1) return {};
+    const auto foreground = windowsTerminalHexColor(match.value(QStringLiteral("foreground")));
+    const auto background = windowsTerminalHexColor(match.value(QStringLiteral("background")));
+    if (!foreground || !background) return {};
+    QStringList ansi;
+    for (const auto &key : {QStringLiteral("black"), QStringLiteral("red"), QStringLiteral("green"), QStringLiteral("yellow"),
+                            QStringLiteral("blue"), QStringLiteral("purple"), QStringLiteral("cyan"), QStringLiteral("white"),
+                            QStringLiteral("brightBlack"), QStringLiteral("brightRed"), QStringLiteral("brightGreen"),
+                            QStringLiteral("brightYellow"), QStringLiteral("brightBlue"), QStringLiteral("brightPurple"),
+                            QStringLiteral("brightCyan"), QStringLiteral("brightWhite")}) {
+        const auto color = windowsTerminalHexColor(match.value(key));
+        if (!color) return {};
+        ansi.append(*color);
+    }
+    const auto selectionBackground = match.value(QStringLiteral("selectionBackground"));
+    const auto cursorColor = match.value(QStringLiteral("cursorColor"));
+    QVariantMap result{{QStringLiteral("name"), name}, {QStringLiteral("foreground"), *foreground},
+                       {QStringLiteral("background"), *background}, {QStringLiteral("ansi"), ansi}};
+    if (!selectionBackground.isUndefined()) {
+        const auto color = windowsTerminalHexColor(selectionBackground);
+        if (!color) return {};
+        result.insert(QStringLiteral("selectionBackground"), *color);
+    }
+    if (!cursorColor.isUndefined()) {
+        const auto color = windowsTerminalHexColor(cursorColor);
+        if (!color) return {};
+        result.insert(QStringLiteral("cursorColor"), *color);
+    }
+    return result;
 }
 std::optional<QStringList> splitWindowsCommandLine(QStringView commandLine)
 {
@@ -405,8 +460,9 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         ++matches;
     }
     if (matches != 1) return std::nullopt;
-    const auto profile = mergedWindowsTerminalProfile(profiles, raw);
-    Import result;
+    {
+        const auto profile = mergedWindowsTerminalProfile(profiles, raw);
+        Import result;
         result.sourceFormat = QStringLiteral("Windows Terminal");
         result.profileId = profileId;
         const auto name = raw.value(QStringLiteral("name"));
@@ -489,12 +545,40 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             result.fontPointSize = 0;
             result.omittedFields.append(QStringLiteral("font settings (unsupported values)"));
         }
+
+        const auto colorScheme = profile.value(QStringLiteral("colorScheme"));
+        if (colorScheme.isString()) {
+            const auto sourceName = colorScheme.toString();
+            const auto palette = windowsTerminalScheme(bytes, sourceName);
+            if (palette.isEmpty()) {
+                result.omittedFields.append(QStringLiteral("colorScheme (%1 is not defined as a complete scheme in this settings file)").arg(sourceName));
+            } else {
+                result.windowsTerminalPalettes.insert(QStringLiteral("default"), palette);
+            }
+        } else if (colorScheme.isObject()) {
+            const auto schemes = colorScheme.toObject();
+            for (const auto &mode : {QStringLiteral("light"), QStringLiteral("dark")}) {
+                const auto value = schemes.value(mode);
+                if (value.isUndefined()) continue;
+                if (!value.isString()) return std::nullopt;
+                const auto palette = windowsTerminalScheme(bytes, value.toString());
+                if (palette.isEmpty()) {
+                    result.omittedFields.append(QStringLiteral("colorScheme.%1 (%2 is not defined as a complete scheme in this settings file)")
+                                                    .arg(mode, value.toString()));
+                } else {
+                    result.windowsTerminalPalettes.insert(mode, palette);
+                }
+            }
+            if (schemes.isEmpty()) return std::nullopt;
+        } else if (!colorScheme.isUndefined()) {
+            return std::nullopt;
+        }
         const auto nestedFont = profile.value(QStringLiteral("font")).toObject();
         for (auto it = nestedFont.begin(); it != nestedFont.end(); ++it) {
             if (it.key() != QLatin1String("face") && it.key() != QLatin1String("size"))
                 result.omittedFields.append(QStringLiteral("font.%1").arg(it.key()));
         }
-        for (const auto &key : {QStringLiteral("colorScheme"), QStringLiteral("useAcrylic"), QStringLiteral("environment"), QStringLiteral("icon"),
+        for (const auto &key : {QStringLiteral("useAcrylic"), QStringLiteral("environment"), QStringLiteral("icon"),
                                 QStringLiteral("tabTitle"), QStringLiteral("hidden")}) {
             if (profile.contains(key) && key != QLatin1String("environment")) result.omittedFields.append(key);
         }
@@ -509,7 +593,8 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         result.omittedFields.removeDuplicates();
         std::sort(result.omittedFields.begin(), result.omittedFields.end());
         if (!validateLaunchSettings(result.launch)) return std::nullopt;
-    return result;
+        return result;
+    }
 }
 std::optional<Import> decodeImport(const QByteArray &bytes)
 {
@@ -603,7 +688,7 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
                     const QString &colorScheme = {}, const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                     const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
                     const QString &sourceFormat = QStringLiteral("kwiNG"), const QString &sourceDirectory = {},
-                    const QStringList &omittedFields = {})
+                    const QStringList &omittedFields = {}, const QVariantMap &windowsTerminalPalettes = {})
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name}, {QStringLiteral("command"), launch.command},
@@ -613,9 +698,10 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
         {QStringLiteral("backgroundOpacity"), backgroundOpacity}, {QStringLiteral("lightColorScheme"), lightColorScheme},
         {QStringLiteral("darkColorScheme"), darkColorScheme},
         {QStringLiteral("hasAppearance"), !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0
-             || !lightColorScheme.isEmpty() || !darkColorScheme.isEmpty()},
+             || !lightColorScheme.isEmpty() || !darkColorScheme.isEmpty() || !windowsTerminalPalettes.isEmpty()},
         {QStringLiteral("omittedEnvironment"), ignoredEnvironment}, {QStringLiteral("sourceFormat"), sourceFormat},
-        {QStringLiteral("sourceDirectory"), sourceDirectory}, {QStringLiteral("omittedFields"), omittedFields}};
+        {QStringLiteral("sourceDirectory"), sourceDirectory}, {QStringLiteral("omittedFields"), omittedFields},
+        {QStringLiteral("windowsTerminalPalettes"), windowsTerminalPalettes}};
 }
 
 struct AppearanceSettings {
@@ -924,7 +1010,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
                            {QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes)}};
     auto review = summary(imported->name, imported->launch, imported->environmentCount,
                           {}, imported->fontFamily, imported->fontPointSize, imported->backgroundOpacity, {}, {}, imported->sourceFormat,
-                          imported->sourceDirectory, imported->omittedFields);
+                          imported->sourceDirectory, imported->omittedFields, imported->windowsTerminalPalettes);
     review.insert(QStringLiteral("profileId"), imported->profileId);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes));
@@ -948,7 +1034,8 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revis
                       visual.lightColorScheme, visual.darkColorScheme);
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,
-                                                            const QString &name, bool command, bool directory, bool appearance)
+                                                            const QString &name, bool command, bool directory, bool appearance,
+                                                            const QString &colorScheme, const QString &lightColorScheme, const QString &darkColorScheme)
 {
     const auto bytes = readImport(url);
     const auto imported = decodeWindowsTerminalProfile(bytes, profileId);
@@ -959,8 +1046,9 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url, cons
     refresh();
     if (preset(name)) return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
     return savePreset(name, selectedLaunch(imported->launch, command, directory, false), false,
-                      {}, appearance ? imported->fontFamily : QString{}, appearance ? imported->fontPointSize : 0,
-                      appearance ? imported->backgroundOpacity : -1);
+                      appearance ? colorScheme : QString{}, appearance ? imported->fontFamily : QString{}, appearance ? imported->fontPointSize : 0,
+                      appearance ? imported->backgroundOpacity : -1, appearance ? lightColorScheme : QString{},
+                      appearance ? darkColorScheme : QString{});
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
