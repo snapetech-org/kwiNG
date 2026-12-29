@@ -6,7 +6,8 @@ This wrapper hosts the shared Slint WebAssembly client in Amazon's Vega
 WebView. The packager creates one HTML asset with the wasm-bindgen JavaScript
 and Wasm bytes embedded, avoiding sibling-file fetches from a `file://` page.
 The build uses the vendor `vegaWebview` project template, requests the Vega
-input method, and emits the architecture-specific `.vpkg` files.
+input method, sets OS 1.2 as the minimum and OS 2.0 as the target, and emits
+the architecture-specific `.vpkg` files.
 
 Install [Amazon Vega Developer Tools](https://developer.amazon.com/docs/vega/latest/install-vega-sdk)
 on Ubuntu or macOS, then build the WebAssembly client and run:

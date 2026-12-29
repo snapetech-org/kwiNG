@@ -34,6 +34,12 @@ another directory.
 
 ## Qualification still required
 
+The package targets webOS TV 5.0 and newer. LG lists Chromium 68 for webOS TV
+5.0 and Chromium 53 for 4.0, so older TVs are outside this WebAssembly
+client's target. The metadata schema does not provide an install-time minimum
+version field, so the target is documented here rather than enforced by the
+package manager.
+
 Install the package in the webOS TV simulator and on supported physical TVs.
 Qualify the minimum Chromium engine, secure gateway requests, D-pad navigation,
 text entry, focus recovery and long-running terminal output. The Slint browser
