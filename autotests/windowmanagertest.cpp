@@ -246,6 +246,9 @@ void WindowManagerTest::searchPreferences()
     auto *action = window->findChild<QObject *>(QStringLiteral("actionPickerAction"));
     auto *configuration = window->findChild<QObject *>(QStringLiteral("settingsView"));
     QVERIFY(action && configuration);
+    QVERIFY(!configuration->property("active").toBool());
+    QVERIFY(!configuration->property("item").value<QObject *>());
+    QVERIFY(!configuration->property("configViewItem").value<QObject *>());
     QTRY_VERIFY(action->property("enabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
     auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));

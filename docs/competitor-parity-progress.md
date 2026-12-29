@@ -1995,10 +1995,23 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/prompt-startup-wayland-30-after-lazy-status-20261229/prompt-startup-wayland.json`;
   the earlier sample is at
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/prompt-startup-wayland-30-local-20261229/prompt-startup-wayland.json`.
-- The immutable hosted paired comparison against the current `main` head is
-  still required. K01 remains open for a statistically supported result,
-  named-reference cold/warm launch, first usable prompt and presentation,
-  multi-pane/idle behavior, and native hardware qualification.
+- Hosted [run 52622095916](https://github.com/snapetech-org/kwiNG/actions/runs/52622095916)
+  compared `9880c34` with `8bb2880`, with 30 randomized pairs per workload
+  across four workloads. All 240 startup records included first-frame traces.
+  Launch-to-child improved **12.23%** (95% CI **[-13.05%, -11.16%]**) and
+  app `frameSwapped` improved **14.41%** (**[-15.25%, -14.02%]**), both
+  clearing the 10% K01 comparative bar.
+- The same run completed 30 randomized adjacent headless Weston prompt pairs.
+  First prompt improved **19.74%** (95% CI **[-21.48%, -18.01%]**), while
+  prompt-to-`frameSwapped` was neutral (**+0.11%**, **[-3.97%, +7.18%]**) and
+  the Weston frame callback did not improve (**+5.54%**, **[-1.17%, +12.22%]**).
+  The callback is compositor pacing acknowledgment, not physical presentation.
+  A 30-pair moved-row snapshot check was also neutral (**+0.06%**, **[-0.49%,
+  +0.43%]**). Full records are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-status-9880-to-8bb-20261229/`.
+- K01 remains open for named-reference cold/warm launch, first usable prompt
+  and physical presentation, multi-pane/idle behavior, and native hardware
+  qualification.
 
 ### December 29 randomized prompt-level paired benchmark
 
@@ -2011,5 +2024,7 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   check in its paired job.
 - The benchmark suite passes **49/49**. The new runner also passed a
   two-pair same-binary Weston smoke; that verifies process and callback
-  collection only and is not performance evidence. The hosted 30-pair
-  `9880c34` to `8bb2880` comparison is pending.
+  collection only and is not performance evidence. Hosted run
+  [52622095916](https://github.com/snapetech-org/kwiNG/actions/runs/52622095916)
+  completed the 30-pair `9880c34` to `8bb2880` prompt comparison and all other
+  paired workloads; results are recorded in the section above.
