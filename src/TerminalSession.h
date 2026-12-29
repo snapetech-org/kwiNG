@@ -59,6 +59,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetTabColor READ presetTabColor NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetTabTitle READ presetTabTitle NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetSuppressApplicationTitle READ presetSuppressApplicationTitle NOTIFY currentPresetChanged)
+    Q_PROPERTY(bool suppressApplicationTitle READ suppressApplicationTitle NOTIFY titleChanged)
     Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetBackgroundImageUsesDesktopWallpaper READ presetBackgroundImageUsesDesktopWallpaper NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundImageOpacity READ presetBackgroundImageOpacity NOTIFY currentPresetChanged)
@@ -171,6 +172,8 @@ public:
     [[nodiscard]] QString presetTabColor() const;
     [[nodiscard]] QString presetTabTitle() const;
     [[nodiscard]] bool presetSuppressApplicationTitle() const;
+    [[nodiscard]] bool suppressApplicationTitle() const;
+    void setSuppressApplicationTitleOverride(std::optional<bool> suppress);
     [[nodiscard]] QUrl presetBackgroundImageSource() const;
     [[nodiscard]] bool presetBackgroundImageUsesDesktopWallpaper() const;
     [[nodiscard]] qreal presetBackgroundImageOpacity() const;
@@ -244,6 +247,7 @@ private:
     SessionTitleFormatter m_titleFormatter;
     QString m_customTitle;
     std::optional<QString> m_pendingTitle;
+    std::optional<bool> m_suppressApplicationTitleOverride;
     QString m_launchContainerId;
     bool m_attention{false};
     bool m_unreadOutput{false};

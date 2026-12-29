@@ -19,8 +19,6 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
 {
     Q_ASSERT(settings && presets);
     refreshPreset();
-    if (!m_preset.tabTitle.isEmpty() && !m_preset.suppressApplicationTitle)
-        m_pendingTitle = m_preset.tabTitle;
     setScrollbackLines(settings->scrollbackLines());
     setSilenceSeconds(settings->silenceSeconds());
     Session::setSixelScrollsRight(settings->sixelScrollsRight());
@@ -887,6 +885,20 @@ bool TerminalSession::presetSuppressApplicationTitle() const
     return m_preset.suppressApplicationTitle;
 }
 
+bool TerminalSession::suppressApplicationTitle() const
+{
+    return m_suppressApplicationTitleOverride.value_or(m_preset.suppressApplicationTitle);
+}
+
+void TerminalSession::setSuppressApplicationTitleOverride(std::optional<bool> suppress)
+{
+    if (m_suppressApplicationTitleOverride == suppress)
+        return;
+
+    m_suppressApplicationTitleOverride = suppress;
+    Q_EMIT titleChanged();
+}
+
 QUrl TerminalSession::presetBackgroundImageSource() const
 {
     const QString source{m_preset.backgroundImage.source};
@@ -1041,9 +1053,13 @@ QString TerminalSession::title() const
 {
     if (!m_customTitle.isEmpty())
         return m_customTitle;
-    if (m_preset.suppressApplicationTitle)
+    if (suppressApplicationTitle())
         return m_preset.tabTitle.isEmpty() ? m_preset.name : m_preset.tabTitle;
-    return m_pendingTitle.value_or(m_titleFormatter.text());
+    if (m_pendingTitle)
+        return *m_pendingTitle;
+    if (!hasApplicationTitle() && !m_preset.tabTitle.isEmpty())
+        return m_preset.tabTitle;
+    return m_titleFormatter.text();
 }
 
 void TerminalSession::setInitialTitle(const QString &initialTitle)

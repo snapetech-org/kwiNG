@@ -55,6 +55,7 @@ struct LaunchOptions {
     QString presetName{};
     QString title{};
     std::optional<Qt::Edge> splitEdge{};
+    std::optional<bool> suppressApplicationTitle{};
     QUuid targetId{};
     bool hold{false};
     bool newTab{false};

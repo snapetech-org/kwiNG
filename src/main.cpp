@@ -109,7 +109,8 @@ namespace
     if (parser.isSet(QStringLiteral("summon")) && (!command.isEmpty() || parser.isSet(QStringLiteral("execute"))
         || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset")) || parser.isSet(QStringLiteral("hold"))
         || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
-        || parser.isSet(QStringLiteral("split")) || parser.isSet(QStringLiteral("target")) || parser.isSet(QStringLiteral("tab-title")))) {
+        || parser.isSet(QStringLiteral("split")) || parser.isSet(QStringLiteral("target")) || parser.isSet(QStringLiteral("tab-title"))
+        || parser.isSet(QStringLiteral("title-policy")))) {
         return i18n("--summon is a standalone quick terminal action and cannot launch a command or be combined with other launch options.");
     }
     if (parser.isSet(QStringLiteral("execute")) && (command.isEmpty() || command.constFirst().isEmpty())) {
@@ -129,7 +130,8 @@ namespace
         if (!command.isEmpty() || parser.isSet(QStringLiteral("execute")) || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset"))
             || parser.isSet(QStringLiteral("hold")) || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
             || parser.isSet(QStringLiteral("summon")) || parser.isSet(QStringLiteral("split")) || parser.isSet(QStringLiteral("target"))
-            || parser.isSet(QStringLiteral("tab-title")) || parser.isSet(QStringLiteral("ssh-project")) || parser.isSet(QStringLiteral("wsl-project"))
+            || parser.isSet(QStringLiteral("tab-title")) || parser.isSet(QStringLiteral("title-policy"))
+            || parser.isSet(QStringLiteral("ssh-project")) || parser.isSet(QStringLiteral("wsl-project"))
             || parser.isSet(QStringLiteral("container-project")) || parser.isSet(QStringLiteral("remote-workdir"))) {
             return i18n("Automation queries cannot be combined with terminal launch options.");
         }
@@ -137,6 +139,11 @@ namespace
 
     if (parser.isSet(QStringLiteral("preset")) && parser.value(QStringLiteral("preset")).isEmpty()) {
         return i18n("--preset requires a preset name.");
+    }
+
+    if (parser.isSet(QStringLiteral("title-policy"))
+        && !QStringList{QStringLiteral("inherit"), QStringLiteral("allow"), QStringLiteral("suppress")}.contains(parser.value(QStringLiteral("title-policy")))) {
+        return i18n("--title-policy must be inherit, allow, or suppress.");
     }
 
     const bool split{parser.isSet(QStringLiteral("split"))};
@@ -220,6 +227,11 @@ void addInstalledQmlImportPath()
         options.hold=true;
     }
     options.title = parser.value(QStringLiteral("tab-title"));
+    const QString titlePolicy{parser.value(QStringLiteral("title-policy"))};
+    if (titlePolicy == QLatin1String("allow"))
+        options.suppressApplicationTitle = false;
+    else if (titlePolicy == QLatin1String("suppress"))
+        options.suppressApplicationTitle = true;
     options.hold = options.hold || parser.isSet(QStringLiteral("hold"));
     options.newTab = parser.isSet(QStringLiteral("new-tab"));
     options.fullscreen = parser.isSet(QStringLiteral("fullscreen"));
@@ -577,6 +589,9 @@ int main(int argc, char **argv)
     parser.addOption({QStringLiteral("container-context"),i18n("Explicit Docker context or Podman connection (local on Linux for local Podman)."),QStringLiteral("context")});
     parser.addOption({QStringLiteral("remote-workdir"),i18n("Absolute POSIX directory for a reviewed SSH, WSL or container project."),QStringLiteral("directory")});
     parser.addOption({QStringLiteral("preset"), i18n("Start with this terminal preset."), i18nc("@info:shell command-line argument", "name")});
+    parser.addOption({QStringLiteral("title-policy"),
+                      i18n("Set how this launch handles application title changes: inherit, allow, or suppress."),
+                      i18nc("@info:shell command-line argument", "policy")});
     parser.addOption({{QStringLiteral("hold"), QStringLiteral("noclose")}, i18n("Keep the terminal open after its command exits.")});
     parser.addOption({QStringLiteral("new-tab"), i18n("Open a tab in the most recently active window.")});
     parser.addOption({QStringLiteral("summon"), i18n("Show or minimize a dedicated quick terminal window without restarting its sessions.")});

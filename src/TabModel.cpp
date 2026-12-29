@@ -552,13 +552,16 @@ std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
                                              const QString &presetName,
                                              ContainerRegistry *containers,
                                              const QString &inheritedContainer = {},
-                                             bool hold = false, bool sshReconnect = false)
+                                             bool hold = false,
+                                             bool sshReconnect = false,
+                                             std::optional<bool> suppressApplicationTitle = {})
 {
     auto session = std::make_unique<TerminalSession>(settings, presets);
 
     if (!session->setCurrentPreset(presetName.isEmpty() ? presets->defaultPresetName() : presetName)) {
         return {};
     }
+    session->setSuppressApplicationTitleOverride(suppressApplicationTitle);
 
     // Capture the launch before observers can change presets or move the session.
     const auto launchSettings = session->launchSettings();
@@ -1975,7 +1978,12 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
     return true;
 }
 
-bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title,bool sshReconnect)
+bool TabModel::launchTab(const LaunchRequest &request,
+                         const QString &presetName,
+                         bool hold,
+                         const QString &title,
+                         bool sshReconnect,
+                         std::optional<bool> suppressApplicationTitle)
 {
     const bool traceStartup{StartupTrace::enabled()};
     QElapsedTimer startupPhase;
@@ -1983,7 +1991,15 @@ bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName
         startupPhase.start();
     }
     auto session =
-        makeSession(m_settings, m_presets, request, presetName, m_containers, currentSession() ? currentSession()->launchContainerId() : QString{}, hold,sshReconnect);
+        makeSession(m_settings,
+                    m_presets,
+                    request,
+                    presetName,
+                    m_containers,
+                    currentSession() ? currentSession()->launchContainerId() : QString{},
+                    hold,
+                    sshReconnect,
+                    suppressApplicationTitle);
     if (traceStartup) {
         StartupTrace::duration("terminal-session-created", startupPhase.nsecsElapsed());
         startupPhase.restart();
@@ -2108,7 +2124,12 @@ bool TabModel::splitPane(Qt::Edge edge)
     return target && splitPane(target, edge, {.contextDirectory = target->workingDirectory()});
 }
 
-bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchRequest &request, const QString &presetName, bool hold)
+bool TabModel::splitPane(TerminalSession *target,
+                         Qt::Edge edge,
+                         const LaunchRequest &request,
+                         const QString &presetName,
+                         bool hold,
+                         std::optional<bool> suppressApplicationTitle)
 {
     auto *tab = tabForSession(target);
 
@@ -2122,7 +2143,9 @@ bool TabModel::splitPane(TerminalSession *target, Qt::Edge edge, const LaunchReq
                                presetName.isEmpty() ? target->currentPresetName() : presetName,
                                m_containers,
                                target->launchContainerId(),
-                               hold);
+                               hold,
+                               false,
+                               suppressApplicationTitle);
 
     if (!session || !tab->splitPane(target, session.get(), edge)) {
         return false;

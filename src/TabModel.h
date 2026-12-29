@@ -152,13 +152,23 @@ public:
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
     bool launchReviewedProvider(const QStringList &args,const QString &title);
-    bool launchTab(const LaunchRequest &request, const QString &presetName = {}, bool hold = false, const QString &title = {}, bool sshReconnect = false);
+    bool launchTab(const LaunchRequest &request,
+                   const QString &presetName = {},
+                   bool hold = false,
+                   const QString &title = {},
+                   bool sshReconnect = false,
+                   std::optional<bool> suppressApplicationTitle = {});
     void adoptSession(TerminalSession *session, int index = -1);
     void adoptTab(TerminalTab *tab, int index = -1);
     [[nodiscard]] TerminalTab *takeTab(int index);
     [[nodiscard]] PaneNode *takePane(TerminalSession *session);
     bool adoptPane(PaneNode *pane, TerminalSession *target, Qt::Edge edge);
-    bool splitPane(TerminalSession *target, Qt::Edge edge, const LaunchRequest &request, const QString &presetName = {}, bool hold = false);
+    bool splitPane(TerminalSession *target,
+                   Qt::Edge edge,
+                   const LaunchRequest &request,
+                   const QString &presetName = {},
+                   bool hold = false,
+                   std::optional<bool> suppressApplicationTitle = {});
     Q_INVOKABLE bool splitPane(Qt::Edge edge);
     Q_INVOKABLE void movePaneToTab(Kwi::TerminalSession *session);
     Q_INVOKABLE void closePane(Kwi::TerminalSession *session);

@@ -128,6 +128,8 @@ private Q_SLOTS:
     void invalidRemoteProjectOptions();
     void invalidSplitOptions_data();
     void invalidSplitOptions();
+    void invalidTitlePolicy_data();
+    void invalidTitlePolicy();
     void splitWithoutInstance();
     void forwardsSplitRequests();
 
@@ -244,7 +246,11 @@ void CliTest::forwardingAndCommandLineErrors()
     QProcess forwarded;
     prepare(forwarded);
     forwarded.setWorkingDirectory(callerDirectory);
-    forwarded.setArguments(QStringList{QStringLiteral("--new-tab"), QStringLiteral("--hold")} + captureCommand(nextOutput, {QStringLiteral("forwarded")}));
+    forwarded.setArguments(QStringList{QStringLiteral("--new-tab"),
+                                       QStringLiteral("--hold"),
+                                       QStringLiteral("--title-policy"),
+                                       QStringLiteral("suppress")}
+                           + captureCommand(nextOutput, {QStringLiteral("forwarded")}));
     forwarded.start();
     QVERIFY2(forwarded.waitForFinished(10000), qPrintable(forwarded.errorString()));
     QCOMPARE(forwarded.exitStatus(), QProcess::NormalExit);
@@ -333,6 +339,26 @@ void CliTest::invalidSplitOptions()
 {
     QFETCH(QStringList, arguments);
     const QString output{m_directory->filePath(QStringLiteral("unexpected-command"))};
+    m_primary.setArguments(arguments + captureCommand(output));
+    m_primary.start();
+    QVERIFY2(m_primary.waitForFinished(10000), qPrintable(m_primary.errorString()));
+    QCOMPARE(m_primary.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(m_primary.exitCode(), 2);
+    QVERIFY(!QFile::exists(output));
+}
+
+void CliTest::invalidTitlePolicy_data()
+{
+    QTest::addColumn<QStringList>("arguments");
+    QTest::newRow("unknown") << QStringList{QStringLiteral("--title-policy"), QStringLiteral("sometimes")};
+    QTest::newRow("empty") << QStringList{QStringLiteral("--title-policy"), QString{}};
+}
+
+// The title policy parser rejects unknown and empty action overrides before launch.
+void CliTest::invalidTitlePolicy()
+{
+    QFETCH(QStringList, arguments);
+    const QString output{m_directory->filePath(QStringLiteral("unexpected-title-policy-command"))};
     m_primary.setArguments(arguments + captureCommand(output));
     m_primary.start();
     QVERIFY2(m_primary.waitForFinished(10000), qPrintable(m_primary.errorString()));

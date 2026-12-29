@@ -64,7 +64,7 @@ Kirigami.ApplicationWindow {
     quitAction.enabled: false
 
     title: root.currentTab && root.currentSession
-        ? (!root.currentSession.presetSuppressApplicationTitle && root.appSettings.windowTitleFromApplication
+        ? (!root.currentSession.suppressApplicationTitle && root.appSettings.windowTitleFromApplication
             ? (root.currentSession.applicationTitle || root.currentTab.title) : root.currentTab.title)
         : ""
 

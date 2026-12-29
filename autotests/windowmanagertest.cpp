@@ -170,6 +170,7 @@ private Q_SLOTS:
     void splitTargetsPane();
     void splitLaunchOptions_data();
     void splitLaunchOptions();
+    void launchTitlePolicyOverrides();
     void missingSplitTargets();
     void windowPopups();
     void traditionalMenuAutoHides();
@@ -1953,6 +1954,42 @@ void WindowManagerTest::splitLaunchOptions()
     QCOMPARE(created->currentPresetName(), explicitPreset ? QStringLiteral("Split task") : target->currentPresetName());
     QCOMPARE(fixture.manager.launch({.splitEdge = Qt::BottomEdge, .targetId = created->id()}), window);
     QCOMPARE(model->currentTab()->paneCount(), 3);
+}
+
+// Per-launch title policy can override the preset for both new tabs and split panes.
+void WindowManagerTest::launchTitlePolicyOverrides()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+
+    LaunchOptions suppress;
+    suppress.newTab = true;
+    suppress.presetName = QStringLiteral("Transfer test");
+    suppress.suppressApplicationTitle = true;
+    QCOMPARE(fixture.manager.launch(suppress), window);
+    auto *suppressed = model->currentSession();
+    QVERIFY(!suppressed->presetSuppressApplicationTitle());
+    QVERIFY(suppressed->suppressApplicationTitle());
+    QCOMPARE(suppressed->title(), QStringLiteral("Transfer test"));
+
+    auto *editor = fixture.manager.presetEditorFor(model);
+    QVERIFY(editor->load(QStringLiteral("Transfer test")));
+    editor->setTabTitle(QStringLiteral("Fixed profile title"));
+    editor->setSuppressApplicationTitle(true);
+    QVERIFY(editor->save());
+
+    LaunchOptions allow;
+    allow.splitEdge = Qt::RightEdge;
+    allow.targetId = suppressed->id();
+    allow.presetName = QStringLiteral("Transfer test");
+    allow.suppressApplicationTitle = false;
+    QCOMPARE(fixture.manager.launch(allow), window);
+    auto *allowed = model->currentSession();
+    QVERIFY(allowed->presetSuppressApplicationTitle());
+    QVERIFY(!allowed->suppressApplicationTitle());
+    QCOMPARE(allowed->title(), QStringLiteral("Fixed profile title"));
 }
 
 // Missing or closed split targets leave existing tabs and processes unchanged.

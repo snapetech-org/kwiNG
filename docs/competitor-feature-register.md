@@ -446,7 +446,8 @@ settings expose both values; the tab and window title paths honor the profile
 policy while still allowing an explicit user custom title. Profiles imported
 from older preset versions receive an empty title and the default unsuppressed
 behavior. Windows Terminal also allows a `newTab` or `splitPane` action to
-override `suppressApplicationTitle`; kwiNG's action-level override remains a
-tracked gap.
+override `suppressApplicationTitle`. kwiNG now supports a per-launch override
+through `--title-policy inherit|allow|suppress`, including new-tab and split
+launches; the default continues to inherit the preset policy.
 [Windows Terminal general profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-settings)
 [Windows Terminal advanced profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced)

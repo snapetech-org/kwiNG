@@ -2215,7 +2215,12 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
                 continue;
             }
 
-            if (!candidate->sessions->splitPane(target, *options.splitEdge, options.launch, options.presetName, options.hold)) {
+            if (!candidate->sessions->splitPane(target,
+                                                *options.splitEdge,
+                                                options.launch,
+                                                options.presetName,
+                                                options.hold,
+                                                options.suppressApplicationTitle)) {
                 return nullptr;
             }
 
@@ -2286,9 +2291,10 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     const bool wantsStartupLayout = options.startup && m_settings->restoreLastLayoutOnStartup()
         && !options.newTab && !options.quickTerminal && !options.splitEdge
         && !options.launch.command.has_value() && options.launch.directory.isEmpty()
-        && options.presetName.isEmpty() && options.title.isEmpty() && !options.hold;
+        && options.presetName.isEmpty() && options.title.isEmpty() && !options.hold && !options.suppressApplicationTitle.has_value();
     const bool restoredStartupLayout = wantsStartupLayout && context->sessions->restoreLayout();
-    if (!restoredStartupLayout && !context->sessions->launchTab(request, presetName, options.hold, options.title)) {
+    if (!restoredStartupLayout
+        && !context->sessions->launchTab(request, presetName, options.hold, options.title, false, options.suppressApplicationTitle)) {
         if(newWindow)disposeWindow(context);
         return nullptr;
     }
