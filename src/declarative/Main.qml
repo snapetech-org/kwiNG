@@ -799,7 +799,7 @@ Kirigami.AbstractApplicationWindow {
             [KI18n.i18nc("@title:group", "Window and tabs"), [root.windowActions?.newWindowAction, root.windowActions?.quickTerminalAction, root.windowActions?.newTabAction, root.windowActions?.duplicateTabAction, root.windowActions?.closeTabAction, root.windowActions?.focusTabBarAction, root.windowActions?.focusToolbarAction,
                 root.windowActions?.renameTabAction, root.windowActions?.tabOptionsAction, root.windowActions?.tabBarOptionsAction, root.windowActions?.organizeTabsAction, root.windowActions?.nextTabAction, root.windowActions?.previousTabAction, root.windowActions?.lastUsedTabAction, root.windowActions?.lastUsedTabReverseAction, root.windowActions?.workspacesAction, root.windowActions?.previousWorkspaceAction, root.windowActions?.moveTabLeftAction,
                 root.windowActions?.moveTabRightAction, root.windowActions?.detachTabAction, root.windowActions?.searchTabsAction, root.windowActions?.searchPanesAction, root.windowActions?.fullscreenAction,
-                root.windowActions?.autoHideTabBarAction, root.windowActions?.focusModeAction].concat(numberedTabActions.actions)],
+                root.windowActions?.autoHideTabBarAction, root.windowActions?.focusModeAction].concat(root.windowActions?.numberedTabActions ?? [])],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions?.splitRight, paneActions?.splitBelow,
                 paneActions?.splitAutomatically, paneActions?.duplicate, paneActions?.close, paneActions?.maximize, paneActions?.equalize,
                 paneActions?.detach, paneActions?.moveToTab, paneActions?.next, paneActions?.previous,
@@ -2064,26 +2064,6 @@ Kirigami.AbstractApplicationWindow {
 
         function onWindowBlockedChanged(): void {
             root.focusTerminal();
-        }
-    }
-
-    Instantiator {
-        id: numberedTabActions
-        model: 9
-        readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
-
-        delegate: Kirigami.Action {
-            required property int index
-
-            objectName: "switchToTab" + (index + 1) + "Action"
-            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
-            AC.ActionCollection.action: "tab_" + (index + 1)
-            enabled: root.terminalActionsEnabled && index < root.sessionModel.count
-
-            onTriggered: {
-                root.sessionModel.currentIndex = index;
-                root.focusTerminal();
-            }
         }
     }
 

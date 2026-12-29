@@ -666,6 +666,7 @@ void ApplicationTest::secondWindowActionsOnDemand()
     QVERIFY(windowActionsLoader);
     QVERIFY(!windowActionsLoader->property("active").toBool());
     QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!secondWindow->findChild<QObject *>(QStringLiteral("switchToTab1Action")));
     auto *paneActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
     QVERIFY(paneActionsLoader);
     QVERIFY(!paneActionsLoader->property("active").toBool());
@@ -690,6 +691,9 @@ void ApplicationTest::secondWindowActionsOnDemand()
     auto *picker = secondWindow->findChild<QObject *>(QStringLiteral("actionPicker"));
     QTRY_VERIFY(picker && picker->property("opened").toBool());
     QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    auto *windowActions = windowActionsLoader->property("item").value<QObject *>();
+    QVERIFY(windowActions);
+    QTRY_VERIFY(windowActions->findChild<QObject *>(QStringLiteral("switchToTab1Action")));
     QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
 }
 

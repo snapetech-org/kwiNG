@@ -126,8 +126,30 @@ Item {
         gettingStartedAction: gettingStartedAction,
         aboutAction: aboutAction,
         reportBugAction: reportBugAction,
-        menuSeparator: menuSeparator
+        menuSeparator: menuSeparator,
+        numberedTabActions: numberedTabs.actions
     })
+
+    // Keep numbered tab shortcut objects with the deferred per-window actions.
+    Instantiator {
+        id: numberedTabs
+        model: 9
+        readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
+
+        delegate: Kirigami.Action {
+            required property int index
+
+            objectName: "switchToTab" + (index + 1) + "Action"
+            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+            AC.ActionCollection.action: "tab_" + (index + 1)
+            enabled: windowActionLayer.appWindow.terminalActionsEnabled && index < windowActionLayer.appWindow.sessionModel.count
+
+            onTriggered: {
+                windowActionLayer.appWindow.sessionModel.currentIndex = index;
+                windowActionLayer.appWindow.focusTerminal();
+            }
+        }
+    }
 
     Kirigami.Action {
         id: newWindowAction

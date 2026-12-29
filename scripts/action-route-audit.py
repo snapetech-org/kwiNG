@@ -148,7 +148,7 @@ def read_actions() -> list[Action]:
             )
 
         for start, _, block in qml_objects(text, "Instantiator"):
-            if re.search(r'\bid\s*:\s*numberedTabActions\b', block):
+            if re.search(r'\bid\s*:\s*numberedTabs\b', block):
                 delegate = next(qml_objects(block, "Kirigami.Action"), None)
                 if delegate:
                     line = text.count("\n", 0, start) + 1
@@ -158,7 +158,7 @@ def read_actions() -> list[Action]:
                                 name=f"switchToTab{number}Action",
                                 source=f"{path.relative_to(ROOT)}:{line}",
                                 line=line,
-                                ref="numberedTabActions.actions",
+                                ref="windowActions.numberedTabActions",
                                 collection="io.github.snapetech_org.kwing.tabs",
                                 action_key=f"tab_{number}",
                                 standard_action="",
