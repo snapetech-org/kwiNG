@@ -728,18 +728,25 @@ mod tests {
         );
 
         terminal.process(b"\x1b[>1u");
+        assert_eq!(terminal.terminal.kitty_keyboard_flags().unwrap().bits(), 1);
         let kitty_key = terminal.encode_key("a", "", true, false, false);
         assert!(kitty_key.starts_with(b"\x1b["));
         assert_ne!(kitty_key, [1]);
 
         terminal.process(b"\x1b[>3u");
-        assert_eq!(
-            terminal.repeat_key("a", "", false, false, false),
-            b"\x1b[97;1:2u"
-        );
+        assert_eq!(terminal.terminal.kitty_keyboard_flags().unwrap().bits(), 3);
+        assert_eq!(terminal.repeat_key("a", "", false, false, false), b"a");
         assert_eq!(
             terminal.release_key("a", "", false, false, false),
             b"\x1b[97;1:3u"
+        );
+        assert_eq!(
+            terminal.repeat_key("", "up", false, false, false),
+            b"\x1b[1;1:2A"
+        );
+        assert_eq!(
+            terminal.release_key("", "up", false, false, false),
+            b"\x1b[1;1:3A"
         );
     }
 
