@@ -25,6 +25,7 @@ public Q_SLOTS:
     [[nodiscard]] Q_SCRIPTABLE QVariantMap GetCapabilities() const;
     [[nodiscard]] Q_SCRIPTABLE QVariantMap GetSessionsSnapshot() const;
     [[nodiscard]] Q_SCRIPTABLE QVariantList ListSessions() const;
+    [[nodiscard]] Q_SCRIPTABLE QVariantMap PreviewFocusSession(const QString &sessionId) const;
     [[nodiscard]] Q_SCRIPTABLE bool FocusSession(const QString &sessionId);
     [[nodiscard]] Q_SCRIPTABLE QVariantMap FocusSessionResult(const QString &sessionId);
 

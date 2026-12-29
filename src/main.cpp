@@ -119,8 +119,10 @@ namespace
     const bool focusSession{parser.isSet(QStringLiteral("focus-session"))};
     const bool watchSessions{parser.isSet(QStringLiteral("watch-sessions"))};
     const bool automationCapabilities{parser.isSet(QStringLiteral("automation-capabilities"))};
-    if (listSessions || focusSession || watchSessions || automationCapabilities) {
-        if (static_cast<int>(listSessions) + static_cast<int>(focusSession) + static_cast<int>(watchSessions) + static_cast<int>(automationCapabilities) > 1) {
+    const bool previewFocusSession{parser.isSet(QStringLiteral("preview-focus-session"))};
+    if (listSessions || focusSession || watchSessions || automationCapabilities || previewFocusSession) {
+        if (static_cast<int>(listSessions) + static_cast<int>(focusSession) + static_cast<int>(watchSessions) + static_cast<int>(automationCapabilities)
+            + static_cast<int>(previewFocusSession) > 1) {
             return i18n("Automation query options cannot be combined with each other.");
         }
         if (!command.isEmpty() || parser.isSet(QStringLiteral("execute")) || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset"))
@@ -371,9 +373,13 @@ int runAutomationQuery(const QCommandLineParser &parser)
     }
     const auto operation = parser.isSet(QStringLiteral("list-sessions"))
         ? QStringLiteral("listSessions")
-        : (parser.isSet(QStringLiteral("automation-capabilities")) ? QStringLiteral("getCapabilities") : QStringLiteral("focusSession"));
+        : (parser.isSet(QStringLiteral("automation-capabilities"))
+               ? QStringLiteral("getCapabilities")
+               : (parser.isSet(QStringLiteral("preview-focus-session")) ? QStringLiteral("previewFocusSession") : QStringLiteral("focusSession")));
+    const auto sessionId = parser.isSet(QStringLiteral("preview-focus-session")) ? parser.value(QStringLiteral("preview-focus-session"))
+                                                                                  : parser.value(QStringLiteral("focus-session"));
     if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
-        if (const auto result = client.forwardAutomation(operation, parser.value(QStringLiteral("focus-session")))) {
+        if (const auto result = client.forwardAutomation(operation, sessionId)) {
             writeJson(*result);
             if (operation == QLatin1String("getCapabilities")) {
                 return 0;
@@ -401,6 +407,20 @@ int runAutomationQuery(const QCommandLineParser &parser)
         }
         writeJson(automationCapabilitiesJson(capabilities.value()));
         return 0;
+    }
+    if (parser.isSet(QStringLiteral("preview-focus-session"))) {
+        const QDBusReply<QVariantMap> preview{automation.call(QStringLiteral("PreviewFocusSession"), parser.value(QStringLiteral("preview-focus-session")))};
+        if (!preview.isValid()) {
+            const auto error = preview.error();
+            const bool unsupported = error.name() == QLatin1String("org.freedesktop.DBus.Error.UnknownMethod");
+            writeJson({{QStringLiteral("schemaVersion"), 1},
+                       {QStringLiteral("ok"), false},
+                       {QStringLiteral("code"), unsupported ? QStringLiteral("unsupported_operation") : QStringLiteral("service_unavailable")},
+                       {QStringLiteral("message"), error.message()}});
+            return 1;
+        }
+        writeJson(QJsonObject::fromVariantMap(preview.value()));
+        return preview.value().value(QStringLiteral("ok")).toBool() ? 0 : 1;
     }
     if (parser.isSet(QStringLiteral("watch-sessions"))) {
         const auto service = QStringLiteral("io.github.snapetech_org.kwing");
@@ -588,6 +608,9 @@ int main(int argc, char **argv)
                       i18nc("@info:shell command-line argument", "id")});
     parser.addOption({QStringLiteral("list-sessions"), i18n("Print a versioned JSON snapshot of public panes and exit.")});
     parser.addOption({QStringLiteral("automation-capabilities"), i18n("Print the versioned automation capabilities as JSON and exit.")});
+    parser.addOption({QStringLiteral("preview-focus-session"),
+                      i18n("Check focus availability and report effects without changing focus."),
+                      i18nc("@info:shell command-line argument", "id")});
     parser.addOption({QStringLiteral("watch-sessions"), i18n("Print the current public panes and stream changes as JSON lines.")});
     parser.addOption({QStringLiteral("focus-session"),
                       i18n("Focus a pane by session ID and print the versioned JSON result."),
@@ -610,7 +633,7 @@ int main(int argc, char **argv)
     }
 
     if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))
-        || parser.isSet(QStringLiteral("automation-capabilities"))) {
+        || parser.isSet(QStringLiteral("automation-capabilities")) || parser.isSet(QStringLiteral("preview-focus-session"))) {
         return runAutomationQuery(parser);
     }
 
@@ -695,6 +718,9 @@ int main(int argc, char **argv)
         }
         if (operation == QLatin1String("focusSession")) {
             return QJsonObject::fromVariantMap(automation.FocusSessionResult(sessionId));
+        }
+        if (operation == QLatin1String("previewFocusSession")) {
+            return QJsonObject::fromVariantMap(automation.PreviewFocusSession(sessionId));
         }
         return QJsonObject{{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), false}, {QStringLiteral("code"), QStringLiteral("invalid_operation")}};
     });

@@ -357,6 +357,15 @@ void CliTest::splitWithoutInstance()
     QCOMPARE(unavailableDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(unavailableDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
 
+    QProcess unavailablePreviewClient;
+    prepare(unavailablePreviewClient);
+    unavailablePreviewClient.setArguments({QStringLiteral("--preview-focus-session"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
+    unavailablePreviewClient.start();
+    QVERIFY2(unavailablePreviewClient.waitForFinished(10000), qPrintable(unavailablePreviewClient.errorString()));
+    QCOMPARE(unavailablePreviewClient.exitCode(), 1);
+    const auto unavailablePreview = QJsonDocument::fromJson(unavailablePreviewClient.readAllStandardOutput()).object();
+    QCOMPARE(unavailablePreview.value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
+
     QProcess unavailableCapabilitiesClient;
     prepare(unavailableCapabilitiesClient);
     unavailableCapabilitiesClient.setArguments({QStringLiteral("--automation-capabilities")});
@@ -399,6 +408,14 @@ void CliTest::splitWithoutInstance()
     QCOMPARE(conflictingCapabilitiesClient.exitCode(), 2);
     QVERIFY(conflictingCapabilitiesClient.readAllStandardError().contains("cannot be combined"));
 
+    QProcess conflictingPreviewClient;
+    prepare(conflictingPreviewClient);
+    conflictingPreviewClient.setArguments({QStringLiteral("--preview-focus-session"), QUuid::createUuid().toString(), QStringLiteral("--list-sessions")});
+    conflictingPreviewClient.start();
+    QVERIFY2(conflictingPreviewClient.waitForFinished(10000), qPrintable(conflictingPreviewClient.errorString()));
+    QCOMPARE(conflictingPreviewClient.exitCode(), 2);
+    QVERIFY(conflictingPreviewClient.readAllStandardError().contains("cannot be combined"));
+
     const QString legacyId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     LegacyAutomation legacy{legacyId};
     auto bus = QDBusConnection::sessionBus();
@@ -434,6 +451,15 @@ void CliTest::splitWithoutInstance()
     const auto legacyFocus = QJsonDocument::fromJson(legacyFocusClient.readAllStandardOutput()).object();
     QCOMPARE(legacyFocus.value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
     QCOMPARE(legacyFocus.value(QStringLiteral("sessionId")).toString(), legacyId);
+
+    QProcess legacyPreviewClient;
+    prepare(legacyPreviewClient);
+    legacyPreviewClient.setArguments({QStringLiteral("--preview-focus-session"), legacyId});
+    legacyPreviewClient.start();
+    QTRY_COMPARE_WITH_TIMEOUT(legacyPreviewClient.state(), QProcess::NotRunning, 10000);
+    QCOMPARE(legacyPreviewClient.exitCode(), 1);
+    const auto legacyPreview = QJsonDocument::fromJson(legacyPreviewClient.readAllStandardOutput()).object();
+    QCOMPARE(legacyPreview.value(QStringLiteral("code")).toString(), QStringLiteral("unsupported_operation"));
 }
 
 // Forwarded split requests to an existing instance preserve their target, arguments and caller directory.
@@ -468,7 +494,11 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(initial.value(QStringLiteral("tabIndex")), QVariant{0});
     QCOMPARE(initial.value(QStringLiteral("paneIndex")), QVariant{0});
     QCOMPARE(initial.value(QStringLiteral("selected")), QVariant{true});
-    QCOMPARE(initial.size(), 5);
+    QCOMPARE(initial.size(), 9);
+    QVERIFY(initial.contains(QStringLiteral("title")));
+    QVERIFY(initial.contains(QStringLiteral("cwd")));
+    QVERIFY(initial.value(QStringLiteral("columns")).toInt() > 0);
+    QVERIFY(initial.value(QStringLiteral("rows")).toInt() > 0);
 
     QProcess watchClient;
     prepare(watchClient);
@@ -477,7 +507,7 @@ void CliTest::forwardsSplitRequests()
     QTRY_VERIFY_WITH_TIMEOUT(watchClient.canReadLine(), 10000);
     const auto initialWatch = QJsonDocument::fromJson(watchClient.readLine()).object();
     QCOMPARE(initialWatch.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
-    QCOMPARE(initialWatch.value(QStringLiteral("revision")).toInt(), 0);
+    const auto initialRevision = initialWatch.value(QStringLiteral("revision")).toInteger();
     QCOMPARE(initialWatch.value(QStringLiteral("sessions")).toArray().size(), 1);
     QCOMPARE(initialWatch.value(QStringLiteral("sessions")).toArray().at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
 
@@ -491,7 +521,7 @@ void CliTest::forwardsSplitRequests()
     QVERIFY(listDocument.isObject());
     QCOMPARE(listDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QVERIFY(listDocument.object().value(QStringLiteral("ok")).toBool());
-    QCOMPARE(listDocument.object().value(QStringLiteral("revision")).toInt(), 0);
+    QCOMPARE(listDocument.object().value(QStringLiteral("revision")).toInteger(), initialRevision);
     const auto cliSessions = listDocument.object().value(QStringLiteral("sessions")).toArray();
     QCOMPARE(cliSessions.size(), 1);
     QCOMPARE(cliSessions.at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
@@ -517,6 +547,7 @@ void CliTest::forwardsSplitRequests()
         operationNames.insert(qdbus_cast<QVariantMap>(entry.value<QDBusArgument>()).value(QStringLiteral("name")).toString());
     }
     QVERIFY(operationNames.contains(QStringLiteral("GetSessionsSnapshot")));
+    QVERIFY(operationNames.contains(QStringLiteral("PreviewFocusSession")));
     QVERIFY(operationNames.contains(QStringLiteral("FocusSessionResult")));
 
     QProcess capabilityClient;
@@ -534,17 +565,33 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(capabilityDocument.value(QStringLiteral("events")).toObject().value(QStringLiteral("subscriptions")).toBool(), true);
     const auto capabilityCli = capabilityDocument.value(QStringLiteral("cli")).toObject();
     QCOMPARE(capabilityCli.value(QStringLiteral("capabilities")).toString(), QStringLiteral("kwing --automation-capabilities"));
+    QCOMPARE(capabilityCli.value(QStringLiteral("previewFocusSession")).toString(), QStringLiteral("kwing --preview-focus-session <session-id>"));
     const auto capabilityOperations = capabilityDocument.value(QStringLiteral("operations")).toArray();
-    QVERIFY(capabilityOperations.size() >= 5);
+    QVERIFY(capabilityOperations.size() >= 6);
     QVERIFY(capabilityOperations.first().toObject().contains(QStringLiteral("arguments")));
 
     const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
     QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));
     QCOMPARE(snapshot.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
-    QCOMPARE(snapshot.value().value(QStringLiteral("revision")).toULongLong(), 0ULL);
+    QCOMPARE(snapshot.value().value(QStringLiteral("revision")).toULongLong(), initialRevision);
     QCOMPARE(snapshot.value().value(QStringLiteral("privatePanes")).toString(), QStringLiteral("omitted"));
     const auto snapshotSessions = qdbus_cast<QVariantList>(snapshot.value().value(QStringLiteral("sessions")).value<QDBusArgument>());
     QCOMPARE(snapshotSessions.size(), 1);
+    const QDBusReply<QVariantMap> preview{automation.call(QStringLiteral("PreviewFocusSession"), target)};
+    QVERIFY2(preview.isValid(), qPrintable(preview.error().message()));
+    QCOMPARE(preview.value().value(QStringLiteral("code")).toString(), QStringLiteral("ready"));
+    QCOMPARE(preview.value().value(QStringLiteral("sessionId")).toString(), target);
+    QVERIFY(preview.value().value(QStringLiteral("dryRun")).toBool());
+    QVERIFY(preview.value().value(QStringLiteral("wouldSelectPane")).toBool());
+    QVERIFY(preview.value().value(QStringLiteral("wouldRequestWindowActivation")).toBool());
+    const QDBusReply<QVariantMap> invalidPreview{automation.call(QStringLiteral("PreviewFocusSession"), QStringLiteral("not-a-uuid"))};
+    QVERIFY(invalidPreview.isValid());
+    QCOMPARE(invalidPreview.value().value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));
+    QVERIFY(invalidPreview.value().value(QStringLiteral("dryRun")).toBool());
+    QVERIFY(!invalidPreview.value().value(QStringLiteral("wouldSelectPane")).toBool());
+    const QDBusReply<QVariantMap> unavailablePreview{automation.call(QStringLiteral("PreviewFocusSession"), QUuid::createUuid().toString())};
+    QVERIFY(unavailablePreview.isValid());
+    QCOMPARE(unavailablePreview.value().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
     const QDBusReply<QVariantMap> typedFocus{automation.call(QStringLiteral("FocusSessionResult"), target)};
     QVERIFY2(typedFocus.isValid(), qPrintable(typedFocus.error().message()));
     QCOMPARE(typedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
@@ -574,6 +621,16 @@ void CliTest::forwardsSplitRequests()
     QVERIFY(invalidFocusDocument.isObject());
     QCOMPARE(invalidFocusDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));
 
+    QProcess invalidPreviewClient;
+    prepare(invalidPreviewClient);
+    invalidPreviewClient.setArguments({QStringLiteral("--preview-focus-session"), QStringLiteral("not-a-uuid")});
+    invalidPreviewClient.start();
+    QVERIFY2(invalidPreviewClient.waitForFinished(10000), qPrintable(invalidPreviewClient.errorString()));
+    QCOMPARE(invalidPreviewClient.exitCode(), 1);
+    const auto invalidPreviewDocument = QJsonDocument::fromJson(invalidPreviewClient.readAllStandardOutput()).object();
+    QCOMPARE(invalidPreviewDocument.value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));
+    QVERIFY(invalidPreviewDocument.value(QStringLiteral("dryRun")).toBool());
+
     QProcess unavailableFocusClient;
     prepare(unavailableFocusClient);
     unavailableFocusClient.setArguments({QStringLiteral("--focus-session"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
@@ -583,6 +640,16 @@ void CliTest::forwardsSplitRequests()
     const auto unavailableFocusDocument = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput());
     QVERIFY(unavailableFocusDocument.isObject());
     QCOMPARE(unavailableFocusDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
+
+    QProcess unavailablePreviewClient;
+    prepare(unavailablePreviewClient);
+    unavailablePreviewClient.setArguments({QStringLiteral("--preview-focus-session"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
+    unavailablePreviewClient.start();
+    QVERIFY2(unavailablePreviewClient.waitForFinished(10000), qPrintable(unavailablePreviewClient.errorString()));
+    QCOMPARE(unavailablePreviewClient.exitCode(), 1);
+    const auto unavailablePreviewDocument = QJsonDocument::fromJson(unavailablePreviewClient.readAllStandardOutput()).object();
+    QCOMPARE(unavailablePreviewDocument.value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
+    QVERIFY(unavailablePreviewDocument.value(QStringLiteral("dryRun")).toBool());
 
     const QDBusReply<QVariantMap> invalidTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), QStringLiteral("not-a-uuid"))};
     QVERIFY(invalidTypedFocus.isValid());
@@ -617,16 +684,16 @@ void CliTest::forwardsSplitRequests()
         QTRY_COMPARE(readFile(output), capturedFields(callerDirectory, childArguments));
         QCOMPARE(m_primary.state(), QProcess::Running);
         if (directionIndex++ == 0) {
-            QTRY_COMPARE(eventReceiver.count, 1);
+            QTRY_VERIFY(eventReceiver.count >= 1);
             QCOMPARE(eventReceiver.last.value(QStringLiteral("schemaVersion")).toInt(), 1);
             QCOMPARE(eventReceiver.last.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
-            QCOMPARE(eventReceiver.last.value(QStringLiteral("revision")).toULongLong(), 1ULL);
+            QVERIFY(static_cast<qint64>(eventReceiver.last.value(QStringLiteral("revision")).toULongLong()) > initialRevision);
             const auto eventSessions = qdbus_cast<QVariantList>(eventReceiver.last.value(QStringLiteral("sessions")).value<QDBusArgument>());
             QCOMPARE(eventSessions.size(), 2);
             QTRY_VERIFY_WITH_TIMEOUT(watchClient.canReadLine(), 10000);
             const auto liveWatch = QJsonDocument::fromJson(watchClient.readLine()).object();
             QCOMPARE(liveWatch.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
-            QCOMPARE(liveWatch.value(QStringLiteral("revision")).toInt(), 1);
+            QVERIFY(liveWatch.value(QStringLiteral("revision")).toInteger() > initialRevision);
             QCOMPARE(liveWatch.value(QStringLiteral("sessions")).toArray().size(), 2);
             watchClient.terminate();
             QVERIFY(watchClient.waitForFinished(5000));
@@ -642,6 +709,52 @@ void CliTest::forwardsSplitRequests()
 
     QTest::qWait(100);
     QCOMPARE(eventReceiver.count, eventsAfterUnsubscribe);
+
+    const QDBusReply<QVariantList> panesBeforePreview{automation.call(QStringLiteral("ListSessions"))};
+    QVERIFY(panesBeforePreview.isValid());
+    QString otherPane;
+    for (const auto &entry : panesBeforePreview.value()) {
+        const auto pane = qdbus_cast<QVariantMap>(entry);
+        const auto id = pane.value(QStringLiteral("sessionId")).toString();
+        if (id != target) {
+            otherPane = id;
+            break;
+        }
+    }
+    QVERIFY(!otherPane.isEmpty());
+    const QDBusReply<bool> selectOtherPane{automation.call(QStringLiteral("FocusSession"), otherPane)};
+    QVERIFY(selectOtherPane.isValid());
+    QVERIFY(selectOtherPane.value());
+
+    auto selectedPanes = [&automation] {
+        const QDBusReply<QVariantList> rows{automation.call(QStringLiteral("ListSessions"))};
+        QStringList selected;
+        if (!rows.isValid())
+            return selected;
+        for (const auto &entry : rows.value()) {
+            const auto pane = qdbus_cast<QVariantMap>(entry);
+            if (pane.value(QStringLiteral("selected")).toBool())
+                selected.append(pane.value(QStringLiteral("sessionId")).toString());
+        }
+        return selected;
+    };
+    const auto selectedBeforePreview = selectedPanes();
+    QCOMPARE(selectedBeforePreview, QStringList{otherPane});
+
+    QProcess previewClient;
+    prepare(previewClient);
+    previewClient.setArguments({QStringLiteral("--preview-focus-session"), target});
+    previewClient.start();
+    QVERIFY2(previewClient.waitForFinished(10000), qPrintable(previewClient.errorString()));
+    QCOMPARE(previewClient.exitCode(), 0);
+    const auto previewDocument = QJsonDocument::fromJson(previewClient.readAllStandardOutput()).object();
+    QCOMPARE(previewDocument.value(QStringLiteral("code")).toString(), QStringLiteral("ready"));
+    QCOMPARE(previewDocument.value(QStringLiteral("sessionId")).toString(), target);
+    QVERIFY(previewDocument.value(QStringLiteral("dryRun")).toBool());
+    QVERIFY(previewDocument.value(QStringLiteral("wouldSelectPane")).toBool());
+    QVERIFY(previewDocument.value(QStringLiteral("wouldRequestWindowActivation")).toBool());
+    QVERIFY(previewDocument.value(QStringLiteral("revision")).toInt() > 0);
+    QCOMPARE(selectedPanes(), selectedBeforePreview);
 
     const QString rejectedOutput{m_directory->filePath(QStringLiteral("unknown-target"))};
     QProcess rejected;

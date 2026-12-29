@@ -1040,6 +1040,9 @@ WindowManager::WindowContext *WindowManager::createWindow()
     });
     connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
         Q_EMIT automationSessionsChanged();
+        connect(session, &TerminalSession::titleChanged, this, &WindowManager::automationSessionsChanged);
+        connect(session, &TerminalSession::workingDirectoryChanged, this, &WindowManager::automationSessionsChanged);
+        connect(session, &TerminalSession::gridSizeChanged, this, &WindowManager::automationSessionsChanged);
         connect(session, &TerminalSession::progressChanged, context, [this] {
             updateProgress();
         });
@@ -1396,6 +1399,10 @@ QVariantList WindowManager::describeSessions() const
                     {QStringLiteral("tabIndex"), tabIndex},
                     {QStringLiteral("paneIndex"), paneIndex},
                     {QStringLiteral("selected"), session == model->currentSession()},
+                    {QStringLiteral("title"), session->title()},
+                    {QStringLiteral("cwd"), session->workingDirectory()},
+                    {QStringLiteral("columns"), session->gridSize().width()},
+                    {QStringLiteral("rows"), session->gridSize().height()},
                 });
                 ++paneIndex;
             }

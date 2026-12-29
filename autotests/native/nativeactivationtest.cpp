@@ -41,7 +41,10 @@ private Q_SLOTS:
             if (operation == QLatin1String("getCapabilities"))
                 return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                    {QStringLiteral("transport"), QStringLiteral("per-user native activation socket")},
-                                   {QStringLiteral("operations"), QJsonArray{QStringLiteral("getCapabilities"), QStringLiteral("listSessions"), QStringLiteral("focusSession")}}};
+                                   {QStringLiteral("operations"), QJsonArray{QStringLiteral("getCapabilities"),
+                                                                            QStringLiteral("listSessions"),
+                                                                            QStringLiteral("previewFocusSession"),
+                                                                            QStringLiteral("focusSession")}}};
             if (operation == QLatin1String("listSessions"))
                 return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                    {QStringLiteral("ok"), true},
@@ -52,6 +55,14 @@ private Q_SLOTS:
                                    {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
                                    {QStringLiteral("revision"), 7},
                                    {QStringLiteral("sessions"), QJsonArray{QJsonObject{{QStringLiteral("sessionId"), paneId}}}}};
+            if (operation == QLatin1String("previewFocusSession"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                                   {QStringLiteral("ok"), sessionId == paneId},
+                                   {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("ready") : QStringLiteral("unavailable")},
+                                   {QStringLiteral("sessionId"), sessionId},
+                                   {QStringLiteral("dryRun"), true},
+                                   {QStringLiteral("wouldSelectPane"), sessionId == paneId},
+                                   {QStringLiteral("wouldRequestWindowActivation"), sessionId == paneId}};
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), sessionId == paneId},
                                {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("focused") : QStringLiteral("unavailable")},
@@ -73,8 +84,19 @@ private Q_SLOTS:
         QCOMPARE(capabilitiesClient.exitCode(), 0);
         const auto capabilities = QJsonDocument::fromJson(capabilitiesClient.readAllStandardOutput()).object();
         QCOMPARE(capabilities.value(QStringLiteral("transport")).toString(), QStringLiteral("per-user native activation socket"));
-        QCOMPARE(capabilities.value(QStringLiteral("operations")).toArray().size(), 3);
+        QCOMPARE(capabilities.value(QStringLiteral("operations")).toArray().size(), 4);
         QVERIFY(!primary.forwardAutomation(QStringLiteral("getCapabilities"), paneId).has_value());
+
+        QProcess previewClient;
+        previewClient.start(QCoreApplication::applicationFilePath(),
+                            {QStringLiteral("--automation-sender"), appName, QStringLiteral("previewFocusSession"), paneId});
+        QTRY_COMPARE_WITH_TIMEOUT(previewClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(previewClient.exitCode(), 0);
+        const auto previewResult = QJsonDocument::fromJson(previewClient.readAllStandardOutput()).object();
+        QCOMPARE(previewResult.value(QStringLiteral("code")).toString(), QStringLiteral("ready"));
+        QVERIFY(previewResult.value(QStringLiteral("dryRun")).toBool());
+        QVERIFY(previewResult.value(QStringLiteral("wouldSelectPane")).toBool());
+        QVERIFY(previewResult.value(QStringLiteral("wouldRequestWindowActivation")).toBool());
 
         QProcess focusClient;
         focusClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), paneId});

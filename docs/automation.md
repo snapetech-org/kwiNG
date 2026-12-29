@@ -73,6 +73,10 @@ busctl --user call "$service" "$path" "$interface" FocusSession s "$KWI_SESSION_
 | `tabIndex` | `i` | Zero-based tab position within that window. |
 | `paneIndex` | `i` | Zero-based pane position in the tab's split tree order. |
 | `selected` | `b` | The pane is selected in its window, which may be in the background. |
+| `title` | `s` | Current terminal session title. |
+| `cwd` | `s` | Last reported working directory; empty when the shell has not reported one. |
+| `columns` | `i` | Current terminal grid width in cells. |
+| `rows` | `i` | Current terminal grid height in cells. |
 
 Use IDs for subsequent actions since positions can change as the UI changes.
 Private panes are omitted, along with any tabs or windows containing only
@@ -96,9 +100,9 @@ signal match to unsubscribe. Each event has `schemaVersion`,
 `eventType: "sessionSnapshotChanged"`, the next `revision`, and the full public
 `sessions` snapshot. Re-read `GetSessionsSnapshot` after reconnecting and
 compare revisions to recover missed events. Pane additions/removals, privacy
-changes, tab ordering, and selection updates are reflected; private panes stay
-omitted. Version 1 operations are bounded synchronous calls and do not support
-request cancellation.
+changes, tab ordering, selection, title, working directory, and grid-size
+updates are reflected; private panes stay omitted. Version 1 operations are
+bounded synchronous calls and do not support request cancellation.
 
 `FocusSessionResult(sessionId) → a{sv}` returns a stable `code` and `ok` value.
 `focused` means kwiNG selected the pane and requested window activation;
@@ -119,6 +123,7 @@ desktop platforms:
 ```sh
 kwing --automation-capabilities
 kwing --list-sessions
+kwing --preview-focus-session "$KWI_SESSION_ID"
 kwing --focus-session "$KWI_SESSION_ID"
 ```
 
@@ -126,6 +131,12 @@ kwing --focus-session "$KWI_SESSION_ID"
 including the active transport, authorization boundary, supported operations,
 CLI entry points, and event behavior. Automation clients can inspect this
 before choosing an operation.
+
+`--preview-focus-session` is a read-only dry run. It reports whether the ID is
+currently public and whether focus would select the pane and request window
+activation, along with the session revision. It never moves focus. A private,
+missing, or stale ID returns `unavailable`; a client must still use the actual
+focus result because the layout may change after a preview.
 
 `kwing --watch-sessions` prints an initial revisioned snapshot and then one
 JSON snapshot per line when public panes or selection change. Leave it running
