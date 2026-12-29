@@ -43,7 +43,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    let initial_transport = {
+    let initial_transport: Option<Box<dyn session::SessionTransport>> = {
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
             match spawn_local_shell(28, 96) {

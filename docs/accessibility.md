@@ -107,11 +107,12 @@ A focused tab has its own Shift+F10 menu.
 The [Slint client status](../clients/slint/PORTING.md) records the current
 cross-platform implementation and its accessibility gaps. The current Slint
 client has one styled terminal, local shells on desktop, and an SSH form for
-native targets; browser transport remains unimplemented. The SSH password
-input is masked and does not expose its value to the accessibility tree. Its
-native accessibility feature is enabled, but terminal
-range semantics, platform screen-reader behavior and device workflows have not
-been ported or qualified. The WebAssembly canvas does not currently provide the
+native targets; browser transport remains unimplemented. The SSH password and
+touch keyboard input fields are masked and do not expose their values to the
+accessibility tree. A compact key strip supplies common control keys on touch
+devices. Its native accessibility feature is enabled, but terminal range
+semantics, platform screen-reader behavior and device workflows have not been
+ported or qualified. The WebAssembly canvas does not currently provide the
 accessible terminal surface required for browser screen readers.
 
 | Environment | Manual check |

@@ -200,6 +200,107 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    LineEdit {
+                        visible: root.ssh-supported;
+                        height: 40px;
+                        input-type: password;
+                        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+                        placeholder-text: "Tap to type · characters go directly to the terminal";
+                        accessible-label: "Terminal keyboard input. Characters are sent immediately.";
+                        accessible-value: "";
+                        edited(text) => {
+                            if (!text.is-empty) {
+                                root.send-key(text, false, false, false);
+                                self.text = "";
+                            }
+                        }
+                        accepted(text) => {
+                            if (!text.is-empty) {
+                                root.send-key(text, false, false, false);
+                            }
+                            root.send-key("enter", false, false, false);
+                            self.text = "";
+                        }
+                        key-pressed(event) => {
+                            if (event.modifiers.control || event.modifiers.alt) {
+                                root.send-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.Backspace) {
+                                root.send-key("backspace", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.Delete) {
+                                root.send-key("delete", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.Escape) {
+                                root.send-key("escape", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.Tab) {
+                                root.send-key("tab", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.UpArrow) {
+                                root.send-key("up", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.DownArrow) {
+                                root.send-key("down", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.LeftArrow) {
+                                root.send-key("left", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.RightArrow) {
+                                root.send-key("right", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.Home) {
+                                root.send-key("home", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.End) {
+                                root.send-key("end", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.PageUp) {
+                                root.send-key("page-up", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.PageDown) {
+                                root.send-key("page-down", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else if (event.text == Key.Insert) {
+                                root.send-key("insert", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else {
+                                reject
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        visible: root.ssh-supported;
+                        height: 38px;
+                        spacing: 5px;
+                        Button {
+                            text: "Esc";
+                            clicked => { root.send-key("escape", false, false, false); }
+                        }
+                        Button {
+                            text: "Tab";
+                            clicked => { root.send-key("tab", false, false, false); }
+                        }
+                        Button {
+                            text: "Ctrl+C";
+                            clicked => { root.send-key("c", true, false, false); }
+                        }
+                        Button {
+                            text: "Ctrl+D";
+                            clicked => { root.send-key("d", true, false, false); }
+                        }
+                        Button {
+                            text: "↑";
+                            accessible-label: "Up arrow";
+                            clicked => { root.send-key("up", false, false, false); }
+                        }
+                        Button {
+                            text: "↓";
+                            accessible-label: "Down arrow";
+                            clicked => { root.send-key("down", false, false, false); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
                     FocusScope {
                         focus-on-click: true;
                         key-pressed(event) => {

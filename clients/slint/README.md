@@ -2,9 +2,10 @@
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 # kwiNG Slint client
 
-This is the portable client foundation for kwiNG. The UI is written in Slint
-and the Rust host starts a local PTY on desktop targets. `portable-pty` provides
-the desktop process transport and `vt100` maintains its current screen.
+This is the portable client foundation for kwiNG. The UI is written in Slint.
+Desktop builds start a local PTY; native desktop, Android and iOS builds can
+connect to SSH. `portable-pty` provides the desktop process transport and
+`vt100` maintains the current terminal screen.
 
 ## Build and run
 
@@ -28,6 +29,9 @@ OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
 after each attempt and is not saved. Key-agent, private-key, keyboard-
 interactive and browser gateway connections are not implemented yet.
+On native builds, the terminal also has a tap-to-type field for touch keyboards.
+It masks text as it is entered and sends characters immediately; a small key
+strip supplies Escape, Tab, Ctrl+C, Ctrl+D and arrow-up/down.
 
 The other build entry points are:
 
@@ -59,8 +63,8 @@ xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform
 | Windows desktop | Slint Winit | ConPTY through `portable-pty` |
 | macOS desktop | Slint Winit | Local PTY |
 | BSD desktop | Slint Winit target is unqualified | Local PTY depends on the target toolchain |
-| Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin |
-| iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin |
+| Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
+| iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend and HTML host | Authenticated gateway transport is not implemented |
 | Samsung/LG TVs and Amazon Vega | Vendor packaging and input support unqualified | Not implemented |
 
