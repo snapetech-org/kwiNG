@@ -111,7 +111,7 @@ desktop executable, macOS native executable plus an x86_64 build on Apple
 Silicon runners, WebAssembly site, Android debug APK, unsigned iOS
 simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
 14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
-configured Samsung TV certificate profile.
+configured Samsung TV certificate profile and its distributor package ID.
 The mobile artifacts are for device qualification; signed store packages are
 not produced by this workflow. The gateway artifact is an unsigned server
 binary and still needs an operator-managed TLS proxy and deployment.
