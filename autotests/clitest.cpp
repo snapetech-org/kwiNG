@@ -63,6 +63,22 @@ QByteArray capturedFields(const QString &directory, const QStringList &arguments
 }
 }
 
+class AutomationEventReceiver final : public QObject
+{
+    Q_OBJECT
+
+public Q_SLOTS:
+    void capture(QVariantMap event)
+    {
+        ++count;
+        last = event;
+    }
+
+public:
+    int count{0};
+    QVariantMap last;
+};
+
 class CliTest : public QObject
 {
     Q_OBJECT
@@ -375,7 +391,10 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(cliContract.value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(cliContract.value(QStringLiteral("encoding")).toString(), QStringLiteral("JSON"));
     const auto events = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("events")).value<QDBusArgument>());
-    QCOMPARE(events.value(QStringLiteral("subscriptions")).toBool(), false);
+    QCOMPARE(events.value(QStringLiteral("subscriptions")).toBool(), true);
+    QCOMPARE(events.value(QStringLiteral("signal")).toString(), QStringLiteral("SessionsChanged(a{sv})"));
+    const auto cancellation = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("cancellation")).value<QDBusArgument>());
+    QCOMPARE(cancellation.value(QStringLiteral("supported")).toBool(), false);
     QSet<QString> operationNames;
     const auto operations = qdbus_cast<QVariantList>(capabilities.value().value(QStringLiteral("operations")).value<QDBusArgument>());
     for (const auto &entry : operations) {
@@ -387,6 +406,7 @@ void CliTest::forwardsSplitRequests()
     const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
     QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));
     QCOMPARE(snapshot.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(snapshot.value().value(QStringLiteral("revision")).toULongLong(), 0ULL);
     QCOMPARE(snapshot.value().value(QStringLiteral("privatePanes")).toString(), QStringLiteral("omitted"));
     const auto snapshotSessions = qdbus_cast<QVariantList>(snapshot.value().value(QStringLiteral("sessions")).value<QDBusArgument>());
     QCOMPARE(snapshotSessions.size(), 1);
@@ -436,7 +456,17 @@ void CliTest::forwardsSplitRequests()
     const QString callerDirectory{m_directory->filePath(QStringLiteral("split caller"))};
     QVERIFY(QDir{}.mkpath(callerDirectory));
     const QStringList childArguments{QStringLiteral("--split"), QStringLiteral("--target"), QStringLiteral("argument with spaces")};
+    auto bus = QDBusConnection::sessionBus();
+    AutomationEventReceiver eventReceiver;
+    QVERIFY(bus.connect(QStringLiteral("io.github.snapetech_org.kwing"),
+                        QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
+                        QStringLiteral("io.github.snapetech_org.kwing.Automation1"),
+                        QStringLiteral("SessionsChanged"),
+                        &eventReceiver,
+                        SLOT(capture(QVariantMap))));
+    int eventsAfterUnsubscribe = 0;
 
+    int directionIndex = 0;
     for (const auto *direction : {"right", "below", "left", "above"}) {
         const QString output{m_directory->filePath(QString::fromLatin1(direction))};
         QProcess request;
@@ -451,7 +481,25 @@ void CliTest::forwardsSplitRequests()
         QCOMPARE(request.exitCode(), 0);
         QTRY_COMPARE(readFile(output), capturedFields(callerDirectory, childArguments));
         QCOMPARE(m_primary.state(), QProcess::Running);
+        if (directionIndex++ == 0) {
+            QTRY_COMPARE(eventReceiver.count, 1);
+            QCOMPARE(eventReceiver.last.value(QStringLiteral("schemaVersion")).toInt(), 1);
+            QCOMPARE(eventReceiver.last.value(QStringLiteral("eventType")).toString(), QStringLiteral("sessionSnapshotChanged"));
+            QCOMPARE(eventReceiver.last.value(QStringLiteral("revision")).toULongLong(), 1ULL);
+            const auto eventSessions = qdbus_cast<QVariantList>(eventReceiver.last.value(QStringLiteral("sessions")).value<QDBusArgument>());
+            QCOMPARE(eventSessions.size(), 2);
+            QVERIFY(bus.disconnect(QStringLiteral("io.github.snapetech_org.kwing"),
+                                   QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
+                                   QStringLiteral("io.github.snapetech_org.kwing.Automation1"),
+                                   QStringLiteral("SessionsChanged"),
+                                   &eventReceiver,
+                                   SLOT(capture(QVariantMap))));
+            eventsAfterUnsubscribe = eventReceiver.count;
+        }
     }
+
+    QTest::qWait(100);
+    QCOMPARE(eventReceiver.count, eventsAfterUnsubscribe);
 
     const QString rejectedOutput{m_directory->filePath(QStringLiteral("unknown-target"))};
     QProcess rejected;

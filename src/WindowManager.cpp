@@ -1005,25 +1005,53 @@ WindowManager::WindowContext *WindowManager::createWindow()
     });
 
     connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::updateProgress);
-    connect(context->sessions, &TabModel::countChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->sessions, &TabModel::currentIndexChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->sessions, &TabModel::currentSessionChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->sessions, &TabModel::sessionAdded, this, [this](TerminalSession *) { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->sessions, &TabModel::sessionRemoved, this, [this](TerminalSession *) { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->window, &QWindow::xChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->window, &QWindow::yChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->window, &QWindow::widthChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->window, &QWindow::heightChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
-    connect(context->window, &QWindow::windowStateChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::currentIndexChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::countChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::currentIndexChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::currentSessionChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::sessionAdded, this, [this](TerminalSession *) {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::sessionRemoved, this, [this](TerminalSession *) {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->window, &QWindow::xChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->window, &QWindow::yChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->window, &QWindow::widthChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->window, &QWindow::heightChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->window, &QWindow::windowStateChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
     connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
+        Q_EMIT automationSessionsChanged();
         connect(session, &TerminalSession::progressChanged, context, [this] {
             updateProgress();
         });
-        connect(session, &TerminalSession::privatePaneChanged, context, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
+            scheduleWorkspaceSetRecoverySnapshot();
+        });
+        connect(session, &TerminalSession::privatePaneChanged, this, &WindowManager::automationSessionsChanged);
     });
     connect(context->sessions, &TabModel::sessionRemoved, context, [context](TerminalSession *session) {
         disconnect(session, nullptr, context, nullptr);
     });
+    connect(context->sessions, &TabModel::sessionRemoved, this, &WindowManager::automationSessionsChanged);
 
     connect(context->sessions,
             &TabModel::newWindowRequested,

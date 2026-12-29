@@ -25,14 +25,30 @@ QVariantMap operation(const QString &name, const QStringList &arguments, const Q
 
 TerminalAutomation::TerminalAutomation(WindowManager &windows)
     : m_windows{windows}
+    , m_lastSessions{windows.describeSessions()}
 {
+    connect(&m_windows, &WindowManager::automationSessionsChanged, this, [this] {
+        const auto sessions = m_windows.describeSessions();
+        if (sessions == m_lastSessions) {
+            return;
+        }
+
+        m_lastSessions = sessions;
+        ++m_sessionRevision;
+        Q_EMIT SessionsChanged({{QStringLiteral("schemaVersion"), 1},
+                                {QStringLiteral("eventType"), QStringLiteral("sessionSnapshotChanged")},
+                                {QStringLiteral("revision"), QVariant::fromValue(m_sessionRevision)},
+                                {QStringLiteral("sessions"), sessions}});
+    });
 }
 
 void TerminalAutomation::exportOnSessionBus()
 {
     auto bus = QDBusConnection::sessionBus();
 
-    if (!bus.registerObject(QStringLiteral("/io/github/snapetech_org/kwing/Automation"), this, QDBusConnection::ExportScriptableSlots)) {
+    if (!bus.registerObject(QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
+                            this,
+                            QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals)) {
         qWarning() << "Could not register the terminal automation object:" << bus.lastError().message();
     }
 }
@@ -53,7 +69,12 @@ QVariantMap TerminalAutomation::GetCapabilities() const
                      {QStringLiteral("encoding"), QStringLiteral("JSON")},
                      {QStringLiteral("listSessions"), QStringLiteral("kwing --list-sessions")},
                      {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")}}},
-        {QStringLiteral("events"), QVariantMap{{QStringLiteral("subscriptions"), false}}},
+        {QStringLiteral("events"),
+         QVariantMap{{QStringLiteral("subscriptions"), true},
+                     {QStringLiteral("signal"), QStringLiteral("SessionsChanged(a{sv})")},
+                     {QStringLiteral("unsubscribe"), QStringLiteral("disconnect the client signal match")}}},
+        {QStringLiteral("cancellation"),
+         QVariantMap{{QStringLiteral("supported"), false}, {QStringLiteral("reason"), QStringLiteral("all version 1 operations complete synchronously")}}},
         {QStringLiteral("sessionFields"),
          QStringList{QStringLiteral("sessionId:string"),
                      QStringLiteral("windowIndex:int"),
@@ -77,8 +98,9 @@ QVariantMap TerminalAutomation::GetCapabilities() const
 QVariantMap TerminalAutomation::GetSessionsSnapshot() const
 {
     return {{QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("revision"), QVariant::fromValue(m_sessionRevision)},
             {QStringLiteral("privatePanes"), QStringLiteral("omitted")},
-            {QStringLiteral("sessions"), m_windows.describeSessions()}};
+            {QStringLiteral("sessions"), m_lastSessions}};
 }
 
 QVariantList TerminalAutomation::ListSessions() const

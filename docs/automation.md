@@ -87,8 +87,18 @@ its window can take foreground focus. A private, malformed, or stale ID returns 
 operation names, argument and result types, side effects, and access scope.
 Schema version 1 is available to clients on the current desktop user's session
 bus. It omits private panes and does not grant clients per-operation permissions.
-Version 1 does not provide event subscriptions. `GetSessionsSnapshot() → a{sv}`
-returns the same session records under a versioned `sessions` field.
+`GetSessionsSnapshot() → a{sv}`
+returns the same session records under a versioned `sessions` field and a
+monotonically increasing `revision` during the lifetime of the service.
+
+Clients can subscribe to `SessionsChanged(a{sv})` and disconnect their D-Bus
+signal match to unsubscribe. Each event has `schemaVersion`,
+`eventType: "sessionSnapshotChanged"`, the next `revision`, and the full public
+`sessions` snapshot. Re-read `GetSessionsSnapshot` after reconnecting and
+compare revisions to recover missed events. Pane additions/removals, privacy
+changes, tab ordering, and selection updates are reflected; private panes stay
+omitted. Version 1 operations are bounded synchronous calls and do not support
+request cancellation.
 
 `FocusSessionResult(sessionId) → a{sv}` returns a stable `code` and `ok` value.
 `focused` means kwiNG selected the pane and requested window activation;

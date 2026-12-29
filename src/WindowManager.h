@@ -125,6 +125,7 @@ Q_SIGNALS:
     void dragChanged();
     void presetActionsChanged();
     void quickTerminalShortcutChanged();
+    void automationSessionsChanged();
 
 private:
     class WindowContext;
