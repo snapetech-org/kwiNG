@@ -33,7 +33,8 @@ cp "$app_source/manifest.toml" "$project/manifest.toml"
 cp "$app_source/src/App.tsx" "$project/src/App.tsx"
 
 (cd "$project" && "$vega_cli" project update-manifest --os-min 1.2 --os-version 2.0)
-(cd "$project" && npm_config_cache="$stage/npm-cache" npm install && npm_config_cache="$stage/npm-cache" npx react-native build-vega)
+(cd "$project" && "$vega_cli" project install --fix)
+(cd "$project" && npm_config_cache="$stage/npm-cache" npm install && "$vega_cli" project doctor && npm_config_cache="$stage/npm-cache" npx react-native build-vega)
 
 shopt -s nullglob
 packages=("$project"/build/*-release/*.vpkg)

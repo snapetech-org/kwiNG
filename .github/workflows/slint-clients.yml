@@ -118,6 +118,8 @@ jobs:
       - name: Install Vega Developer Tools and package the app
         env:
           NONINTERACTIVE: 'true'
+          SKIP_VVD_INSTALL: 'true'
+          VEGA_SDK_VERSION: '2.0.13377'
         run: |
           curl --fail --location --silent --show-error \
             https://sdk-installer.vega.labcollab.net/get_vvm.sh \
