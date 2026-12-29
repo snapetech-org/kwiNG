@@ -1999,3 +1999,17 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   still required. K01 remains open for a statistically supported result,
   named-reference cold/warm launch, first usable prompt and presentation,
   multi-pane/idle behavior, and native hardware qualification.
+
+### December 29 randomized prompt-level paired benchmark
+
+- `prompt-startup-pair-qualification.py` runs each build sequentially in
+  randomized adjacent pairs, balances first-run order, keeps one excluded
+  warmup per build, and bootstraps the same 10% improvement threshold used by
+  the startup comparator. It checks app receipt of prompt bytes, the next
+  `frameSwapped`, and an optional matched Weston `wl_surface.frame` callback.
+  The comparative workflow now installs Qt Wayland and Weston and runs this
+  check in its paired job.
+- The benchmark suite passes **49/49**. The new runner also passed a
+  two-pair same-binary Weston smoke; that verifies process and callback
+  collection only and is not performance evidence. The hosted 30-pair
+  `9880c34` to `8bb2880` comparison is pending.
