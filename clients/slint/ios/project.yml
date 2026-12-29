@@ -31,8 +31,7 @@ targets:
                 UISceneDelegateClassName: SlintWindowSceneDelegate
     sources:
       - PrivateKeyPicker.swift
-    postCompileScripts:
+    postBuildScripts:
       - script: ./build-for-ios.sh
         name: Build Slint Rust app
-        outputFiles:
-          - $TARGET_BUILD_DIR/$EXECUTABLE_PATH
+        basedOnDependencyAnalysis: false

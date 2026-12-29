@@ -214,12 +214,11 @@ supports independent native and browser session tabs. Toolbar Find uses the
 terminal engine's bounded scrollback search; Ctrl+F opens it while App
 shortcuts are active. The review dialog's **Find exact text** searches its
 full snapshot across wrapped rows. The browser path uses the separately hosted
-SSH gateway described above. Terminal graphics, links, marks, mouse protocols,
-The shared Ghostty encoder now follows terminal cursor, xterm modifyOtherKeys,
-and Kitty keyboard modes. Key release events, physical-layout and platform
-modifier handling, graphics, links, marks, mouse protocols, IME, and per-target
-input qualification remain before this client can replace the Linux
-application.
+SSH gateway described above. The shared Ghostty encoder follows terminal cursor, xterm modifyOtherKeys, and
+Kitty keyboard modes, including repeat and release actions. Physical-layout
+and platform-modifier handling, graphics, links, marks, mouse protocols, IME,
+and per-target input qualification remain before this client can replace the
+Linux application.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect

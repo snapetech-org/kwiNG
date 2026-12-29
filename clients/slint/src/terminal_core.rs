@@ -129,7 +129,41 @@ impl TerminalCore {
         alt: bool,
         shift: bool,
     ) -> Vec<u8> {
-        if control && shift && !alt && text.eq_ignore_ascii_case("c") {
+        self.encode_key_action(text, name, control, alt, shift, Action::Press)
+    }
+
+    pub fn repeat_key(
+        &mut self,
+        text: &str,
+        name: &str,
+        control: bool,
+        alt: bool,
+        shift: bool,
+    ) -> Vec<u8> {
+        self.encode_key_action(text, name, control, alt, shift, Action::Repeat)
+    }
+
+    pub fn release_key(
+        &mut self,
+        text: &str,
+        name: &str,
+        control: bool,
+        alt: bool,
+        shift: bool,
+    ) -> Vec<u8> {
+        self.encode_key_action(text, name, control, alt, shift, Action::Release)
+    }
+
+    fn encode_key_action(
+        &mut self,
+        text: &str,
+        name: &str,
+        control: bool,
+        alt: bool,
+        shift: bool,
+        action: Action,
+    ) -> Vec<u8> {
+        if action == Action::Press && control && shift && !alt && text.eq_ignore_ascii_case("c") {
             return b"\x1b[99;6u".to_vec();
         }
         let Some(key) = key_from_name(name).or_else(|| key_from_text(text)) else {
@@ -146,7 +180,7 @@ impl TerminalCore {
         if shift || name == "backtab" {
             mods.insert(Mods::SHIFT);
         }
-        event.set_action(Action::Press).set_key(key).set_mods(mods);
+        event.set_action(action).set_key(key).set_mods(mods);
         if !text.is_empty() && !text.chars().any(char::is_control) {
             event.set_utf8(Some(text.to_owned()));
         }
@@ -697,6 +731,16 @@ mod tests {
         let kitty_key = terminal.encode_key("a", "", true, false, false);
         assert!(kitty_key.starts_with(b"\x1b["));
         assert_ne!(kitty_key, [1]);
+
+        terminal.process(b"\x1b[>3u");
+        assert_eq!(
+            terminal.repeat_key("a", "", false, false, false),
+            b"\x1b[97;1:2u"
+        );
+        assert_eq!(
+            terminal.release_key("a", "", false, false, false),
+            b"\x1b[97;1:3u"
+        );
     }
 
     #[test]
@@ -721,15 +765,15 @@ mod tests {
 
     #[test]
     fn search_navigation_yields_while_indexing_large_scrollback() {
-        let mut terminal = TerminalCore::new(2, 1024);
-        let filler = "x".repeat(500);
-        let mut output = String::with_capacity(5 * 1024 * 1024);
-        output.push_str("needle oldest\r\n");
+        let mut terminal = TerminalCore::new(2, 16);
+        let filler = "x".repeat(4);
+        let mut output = String::with_capacity(128 * 1024);
         for line in 0..9_000 {
             output.push_str(&format!("row {line} {filler}\r\n"));
         }
-        output.push_str("live prompt");
+        output.push_str("needle latest\r\nlive prompt");
         terminal.process(output.as_bytes());
+        assert!(terminal.history_state().1 > 8_000);
 
         assert!(terminal.navigate_search("needle", false).is_none());
         assert!(terminal.search_pending());

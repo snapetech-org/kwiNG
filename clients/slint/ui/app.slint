@@ -307,6 +307,8 @@ export component MainWindow inherits Window {
     callback send-text(string);
     // Keep text commits separate from key names. Pasting "home" must type it.
     callback send-key(string, string, bool, bool, bool);
+    callback send-key-repeat(string, string, bool, bool, bool);
+    callback send-key-release(string, string, bool, bool, bool);
     private property <bool> app-shortcuts: false;
 
     pure function key-name(value: string) -> string {
@@ -357,33 +359,58 @@ export component MainWindow inherits Window {
         return root.macos ? modifiers.meta : modifiers.control;
     }
 
-    function route-key(value: string, control: bool, alt: bool, shift: bool) {
+    pure function app-shortcut-key(value: string, control: bool, alt: bool, shift: bool) -> bool {
+        if (root.app-shortcuts && control && !alt) {
+            if (shift && (value == "c" || value == "C")) { return true; }
+            if (value == "f" || value == "+" || value == "=" || value == "-" || value == "0") { return true; }
+        }
+        return root.app-shortcuts && !root.alternate-screen && shift && !control && !alt
+            && (value == Key.PageUp || value == Key.PageDown);
+    }
+
+    pure function mobile-key-forwarded(value: string, control: bool, alt: bool, shift: bool) -> bool {
+        return control || alt || !root.key-name(value).is-empty
+            || (value == Key.Return && shift);
+    }
+
+    function route-key(value: string, control: bool, alt: bool, shift: bool, repeated: bool) {
         if (root.modal-active) { return; }
         if (value == Key.Control || value == Key.Shift || value == Key.Alt || value == Key.Meta
             || value == Key.AltGr || value == Key.CapsLock || value.is-empty) { return; }
-        if (root.app-shortcuts && control && !alt) {
-            if (shift && (value == "c" || value == "C")) {
-                root.open-review(0, 0, 0, 0);
-                return;
+        if (root.app-shortcut-key(value, control, alt, shift)) {
+            if (control && !alt && !repeated) {
+                if (shift && (value == "c" || value == "C")) { root.open-review(0, 0, 0, 0); }
+                else if (value == "f") { root.open-search(); }
+                else if (value == "+" || value == "=") { root.zoom(1); }
+                else if (value == "-") { root.zoom(-1); }
+                else if (value == "0") { root.zoom(root.default-font-pt - root.font-pt); }
+            } else if (!control && !alt && !repeated) {
+                root.scroll-history(value == Key.PageUp ? root.page-lines : -root.page-lines);
             }
-            if (value == "f") {
-                root.open-search();
-                return;
-            }
-            if (value == "+" || value == "=") { root.zoom(1); return; }
-            if (value == "-") { root.zoom(-1); return; }
-            if (value == "0") { root.zoom(root.default-font-pt - root.font-pt); return; }
-        }
-        if (root.app-shortcuts && !root.alternate-screen && shift && !control && !alt && (value == Key.PageUp || value == Key.PageDown)) {
-            root.scroll-history(value == Key.PageUp ? root.page-lines : -root.page-lines);
-        } else if (!root.input-ready) {
             return;
-        } else if (!control && !alt && root.key-name(value).is-empty) {
-            root.send-key(value, "", control, alt, shift);
+        }
+        if (!root.input-ready) {
+            return;
+        }
+        if (!control && !alt && root.key-name(value).is-empty) {
+            if (repeated) { root.send-key-repeat(value, "", control, alt, shift); }
+            else { root.send-key(value, "", control, alt, shift); }
+        } else if (repeated) {
+            root.send-key-repeat(value, root.key-name(value), control, alt, shift);
         } else {
             root.send-key(value, root.key-name(value), control, alt, shift);
         }
     }
+
+    function route-key-release(value: string, control: bool, alt: bool, shift: bool, mobile: bool) {
+        if (root.modal-active || !root.input-ready || value.is-empty
+            || value == Key.Control || value == Key.Shift || value == Key.Alt || value == Key.Meta
+            || value == Key.AltGr || value == Key.CapsLock
+            || root.app-shortcut-key(value, control, alt, shift)
+            || (mobile && !root.mobile-key-forwarded(value, control, alt, shift))) { return; }
+        root.send-key-release(value, root.key-name(value), control, alt, shift);
+    }
+
     callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string);
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
@@ -701,11 +728,16 @@ export component MainWindow inherits Window {
                             if (root.terminal-control(event.modifiers) || event.modifiers.alt
                                 || (event.text != Key.Return && !root.key-name(event.text).is-empty)
                                 || (event.text == Key.Return && event.modifiers.shift)) {
-                                root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
+                                root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
                                 accept
                             } else {
                                 reject
                             }
+                        }
+                        key-released(event) => {
+                            if (root.macos && event.modifiers.control) { return reject; }
+                            root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, true);
+                            accept
                         }
                     }
                     ScrollView {
@@ -788,7 +820,12 @@ export component MainWindow inherits Window {
                         accessible-value: root.terminal-accessible-text;
                         key-pressed(event) => {
                             if (root.macos && event.modifiers.control) { return reject; }
-                            root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
+                            root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, event.repeat);
+                            accept
+                        }
+                        key-released(event) => {
+                            if (root.macos && event.modifiers.control) { return reject; }
+                            root.route-key-release(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift, false);
                             accept
                         }
                         terminal-view := ScrollView {

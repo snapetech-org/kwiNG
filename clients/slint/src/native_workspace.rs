@@ -411,6 +411,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pressed_send = send.clone();
     window.on_send_key(move |text, name, control, alt, shift| {
         let bytes = {
             let mut workspace = encode_workspace.borrow_mut();
@@ -422,6 +423,25 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 shift,
             )
         };
+        pressed_send(&bytes);
+    });
+    let repeat_workspace = Rc::clone(&encode_workspace);
+    let repeated_send = send.clone();
+    window.on_send_key_repeat(move |text, name, control, alt, shift| {
+        let bytes = repeat_workspace
+            .borrow_mut()
+            .active_mut()
+            .terminal
+            .repeat_key(text.as_str(), name.as_str(), control, alt, shift);
+        repeated_send(&bytes);
+    });
+    let release_workspace = Rc::clone(&encode_workspace);
+    window.on_send_key_release(move |text, name, control, alt, shift| {
+        let bytes = release_workspace
+            .borrow_mut()
+            .active_mut()
+            .terminal
+            .release_key(text.as_str(), name.as_str(), control, alt, shift);
         send(&bytes);
     });
 

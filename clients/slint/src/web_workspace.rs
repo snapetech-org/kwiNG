@@ -346,12 +346,34 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     });
     let literal = Rc::clone(&send);
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pressed_send = Rc::clone(&send);
     window.on_send_key(move |text, name, control, alt, shift| {
         let bytes = {
             let tab = key_workspace.borrow().active();
             tab.borrow_mut()
                 .terminal
                 .encode_key(text.as_str(), name.as_str(), control, alt, shift)
+        };
+        pressed_send(&bytes);
+    });
+    let repeat_workspace = Rc::clone(&key_workspace);
+    let repeated_send = Rc::clone(&send);
+    window.on_send_key_repeat(move |text, name, control, alt, shift| {
+        let bytes = {
+            let tab = repeat_workspace.borrow().active();
+            tab.borrow_mut()
+                .terminal
+                .repeat_key(text.as_str(), name.as_str(), control, alt, shift)
+        };
+        repeated_send(&bytes);
+    });
+    let release_workspace = Rc::clone(&key_workspace);
+    window.on_send_key_release(move |text, name, control, alt, shift| {
+        let bytes = {
+            let tab = release_workspace.borrow().active();
+            tab.borrow_mut()
+                .terminal
+                .release_key(text.as_str(), name.as_str(), control, alt, shift)
         };
         send(&bytes);
     });
