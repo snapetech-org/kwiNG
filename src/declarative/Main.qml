@@ -22,7 +22,7 @@ import org.kde.kirigamiaddons.settings as Settings
 import io.github.snapetech_org.kwing
 import io.github.snapetech_org.kwing.terminal as TerminalComponents
 
-Kirigami.ApplicationWindow {
+Kirigami.AbstractApplicationWindow {
     id: root
 
     required property AppSettings appSettings
@@ -75,7 +75,12 @@ Kirigami.ApplicationWindow {
     property bool menuBarRevealed: false
     property Item menuReturnFocus: null
 
-    Component.onCompleted: root.focusMode = root.appSettings.startInFocusMode
+    Component.onCompleted: {
+        root.focusMode = root.appSettings.startInFocusMode;
+        Qt.callLater(root.focusTerminal);
+    }
+
+    onTerminalChanged: Qt.callLater(root.focusTerminal)
 
     onActiveChanged: {
         if (!active && menuBarRevealed)
@@ -3034,12 +3039,53 @@ Kirigami.ApplicationWindow {
         settingsPage = page;
         settingsInvoker = root.activeFocusItem;
         settingsSource = root.currentSession;
-        if (page.length) settingsView.open(page);
-        else settingsView.open();
+        settingsView.openWindow(page);
     }
 
     Settings.ConfigurationView {
         id: settingsView
+
+        function openWindow(defaultModule: string): void {
+            if (configViewItem) {
+                if (typeof configViewItem.requestActivate === "function")
+                    Qt.callLater(configViewItem.requestActivate);
+                return;
+            }
+
+            const component = Qt.createComponent("org.kde.kirigamiaddons.settings.private", "ConfigWindow");
+            if (component.status === Component.Failed) {
+                console.error(component.errorString());
+                return;
+            }
+
+            const options = {
+                defaultModule: defaultModule,
+                modules: modules,
+                title: title
+            };
+            if (Kirigami.Settings.isMobile) {
+                options.width = root.width;
+                options.height = root.height;
+            } else {
+                options.width = Kirigami.Units.gridUnit * 50;
+                options.height = Kirigami.Units.gridUnit * 30;
+                options.minimumWidth = Kirigami.Units.gridUnit * 50;
+                options.minimumHeight = Kirigami.Units.gridUnit * 30;
+            }
+
+            const settingsWindow = component.createObject(root, options);
+            if (!settingsWindow)
+                return;
+
+            configViewItem = settingsWindow;
+            settingsWindow.closing.connect(event => {
+                if (!event.accepted || configViewItem !== settingsWindow)
+                    return;
+                settingsWindow.destroy();
+                configViewItem = null;
+            });
+        }
+
         onConfigViewItemChanged: if (!configViewItem) {
             root.settingsTarget = "";
             if (!root.settingsInvoker) return;
@@ -3054,7 +3100,8 @@ Kirigami.ApplicationWindow {
         }
 
         objectName: "settingsView"
-        window: root
+        // ConfigurationView's open() requires Kirigami.ApplicationWindow.pageStack.
+        // This window uses AbstractApplicationWindow, so its desktop settings dialog is created directly.
         modules: [
             Settings.ConfigurationModule {
                 moduleId: "appearance"
@@ -3122,12 +3169,11 @@ Kirigami.ApplicationWindow {
         enabled: root.visible && root.terminalActionsEnabled
     }
 
-    pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
-    pageStack.layers.Accessible.ignored: true
-
-    pageStack.initialPage: Kirigami.Page {
+    // This window has one permanent terminal page, so it does not need Kirigami's PageRow navigation stack.
+    Kirigami.Page {
         id: terminalPage
 
+        anchors.fill: parent
         padding: 0
         Accessible.ignored: true
 

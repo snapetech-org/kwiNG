@@ -165,7 +165,7 @@ void ApplicationTest::desktopWallpaperPreferences()
     QVERIFY(!window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper")));
     auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
     QVERIFY(settings);
-    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QStringLiteral("appearance"))));
+    QVERIFY(QMetaObject::invokeMethod(settings, "openWindow", Q_ARG(QString, QStringLiteral("appearance"))));
     QTRY_VERIFY(window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper")));
     QPointer<QQuickItem> wallpaper = window->findChild<QQuickItem *>(QStringLiteral("desktopWallpaper"));
     QVERIFY(!wallpaper->isVisible());
