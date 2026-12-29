@@ -56,6 +56,7 @@ public:
     enum class CloseScope {
         Session,
         Tab,
+        Tabs,
         Window,
         Application
     };
@@ -216,6 +217,8 @@ public:
     Q_INVOKABLE void confirmClose(quint64 requestId, bool doNotAskAgain = false);
     Q_INVOKABLE void cancelClose(quint64 requestId = 0);
     Q_INVOKABLE void closeTab(int index);
+    Q_INVOKABLE void closeOtherTabs();
+    Q_INVOKABLE void closeTabsAfter();
     Q_INVOKABLE void closeAll(bool force = false);
     void requestCloseConfirmation(CloseScope scope, TerminalSession *session = nullptr, bool confirmsMultipleTabs = false);
 
@@ -249,6 +252,7 @@ private:
         QPointer<TerminalSession> session{};
         QPointer<TerminalTab> tab{};
         bool confirmsMultipleTabs{false};
+        QList<QPointer<TerminalTab>> tabs{};
     };
     struct KeyboardBroadcastTarget {
         QPointer<TerminalSession> session;
@@ -268,6 +272,10 @@ private:
     void clearVisibleUnreadOutput();
     void unwatchSession(TerminalSession *session);
     void closeTab(TerminalTab *tab, bool force);
+    void closeTabSet(const QList<TerminalTab *> &tabs, const QString &description);
+    void requestCloseTabsConfirmation(const QList<QPointer<TerminalTab>> &tabs,
+                                      const QString &description,
+                                      bool confirmsMultipleTabs);
     void checkAllClosed();
 
     TerminalSettings *m_settings;

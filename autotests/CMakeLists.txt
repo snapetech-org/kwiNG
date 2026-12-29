@@ -28,6 +28,8 @@ add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGE
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME sessionmodel-confirmMultipleTabsBeforeClose COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> confirmsMultipleTabsBeforeClosingWindow)
 set_tests_properties(sessionmodel-confirmMultipleTabsBeforeClose PROPERTIES TIMEOUT 60 LABELS "integration;application" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+add_test(NAME sessionmodel-batchClosePreservesPinnedTabs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> closesOtherAndFollowingTabsPreservingPins)
+set_tests_properties(sessionmodel-batchClosePreservesPinnedTabs PROPERTIES TIMEOUT 60 LABELS "integration;application" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
 set_tests_properties(remote-workflows-live PROPERTIES TIMEOUT 150 LABELS "integration;remote" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-group-input-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> groupInputRemoteKeyboardBroadcast)

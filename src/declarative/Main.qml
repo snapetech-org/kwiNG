@@ -330,6 +330,8 @@ Kirigami.ApplicationWindow {
             newWindowAction: newWindowAction,
             closeTabAction: closeTabAction,
             duplicateTabAction: duplicateTabAction,
+            closeOtherTabsAction: closeOtherTabsAction,
+            closeTabsAfterAction: closeTabsAfterAction,
             quickTerminalAction: quickTerminalAction,
             organizeTabsAction: organizeTabsAction,
             renameTabAction: renameTabAction,
@@ -1465,6 +1467,25 @@ Kirigami.ApplicationWindow {
         enabled: root.terminalActionsEnabled && root.sessionModel.count > 0 && !root.sessionModel.currentTab?.pinned
 
         onTriggered: root.sessionModel.closeTab(root.sessionModel.currentIndex)
+    }
+
+    Kirigami.Action {
+        id: closeOtherTabsAction
+        objectName: "closeOtherTabsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "close_other_tabs"
+        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
+        onTriggered: root.sessionModel.closeOtherTabs()
+    }
+
+    Kirigami.Action {
+        id: closeTabsAfterAction
+        objectName: "closeTabsAfterAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
+        AC.ActionCollection.action: "close_tabs_after"
+        enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex >= 0
+            && root.sessionModel.currentIndex + 1 < root.sessionModel.count
+        onTriggered: root.sessionModel.closeTabsAfter()
     }
 
     Kirigami.Action {
@@ -4285,7 +4306,7 @@ Kirigami.ApplicationWindow {
         maximumWidth: Math.min(preferredWidth, absoluteMaximumWidth)
         closePolicy: Controls.Popup.CloseOnEscape
         dialogType: Kirigami.PromptDialog.Warning
-        title: scope === TabModel.Application ? KI18n.i18nc("@title:window", "Quit kwiNG?") : scope === TabModel.Window ? KI18n.i18nc("@title:window", "Close All Terminals?") : scope === TabModel.Tab ? KI18n.i18nc("@title:window", "Close Tab?") : KI18n.i18nc("@title:window", "Close Pane?")
+        title: scope === TabModel.Application ? KI18n.i18nc("@title:window", "Quit kwiNG?") : scope === TabModel.Window ? KI18n.i18nc("@title:window", "Close All Terminals?") : scope === TabModel.Tabs ? KI18n.i18nc("@title:window", "Close These Tabs?") : scope === TabModel.Tab ? KI18n.i18nc("@title:window", "Close Tab?") : KI18n.i18nc("@title:window", "Close Pane?")
         footer: PromptDialogFooter {
             id: closeDialogFooter
 
@@ -4293,7 +4314,7 @@ Kirigami.ApplicationWindow {
             onRejected: closeDialog.reject()
 
             action: Kirigami.Action {
-                text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@action:button", "Quit kwiNG") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@action:button", "Close All Terminals") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@action:button", "Close Tab") : KI18n.i18nc("@action:button", "Close Pane")
+                text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@action:button", "Quit kwiNG") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@action:button", "Close All Terminals") : closeDialog.scope === TabModel.Tabs ? KI18n.i18nc("@action:button", "Close Tabs") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@action:button", "Close Tab") : KI18n.i18nc("@action:button", "Close Pane")
                 icon.name: "window-close"
 
                 onTriggered: closeDialog.accept()
@@ -4316,7 +4337,7 @@ Kirigami.ApplicationWindow {
 
             objectName: "closeConfirmationMessage"
             Layout.fillWidth: true
-            text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will close all its tabs and stop any running commands.") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
+            text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will close all its tabs and stop any running commands.") : closeDialog.scope === TabModel.Tabs ? KI18n.i18nc("@info", "Closing %1 will stop any running commands in those tabs.", closeTitleMetrics.elidedText) : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
 

@@ -3442,6 +3442,8 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
             {QStringLiteral("toggleReadOnlyMode"), QStringLiteral("readOnlyAction")},
             {QStringLiteral("scrollUpPage"), QStringLiteral("scrollPageUpAction")},
             {QStringLiteral("scrollDownPage"), QStringLiteral("scrollPageDownAction")},
+            {QStringLiteral("closeOtherTabs"), QStringLiteral("closeOtherTabsAction")},
+            {QStringLiteral("closeTabsAfter"), QStringLiteral("closeTabsAfterAction")},
         };
         return targets.value(name);
     };
@@ -3450,6 +3452,8 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
         {QStringLiteral("newWindowAction"), i18n("New Window")},
         {QStringLiteral("duplicateTabAction"), i18n("Duplicate Tab")},
         {QStringLiteral("closeTabAction"), i18n("Close Tab")},
+        {QStringLiteral("closeOtherTabsAction"), i18n("Close Other Tabs")},
+        {QStringLiteral("closeTabsAfterAction"), i18n("Close Tabs After Current")},
         {QStringLiteral("quickTerminalAction"), i18n("Quick Terminal")},
         {QStringLiteral("organizeTabsAction"), i18n("Organize Tabs")},
         {QStringLiteral("renameTabAction"), i18n("Rename Tab")},

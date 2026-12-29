@@ -27,6 +27,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "new_tab"; text: KI18n.i18nc("@action", "New Tab"); icon.name: "tab-new"; defaultShortcut: "Ctrl+Shift+T" }
         AC.ActionData { name: "duplicate_tab"; text: KI18n.i18nc("@action", "Duplicate Tab"); icon.name: "tab-duplicate" }
         AC.ActionData { name: "close_tab"; text: KI18n.i18nc("@action", "Close Tab"); icon.name: "tab-close" }
+        AC.ActionData { name: "close_other_tabs"; text: KI18n.i18nc("@action", "Close Other Tabs"); icon.name: "tab-close-other" }
+        AC.ActionData { name: "close_tabs_after"; text: KI18n.i18nc("@action", "Close Tabs After Current"); icon.name: "tab-close-other" }
         AC.ActionData { name: "rename_tab"; text: KI18n.i18nc("@action", "Rename Tab…"); icon.name: "edit-rename"; defaultShortcut: "Ctrl+Alt+S" }
         AC.ActionData { name: "next_tab"; text: KI18n.i18nc("@action", "Next Tab"); icon.name: "go-next"; defaultShortcut: "Shift+Right"; defaultAlternateShortcut: "Ctrl+PgDown" }
         AC.ActionData { name: "previous_tab"; text: KI18n.i18nc("@action", "Previous Tab"); icon.name: "go-previous"; defaultShortcut: "Shift+Left"; defaultAlternateShortcut: "Ctrl+PgUp" }

@@ -2437,7 +2437,9 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
     cancelClose();
 
     if ((request.scope == CloseScope::Session && (!request.session || indexOf(request.session) < 0))
-        || (request.scope == CloseScope::Tab && (!request.tab || indexOfTab(request.tab) < 0))) {
+        || (request.scope == CloseScope::Tab && (!request.tab || indexOfTab(request.tab) < 0))
+        || (request.scope == CloseScope::Tabs
+            && std::ranges::none_of(request.tabs, [this](const auto &tab) { return tab && indexOfTab(tab) >= 0 && !tab->pinned(); }))) {
         return;
     }
 
@@ -2455,6 +2457,12 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
         break;
     case CloseScope::Tab:
         if (!request.tab->pinned()) removeTab(request.tab, true);
+        break;
+    case CloseScope::Tabs:
+        for (const auto &tab : request.tabs) {
+            if (tab && indexOfTab(tab) >= 0 && !tab->pinned())
+                removeTab(tab, true);
+        }
         break;
     case CloseScope::Window:
         closeAll(true);
@@ -2484,13 +2492,26 @@ void TabModel::cancelClose(quint64 requestId)
 void TabModel::requestCloseConfirmation(CloseScope scope, TerminalSession *session, bool confirmsMultipleTabs)
 {
     auto *tab = tabForSession(session);
-    m_pendingClose = CloseRequest{m_closeRequestSerial, scope, session, tab, confirmsMultipleTabs};
+    m_pendingClose = CloseRequest{m_closeRequestSerial, scope, session, tab, confirmsMultipleTabs, {}};
 
     if (tab && (scope == CloseScope::Tab || tab->paneCount() == 1)) {
         Q_EMIT closeConfirmationRequested(m_pendingClose->id, CloseScope::Tab, tab->title(), confirmsMultipleTabs);
     } else {
         Q_EMIT closeConfirmationRequested(m_pendingClose->id, scope, session ? session->title() : QString(), confirmsMultipleTabs);
     }
+}
+
+void TabModel::requestCloseTabsConfirmation(const QList<QPointer<TerminalTab>> &tabs,
+                                            const QString &description,
+                                            bool confirmsMultipleTabs)
+{
+    CloseRequest request;
+    request.id = m_closeRequestSerial;
+    request.scope = CloseScope::Tabs;
+    request.confirmsMultipleTabs = confirmsMultipleTabs;
+    request.tabs = tabs;
+    m_pendingClose = std::move(request);
+    Q_EMIT closeConfirmationRequested(m_pendingClose->id, CloseScope::Tabs, description, confirmsMultipleTabs);
 }
 
 QList<QPointer<TerminalSession>> TabModel::sessionSnapshot() const
@@ -2570,6 +2591,100 @@ void TabModel::closeTab(TerminalTab *tab, bool force)
     }
 
     removeTab(tab, true);
+}
+
+void TabModel::closeOtherTabs()
+{
+    auto *current = currentTab();
+    if (!current)
+        return;
+    QList<TerminalTab *> targets;
+    for (auto *tab : m_tabs) {
+        if (tab != current && !tab->pinned())
+            targets.append(tab);
+    }
+    closeTabSet(targets, i18nc("@info", "the other tabs"));
+}
+
+void TabModel::closeTabsAfter()
+{
+    const int current = currentIndex();
+    if (current < 0 || current + 1 >= m_tabs.size())
+        return;
+    QList<TerminalTab *> targets;
+    for (int index = current + 1; index < m_tabs.size(); ++index) {
+        auto *tab = m_tabs.at(index);
+        if (!tab->pinned())
+            targets.append(tab);
+    }
+    closeTabSet(targets, i18nc("@info", "tabs after the current tab"));
+}
+
+void TabModel::closeTabSet(const QList<TerminalTab *> &requestedTabs, const QString &description)
+{
+    cancelClose();
+    QList<QPointer<TerminalTab>> targets;
+    for (auto *tab : requestedTabs) {
+        if (tab && indexOfTab(tab) >= 0 && !tab->pinned() && !targets.contains(tab))
+            targets.append(tab);
+    }
+    if (targets.isEmpty())
+        return;
+
+    const bool confirmsMultipleTabs = m_settings->confirmCloseAllTabs() && targets.size() > 1;
+    const bool confirmsRunning = m_settings->confirmCloseRunning();
+    if (confirmsMultipleTabs && !confirmsRunning) {
+        requestCloseTabsConfirmation(targets, description, true);
+        return;
+    }
+    if (!confirmsRunning) {
+        for (const auto &tab : targets) {
+            if (tab && indexOfTab(tab) >= 0 && !tab->pinned())
+                removeTab(tab, true);
+        }
+        return;
+    }
+
+    QList<QPointer<TerminalSession>> snapshot;
+    for (const auto &tab : targets) {
+        if (tab) {
+            for (auto *session : tab->sessions())
+                snapshot.append(session);
+        }
+    }
+    const auto serial = m_closeRequestSerial;
+    checkRunningCommands(snapshot, this, [this, targets, snapshot, serial, description](bool running) {
+        if (serial != m_closeRequestSerial)
+            return;
+
+        QList<QPointer<TerminalTab>> currentTargets;
+        QList<QPointer<TerminalSession>> currentSessions;
+        QList<TerminalTab *> retryTargets;
+        for (const auto &tab : targets) {
+            if (!tab || indexOfTab(tab) < 0 || tab->pinned())
+                continue;
+            currentTargets.append(tab);
+            retryTargets.append(tab);
+            for (auto *session : tab->sessions())
+                currentSessions.append(session);
+        }
+        if (currentTargets.isEmpty())
+            return;
+        if (currentTargets != targets || currentSessions != snapshot) {
+            closeTabSet(retryTargets, description);
+            return;
+        }
+
+        const bool confirmsMultiple = m_settings->confirmCloseAllTabs() && currentTargets.size() > 1;
+        if (confirmsMultiple || (m_settings->confirmCloseRunning() && running)) {
+            requestCloseTabsConfirmation(currentTargets, description, confirmsMultiple);
+            return;
+        }
+        for (const auto &tab : currentTargets) {
+            if (tab && indexOfTab(tab) >= 0 && !tab->pinned())
+                removeTab(tab, true);
+        }
+    });
 }
 
 void TabModel::closeAll(bool force)

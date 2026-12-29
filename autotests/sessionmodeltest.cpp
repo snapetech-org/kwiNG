@@ -126,6 +126,7 @@ private Q_SLOTS:
     void localSystemSnapshot();
     void localFileReviewAndConflict();
     void keepsActiveTabWhenRemovingAnother();
+    void closesOtherAndFollowingTabsPreservingPins();
 
     void confirmsForegroundWork();
     void confirmsMultipleTabsBeforeClosingWindow();
@@ -4076,6 +4077,51 @@ void TabModelTest::confirmsMultipleTabsBeforeClosingWindow()
     QVERIFY(!settings.confirmCloseAllTabs());
     QTRY_COMPARE_WITH_TIMEOUT(closed.size(), 1, 5000);
     QCOMPARE(model.count(), 0);
+}
+
+// Batch close actions preserve the active and pinned tabs and ask once for the captured target set.
+void TabModelTest::closesOtherAndFollowingTabsPreservingPins()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    settings.setConfirmCloseRunning(false);
+    settings.setConfirmCloseAllTabs(true);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    for (int index = 0; index < 6; ++index)
+        model.newTab();
+
+    model.setCurrentIndex(3);
+    QPointer<TerminalTab> active = model.currentTab();
+    QPointer<TerminalTab> pinnedBefore = model.tabAt(0);
+    QPointer<TerminalTab> pinnedAfter = model.tabAt(5);
+    QVERIFY(model.setTabPinned(pinnedBefore, true));
+    QVERIFY(model.setTabPinned(pinnedAfter, true));
+
+    QSignalSpy confirmation{&model, &TabModel::closeConfirmationRequested};
+    model.closeOtherTabs();
+    QCOMPARE(confirmation.size(), 1);
+    QCOMPARE(confirmation.constLast().at(1).value<TabModel::CloseScope>(), TabModel::CloseScope::Tabs);
+    QCOMPARE(model.count(), 6);
+    model.confirmClose(confirmation.constLast().constFirst().toULongLong());
+    QTRY_COMPARE_WITH_TIMEOUT(model.count(), 3, 5000);
+    QCOMPARE(model.currentTab(), active.data());
+    QVERIFY(pinnedBefore && pinnedBefore->pinned());
+    QVERIFY(pinnedAfter && pinnedAfter->pinned());
+
+    model.newTab();
+    model.newTab();
+    model.setCurrentIndex(model.indexOfTab(active));
+    model.closeTabsAfter();
+    QCOMPARE(confirmation.size(), 2);
+    QCOMPARE(confirmation.constLast().at(1).value<TabModel::CloseScope>(), TabModel::CloseScope::Tabs);
+    QCOMPARE(model.count(), 5);
+    model.confirmClose(confirmation.constLast().constFirst().toULongLong());
+    QTRY_COMPARE_WITH_TIMEOUT(model.count(), 3, 5000);
+    QCOMPARE(model.currentTab(), active.data());
+    QVERIFY(pinnedBefore && pinnedBefore->pinned());
+    QVERIFY(pinnedAfter && pinnedAfter->pinned());
+    model.closeAll(true);
 }
 
 // Direct commands require close confirmation and idle shells close immediately.
