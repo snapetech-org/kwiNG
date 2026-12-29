@@ -3,6 +3,7 @@ import importlib.util
 import json
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 import unittest
@@ -33,6 +34,33 @@ class Test(unittest.TestCase):
             q.startup_trace_duration_ms(
                 trace + "kwing-startup phase=main-qml-created duration_ms=129.000\n",
                 "main-qml-created",
+            )
+
+    def test_wayland_frame_callback_matches_the_prompt_surface_commit(self):
+        import time
+
+        prompt_unix_us = time.time_ns() // 1000
+        prompt_clock = datetime.fromtimestamp(prompt_unix_us / 1_000_000, tz=timezone.utc)
+        frame_clock = prompt_clock + timedelta(milliseconds=19)
+        callback_clock = prompt_clock + timedelta(milliseconds=37)
+        stamp = lambda value: f"[{value.strftime('%H:%M:%S.%f')}]"
+        trace = (
+            f"{stamp(prompt_clock - timedelta(milliseconds=100))} -> wl_compositor#4.create_surface(new id wl_surface#13)\n"
+            f"{stamp(prompt_clock - timedelta(milliseconds=99))} -> xdg_wm_base#3.get_xdg_surface(new id xdg_surface#14, wl_surface#13)\n"
+            f"{stamp(prompt_clock - timedelta(milliseconds=98))} -> xdg_surface#14.get_toplevel(new id xdg_toplevel#15)\n"
+            f"{stamp(prompt_clock - timedelta(milliseconds=97))} -> xdg_toplevel#15.set_app_id(\"io.github.snapetech_org.kwing\")\n"
+            f"kwing-startup timestamp phase=first-prompt unix_us={prompt_unix_us}\n"
+            f"{stamp(frame_clock)} -> wl_surface#13.frame(new id wl_callback#20)\n"
+            f"{stamp(frame_clock)} -> wl_surface#13.attach(wl_buffer#19, 0, 0)\n"
+            f"{stamp(frame_clock)} -> wl_surface#13.commit()\n"
+            f"{stamp(callback_clock)} wl_callback#20.done(1)\n"
+        )
+        self.assertAlmostEqual(q.wayland_frame_callback_elapsed_ms(trace), 37, delta=1)
+        with self.assertRaisesRegex(ValueError, "did not complete frame callback"):
+            q.wayland_frame_callback_elapsed_ms(trace.replace("wl_callback#20.done(1)", ""))
+        with self.assertRaisesRegex(ValueError, "expected one first-prompt wall-clock timestamp"):
+            q.wayland_frame_callback_elapsed_ms(
+                trace + f"kwing-startup timestamp phase=first-prompt unix_us={prompt_unix_us}\n"
             )
     def test_worker_attribution_excludes_only_the_actual_worker(self):
         import sys
@@ -89,9 +117,24 @@ class Test(unittest.TestCase):
                 " return data\n"
                 "pty.spawn(sys.argv[1:], master_read=read)\n"
                 "if b'KWI_FIRST_PROMPT_READY>' not in seen: raise SystemExit(4)\n"
+                "from datetime import datetime, timedelta, timezone\n"
+                "prompt_us=__import__('time').time_ns()//1000\n"
+                "prompt_time=datetime.fromtimestamp(prompt_us/1000000,tz=timezone.utc)\n"
+                "stamp=lambda value: '['+value.strftime('%H:%M:%S.%f')+']'\n"
                 "print('kwing-startup phase=first-frame elapsed_ms=16.250', file=sys.stderr, flush=True)\n"
                 "print('kwing-startup phase=first-prompt elapsed_ms=321.500', file=sys.stderr, flush=True)\n"
                 "print('kwing-startup phase=first-prompt-to-frame duration_ms=15.625', file=sys.stderr, flush=True)\n"
+                "print(f'kwing-startup timestamp phase=first-prompt unix_us={prompt_us}', file=sys.stderr, flush=True)\n"
+                "frame_time=prompt_time+timedelta(milliseconds=19)\n"
+                "callback_time=prompt_time+timedelta(milliseconds=37)\n"
+                "print(stamp(frame_time)+' -> wl_compositor#4.create_surface(new id wl_surface#13)', file=sys.stderr, flush=True)\n"
+                "print(stamp(frame_time)+' -> xdg_wm_base#3.get_xdg_surface(new id xdg_surface#14, wl_surface#13)', file=sys.stderr, flush=True)\n"
+                "print(stamp(frame_time)+' -> xdg_surface#14.get_toplevel(new id xdg_toplevel#15)', file=sys.stderr, flush=True)\n"
+                "print(stamp(frame_time)+' -> xdg_toplevel#15.set_app_id(\\\"io.github.snapetech_org.kwing\\\")', file=sys.stderr, flush=True)\n"
+                "print(stamp(frame_time)+' -> wl_surface#13.frame(new id wl_callback#20)', file=sys.stderr, flush=True)\n"
+                "print(stamp(frame_time)+' -> wl_surface#13.attach(wl_buffer#19, 0, 0)', file=sys.stderr, flush=True)\n"
+                "print(stamp(frame_time)+' -> wl_surface#13.commit()', file=sys.stderr, flush=True)\n"
+                "print(stamp(callback_time)+' wl_callback#20.done(1)', file=sys.stderr, flush=True)\n"
             )
             measured = q.run(
                 "test-prompt-pty",
@@ -101,10 +144,12 @@ class Test(unittest.TestCase):
                 10,
                 True,
                 trace_prompt=True,
+                trace_wayland_frame=True,
             )
             self.assertEqual(measured["status"], "ok", measured)
             self.assertEqual(measured["first_prompt_ms"], 321.5)
             self.assertEqual(measured["first_prompt_to_frame_ms"], 15.625)
+            self.assertAlmostEqual(measured["wayland_frame_callback_ms"], 37, delta=1)
             self.assertEqual(measured["startup_phases"]["first-prompt-to-frame"],
                              {"kind": "duration", "ms": 15.625})
 

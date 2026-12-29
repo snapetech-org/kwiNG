@@ -50,6 +50,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #endif
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -704,6 +705,9 @@ int main(int argc, char **argv)
                     promptState->observed = true;
                     promptState->timer.start();
                     traceStartup("first-prompt");
+                    const auto promptWallTimeUs{
+                        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
+                    Kwi::StartupTrace::timestamp("first-prompt", static_cast<qint64>(promptWallTimeUs));
                 } else if (promptState->pendingOutput.size() >= promptState->marker.size()) {
                     promptState->pendingOutput.remove(0, promptState->pendingOutput.size() - promptState->marker.size() + 1);
                 }

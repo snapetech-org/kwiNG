@@ -36,11 +36,14 @@ def nearest_rank(values: list[float], percentile: float) -> float:
     return ordered[math.ceil(percentile * len(ordered) / 100) - 1]
 
 
-def summarize(records: list[dict[str, object]]) -> dict[str, object]:
+def summarize(records: list[dict[str, object]], *, wayland_frame_callback: bool = False) -> dict[str, object]:
     if not records or any(record.get("status") != "ok" for record in records):
         raise ValueError("every prompt trial must complete successfully")
     summary: dict[str, object] = {}
-    for metric in ("first_prompt_ms", "first_prompt_to_frame_ms"):
+    metrics = ["first_prompt_ms", "first_prompt_to_frame_ms"]
+    if wayland_frame_callback:
+        metrics.append("wayland_frame_callback_ms")
+    for metric in metrics:
         try:
             values = [float(record[metric]) for record in records]
         except (KeyError, TypeError, ValueError) as error:
@@ -57,7 +60,7 @@ def summarize(records: list[dict[str, object]]) -> dict[str, object]:
     return summary
 
 
-def run_one(binary: Path, timeout: int) -> dict[str, object]:
+def run_one(binary: Path, timeout: int, *, wayland_frame_callback: bool = False) -> dict[str, object]:
     try:
         return _qualification.run(
             "kwing-prompt",
@@ -67,6 +70,7 @@ def run_one(binary: Path, timeout: int) -> dict[str, object]:
             timeout,
             attributable=True,
             trace_prompt=True,
+            trace_wayland_frame=wayland_frame_callback,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return {"status": "error", "reason": str(error)}
@@ -77,6 +81,11 @@ def main() -> int:
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=15)
+    parser.add_argument(
+        "--wayland-frame-callback",
+        action="store_true",
+        help="Measure the compositor's Wayland wl_surface.frame callback after the prompt commit",
+    )
     parser.add_argument("--out", type=Path, required=True)
     options = parser.parse_args()
     binary = options.binary.resolve()
@@ -87,17 +96,17 @@ def main() -> int:
 
     records = []
     for iteration in range(1, options.repeats + 1):
-        measured = run_one(binary, options.timeout)
+        measured = run_one(binary, options.timeout, wayland_frame_callback=options.wayland_frame_callback)
         record = {"iteration": iteration, **measured}
         records.append(record)
         print(json.dumps(record), flush=True)
 
     try:
-        summary = summarize(records)
+        summary = summarize(records, wayland_frame_callback=options.wayland_frame_callback)
     except ValueError:
         summary = None
     output = {
-        "protocol": "One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; the benchmark worker forwards the nested shell PTY bytes to kwiNG's PTY. The app records raw outputChunkReceived marker time from process entry and elapsed time to the next QQuickWindow::frameSwapped. P95 uses the nearest-rank method.",
+        "protocol": "One controlled /bin/sh -i prompt per fresh application process. The prompt is PS1=KWI_FIRST_PROMPT_READY>; the benchmark worker forwards the nested shell PTY bytes to kwiNG's PTY. The app records raw outputChunkReceived marker time from process entry and elapsed time to the next QQuickWindow::frameSwapped. With --wayland-frame-callback, WAYLAND_DEBUG records the initial kwiNG surface's next attached-buffer commit and matching compositor wl_surface.frame callback. P95 uses the nearest-rank method.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
@@ -106,7 +115,7 @@ def main() -> int:
         "binary": {"path": str(binary), "sha256": sha256(binary)},
         "records": records,
         "summary": summary,
-        "caveat": "The prompt time ends when the app receives the prompt bytes, not when prompt glyphs are physically presented. Prompt-to-frame ends at the app-internal frameSwapped signal and does not measure compositor presentation or first usable input.",
+        "caveat": "The prompt time ends when the app receives the prompt bytes, not when prompt glyphs are physically presented. frameSwapped is app-internal. Wayland frame callback completion is compositor pacing/acknowledgment after the corresponding buffer commit, not wp_presentation feedback or proof of physical scanout. A headless Weston result does not qualify a native display, named reference, or first usable input.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")

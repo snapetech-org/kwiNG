@@ -24,6 +24,19 @@ class PromptStartupQualificationTest(unittest.TestCase):
         self.assertEqual(summary["first_prompt_to_frame_ms"]["p95_ms"], 2.9)
         self.assertEqual(summary["first_prompt_to_frame_ms"]["trials"], 30)
 
+    def test_wayland_summary_includes_compositor_frame_callback(self):
+        records = [
+            {
+                "status": "ok",
+                "first_prompt_ms": 300,
+                "first_prompt_to_frame_ms": 16,
+                "wayland_frame_callback_ms": 33,
+            }
+        ]
+        summary = prompt.summarize(records, wayland_frame_callback=True)
+        self.assertEqual(summary["wayland_frame_callback_ms"]["p50_ms"], 33)
+        self.assertEqual(summary["wayland_frame_callback_ms"]["p95_ms"], 33)
+
     def test_summary_rejects_incomplete_or_nonpositive_trials(self):
         with self.assertRaisesRegex(ValueError, "every prompt trial"):
             prompt.summarize([{"status": "timeout"}])

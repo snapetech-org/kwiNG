@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Comparable GUI-terminal PTY writer benchmark; CPU/RSS only for attributable process trees."""
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import platform
@@ -114,6 +115,107 @@ def startup_trace_duration_ms(output, phase):
     return measurement["ms"]
 
 
+def wayland_frame_callback_elapsed_ms(output):
+    timestamp_matches = re.findall(
+        r"^kwing-startup timestamp phase=first-prompt unix_us=(\d+)$", output, re.MULTILINE
+    )
+    if len(timestamp_matches) != 1:
+        raise ValueError(f"expected one first-prompt wall-clock timestamp, found {len(timestamp_matches)}")
+    prompt_datetime = datetime.fromtimestamp(int(timestamp_matches[0]) / 1_000_000, tz=timezone.utc)
+    prompt_time_us = (
+        ((prompt_datetime.hour * 60 + prompt_datetime.minute) * 60 + prompt_datetime.second) * 1_000_000
+        + prompt_datetime.microsecond
+    )
+    lines = output.splitlines()
+    app_id_index = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if re.search(r'xdg_toplevel#(\d+)\.set_app_id\("[^"]*kwing[^"]*"\)', line, re.IGNORECASE)
+        ),
+        None,
+    )
+    if app_id_index is None:
+        raise ValueError("could not find the kwiNG Wayland toplevel")
+    app_id_match = re.search(r"xdg_toplevel#(\d+)\.set_app_id", lines[app_id_index])
+    toplevel_id = app_id_match.group(1)
+    toplevel_create_index = next(
+        (
+            index
+            for index, line in enumerate(lines[:app_id_index])
+            if re.search(rf"xdg_surface#\d+\.get_toplevel\(new id xdg_toplevel#{toplevel_id}\)", line)
+        ),
+        None,
+    )
+    if toplevel_create_index is None:
+        raise ValueError("could not map the kwiNG Wayland toplevel to its surface")
+    xdg_surface_match = re.search(r"xdg_surface#(\d+)\.get_toplevel", lines[toplevel_create_index])
+    xdg_surface_id = xdg_surface_match.group(1)
+    surface_create_index = next(
+        (
+            index
+            for index, line in enumerate(lines[:toplevel_create_index])
+            if re.search(rf"get_xdg_surface\(new id xdg_surface#{xdg_surface_id}, wl_surface#\d+\)", line)
+        ),
+        None,
+    )
+    if surface_create_index is None:
+        raise ValueError("could not map the kwiNG Wayland shell surface")
+    surface_match = re.search(r"wl_surface#(\d+)\)", lines[surface_create_index])
+    surface_id = surface_match.group(1)
+    prompt_line_index = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if re.fullmatch(r"kwing-startup timestamp phase=first-prompt unix_us=\d+", line)
+        ),
+        None,
+    )
+    if prompt_line_index is None:
+        raise ValueError("missing first-prompt wall-clock timestamp in Wayland trace")
+
+    frame_pattern = re.compile(rf"wl_surface#{surface_id}\.frame\(new id wl_callback#(\d+)\)")
+    callback_pattern = re.compile(r"^\[(\d{2}):(\d{2}):(\d{2})\.(\d{6})\].*wl_callback#(\d+)\.done\(")
+    for frame_index in range(prompt_line_index + 1, len(lines)):
+        frame_match = frame_pattern.search(lines[frame_index])
+        if not frame_match:
+            continue
+        callback_id = frame_match.group(1)
+        commit_index = next(
+            (
+                index
+                for index in range(frame_index + 1, len(lines))
+                if re.search(rf"wl_surface#{surface_id}\.commit\(\)", lines[index])
+            ),
+            None,
+        )
+        if commit_index is None:
+            raise ValueError("first kwiNG Wayland frame after the prompt did not commit")
+        attached_buffer = any(
+            re.search(rf"wl_surface#{surface_id}\.attach\(wl_buffer#\d+", lines[index])
+            for index in range(frame_index + 1, commit_index)
+        )
+        if not attached_buffer:
+            continue
+        for callback_index in range(commit_index + 1, len(lines)):
+            callback_match = callback_pattern.search(lines[callback_index])
+            if not callback_match or callback_match.group(5) != callback_id:
+                continue
+            event_time_us = (
+                ((int(callback_match.group(1)) * 60 + int(callback_match.group(2))) * 60 + int(callback_match.group(3)))
+                * 1_000_000
+                + int(callback_match.group(4))
+            )
+            elapsed_us = event_time_us - prompt_time_us
+            if elapsed_us < -5_000_000:
+                elapsed_us += 86_400_000_000
+            if elapsed_us <= 0 or elapsed_us > 10_000_000:
+                raise ValueError(f"invalid Wayland frame callback interval: {elapsed_us / 1000:.3f} ms")
+            return elapsed_us / 1000
+        raise ValueError(f"Wayland did not complete frame callback {callback_id} after the prompt commit")
+    raise ValueError("no kwiNG Wayland frame with a committed buffer followed the prompt")
+
+
 def prompt_worker(marker):
     if os.name != "posix" or not sys.stdout.isatty():
         (marker / "error").write_text("interactive prompt worker requires a POSIX terminal")
@@ -147,6 +249,8 @@ def prompt_worker(marker):
     pending = bytearray()
     prompt_seen = False
     prompt_ns = None
+    exit_deadline = None
+    exit_sent = False
     forwarded = 0
     child_exited = False
     deadline = time.monotonic() + 8
@@ -172,11 +276,15 @@ def prompt_worker(marker):
                         if prompt in pending:
                             prompt_seen = True
                             prompt_ns = time.monotonic_ns()
-                            os.write(terminal, b"exit\n")
+                            exit_deadline = time.monotonic() + 0.25
                         elif len(pending) >= len(prompt):
                             del pending[:-len(prompt) + 1]
                 elif child_exited:
                     break
+
+            if prompt_seen and not exit_sent and time.monotonic() >= exit_deadline:
+                os.write(terminal, b"exit\n")
+                exit_sent = True
 
             waited, _ = os.waitpid(child, os.WNOHANG)
             if waited == child:
@@ -204,7 +312,19 @@ def prompt_worker(marker):
     return 0
 
 
-def run(adapter, template, workload, count, timeout, attributable, profile=False, trace_startup=False, trace_prompt=False):
+def run(
+    adapter,
+    template,
+    workload,
+    count,
+    timeout,
+    attributable,
+    profile=False,
+    trace_startup=False,
+    trace_prompt=False,
+    trace_wayland_frame=False,
+):
+    trace_prompt = trace_prompt or trace_wayland_frame
     try:
         import psutil
     except ImportError:
@@ -219,12 +339,15 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
         args=expand(template, child)
         before=time.monotonic_ns()
         environment = None
-        trace_file = tempfile.TemporaryFile(mode="w+t", encoding="utf-8") if trace_startup or trace_prompt else None
-        if trace_startup or trace_prompt:
+        trace_file = tempfile.TemporaryFile(mode="w+t", encoding="utf-8") if trace_startup or trace_prompt or trace_wayland_frame else None
+        if trace_startup or trace_prompt or trace_wayland_frame:
             environment = os.environ.copy()
             environment["KWI_STARTUP_TRACE"] = "1"
         if trace_prompt:
             environment["KWI_FIRST_PROMPT_TRACE"] = "1"
+        if trace_wayland_frame:
+            environment["KWI_FIRST_PROMPT_TRACE"] = "1"
+            environment["WAYLAND_DEBUG"] = "client"
         try:
             proc=subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=trace_file if trace_file is not None else subprocess.DEVNULL,
@@ -319,7 +442,10 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
                     if row["first_prompt_ms"] <= 0 or prompt_to_frame_ms <= 0:
                         raise ValueError("first prompt and prompt-to-frame timings must be positive")
                     row["first_prompt_to_frame_ms"] = prompt_to_frame_ms
+                    if trace_wayland_frame:
+                        row["wayland_frame_callback_ms"] = wayland_frame_callback_elapsed_ms(trace_output)
             except ValueError as error:
+                trace_file.close()
                 return {"status":"invalid","reason":str(error)}
         if profile:
             for phase, samples in phases.items():

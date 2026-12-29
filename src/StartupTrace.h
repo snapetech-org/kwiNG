@@ -37,4 +37,14 @@ inline void duration(const char *phase, qint64 durationNanoseconds)
     std::fprintf(stderr, "kwing-startup phase=%s duration_ms=%.3f\n", phase, durationMs);
     std::fflush(stderr);
 }
+
+inline void timestamp(const char *phase, qint64 unixMicroseconds)
+{
+    if (!enabled()) {
+        return;
+    }
+
+    std::fprintf(stderr, "kwing-startup timestamp phase=%s unix_us=%lld\n", phase, static_cast<long long>(unixMicroseconds));
+    std::fflush(stderr);
+}
 }
