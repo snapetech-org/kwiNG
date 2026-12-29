@@ -86,6 +86,65 @@ pub fn navigate(
     })
 }
 
+/// Take one consistent, selectable snapshot on request. Visit each physical
+/// row exactly once, joining soft wraps even where two pages meet. Slint's
+/// selection API uses UTF-8 byte offsets, not terminal cell indices.
+pub fn snapshot(screen: &mut vt100::Screen, start: (i32, i32), end: (i32, i32)) -> (String, usize, usize) {
+    let (height, width) = screen.size();
+    let height = usize::from(height.get());
+    let limit = if screen.alternate_screen() { 0 } else { screen.scrollback_len() };
+    let saved = screen.scrollback().min(limit);
+    let first = limit - saved;
+    let point = |(y, x): (i32, i32)| {
+        (first + (y.max(0) as usize).min(height - 1), x.clamp(0, i32::from(width.get())) as u16)
+    };
+    let points = [point(start), point(end)];
+    let mut offsets = [0, 0];
+    let mut text = String::new();
+    let mut wrap = false;
+    let mut next = 0usize;
+    while next < limit + height {
+        let top = next.min(limit);
+        screen.set_scrollback(limit - top);
+        for (row, line) in screen.rows(0, width.get()).enumerate().skip(next - top) {
+            if next > 0 && !wrap {
+                text.push('\n');
+            }
+            for (i, &(y, x)) in points.iter().enumerate() {
+                if y == next {
+                    let mut bytes = 0;
+                    for col in 0..x {
+                        if let Some(cell) = screen.cell(row as u16, col)
+                            && !cell.is_wide_continuation()
+                        {
+                            bytes += if cell.has_contents() { cell.contents().len() } else { 1 };
+                        }
+                    }
+                    offsets[i] = text.len() + bytes.min(line.len());
+                }
+            }
+            text.push_str(&line);
+            wrap = screen.row_wrapped(row as u16);
+            next += 1;
+        }
+    }
+    screen.set_scrollback(saved);
+    (text, offsets[0], offsets[1])
+}
+
+/// Locate individual occurrences without keeping a second copy of the buffer.
+pub fn occurrence(text: &str, query: &str, current: i32, backwards: bool) -> Option<(usize, usize, usize)> {
+    if query.is_empty() { return None; }
+    let total = text.matches(query).count();
+    if total == 0 { return None; }
+    let index = if backwards {
+        if current <= 0 { total - 1 } else { (current as usize - 1) % total }
+    } else {
+        (current.saturating_add(1).max(0) as usize) % total
+    };
+    Some((text.match_indices(query).nth(index)?.0, index, total))
+}
+
 #[cfg(test)]
 mod tests {
     use super::navigate;
@@ -137,5 +196,21 @@ mod tests {
 
         assert!(navigate(screen, "missing", None, false).is_none());
         assert_eq!(screen.scrollback(), original);
+    }
+
+    #[test]
+    fn snapshot_rejoins_soft_wraps_and_keeps_unicode_offsets() {
+        let mut p = vt100::Parser::new(NonZeroU16::new(2).unwrap(), NonZeroU16::new(5).unwrap(), 100);
+        p.process("ab界cdef\r\none\r\ntwo\r\nthree".as_bytes());
+        let screen = p.screen_mut();
+        screen.set_scrollback(screen.scrollback_len());
+        let before = screen.scrollback();
+        let (s, a, b) = super::snapshot(screen, (0, 2), (1, 2));
+        assert_eq!(s, "ab界cdef\none\ntwo\nthree");
+        assert_eq!(&s[a..b], "界cde");
+        assert_eq!(screen.scrollback(), before);
+        assert_eq!(super::occurrence("界aa", "a", -1, true), Some((4, 1, 2)));
+        assert_eq!(super::occurrence("界aa", "a", 1, false), Some((3, 0, 2)));
+        assert_eq!(super::occurrence("界aa", "", 0, true), None);
     }
 }

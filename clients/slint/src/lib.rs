@@ -25,6 +25,22 @@ pub fn run() {
             .unwrap_or_default()
             .into()
     });
+    let review = window.as_weak();
+    window.on_review_search(move |query, backwards| {
+        let Some(window) = review.upgrade() else { return };
+        if !window.get_review_visible() || window.get_review_pending() { return; }
+        let text = window.get_review_text();
+        if let Some((start, index, total)) = terminal_search::occurrence(
+            text.as_str(), query.as_str(), window.get_review_index(), backwards,
+        ) {
+            window.set_review_index(index as i32);
+            window.set_review_count(format!("{}/{total}", index + 1).into());
+            window.invoke_mark_range(start as i32, (start + query.len()) as i32);
+        } else {
+            window.set_review_index(-1);
+            window.set_review_count("No match".into());
+        }
+    });
     window.set_status("Starting local shell…".into());
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -54,6 +70,18 @@ pub fn run() {
     if let Err(error) = window.run() {
         eprintln!("kwiNG Slint client stopped: {error}");
     }
+}
+
+fn update_review(window: &MainWindow, parser: &mut vt100::Parser) {
+    if !window.get_review_pending() { return; }
+    let (text, start, end) = terminal_search::snapshot(
+        parser.screen_mut(),
+        (window.get_start_row(), window.get_start_column()),
+        (window.get_end_row(), window.get_end_column()),
+    );
+    window.set_review_text(text.into());
+    window.set_review_pending(false);
+    window.invoke_mark_range(start as i32, end as i32);
 }
 
 fn terminal_grid(window: &MainWindow) -> (u16, u16) {
@@ -357,6 +385,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         10_000,
                     );
                     window.set_history_offset(0);
+                    window.invoke_dismiss_review();
                     window.set_search_query("".into());
                     window.set_search_status("".into());
                     *timer_search_request.borrow_mut() = Some((String::new(), false));
@@ -432,6 +461,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             }
             let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
             changed |= scrolled;
+            update_review(&window, &mut parser);
             if changed {
                 window.set_terminal_accessible_text(terminal_accessible_text(parser.screen()).into());
                 window.set_terminal_rows(
@@ -748,6 +778,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             queued_bytes.set(0);
             window.set_history_offset(0);
             window.set_history_lines(0);
+            window.invoke_dismiss_review();
             window.set_search_query("".into());
             window.set_search_status("".into());
             *search_request.borrow_mut() = Some((String::new(), false));
@@ -1215,6 +1246,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             }
             let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
             changed |= scrolled;
+            update_review(&window, &mut parser);
 
             if changed {
                 let accessible_text = terminal_accessible_text(parser.screen());

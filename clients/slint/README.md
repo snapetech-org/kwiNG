@@ -151,13 +151,23 @@ Native terminal surfaces expose the visible text viewport to screen readers as
 a single accessible text value. In the browser, Tab from the terminal canvas to
 the **Terminal output** region to open a focusable text transcript; Shift+Tab
 returns to the canvas. These surfaces do not yet provide semantic terminal
-ranges, selection actions, or qualified screen-reader behavior on every target.
+ranges or qualified screen-reader behavior on every target.
+
+Drag across terminal cells or choose **Select** in the status bar to review a
+read-only snapshot. In App mode, Ctrl+Shift+C also opens it. The shell keeps
+running while the snapshot stays fixed. Select with a pointer, touch or the
+keyboard, then use **Copy** or the platform copy shortcut. Use **Find exact
+text** to step through individual case-sensitive occurrences, including
+repeated matches on a line. Soft wraps join across scrollback pages. The
+alternate screen only exposes its own rows. **Done** or Escape clears the
+snapshot without sending input. The operating system or browser controls
+clipboard access.
 
 This client is an initial transport and UI slice, not feature parity with the
 existing Qt/KDE application. Its native SSH path supports password
 authentication after an exact host-key fingerprint match and saves verified
 host pins, but it has no key or agent authentication, keyboard-interactive/MFA,
-settings, tabs, panes, or terminal selection. Find searches the bounded
+settings, tabs, or panes. Find searches the bounded
 scrollback one terminal row at a time; Ctrl+F opens it while App shortcuts are
 active. The browser path uses the separately hosted SSH gateway described
 above. The client also does not include the existing libghostty-vt engine.

@@ -63,6 +63,20 @@ try {
     key("a");
     assert.deepEqual(events, [["literal", "a"]]);
     events.length = 0;
+    for (const [type, x] of [["pointer-pressed", 440], ["pointer-moved", 520], ["pointer-released", 520]]) {
+        window.window.dispatchEvent({ type, position: { x, y: 260 }, button: "left" });
+    }
+    assert.equal(window.review_visible, true);
+    assert.ok(window.end_column > window.start_column);
+    window.review_pending = false;
+    window.review_text = "ab界cdef";
+    window.mark_range(2, 8);
+    key("x");
+    chord([keys.ctrl], "c");
+    assert.deepEqual(events, []);
+    key("\u001b");
+    assert.equal(window.review_visible, false);
+    assert.equal(window.review_text, "");
     window.history_lines = 100;
     wheel(90);
     assert.ok(window.history_offset > 0 && window.history_offset < 100);

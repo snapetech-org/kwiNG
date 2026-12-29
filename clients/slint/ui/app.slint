@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 
 component PasswordInput inherits Rectangle {
     in-out property <string> text: "";
@@ -149,6 +149,42 @@ export component MainWindow inherits Window {
     callback save-font(float) -> bool;
     callback lookup-host-key(string, string) -> string;
     callback search-terminal(string, bool);
+    in-out property <bool> review-visible: false;
+    in-out property <bool> review-pending: false;
+    in-out property <string> review-text: "";
+    in-out property <int> review-index: -1;
+    in-out property <string> review-count: "";
+    in-out property <int> start-row;
+    in-out property <int> start-column;
+    in-out property <int> end-row;
+    in-out property <int> end-column;
+    callback review-search(string, bool);
+    public function open-review(y: int, x: int, y2: int, x2: int) {
+        if (root.modal-active || root.connecting) { return; }
+        root.start-row = y;
+        root.start-column = x;
+        root.end-row = y2;
+        root.end-column = x2;
+        root.review-visible = true;
+        root.review-pending = true;
+        selection.focus();
+    }
+    public function mark-range(start: int, end: int) {
+        selection.focus();
+        selection.set-selection-offsets(start, end);
+    }
+    public function dismiss-review() {
+        if (root.review-visible) {
+            root.review-pending = false;
+            root.review-text = "";
+            review-query.text = "";
+            root.review-count = "";
+            root.review-index = -1;
+            root.review-visible = false;
+            terminal-area.focus();
+        }
+    }
+
 
     glyph-probe := Text {
         visible: false;
@@ -248,6 +284,10 @@ export component MainWindow inherits Window {
         if (value == Key.Control || value == Key.Shift || value == Key.Alt || value == Key.Meta
             || value == Key.AltGr || value == Key.CapsLock || value.is-empty) { return; }
         if (root.app-shortcuts && control && !alt) {
+            if (shift && (value == "c" || value == "C")) {
+                root.open-review(0, 0, 0, 0);
+                return;
+            }
             if (value == "f") {
                 root.search-visible = true;
                 search-bar.focus-query();
@@ -270,7 +310,7 @@ export component MainWindow inherits Window {
     callback connect-ssh(string, string, string, string, string, string, string);
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review;
+    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.review-visible;
 
     function keep-session() {
         root.disconnect-review = false;
@@ -682,12 +722,20 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.history-lines > 0 && !root.alternate-screen: TouchArea {
+                        TouchArea {
+                            mouse-cursor: text;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left
+                                    && (abs(self.mouse-x - self.pressed-x) >= 4px || abs(self.mouse-y - self.pressed-y) >= 4px)) {
+                                    root.open-review(floor(self.pressed-y / root.cell-height), round(self.pressed-x / root.cell-width),
+                                        floor(self.mouse-y / root.cell-height), round(self.mouse-x / root.cell-width));
+                                }
+                            }
                             private property <length> remainder: 0px;
                             enabled: !root.modal-active;
                             clicked => { terminal-area.focus(); }
                             scroll-event(event) => {
-                                if (event.delta-y == 0px || event.modifiers.control) { return reject; }
+                                if (root.alternate-screen || root.history-lines == 0 || event.delta-y == 0px || event.modifiers.control) { return reject; }
                                 if ((self.remainder < 0px) != (event.delta-y < 0px)) { self.remainder = 0px; }
                                 self.remainder += event.delta-y;
                                 let steps = round(self.remainder / max(1px, root.cell-height));
@@ -726,6 +774,12 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                     }
                 }
+                Button {
+                    enabled: !root.modal-active && !root.connecting;
+                    text: "Select";
+                    accessible-label: "Select, search and copy terminal output";
+                    clicked => { root.open-review(0, 0, 0, 0); }
+                }
                 if root.history-lines > 0 && !root.alternate-screen: Button {
                     width: 38px;
                     enabled: !root.modal-active && root.history-offset < root.history-lines;
@@ -752,6 +806,72 @@ export component MainWindow inherits Window {
                     font-size: 11px;
                     vertical-alignment: center;
                 }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.review-visible;
+        enabled: root.review-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-review(); accept }
+            else { reject }
+        }
+        Rectangle { background: #11151b; TouchArea {} }
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            Text {
+                text: root.review-pending ? "Reading terminal history…" : "Select and copy · output paused for review";
+                color: #c2d0df;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                review-query := LineEdit {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    placeholder-text: "Find exact text";
+                    accessible-label: "Find exact text in the snapshot";
+                    edited => { root.review-index = -1; root.review-count = ""; }
+                    accepted => { root.review-search(self.text, false); }
+                }
+                Button {
+                    text: "↑"; width: 36px;
+                    accessible-label: "Previous occurrence";
+                    enabled: !review-query.text.is-empty;
+                    clicked => { root.review-search(review-query.text, true); }
+                }
+                Button {
+                    text: "↓"; width: 36px;
+                    accessible-label: "Next occurrence";
+                    enabled: !review-query.text.is-empty;
+                    clicked => { root.review-search(review-query.text, false); }
+                }
+                Text {
+                    text: root.review-count;
+                    color: #c2d0df;
+                    accessible-role: text;
+                    vertical-alignment: center;
+                }
+            }
+            selection := TextEdit {
+                text: root.review-text;
+                read-only: true;
+                wrap: word-wrap;
+                font-family: "monospace";
+                font-size: root.terminal-font;
+                min-width: 0px;
+                min-height: 0px;
+                vertical-stretch: 1;
+                accessible-label: "Terminal history snapshot";
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                Button { text: "Select all"; clicked => { selection.focus(); selection.select-all(); } }
+                Button { text: "Copy"; accessible-label: "Copy selected text"; clicked => { selection.copy(); selection.focus(); } }
+                Button { text: "Done"; clicked => { root.dismiss-review(); } }
             }
         }
     }
