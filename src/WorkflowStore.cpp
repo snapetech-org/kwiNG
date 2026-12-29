@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QHash>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -830,6 +831,25 @@ QStringList muxCommand(const QString &name, bool create)
     }
     return create ? QStringList{QStringLiteral("tmux"), QStringLiteral("new-session"), QStringLiteral("-A"), QStringLiteral("-s"), name}
                   : QStringList{QStringLiteral("tmux"), QStringLiteral("attach-session"), QStringLiteral("-t"), QStringLiteral("=") + name};
+}
+
+bool muxSessionExists(const QString &name)
+{
+    if (muxCommand(name, false).isEmpty()) return false;
+    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
+    if (binary.isEmpty()) return false;
+    QProcess process;
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start(binary, {QStringLiteral("has-session"), QStringLiteral("-t"), QStringLiteral("=") + name}, QIODevice::ReadOnly);
+    if (!process.waitForStarted(500)) return false;
+    if (!process.waitForFinished(1000)) {
+        process.kill();
+        process.waitForFinished(250);
+        return false;
+    }
+    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
 namespace

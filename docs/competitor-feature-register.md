@@ -171,6 +171,18 @@ recorded. The catalog remains limited to schemes installed locally or imported
 by the user, so remote catalog discovery and bulk theme-source import remain
 open comparisons.
 
+## Implementation slice: reviewed local tmux workspace reattachment
+
+kwiNG's pane review can now explicitly attach a selected pane to a discovered
+local tmux session. The plan names each attachment, and restore checks all
+selected sessions with argument-based `tmux has-session` calls before creating
+any workspace panes. A session missing during preflight rejects the restore
+without adding panes. Portable workspace import remains data-only and cannot
+request a tmux command. The selected tmux server retains its existing panes and
+processes while kwiNG opens a client. Remote tmux domains, Zellij and Screen
+reattachment, server lifecycle management, and race-free recovery when a
+session exits after preflight remain open K29 gaps.
+
 ## Implementation slice: Sixel protocol boundaries
 
 The bounded Sixel adapter initializes registers 0–15 with the RGB values in

@@ -32,14 +32,30 @@ Controls.Dialog {
     property var selectedPane: null
     property var presetRecords: []
     property var planReview: ({})
+    property string requestedMuxSession: ""
     readonly property bool planReady: !!planReview.valid && !editingChoices
     readonly property var activeReview: importing ? importedReview : planReady ? planReview : review
     readonly property var currentChoice: selectedPane ? choices.find(choice => choice.key === selectedPane.key) : null
     readonly property bool choiceDirty: editingChoices && selectedPane !== null
         && (skipPane.checked !== (currentChoice?.skip ?? false) || locateField.text !== (currentChoice?.directory ?? "")
-            || (presetBox.currentValue ?? "") !== (currentChoice?.presetId ?? ""))
+            || (presetBox.currentValue ?? "") !== (currentChoice?.presetId ?? "")
+            || attachTmux.checked !== ((currentChoice?.muxSession ?? "").length > 0)
+            || (attachTmux.checked ? (tmuxSessionBox.currentValue ?? "") : "") !== (currentChoice?.muxSession ?? ""))
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
     readonly property bool selectedIsRecovery: workspaceBox.currentIndex >= 0 && records[workspaceBox.currentIndex]?.kind === "recovery"
+
+    ConsoleProbe {
+        id: muxProbe
+        objectName: "workspaceMuxProbe"
+    }
+    Connections {
+        target: muxProbe
+        function onChanged(): void {
+            if (!dialog.selectedPane || dialog.requestedMuxSession.length === 0) return;
+            const index = muxProbe.sessions.findIndex(session => session.name === dialog.requestedMuxSession);
+            if (index >= 0) tmuxSessionBox.currentIndex = index;
+        }
+    }
 
     objectName: "workspacesDialog"
     modal: true
@@ -71,6 +87,7 @@ Controls.Dialog {
         editingChoices = false;
         choices = [];
         selectedPane = null;
+        requestedMuxSession = "";
         presetRecords = [];
         planReview = ({});
         replacement.checked = false;
@@ -79,10 +96,12 @@ Controls.Dialog {
     function customize(): void {
         presetRecords = [{id: "", label: KI18n.i18nc("@item", "Keep saved preset")}].concat(sessionModel.workspacePresets());
         selectedPane = null;
+        requestedMuxSession = "";
         editingChoices = true;
         planReview = ({});
         replacement.checked = false;
         message = "";
+        muxProbe.discoverTmux();
     }
 
     function selectPane(row: var): void {
@@ -95,17 +114,27 @@ Controls.Dialog {
         skipPane.checked = choice?.skip ?? false;
         locateField.text = choice?.directory ?? "";
         presetBox.currentIndex = Math.max(0, presetRecords.findIndex(preset => preset.id === (choice?.presetId ?? "")));
+        attachTmux.checked = (choice?.muxSession ?? "").length > 0;
+        requestedMuxSession = choice?.muxSession ?? "";
+        tmuxSessionBox.currentIndex = requestedMuxSession.length > 0
+            ? muxProbe.sessions.findIndex(session => session.name === requestedMuxSession) : -1;
         message = "";
     }
 
     function applyChoice(): void {
         if (!selectedPane) return;
         const override = {key: selectedPane.key, skip: skipPane.checked, directory: skipPane.checked ? "" : locateField.text,
-            presetId: skipPane.checked ? "" : presetBox.currentValue ?? ""};
+            presetId: skipPane.checked ? "" : presetBox.currentValue ?? "",
+            muxSession: skipPane.checked || !attachTmux.checked ? "" : tmuxSessionBox.currentValue ?? ""};
+        if (!override.skip && attachTmux.checked && override.muxSession.length === 0) {
+            message = KI18n.i18nc("@info", "Choose a discovered tmux session or turn off reattachment.");
+            return;
+        }
         const next = choices.filter(item => item.key !== selectedPane.key);
-        if (override.skip || override.directory.length || override.presetId.length) next.push(override);
+        if (override.skip || override.directory.length || override.presetId.length || override.muxSession.length) next.push(override);
         choices = next;
         selectedPane = null;
+        requestedMuxSession = "";
         message = "";
     }
 
@@ -133,6 +162,7 @@ Controls.Dialog {
     onClosed: {
         cancelImport();
         resetPlan();
+        muxProbe.cancel();
         exportName = "";
         exportRevision = "";
         records = [];
@@ -532,7 +562,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             text: dialog.selectedIsRecovery
                 ? KI18n.i18nc("@info", "This checkpoint came from an uncleanly closed window. Review every pane before opening fresh local shells; running processes, commands, terminal output and remote sessions are never restored.")
-                : KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. Opening a workspace adds fresh local shells; it does not restore running processes, input, output or remote sessions.")
+                : KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. A reviewed pane choice can attach to an existing local tmux session; all other panes start fresh local shells.")
             wrapMode: Text.WordWrap
         }
 
@@ -640,6 +670,8 @@ Controls.Dialog {
             visible: !!dialog.activeReview.valid
             Layout.fillWidth: true
             text: visible ? (dialog.importing ? KI18n.i18nc("@info", "Import as %1: %2 tabs, %3 panes", dialog.importTarget, dialog.activeReview.tabs, dialog.activeReview.panes.length)
+                : dialog.planReady && dialog.activeReview.muxAttachments > 0
+                    ? KI18n.i18nc("@info", "Reviewed plan: %1 tabs, %2 panes, %3 tmux attachments", dialog.activeReview.tabs, dialog.activeReview.panes.length, dialog.activeReview.muxAttachments)
                 : dialog.planReady ? KI18n.i18nc("@info", "Reviewed plan: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)
                 : KI18n.i18nc("@info", "Preview: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)) : ""
             textFormat: Text.PlainText
@@ -772,7 +804,7 @@ Controls.Dialog {
                 Controls.TextField {
                     id: locateField
                     Layout.fillWidth: true
-                    enabled: !skipPane.checked
+                    enabled: !skipPane.checked && !attachTmux.checked
                     placeholderText: dialog.selectedPane?.directory || KI18n.i18nc("@info:placeholder", "Absolute replacement directory")
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Replacement directory")
                 }
@@ -788,6 +820,39 @@ Controls.Dialog {
             }
             RowLayout {
                 Layout.fillWidth: true
+                Controls.CheckBox {
+                    id: attachTmux
+                    objectName: "attachTmuxToWorkspace"
+                    enabled: !skipPane.checked
+                    text: KI18n.i18nc("@option:check", "Attach existing local tmux session")
+                }
+                Controls.ComboBox {
+                    id: tmuxSessionBox
+                    objectName: "workspaceTmuxSession"
+                    Layout.fillWidth: true
+                    enabled: attachTmux.checked && !skipPane.checked && !muxProbe.busy
+                    model: muxProbe.sessions
+                    textRole: "name"
+                    valueRole: "name"
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Discovered local tmux session")
+                }
+                Controls.Button {
+                    objectName: "discoverWorkspaceTmux"
+                    text: muxProbe.busy ? KI18n.i18nc("@action:button", "Discovering…") : KI18n.i18nc("@action:button", "Discover")
+                    enabled: !muxProbe.busy
+                    onClicked: muxProbe.discoverTmux()
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: attachTmux.checked
+                text: muxProbe.message.length > 0 ? muxProbe.message
+                    : KI18n.i18nc("@info", "The tmux session keeps its existing panes and processes. kwiNG checks that it still exists before opening any workspace panes.")
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+            }
+            RowLayout {
+                Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Discard Choice Changes")
@@ -795,6 +860,7 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Apply Pane Choice")
+                    enabled: !attachTmux.checked || skipPane.checked || tmuxSessionBox.currentIndex >= 0
                     onClicked: dialog.applyChoice()
                 }
             }
@@ -811,7 +877,9 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: dialog.importing ? !!dialog.importedReview.exists : !dialog.editingChoices && !!dialog.activeReview.needsReplacement
             text: dialog.importing ? KI18n.i18nc("@option:check", "Replace existing saved workspace")
-                : KI18n.i18nc("@option:check", "Accept listed replacements and local shells")
+                : dialog.planReady && dialog.activeReview.muxAttachments > 0
+                    ? KI18n.i18nc("@option:check", "Use listed replacements and attach selected tmux sessions")
+                    : KI18n.i18nc("@option:check", "Accept listed replacements and local shells")
         }
 
         Controls.Label {
@@ -833,7 +901,10 @@ Controls.Dialog {
         }
         Controls.Button {
             objectName: "restoreWorkspace"
-            text: dialog.importing ? KI18n.i18nc("@action:button", "Import Workspace") : KI18n.i18nc("@action:button", "Open Fresh Shells")
+            text: dialog.importing ? KI18n.i18nc("@action:button", "Import Workspace")
+                : dialog.planReady && dialog.activeReview.muxAttachments > 0
+                    ? KI18n.i18nc("@action:button", "Open Reviewed Plan")
+                    : KI18n.i18nc("@action:button", "Open Fresh Shells")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.importing ? !!dialog.importedReview.valid && (!dialog.importedReview.exists || replacement.checked)
                 : !dialog.editingChoices && !!dialog.activeReview.valid && (!dialog.activeReview.needsReplacement || replacement.checked)

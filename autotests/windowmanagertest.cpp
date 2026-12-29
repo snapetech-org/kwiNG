@@ -10,6 +10,7 @@
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "TerminalView.h"
+#include "WorkflowStore.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPresets.h"
@@ -146,6 +147,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
+    void workspacePlanTmuxReattach();
     void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
@@ -624,6 +626,107 @@ void WindowManagerTest::workspaceSetPortableTemplate()
     QVERIFY(fixture.manager.removeWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString()));
     const auto sourceReview = fixture.manager.reviewWorkspaceSet(originalName);
     QVERIFY(fixture.manager.removeWorkspaceSet(originalName, sourceReview.value(QStringLiteral("revision")).toString()));
+}
+
+void WindowManagerTest::workspacePlanTmuxReattach()
+{
+#if !defined(Q_OS_UNIX)
+    QSKIP("The fake tmux provider test requires a Unix executable script.");
+#else
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto binary = directory.filePath(QStringLiteral("tmux"));
+    QFile script(binary);
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    const QByteArray contents = QByteArrayLiteral(
+        "#!/bin/sh\n"
+        "case \"$1\" in\n"
+        "  has-session) [ \"$3\" = \"=parity-session\" ] ;;\n"
+        "  list-sessions) printf 'parity-session|1|0\\n' ;;\n"
+        "  attach-session) printf 'KWI_TMUX_ATTACH_REVIEWED\\r\\n'; exec /bin/cat ;;\n"
+        "  *) exit 2 ;;\n"
+        "esac\n");
+    QCOMPARE(script.write(contents), contents.size());
+    script.close();
+    QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    const bool pathWasSet = qEnvironmentVariableIsSet("PATH");
+    const QByteArray originalPath = qgetenv("PATH");
+    qputenv("PATH", (directory.path() + QDir::listSeparator() + QString::fromLocal8Bit(originalPath)).toLocal8Bit());
+    struct RestorePath {
+        bool wasSet;
+        QByteArray oldPath;
+        ~RestorePath()
+        {
+            if (wasSet) qputenv("PATH", oldPath);
+            else qunsetenv("PATH");
+        }
+    } restorePath{pathWasSet, originalPath};
+
+    QVERIFY(WorkflowStore::muxSessionExists(QStringLiteral("parity-session")));
+    QVERIFY(!WorkflowStore::muxSessionExists(QStringLiteral("absent-session")));
+    QVERIFY(WorkflowStore::muxCommand(QStringLiteral("bad;session"), false).isEmpty());
+
+    const auto name = QStringLiteral("Reviewed tmux reattach");
+    QVERIFY(model->saveWorkspace(name));
+    const auto source = model->reviewWorkspace(name);
+    QVERIFY(source.value(QStringLiteral("valid")).toBool());
+    const auto sourceRevision = source.value(QStringLiteral("revision")).toString();
+
+    auto *action = window->findChild<QObject *>(QStringLiteral("workspacesAction"));
+    QVERIFY(action && QMetaObject::invokeMethod(action, "trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("workspacesDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "refresh", Q_ARG(QString, name)));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "customize"));
+    auto *probe = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxProbe"));
+    auto *attachChoice = dialog->findChild<QObject *>(QStringLiteral("attachTmuxToWorkspace"));
+    auto *sessionChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceTmuxSession"));
+    QVERIFY(probe && attachChoice && sessionChoice);
+    const auto hasDiscoveredSession = [probe] {
+        const auto sessions = probe->property("sessions").toList();
+        return std::any_of(sessions.cbegin(), sessions.cend(), [](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("parity-session");
+        });
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasDiscoveredSession(), 3000);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    const QVariantList choices{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")},
+                                           {QStringLiteral("muxSession"), QStringLiteral("parity-session")}}};
+    const auto plan = model->reviewWorkspacePlan(name, sourceRevision, choices);
+    QVERIFY(plan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(plan.value(QStringLiteral("muxAttachments")).toInt(), 1);
+    QVERIFY(plan.value(QStringLiteral("panes")).toList().constFirst().toMap().value(QStringLiteral("description")).toString()
+                .contains(QStringLiteral("parity-session")));
+    const int sessionsBefore = model->count();
+    QVERIFY(model->restoreWorkspacePlan(name, sourceRevision, plan.value(QStringLiteral("planRevision")).toString(), choices, false));
+    QCOMPARE(model->count(), sessionsBefore + 1);
+    auto *attached = model->currentSession();
+    QVERIFY(attached);
+    const auto hasAttachMarker = [attached] {
+        bool complete{false};
+        return attached->recentHistorySample(complete).contains(QStringLiteral("KWI_TMUX_ATTACH_REVIEWED")) && complete;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasAttachMarker(), 5000);
+
+    const QVariantList missingChoices{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")},
+                                                  {QStringLiteral("muxSession"), QStringLiteral("absent-session")}}};
+    const auto changedPlan = model->reviewWorkspacePlan(name, sourceRevision, missingChoices);
+    QVERIFY(changedPlan.value(QStringLiteral("valid")).toBool());
+    const int sessionsAfterAttach = model->count();
+    QVERIFY(!model->restoreWorkspacePlan(name, sourceRevision, changedPlan.value(QStringLiteral("planRevision")).toString(), missingChoices, false));
+    QCOMPARE(model->count(), sessionsAfterAttach);
+    model->closeAll(true);
+#endif
 }
 
 void WindowManagerTest::workspaceLivePanePreview()

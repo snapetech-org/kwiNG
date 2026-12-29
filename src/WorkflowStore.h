@@ -61,6 +61,7 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QStringList remoteCommand(const QString &mode, const QString &destination, int localPort,
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
+[[nodiscard]] bool muxSessionExists(const QString &name);
 [[nodiscard]] QStringList serialDevices();
 [[nodiscard]] QVariantList serialProfiles();
 // Empty revision creates a new profile; replace/remove must match reviewed data.
