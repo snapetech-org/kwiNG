@@ -1613,17 +1613,27 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 
 ### December 28 headless first-input measurement
 
-- The paired startup benchmark now also waits for the terminal's raw PTY child
-  and first `frameSwapped` trace, sends one XTest `z` key under Xvfb, and records
-  the monotonic interval until the child reads that byte. It collects 30
-  randomized adjacent pairs alongside the plain-text workload. This measures
-  X11 event-to-PTY delivery; it does not measure a physical keyboard, IME,
-  compositor presentation or time to a usable prompt.
-- Benchmark analysis tests pass **17/17**. The full harness completed a
-  same-build one-pair smoke run; first-input samples were 19.55 ms and
-  21.17 ms, which is a harness check rather than a performance result. Its
-  retained JSON is
-  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/first-input-paired-smoke-20261228.json`.
-- The hosted paired comparison of `613f1ac` and `0a9fae2` is pending. K01
-  remains open until a sufficiently sampled Release result and the compositor,
-  first-prompt, multi-pane and native hardware measures are available.
+- The first hosted probe compared `613f1ac` with `0a9fae2` in 30 randomized
+  adjacent pairs and reported first-input change **-4.22%** (95% interval
+  **[-11.12%, +3.22%]**). It waited for `frameSwapped` before sending input;
+  the trace records show that the first frame preceded the PTY child marker in
+  all 240 startup records. The probe therefore measured input after the action
+  setup callback had run and did not test the deferred-action path. No K01
+  improvement claim follows from that result. The retained artifact is
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-first-input-paired-613f-to-0a9fae2-20261228/paired-startup.json`.
+- The corrected probe runs the same `applicationtest::firstInputLatency` test
+  source with both Release builds. That test blocks the first-frame callback,
+  sends one key to an interactive PTY and measures until its echo arrives.
+  This exercises deferred action setup under a controlled headless Qt event
+  path; it does not measure a physical keyboard, IME or compositor presentation.
+- The Release `applicationtest` target built successfully. The full headless
+  CTest suite passed **54/54** under Xvfb with software rendering, including
+  the new latency test; benchmark analysis tests passed **17/17**. The full
+  same-build Xvfb smoke then completed one pair at **5.734
+  ms** and **4.563 ms**; this is a harness check, not a performance result. An
+  initial smoke exposed whitespace in QtTest's timing output, which the parser
+  now accepts. The successful smoke evidence is
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/first-input-frame-held-smoke-retry-20261228.json`.
+  A corrected hosted comparison of `613f1ac` and `0a9fae2` is pending. K01
+  remains open along with first-prompt, multi-pane, idle and native hardware
+  qualification.

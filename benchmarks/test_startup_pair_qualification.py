@@ -34,16 +34,19 @@ class StartupPairQualificationTest(unittest.TestCase):
                 "kwing-startup phase=first-frame elapsed_ms=321.456\n"
         self.assertEqual(pair._qualification.startup_trace_elapsed_ms(trace, "first-frame"), 321.456)
 
-    def test_first_input_receipt_measures_positive_elapsed_time_for_z(self):
-        self.assertAlmostEqual(pair.first_input_elapsed_ms("123456789 7a", 123446789), 0.01)
+    def test_first_input_timing_is_parsed_once(self):
+        output = "QINFO : ApplicationTest::firstInputLatency() kwing-first-input latency_ms= 12.500\n"
+        self.assertEqual(pair.first_input_elapsed_ms(output), 12.5)
 
-    def test_first_input_receipt_rejects_wrong_bytes_and_nonpositive_times(self):
+    def test_first_input_timing_rejects_missing_duplicate_and_nonpositive_values(self):
         with self.assertRaises(ValueError):
-            pair.first_input_elapsed_ms("123456789 78", 123446789)
+            pair.first_input_elapsed_ms("no timing")
         with self.assertRaises(ValueError):
-            pair.first_input_elapsed_ms("123456789 7a", 123456789)
+            pair.first_input_elapsed_ms("kwing-first-input latency_ms=0")
         with self.assertRaises(ValueError):
-            pair.first_input_elapsed_ms("not-a-timestamp 7a", 123446789)
+            pair.first_input_elapsed_ms(
+                "kwing-first-input latency_ms=12.5\nkwing-first-input latency_ms=12.7"
+            )
 
     def test_missing_or_duplicate_startup_trace_is_rejected(self):
         with self.assertRaises(ValueError):

@@ -3,20 +3,17 @@
 """Measure two kwiNG builds in randomized, adjacent workload pairs."""
 
 import argparse
-import ctypes
-import ctypes.util
 import hashlib
 import importlib.util
 import json
 import os
 import platform
 import random
-import select
+import re
 import statistics
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 _qualification_path = Path(__file__).with_name("terminal-qualification.py")
@@ -116,146 +113,59 @@ def run_one(binary: Path, workload: str, lines: int, timeout: int) -> dict[str, 
         return {"status": "error", "reason": str(error)}
 
 
-def first_input_elapsed_ms(receipt: str, start_ns: int) -> float:
-    fields = receipt.split()
-    if len(fields) != 2 or bytes.fromhex(fields[1]) != b"z":
-        raise ValueError("expected the first PTY byte to be z")
-    elapsed_ms = (int(fields[0]) - start_ns) / 1_000_000
+def first_input_elapsed_ms(output: str) -> float:
+    matches = re.findall(r"kwing-first-input latency_ms=\s*([0-9]+(?:\.[0-9]+)?)", output)
+    if len(matches) != 1:
+        raise ValueError(f"expected one first-input timing, found {len(matches)}")
+    elapsed_ms = float(matches[0])
     if elapsed_ms <= 0:
         raise ValueError("non-positive first-input interval")
     return elapsed_ms
 
 
-def run_first_input(binary: Path, timeout: int) -> dict[str, object]:
-    """Measure first X11 key event to receipt by a raw PTY child."""
-    x11_name = ctypes.util.find_library("X11")
-    xtst_name = ctypes.util.find_library("Xtst")
-    if not x11_name or not xtst_name:
-        return {"status": "unavailable", "reason": "X11 or XTest library not found"}
-    try:
-        x11 = ctypes.CDLL(x11_name)
-        xtst = ctypes.CDLL(xtst_name)
-    except OSError as error:
-        return {"status": "unavailable", "reason": str(error)}
-
+def run_first_input(test_binary: Path, timeout: int) -> dict[str, object]:
+    """Run the same frame-held Qt input probe against either build."""
     with tempfile.TemporaryDirectory(prefix="kwing-first-input-") as directory:
         marker = Path(directory)
-        ready = marker / "ready"
-        received = marker / "received"
-        child = (
-            "import os,pathlib,sys,time,tty; "
-            "tty.setraw(0); "
-            "p=pathlib.Path(sys.argv[1]); t=p.with_suffix('.tmp'); "
-            "t.write_text('ready'); t.replace(p); "
-            "value=os.read(0,1); "
-            "p=pathlib.Path(sys.argv[2]); t=p.with_suffix('.tmp'); "
-            "t.write_text(f'{time.monotonic_ns()} {value.hex()}'); t.replace(p)"
-        )
         environment = os.environ.copy()
-        environment["KWI_STARTUP_TRACE"] = "1"
+        environment["KWI_FIRST_INPUT_BENCHMARK"] = "1"
         for name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
             path = marker / name.lower()
             path.mkdir()
             environment[name] = str(path)
-
-        process = subprocess.Popen(
-            [str(binary), "-e", sys.executable, "-c", child, str(ready), str(received)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=False,
-            env=environment,
-        )
-        display = None
         try:
-            deadline = time.monotonic() + timeout
-            first_frame = False
-            trace = bytearray()
-            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    return {"status": "error", "reason": f"kwing exited {process.returncode} before first input"}
-                if process.stderr and select.select([process.stderr], [], [], 0)[0]:
-                    chunk = os.read(process.stderr.fileno(), 4096)
-                    trace.extend(chunk)
-                    try:
-                        _qualification.startup_trace_elapsed_ms(trace.decode("utf-8", errors="replace"), "first-frame")
-                        first_frame = True
-                    except ValueError:
-                        pass
-                if ready.is_file() and first_frame:
-                    break
-                time.sleep(0.01)
-            else:
-                return {"status": "timeout", "reason": "no ready PTY child and first-frame trace"}
-
-            try:
-                windows = subprocess.check_output(
-                    ["xdotool", "search", "--onlyvisible", "--pid", str(process.pid)],
-                    text=True,
-                    timeout=5,
-                ).split()
-            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                return {"status": "error", "reason": f"could not locate kwing window: {error}"}
-            if len(windows) != 1:
-                return {"status": "invalid", "reason": f"expected one visible kwing window, found {len(windows)}"}
-            try:
-                subprocess.run(["xdotool", "windowfocus", "--sync", windows[0]], check=True, timeout=5)
-            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                return {"status": "error", "reason": f"could not focus kwing window: {error}"}
-
-            x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
-            x11.XOpenDisplay.restype = ctypes.c_void_p
-            x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-            x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-            x11.XKeysymToKeycode.restype = ctypes.c_ubyte
-            x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
-            xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
-            xtst.XTestFakeKeyEvent.restype = ctypes.c_int
-            display = x11.XOpenDisplay(None)
-            if not display:
-                return {"status": "error", "reason": "could not open X display"}
-            keycode = x11.XKeysymToKeycode(display, ord("z"))
-            if not keycode:
-                return {"status": "error", "reason": "X11 has no keycode for z"}
-
-            start = time.monotonic_ns()
-            pressed = xtst.XTestFakeKeyEvent(display, keycode, 1, 0)
-            released = xtst.XTestFakeKeyEvent(display, keycode, 0, 0)
-            x11.XSync(display, 0)
-            if not pressed or not released:
-                return {"status": "error", "reason": "XTest rejected the first key event"}
-
-            while time.monotonic() < deadline and not received.is_file():
-                if process.poll() is not None:
-                    return {"status": "error", "reason": "kwing exited before the PTY child received input"}
-                time.sleep(0.001)
-            if not received.is_file():
-                return {"status": "timeout", "reason": "PTY child did not receive first input"}
-            try:
-                elapsed_ms = first_input_elapsed_ms(received.read_text(encoding="ascii"), start)
-            except (OSError, ValueError) as error:
-                return {"status": "invalid", "reason": f"invalid PTY receipt: {error}"}
-            return {"status": "ok", "first_input_ms": elapsed_ms}
-        finally:
-            if display:
-                x11.XCloseDisplay(display)
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-            if process.stderr:
-                process.stderr.close()
+            completed = subprocess.run(
+                [str(test_binary), "firstInputLatency"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+                env=environment,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"status": "error", "reason": str(error)}
+        if completed.returncode:
+            detail = "\n".join(completed.stdout.splitlines()[-30:])
+            return {"status": "error", "reason": f"first-input Qt test exited {completed.returncode}: {detail}"}
+        try:
+            elapsed_ms = first_input_elapsed_ms(completed.stdout)
+        except ValueError as error:
+            detail = "\n".join(completed.stdout.splitlines()[-30:])
+            return {"status": "invalid", "reason": f"{error}: {detail}"}
+        return {"status": "ok", "first_input_ms": elapsed_ms}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True, help="installed baseline kwiNG executable")
     parser.add_argument("--after", type=Path, required=True, help="installed candidate kwiNG executable")
+    parser.add_argument("--before-test", type=Path, required=True, help="baseline applicationtest executable")
+    parser.add_argument("--after-test", type=Path, required=True, help="candidate applicationtest executable")
     parser.add_argument("--before-revision", default="unspecified")
     parser.add_argument("--after-revision", default="unspecified")
+    parser.add_argument("--test-harness-revision", default="unspecified")
     parser.add_argument("--repeats", type=int, default=30, help="paired trials per workload (1–30)")
     parser.add_argument("--lines", type=int, default=100_000)
     parser.add_argument("--timeout", type=int, default=90)
@@ -266,9 +176,13 @@ def main() -> int:
         parser.error("bounded positive repeat, line and timeout values required")
 
     binaries = {"before": options.before.resolve(), "after": options.after.resolve()}
+    test_binaries = {"before": options.before_test.resolve(), "after": options.after_test.resolve()}
     for label, binary in binaries.items():
         if not binary.is_file() or not os.access(binary, os.X_OK):
             parser.error(f"{label} executable is missing or not executable: {binary}")
+    for label, binary in test_binaries.items():
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            parser.error(f"{label} applicationtest executable is missing or not executable: {binary}")
 
     rng = random.Random(options.seed)
     first_by_workload = {workload: rng.choice(("before", "after")) for workload in WORKLOADS}
@@ -298,7 +212,7 @@ def main() -> int:
         order = ["before", "after"]
         rng.shuffle(order)
         for label in order:
-            measured = run_first_input(binaries[label], options.timeout)
+            measured = run_first_input(test_binaries[label], options.timeout)
             first_input_warmups.append({"revision": label, **measured})
             if measured.get("status") != "ok":
                 failure = True
@@ -326,7 +240,7 @@ def main() -> int:
                         "order": list(order),
                     }
                     for label in order:
-                        measured = run_first_input(binaries[label], options.timeout)
+                        measured = run_first_input(test_binaries[label], options.timeout)
                         input_pair[label] = measured
                         first_input_records.append({"iteration": iteration, "revision": label, **measured})
                         if measured.get("status") != "ok":
@@ -359,8 +273,8 @@ def main() -> int:
         }
 
     output = {
-        "protocol": "One excluded randomized warmup per build and workload, plus one excluded first-input warmup per build; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats. The first-input comparison reuses the randomized order for the plain workload's 30 pairs.",
-        "measurement": "Launcher process start to identical child-process start, app-internal process-entry-to-first-frame trace, and first X11 key event to raw PTY child receipt. The first-frame trace follows QQuickWindow::frameSwapped and is not a compositor-present measurement; first-input uses XTest under Xvfb and is not physical-device or compositor key-to-present latency.",
+        "protocol": "One excluded randomized warmup per build and workload, plus one excluded first-input warmup per build; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats. The first-input comparison reuses the randomized order for the plain workload's 30 pairs. Both revisions use the same firstInputLatency Qt test source from the recorded harness revision.",
+        "measurement": "Launcher process start to identical child-process start, app-internal process-entry-to-first-frame trace, and first QTest key event to PTY echo while the window's frameSwapped signal is blocked. The first-frame trace follows QQuickWindow::frameSwapped and is not a compositor-present measurement; the input measure exercises WindowManager's deferred-action path but not physical-device, IME or compositor key-to-present latency.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
@@ -370,12 +284,16 @@ def main() -> int:
         "timeout_seconds": options.timeout,
         "before": {"revision": options.before_revision, "path": str(binaries["before"]), "sha256": sha256(binaries["before"])},
         "after": {"revision": options.after_revision, "path": str(binaries["after"]), "sha256": sha256(binaries["after"])},
+        "test_harness_revision": options.test_harness_revision,
+        "first_input_tests": {
+            label: {"path": str(binary), "sha256": sha256(binary)} for label, binary in test_binaries.items()
+        },
         "warmups": warmups,
         "first_input_warmups": first_input_warmups,
         "first_input_records": first_input_records,
         "records": records,
         "summary": summary,
-        "caveat": "The first-frame metric is app-internal and does not measure compositor presentation or first usable prompt. First-input measures XTest event to raw PTY child receipt under Xvfb, not a physical keyboard, IME, compositor presentation or first usable prompt. CPU/RSS are sampled process-tree observations and can vary with the runner.",
+        "caveat": "The first-frame metric is app-internal and does not measure compositor presentation or first usable prompt. First-input holds the QQuickWindow frameSwapped callback to exercise input before deferred action setup; it measures QTest event to PTY echo and is not physical keyboard, IME, compositor presentation or first usable prompt latency. CPU/RSS are sampled process-tree observations and can vary with the runner.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")

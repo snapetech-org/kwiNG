@@ -18,7 +18,10 @@
 #include <KirigamiAppDefaults>
 #include <QApplication>
 #include <QByteArrayView>
+#include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
@@ -38,6 +41,7 @@
 #include <QStringLiteral>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QWindow>
 #include <memory>
 
@@ -92,6 +96,7 @@ private Q_SLOTS:
     void keyboardPanes();
     void actionPicker();
     void actionPickerFirstInput();
+    void firstInputLatency();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -392,6 +397,57 @@ void ApplicationTest::actionPickerFirstInput()
     QVERIFY(secondPaneActionsLoader);
     QVERIFY(secondPaneActionsLoader->property("active").toBool());
     QVERIFY(secondPaneActionsLoader->property("item").value<QObject *>());
+}
+
+// Measure first terminal text with deferred action setup held behind the frame callback.
+void ApplicationTest::firstInputLatency()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+
+    const QSignalBlocker blockFrameCallback{window};
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+    QVERIFY(terminal);
+    auto *terminalSession = terminal->session();
+    QVERIFY(terminalSession);
+    QTRY_COMPARE_WITH_TIMEOUT(terminalSession->state(), Session::State::Running, 5000);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+
+    auto *paneActionsLoader = window->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
+    QVERIFY(paneActionsLoader);
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    QByteArray output;
+    bool received{};
+    QEventLoop replyLoop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    connect(&timeout, &QTimer::timeout, &replyLoop, &QEventLoop::quit);
+    connect(terminalSession, &Session::outputChunkReceived, &replyLoop, [&](const QByteArray &chunk) {
+        output += chunk;
+        if (output.contains('z')) {
+            received = true;
+            replyLoop.quit();
+        }
+    });
+
+    QElapsedTimer timer;
+    timer.start();
+    QTest::keyClick(window, Qt::Key_Z);
+    if (!received) {
+        timeout.start(5000);
+        replyLoop.exec();
+    }
+    QVERIFY(received);
+    if (qEnvironmentVariableIsSet("KWI_FIRST_INPUT_BENCHMARK")) {
+        qInfo().noquote() << QStringLiteral("kwing-first-input latency_ms=%1").arg(timer.nsecsElapsed() / 1'000'000.0, 0, 'f', 3);
+    }
 }
 
 void ApplicationTest::keyToolBarLazyInitialization()

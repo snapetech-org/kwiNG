@@ -5,6 +5,8 @@
 
 **Mandate.** Build one comprehensive terminal and operations workspace. Keep every existing capability, finish incomplete implementations, qualify them on real systems, match the strongest relevant alternatives and demonstrate a measurable advantage. The sequence manages dependencies. No deadline, staffing assumption, revenue test or feature count cuts the scope.
 
+**Release target.** KwiNG 1.0 requires the capabilities and release gates in this plan. Keep each unresolved behavior, platform qualification and measurement visible in the implementation ledger, and promote the version only after its evidence-backed release handoff is complete.
+
 ## Contents
 
 - [1. Start here](#1-start-here)
