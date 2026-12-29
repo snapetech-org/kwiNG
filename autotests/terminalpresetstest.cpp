@@ -14,6 +14,8 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIODevice>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QObject>
 #include <QStandardPaths>
 #include <QString>
@@ -37,6 +39,7 @@ private Q_SLOTS:
     void presetPersistenceAndOwnership();
     void rejectsOversizedPresetFiles();
     void reviewedPortablePresets();
+    void reviewedWindowsTerminalProfiles();
 };
 
 void TerminalPresetsTest::init()
@@ -158,6 +161,115 @@ void TerminalPresetsTest::reviewedPortablePresets()
     QVERIFY(presets.importReviewedPreset(QUrl::fromLocalFile(original->path), legacy.value(QStringLiteral("revision")).toString(), QStringLiteral("Legacy safe"), true, false, false, false));
     QCOMPARE(presets.preset(QStringLiteral("Legacy safe"))->launch.command, recipe.command);
     QVERIFY(presets.preset(QStringLiteral("Legacy safe"))->launch.environment.isEmpty());
+}
+
+void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const auto marker = source.filePath(QStringLiteral("must-not-run"));
+    const auto command = QStringLiteral("\"/bin/sh\" -c \"touch %1\"").arg(marker);
+    const auto encodedCommand = QJsonDocument(QJsonArray{command}).toJson(QJsonDocument::Compact).mid(1);
+    const auto commandJson = QString::fromUtf8(encodedCommand.left(encodedCommand.size() - 1));
+    const auto jsonc = QStringLiteral(R"JSON({
+  // Windows Terminal settings support comments and trailing commas.
+  "profiles": {
+    "defaults": {
+      "environment": { "DEFAULT_TOKEN": "default-secret", },
+      "font": { "face": "Cascadia Mono", "size": 12, "weight": "bold", },
+      "acrylicOpacity": 0.65,
+      "useAcrylic": true,
+      "colorScheme": "Campbell",
+    },
+    "list": [
+      {
+        "guid": "{11111111-1111-1111-1111-111111111111}",
+        "name": "Reviewed Shell",
+        "commandline": %2,
+        "startingDirectory": "%1",
+        "environment": { "PROFILE_TOKEN": "profile-secret", },
+        "font": { "size": 15, },
+        "opacity": 78,
+        "colorScheme": { "light": "One Half Light", "dark": "One Half Dark" },
+        "useAcrylic": true,
+        "experimental": { "useAtlasEngine": true, },
+      },
+      { "name": "Default Command", },
+    ],
+  },
+})JSON").arg(QDir::tempPath(), commandJson);
+    const QUrl file = QUrl::fromLocalFile(source.filePath(QStringLiteral("settings.json")));
+    QFile settingsFile{file.toLocalFile()};
+    QVERIFY(settingsFile.open(QIODevice::WriteOnly));
+    QCOMPARE(settingsFile.write(jsonc.toUtf8()), jsonc.toUtf8().size());
+    settingsFile.close();
+
+    const auto selection = presets.reviewPresetImport(file);
+    QVERIFY(!selection.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(selection.value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
+    const auto profiles = selection.value(QStringLiteral("profiles")).toList();
+    QCOMPARE(profiles.size(), 2);
+    const auto shellId = profiles.first().toMap().value(QStringLiteral("id")).toString();
+    const auto review = presets.reviewWindowsTerminalProfile(file, shellId);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("command")).toStringList(), QStringList({QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("touch %1").arg(marker)}));
+    QCOMPARE(review.value(QStringLiteral("directoryMode")).toInt(), static_cast<int>(LaunchSettings::DirectoryMode::Custom));
+    QCOMPARE(review.value(QStringLiteral("directory")).toString(), QDir::tempPath());
+    QCOMPARE(review.value(QStringLiteral("fontFamily")).toString(), QStringLiteral("Cascadia Mono"));
+    QCOMPARE(review.value(QStringLiteral("fontPointSize")).toDouble(), 15.0);
+    QCOMPARE(review.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.78);
+    QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
+    const auto omitted = review.value(QStringLiteral("omittedFields")).toStringList();
+    QVERIFY(omitted.contains(QStringLiteral("font.weight")));
+    QVERIFY(omitted.contains(QStringLiteral("colorScheme")));
+    QVERIFY(omitted.contains(QStringLiteral("useAcrylic")));
+    QVERIFY(omitted.contains(QStringLiteral("experimental")));
+    QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("profile-secret"));
+    QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("default-secret"));
+
+    QVERIFY(presets.importReviewedWindowsTerminalProfile(file, review.value(QStringLiteral("revision")).toString(), shellId,
+                                                         QStringLiteral("Imported Shell"), true, true, true));
+    const auto imported = presets.preset(QStringLiteral("Imported Shell"));
+    QVERIFY(imported);
+    QCOMPARE(imported->launch.command, review.value(QStringLiteral("command")).toStringList());
+    QCOMPARE(imported->launch.directory, QDir::tempPath());
+    QVERIFY(imported->launch.environment.isEmpty());
+    QCOMPARE(imported->fontFamily, QStringLiteral("Cascadia Mono"));
+    QCOMPARE(imported->fontPointSize, 15.0);
+    QCOMPARE(imported->backgroundOpacity, 0.78);
+    QVERIFY(imported->colorScheme.isEmpty());
+    QVERIFY(!QFileInfo::exists(marker));
+
+    const auto defaultId = profiles.last().toMap().value(QStringLiteral("id")).toString();
+    const auto defaultReview = presets.reviewWindowsTerminalProfile(file, defaultId);
+    QVERIFY(defaultReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(defaultReview.value(QStringLiteral("command")).toStringList(), QStringList{QStringLiteral("cmd.exe")});
+    QVERIFY(defaultReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("startingDirectory (launch-context default)")));
+    QCOMPARE(defaultReview.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.65);
+
+    auto malformedCommand = QJsonDocument(QJsonArray{QStringLiteral("\"unterminated")}).toJson(QJsonDocument::Compact).mid(1);
+    malformedCommand.chop(1);
+    auto malformedSettings = jsonc;
+    QVERIFY(malformedSettings.contains(commandJson));
+    malformedSettings.replace(commandJson, QString::fromUtf8(malformedCommand));
+    const auto malformedPath = source.filePath(QStringLiteral("malformed.json"));
+    QFile malformedFile{malformedPath};
+    QVERIFY(malformedFile.open(QIODevice::WriteOnly));
+    QCOMPARE(malformedFile.write(malformedSettings.toUtf8()), malformedSettings.toUtf8().size());
+    malformedFile.close();
+    const auto malformedReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(malformedPath), shellId);
+    QVERIFY(!malformedReview.value(QStringLiteral("valid")).toBool());
+
+    QVERIFY(settingsFile.open(QIODevice::Append));
+    QCOMPARE(settingsFile.write("\n"), 1);
+    settingsFile.close();
+    QVERIFY(!presets.importReviewedWindowsTerminalProfile(file, review.value(QStringLiteral("revision")).toString(), shellId,
+                                                          QStringLiteral("Stale Shell"), true, true, true));
+    QVERIFY(!presets.preset(QStringLiteral("Stale Shell")));
+    QVERIFY(!QFileInfo::exists(marker));
 }
 
 int main(int argc, char **argv)

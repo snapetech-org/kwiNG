@@ -22,6 +22,9 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
@@ -101,6 +104,7 @@ private Q_SLOTS:
     void automationSettingsCreateAndRevokeFocusGrant();
     void groupInputKeyboardBroadcastReview();
     void keyboardRouteInspectorLayers();
+    void windowsTerminalPresetImportReview();
 };
 
 void ApplicationTest::pastePreview_data()
@@ -357,6 +361,58 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     for (const auto &entry : page->property("diagnostics").toList())
         sawMultiplexer = sawMultiplexer || entry.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("multiplexer");
     QVERIFY(sawMultiplexer);
+    auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QVERIFY(dialog->close());
+}
+
+void ApplicationTest::windowsTerminalPresetImportReview()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("presets")))));
+    auto *page = window->findChild<QObject *>(QStringLiteral("presetsSettings"));
+    QTRY_VERIFY(page);
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const auto marker = source.filePath(QStringLiteral("must-not-run"));
+    const QJsonObject profile{{QStringLiteral("guid"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
+                              {QStringLiteral("name"), QStringLiteral("Windows Review")},
+                              {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
+    const QJsonObject root{{QStringLiteral("profiles"), QJsonObject{{QStringLiteral("defaults"), QJsonObject{}},
+                                                                    {QStringLiteral("list"), QJsonArray{profile}}}}};
+    const auto filePath = source.filePath(QStringLiteral("settings.json"));
+    QFile file{filePath};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const auto bytes = QJsonDocument(root).toJson();
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    auto *review = page->findChild<QObject *>(QStringLiteral("presetTransferReview"));
+    QVERIFY(review);
+    const auto fileUrl = QUrl::fromLocalFile(filePath);
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QString{})));
+    auto *selector = page->findChild<QObject *>(QStringLiteral("windowsTerminalProfileSelector"));
+    QVERIFY(selector);
+    QCOMPARE(selector->property("profileList").toList().size(), 1);
+    selector->setProperty("currentIndex", 0);
+    QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
+    QVERIFY(review->property("review").toMap().value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("sourceFormat")).toString(), QStringLiteral("Windows Terminal"));
+    auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
+    QVERIFY(nameField);
+    nameField->setProperty("text", QStringLiteral("Reviewed Windows Preset"));
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset")));
+    QVERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"))->launch.command.isEmpty());
+    QVERIFY(!QFileInfo::exists(marker));
+
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QVERIFY(dialog->close());

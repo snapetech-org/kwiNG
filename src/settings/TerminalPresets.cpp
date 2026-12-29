@@ -15,16 +15,20 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonParseError>
 #include <QSaveFile>
 #include <QLockFile>
 #include <QTemporaryFile>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QStandardPaths>
+#include <QStringView>
 #include <QUuid>
 
 #include <QVariantMap>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iterator>
 #include <utility>
@@ -203,6 +207,89 @@ QByteArray readImport(const QUrl &url)
     const auto bytes = file.read(MaxImportBytes + 1);
     return bytes.size() <= MaxImportBytes && file.error() == QFileDevice::NoError ? bytes : QByteArray{};
 }
+std::optional<QJsonDocument> parseJsonc(const QByteArray &bytes)
+{
+    QByteArray withoutComments;
+    withoutComments.reserve(bytes.size());
+    bool inString = false;
+    bool escaped = false;
+    bool lineComment = false;
+    bool blockComment = false;
+    for (qsizetype index = 0; index < bytes.size(); ++index) {
+        const char current = bytes.at(index);
+        const char next = index + 1 < bytes.size() ? bytes.at(index + 1) : '\0';
+        if (lineComment) {
+            if (current == '\n' || current == '\r') {
+                lineComment = false;
+                withoutComments.append(current);
+            } else {
+                withoutComments.append(' ');
+            }
+            continue;
+        }
+        if (blockComment) {
+            if (current == '*' && next == '/') {
+                blockComment = false;
+                withoutComments.append("  ");
+                ++index;
+            } else {
+                withoutComments.append(current == '\n' || current == '\r' ? current : ' ');
+            }
+            continue;
+        }
+        if (inString) {
+            withoutComments.append(current);
+            if (escaped) escaped = false;
+            else if (current == '\\') escaped = true;
+            else if (current == '"') inString = false;
+            continue;
+        }
+        if (current == '"') {
+            inString = true;
+            withoutComments.append(current);
+        } else if (current == '/' && next == '/') {
+            lineComment = true;
+            withoutComments.append("  ");
+            ++index;
+        } else if (current == '/' && next == '*') {
+            blockComment = true;
+            withoutComments.append("  ");
+            ++index;
+        } else {
+            withoutComments.append(current);
+        }
+    }
+    if (blockComment || inString) return std::nullopt;
+
+    QByteArray withoutTrailingCommas;
+    withoutTrailingCommas.reserve(withoutComments.size());
+    inString = false;
+    escaped = false;
+    for (qsizetype index = 0; index < withoutComments.size(); ++index) {
+        const char current = withoutComments.at(index);
+        if (inString) {
+            withoutTrailingCommas.append(current);
+            if (escaped) escaped = false;
+            else if (current == '\\') escaped = true;
+            else if (current == '"') inString = false;
+            continue;
+        }
+        if (current == '"') {
+            inString = true;
+            withoutTrailingCommas.append(current);
+        } else if (current == ',') {
+            qsizetype next = index + 1;
+            while (next < withoutComments.size() && std::isspace(static_cast<unsigned char>(withoutComments.at(next)))) ++next;
+            if (next < withoutComments.size() && (withoutComments.at(next) == '}' || withoutComments.at(next) == ']')) continue;
+            withoutTrailingCommas.append(current);
+        } else {
+            withoutTrailingCommas.append(current);
+        }
+    }
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(withoutTrailingCommas, &error);
+    return error.error == QJsonParseError::NoError ? std::optional<QJsonDocument>{document} : std::nullopt;
+}
 struct Import {
     QString name;
     LaunchSettings launch;
@@ -213,7 +300,217 @@ struct Import {
     qreal fontPointSize{};
     qreal backgroundOpacity{-1};
     int environmentCount{};
+    QString sourceFormat{QStringLiteral("kwiNG")};
+    QString profileId;
+    QString sourceDirectory;
+    QStringList omittedFields;
 };
+QString windowsTerminalProfileId(const QJsonObject &profile, qsizetype index)
+{
+    const auto guid = profile.value(QStringLiteral("guid"));
+    return guid.isString() && !guid.toString().trimmed().isEmpty()
+        ? guid.toString().trimmed() : QStringLiteral("index:%1").arg(index);
+}
+QJsonObject windowsTerminalProfilesObject(const QByteArray &bytes)
+{
+    if (bytes.isEmpty() || bytes.size() > MaxImportBytes) return {};
+    const auto document = parseJsonc(bytes);
+    if (!document || !document->isObject()) return {};
+    return document->object().value(QStringLiteral("profiles")).toObject();
+}
+QVariantList windowsTerminalProfileChoices(const QByteArray &bytes)
+{
+    const auto profiles = windowsTerminalProfilesObject(bytes);
+    const auto list = profiles.value(QStringLiteral("list"));
+    if (!list.isArray() || list.toArray().size() > 256) return {};
+    QVariantList choices;
+    const auto array = list.toArray();
+    for (qsizetype index = 0; index < array.size(); ++index) {
+        const auto profile = array.at(index).toObject();
+        const auto name = profile.value(QStringLiteral("name"));
+        if (!name.isString() || name.toString().trimmed().isEmpty()) continue;
+        choices.append(QVariantMap{{QStringLiteral("id"), windowsTerminalProfileId(profile, index)},
+                                   {QStringLiteral("name"), name.toString()},
+                                   {QStringLiteral("source"), profile.value(QStringLiteral("source")).toString()}});
+    }
+    return choices;
+}
+QJsonObject mergedWindowsTerminalProfile(const QJsonObject &profiles, const QJsonObject &profile)
+{
+    auto merged = profiles.value(QStringLiteral("defaults")).toObject();
+    for (auto it = profile.begin(); it != profile.end(); ++it) merged.insert(it.key(), it.value());
+    const auto defaultFont = profiles.value(QStringLiteral("defaults")).toObject().value(QStringLiteral("font")).toObject();
+    const auto profileFont = profile.value(QStringLiteral("font")).toObject();
+    if (!defaultFont.isEmpty() && profile.value(QStringLiteral("font")).isObject()) {
+        auto font = defaultFont;
+        for (auto it = profileFont.begin(); it != profileFont.end(); ++it) font.insert(it.key(), it.value());
+        merged.insert(QStringLiteral("font"), font);
+    }
+    return merged;
+}
+std::optional<QStringList> splitWindowsCommandLine(QStringView commandLine)
+{
+    if (commandLine.size() > 65536) return std::nullopt;
+    QStringList arguments;
+    qsizetype position = 0;
+    while (position < commandLine.size()) {
+        while (position < commandLine.size() && commandLine.at(position).isSpace()) ++position;
+        if (position >= commandLine.size()) break;
+        QString argument;
+        bool quoted = false;
+        while (position < commandLine.size()) {
+            if (!quoted && commandLine.at(position).isSpace()) break;
+            qsizetype backslashes = 0;
+            while (position < commandLine.size() && commandLine.at(position) == QLatin1Char('\\')) {
+                ++backslashes;
+                ++position;
+            }
+            if (position < commandLine.size() && commandLine.at(position) == QLatin1Char('"')) {
+                argument.append(QString(backslashes / 2, QLatin1Char('\\')));
+                if (backslashes % 2) {
+                    argument += QLatin1Char('"');
+                    ++position;
+                } else if (quoted && position + 1 < commandLine.size() && commandLine.at(position + 1) == QLatin1Char('"')) {
+                    argument += QLatin1Char('"');
+                    position += 2;
+                } else {
+                    quoted = !quoted;
+                    ++position;
+                }
+            } else {
+                argument.append(QString(backslashes, QLatin1Char('\\')));
+                if (position < commandLine.size()) argument += commandLine.at(position++);
+            }
+        }
+        if (quoted) return std::nullopt;
+        arguments.append(argument);
+        if (arguments.size() > 4096) return std::nullopt;
+    }
+    return arguments;
+}
+std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, const QString &profileId)
+{
+    const auto profiles = windowsTerminalProfilesObject(bytes);
+    const auto defaults = profiles.value(QStringLiteral("defaults"));
+    const auto list = profiles.value(QStringLiteral("list"));
+    if ((!defaults.isUndefined() && !defaults.isObject()) || !list.isArray() || list.toArray().size() > 256 || profileId.isEmpty())
+        return std::nullopt;
+    const auto array = list.toArray();
+    QJsonObject raw;
+    qsizetype matches = 0;
+    for (qsizetype index = 0; index < array.size(); ++index) {
+        const auto candidate = array.at(index).toObject();
+        if (windowsTerminalProfileId(candidate, index) != profileId) continue;
+        raw = candidate;
+        ++matches;
+    }
+    if (matches != 1) return std::nullopt;
+    const auto profile = mergedWindowsTerminalProfile(profiles, raw);
+    Import result;
+        result.sourceFormat = QStringLiteral("Windows Terminal");
+        result.profileId = profileId;
+        const auto name = raw.value(QStringLiteral("name"));
+        if (!name.isString()) return std::nullopt;
+        result.name = name.toString();
+        if (!validName(result.name) || !WorkflowStore::validName(result.name) || result.name == TerminalPresets::builtinPresetName())
+            return std::nullopt;
+        const auto source = raw.value(QStringLiteral("source"));
+        if (!source.isUndefined() && !source.isString()) return std::nullopt;
+        const auto commandLine = profile.value(QStringLiteral("commandline"));
+        if (!commandLine.isUndefined() && !commandLine.isString()) return std::nullopt;
+        if (commandLine.isString()) {
+            const auto parsed = splitWindowsCommandLine(commandLine.toString());
+            if (!parsed) return std::nullopt;
+            result.launch.command = *parsed;
+        } else if (source.toString().isEmpty()) {
+            // Windows Terminal's documented default for a profile without a command is cmd.exe.
+            result.launch.command = {QStringLiteral("cmd.exe")};
+        } else {
+            result.omittedFields.append(QStringLiteral("source-managed command line"));
+        }
+        if (!source.toString().isEmpty()) result.omittedFields.append(QStringLiteral("source"));
+
+        const auto directory = profile.value(QStringLiteral("startingDirectory"));
+        if (!directory.isUndefined() && !directory.isString() && !directory.isNull()) return std::nullopt;
+        result.sourceDirectory = directory.isString() ? directory.toString() : QString{};
+        if (directory.isUndefined()) result.omittedFields.append(QStringLiteral("startingDirectory (launch-context default)"));
+        if (directory.isNull()) result.omittedFields.append(QStringLiteral("startingDirectory (launch-dependent null)"));
+        if (!result.sourceDirectory.isEmpty()) {
+            QString portableDirectory = result.sourceDirectory;
+#ifdef Q_OS_WIN
+            if (portableDirectory.startsWith(QStringLiteral("%USERPROFILE%"), Qt::CaseInsensitive))
+                portableDirectory.replace(0, QStringLiteral("%USERPROFILE%").size(), QDir::homePath());
+#endif
+            if (QDir::isAbsolutePath(portableDirectory)) {
+                result.launch.directoryMode = LaunchSettings::DirectoryMode::Custom;
+                result.launch.directory = QDir::cleanPath(portableDirectory);
+            } else {
+                result.omittedFields.append(QStringLiteral("startingDirectory (not a local absolute path)"));
+            }
+        }
+
+        const auto environment = profile.value(QStringLiteral("environment"));
+        if (!environment.isUndefined() && !environment.isObject()) return std::nullopt;
+        result.environmentCount = environment.toObject().size();
+        if (result.environmentCount) result.omittedFields.append(QStringLiteral("environment (values are never imported)"));
+
+        const auto defaultFontValue = defaults.toObject().value(QStringLiteral("font"));
+        const auto profileFontValue = raw.value(QStringLiteral("font"));
+        if ((!defaultFontValue.isUndefined() && !defaultFontValue.isObject() && !defaultFontValue.isNull())
+            || (!profileFontValue.isUndefined() && !profileFontValue.isObject() && !profileFontValue.isNull())) return std::nullopt;
+        const auto font = profile.value(QStringLiteral("font")).toObject();
+        const auto fontFamily = font.value(QStringLiteral("face"));
+        const auto fontSize = font.value(QStringLiteral("size"));
+        const auto legacyFamily = profile.value(QStringLiteral("fontFace"));
+        const auto legacySize = profile.value(QStringLiteral("fontSize"));
+        if ((!fontFamily.isUndefined() && !fontFamily.isString()) || (!fontSize.isUndefined() && !fontSize.isDouble())
+            || (!legacyFamily.isUndefined() && !legacyFamily.isString()) || (!legacySize.isUndefined() && !legacySize.isDouble()))
+            return std::nullopt;
+        result.fontFamily = fontFamily.isString() ? fontFamily.toString() : legacyFamily.toString();
+        result.fontPointSize = fontSize.isDouble() ? fontSize.toDouble() : legacySize.toDouble();
+        const auto opacity = profile.value(QStringLiteral("opacity"));
+        const auto legacyOpacity = profile.value(QStringLiteral("acrylicOpacity"));
+        if (!opacity.isUndefined()) {
+            if (opacity.isDouble() && opacity.toDouble() >= 0 && opacity.toDouble() <= 100
+                && std::floor(opacity.toDouble()) == opacity.toDouble()) {
+                result.backgroundOpacity = opacity.toDouble() / 100;
+            } else {
+                result.omittedFields.append(QStringLiteral("opacity (unsupported value)"));
+            }
+        } else if (!legacyOpacity.isUndefined()) {
+            if (legacyOpacity.isDouble() && legacyOpacity.toDouble() >= 0 && legacyOpacity.toDouble() <= 1) {
+                result.backgroundOpacity = legacyOpacity.toDouble();
+            } else {
+                result.omittedFields.append(QStringLiteral("acrylicOpacity (unsupported value)"));
+            }
+        }
+        if (!validAppearance({}, result.fontFamily, result.fontPointSize)) {
+            result.fontFamily.clear();
+            result.fontPointSize = 0;
+            result.omittedFields.append(QStringLiteral("font settings (unsupported values)"));
+        }
+        const auto nestedFont = profile.value(QStringLiteral("font")).toObject();
+        for (auto it = nestedFont.begin(); it != nestedFont.end(); ++it) {
+            if (it.key() != QLatin1String("face") && it.key() != QLatin1String("size"))
+                result.omittedFields.append(QStringLiteral("font.%1").arg(it.key()));
+        }
+        for (const auto &key : {QStringLiteral("colorScheme"), QStringLiteral("useAcrylic"), QStringLiteral("environment"), QStringLiteral("icon"),
+                                QStringLiteral("tabTitle"), QStringLiteral("hidden")}) {
+            if (profile.contains(key) && key != QLatin1String("environment")) result.omittedFields.append(key);
+        }
+        const QSet<QString> recognized{QStringLiteral("guid"), QStringLiteral("name"), QStringLiteral("source"),
+            QStringLiteral("commandline"), QStringLiteral("startingDirectory"), QStringLiteral("font"),
+            QStringLiteral("fontFace"), QStringLiteral("fontSize"), QStringLiteral("colorScheme"),
+            QStringLiteral("opacity"), QStringLiteral("acrylicOpacity"), QStringLiteral("useAcrylic"),
+            QStringLiteral("environment"), QStringLiteral("icon"), QStringLiteral("tabTitle"), QStringLiteral("hidden")};
+        for (auto it = profile.begin(); it != profile.end(); ++it) {
+            if (!recognized.contains(it.key())) result.omittedFields.append(it.key());
+        }
+        result.omittedFields.removeDuplicates();
+        std::sort(result.omittedFields.begin(), result.omittedFields.end());
+        if (!validateLaunchSettings(result.launch)) return std::nullopt;
+    return result;
+}
 std::optional<Import> decodeImport(const QByteArray &bytes)
 {
     if (bytes.isEmpty()) return std::nullopt;
@@ -275,9 +572,16 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     snapshot.close();
     const auto preset = readPreset(path);
     if (!preset || !WorkflowStore::validName(preset->name)) return std::nullopt;
-    Import result{preset->name, preset->launch, preset->colorScheme, preset->lightColorScheme, preset->darkColorScheme,
-                  preset->fontFamily, preset->fontPointSize, preset->backgroundOpacity,
-                  static_cast<int>(preset->launch.environment.size())};
+    Import result;
+    result.name = preset->name;
+    result.launch = preset->launch;
+    result.colorScheme = preset->colorScheme;
+    result.lightColorScheme = preset->lightColorScheme;
+    result.darkColorScheme = preset->darkColorScheme;
+    result.fontFamily = preset->fontFamily;
+    result.fontPointSize = preset->fontPointSize;
+    result.backgroundOpacity = preset->backgroundOpacity;
+    result.environmentCount = static_cast<int>(preset->launch.environment.size());
     result.launch.environment.clear();
     return result;
 }
@@ -297,7 +601,9 @@ LaunchSettings selectedLaunch(const LaunchSettings &source, bool command, bool d
 }
 QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignoredEnvironment,
                     const QString &colorScheme = {}, const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
-                    const QString &lightColorScheme = {}, const QString &darkColorScheme = {})
+                    const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
+                    const QString &sourceFormat = QStringLiteral("kwiNG"), const QString &sourceDirectory = {},
+                    const QStringList &omittedFields = {})
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true}, {QStringLiteral("name"), name}, {QStringLiteral("command"), launch.command},
@@ -308,7 +614,8 @@ QVariantMap summary(const QString &name, const LaunchSettings &launch, int ignor
         {QStringLiteral("darkColorScheme"), darkColorScheme},
         {QStringLiteral("hasAppearance"), !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0
              || !lightColorScheme.isEmpty() || !darkColorScheme.isEmpty()},
-        {QStringLiteral("omittedEnvironment"), ignoredEnvironment}};
+        {QStringLiteral("omittedEnvironment"), ignoredEnvironment}, {QStringLiteral("sourceFormat"), sourceFormat},
+        {QStringLiteral("sourceDirectory"), sourceDirectory}, {QStringLiteral("omittedFields"), omittedFields}};
 }
 
 struct AppearanceSettings {
@@ -595,6 +902,11 @@ bool TerminalPresets::removePreset(const QString &name)
 QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
 {
     const auto bytes = readImport(url);
+    const auto document = parseJsonc(bytes);
+    const auto root = document && document->isObject() ? document->object() : QJsonObject{};
+    if (root.value(QStringLiteral("profiles")).isObject())
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")},
+                {QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes)}, {QStringLiteral("revision"), hash(bytes)}};
     const auto incoming = decodeImport(bytes);
     if (!incoming) return {{QStringLiteral("valid"), false}};
     auto review = summary(incoming->name, incoming->launch, incoming->environmentCount,
@@ -602,6 +914,21 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                           incoming->lightColorScheme, incoming->darkColorScheme);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
+    return review;
+}
+QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const QString &profileId) const
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeWindowsTerminalProfile(bytes, profileId);
+    if (!imported) return {{QStringLiteral("valid"), false}, {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")},
+                           {QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes)}};
+    auto review = summary(imported->name, imported->launch, imported->environmentCount,
+                          {}, imported->fontFamily, imported->fontPointSize, imported->backgroundOpacity, {}, {}, imported->sourceFormat,
+                          imported->sourceDirectory, imported->omittedFields);
+    review.insert(QStringLiteral("profileId"), imported->profileId);
+    review.insert(QStringLiteral("revision"), hash(bytes));
+    review.insert(QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes));
+    review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
     return review;
 }
 bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
@@ -619,6 +946,21 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url, const QString &revis
     return savePreset(name, selectedLaunch(imported->launch, command, directory, container), false,
                       visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
                       visual.lightColorScheme, visual.darkColorScheme);
+}
+bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,
+                                                            const QString &name, bool command, bool directory, bool appearance)
+{
+    const auto bytes = readImport(url);
+    const auto imported = decodeWindowsTerminalProfile(bytes, profileId);
+    if (!imported || revision.isEmpty() || hash(bytes) != revision)
+        return setError(i18n("The Windows Terminal settings changed or cannot be read. Review the file again."));
+    if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName())
+        return setError(i18n("Choose a valid new preset name."));
+    refresh();
+    if (preset(name)) return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
+    return savePreset(name, selectedLaunch(imported->launch, command, directory, false), false,
+                      {}, appearance ? imported->fontFamily : QString{}, appearance ? imported->fontPointSize : 0,
+                      appearance ? imported->backgroundOpacity : -1);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {

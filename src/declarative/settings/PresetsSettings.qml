@@ -727,9 +727,9 @@ SettingsPage {
         id: importDialog
 
         title: KI18n.i18nc("@title:window", "Import Terminal Preset")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG Launch Presets (*.preset *.kwipreset.json *.json)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal presets and settings (*.preset *.kwipreset.json *.json)")]
 
-        onAccepted: transferReview.openImport(selectedFile)
+        onAccepted: transferReview.openImport(selectedFile, "")
     }
 
     Dialogs.FileDialog {
@@ -756,6 +756,7 @@ SettingsPage {
         height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 29)
         property bool importing: true
         property url sourceFile
+        property string sourceProfileId: ""
         property string sourceName: ""
         property string exportRevision: ""
         property var review: ({valid: false, command: []})
@@ -770,13 +771,21 @@ SettingsPage {
             includeAppearance.checked = false;
             message = "";
         }
-        function openImport(file: url): void {
+        function openImport(file: url, profileId: string): void {
             importing = true;
             sourceFile = file;
-            review = root.terminalPresets.reviewPresetImport(file);
+            sourceProfileId = profileId;
+            review = profileId.length > 0
+                ? root.terminalPresets.reviewWindowsTerminalProfile(file, profileId)
+                : root.terminalPresets.reviewPresetImport(file);
             resetChoices();
             nameField.text = review.name ?? "";
             open();
+        }
+        function chooseWindowsTerminalProfile(): void {
+            if (profileSelector.currentIndex < 0 || profileSelector.currentIndex >= profileSelector.profileList.length) return;
+            const selected = profileSelector.profileList[profileSelector.currentIndex];
+            openImport(sourceFile, selected.id);
         }
         function openExport(name: string): void {
             importing = false;
@@ -789,8 +798,12 @@ SettingsPage {
         function commit(): void {
             if (!review.valid) return;
             if (importing) {
-                if (root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
-                    includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked)) {
+                const imported = review.sourceFormat === "Windows Terminal"
+                    ? root.terminalPresets.importReviewedWindowsTerminalProfile(sourceFile, review.revision, sourceProfileId,
+                        nameField.text.trim(), includeCommand.checked, includeDirectory.checked, includeAppearance.checked)
+                    : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
+                        includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
+                if (imported) {
                     root.editor.load(nameField.text.trim());
                     close();
                 } else message = root.terminalPresets.errorString;
@@ -812,6 +825,7 @@ SettingsPage {
         onClosed: {
             sourceName = "";
             sourceFile = "";
+            sourceProfileId = "";
             review = ({valid: false, command: []});
             exportRevision = "";
             nameField.clear();
@@ -838,12 +852,32 @@ SettingsPage {
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: !transferReview.review.valid
-                    text: KI18n.i18nc("@info", "Cannot read this preset file.")
+                    text: (transferReview.review.profiles?.length ?? 0) > 0
+                        ? KI18n.i18nc("@info", "Choose a Windows Terminal profile to review.")
+                        : KI18n.i18nc("@info", "Cannot read this preset file.")
                     color: Kirigami.Theme.negativeTextColor
                     wrapMode: Text.WordWrap
                 }
+                Controls.ComboBox {
+                    id: profileSelector
+                    objectName: "windowsTerminalProfileSelector"
+                    property var profileList: transferReview.review.profiles ?? []
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && profileList.length > 0
+                    model: profileList
+                    textRole: "name"
+                    valueRole: "id"
+                    currentIndex: {
+                        for (let index = 0; index < profileList.length; ++index)
+                            if (profileList[index].id === transferReview.sourceProfileId) return index;
+                        return -1;
+                    }
+                    Accessible.name: KI18n.i18nc("@label", "Windows Terminal profile to import")
+                    onActivated: transferReview.chooseWindowsTerminalProfile()
+                }
                 Controls.TextField {
                     id: nameField
+                    objectName: "presetTransferName"
                     Layout.fillWidth: true
                     readOnly: !transferReview.importing
                     placeholderText: KI18n.i18nc("@info:placeholder", "Unique preset name")
@@ -893,6 +927,13 @@ SettingsPage {
                         : transferReview.review.directoryMode === 1 ? KI18n.i18nc("@info", "Home directory") : KI18n.i18nc("@info", "Current directory")
                     wrapMode: Text.WrapAnywhere
                 }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !!transferReview.review.sourceDirectory && transferReview.review.directoryMode !== 2
+                    text: KI18n.i18nc("@info", "Source directory not imported for this platform: %1", transferReview.review.sourceDirectory)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                }
                 Controls.CheckBox {
                     id: includeContainer
                     text: KI18n.i18nc("@option:check", "Include container context")
@@ -939,6 +980,13 @@ SettingsPage {
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@info", "%1 environment entries omitted. Environment values are never included in portable presets.", transferReview.review.omittedEnvironment ?? 0)
                     wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: (transferReview.review.omittedFields?.length ?? 0) > 0
+                    text: KI18n.i18nc("@info", "Not imported: %1", (transferReview.review.omittedFields ?? []).join(", "))
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
                 }
                 Controls.Label {
                     Layout.fillWidth: true
