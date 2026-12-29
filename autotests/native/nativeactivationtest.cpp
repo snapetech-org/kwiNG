@@ -37,7 +37,7 @@ private Q_SLOTS:
         NativeActivation primary;
         QCOMPARE(primary.prepare(), NativeActivation::Role::Primary);
         const auto paneId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId) {
+        primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId, const QString &token) {
             if (operation == QLatin1String("getCapabilities"))
                 return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                    {QStringLiteral("transport"), QStringLiteral("per-user native activation socket")},
@@ -63,6 +63,10 @@ private Q_SLOTS:
                                    {QStringLiteral("dryRun"), true},
                                    {QStringLiteral("wouldSelectPane"), sessionId == paneId},
                                    {QStringLiteral("wouldRequestWindowActivation"), sessionId == paneId}};
+            if (token != QLatin1String("focus-token"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                                   {QStringLiteral("ok"), false},
+                                   {QStringLiteral("code"), QStringLiteral("authorization_required")}};
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), sessionId == paneId},
                                {QStringLiteral("code"), sessionId == paneId ? QStringLiteral("focused") : QStringLiteral("unavailable")},
@@ -99,17 +103,30 @@ private Q_SLOTS:
         QVERIFY(previewResult.value(QStringLiteral("wouldRequestWindowActivation")).toBool());
 
         QProcess focusClient;
-        focusClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), paneId});
+        focusClient.start(QCoreApplication::applicationFilePath(),
+                          {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), paneId, QStringLiteral("focus-token")});
         QTRY_COMPARE_WITH_TIMEOUT(focusClient.state(), QProcess::NotRunning, 15000);
         QCOMPARE(focusClient.exitCode(), 0);
         const auto focusResult = QJsonDocument::fromJson(focusClient.readAllStandardOutput()).object();
         QCOMPARE(focusResult.value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
         QCOMPARE(focusResult.value(QStringLiteral("sessionId")).toString(), paneId);
 
+        QProcess unauthorizedFocusClient;
+        unauthorizedFocusClient.start(QCoreApplication::applicationFilePath(),
+                                      {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), paneId});
+        QTRY_COMPARE_WITH_TIMEOUT(unauthorizedFocusClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(unauthorizedFocusClient.exitCode(), 1);
+        const auto unauthorizedResult = QJsonDocument::fromJson(unauthorizedFocusClient.readAllStandardOutput()).object();
+        QCOMPARE(unauthorizedResult.value(QStringLiteral("code")).toString(), QStringLiteral("authorization_required"));
+
         QProcess unavailableFocusClient;
         unavailableFocusClient.start(
             QCoreApplication::applicationFilePath(),
-            {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
+            {QStringLiteral("--automation-sender"),
+             appName,
+             QStringLiteral("focusSession"),
+             QUuid::createUuid().toString(QUuid::WithoutBraces),
+             QStringLiteral("focus-token")});
         QTRY_COMPARE_WITH_TIMEOUT(unavailableFocusClient.state(), QProcess::NotRunning, 15000);
         QCOMPARE(unavailableFocusClient.exitCode(), 1);
         const auto unavailableResult = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput()).object();
@@ -131,7 +148,7 @@ private Q_SLOTS:
         QCOMPARE(eventFrame.value(QStringLiteral("type")).toString(), QStringLiteral("event"));
         QCOMPARE(eventFrame.value(QStringLiteral("event")).toObject().value(QStringLiteral("revision")).toInt(), 8);
 
-        primary.setAutomationHandler([](const QString &, const QString &) {
+        primary.setAutomationHandler([](const QString &, const QString &, const QString &) {
             return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                {QStringLiteral("ok"), true},
                                {QStringLiteral("payload"), QString(1024 * 1024, QLatin1Char{'x'})}};
@@ -153,12 +170,12 @@ int main(int argc,char **argv){
         if(secondary.prepare()!=NativeActivation::Role::Secondary)return 9;
         return secondary.forward({QStringLiteral("kwing"),args[3],args[4],args[5]},QDir::currentPath());
     }
-    if (args.size() == 5 && args[1] == QLatin1String("--automation-sender")) {
+    if ((args.size() == 5 || args.size() == 6) && args[1] == QLatin1String("--automation-sender")) {
         QCoreApplication::setApplicationName(args[2]);
         NativeActivation secondary;
         if (secondary.prepare() != NativeActivation::Role::Secondary)
             return 9;
-        const auto result = secondary.forwardAutomation(args[3], args[4]);
+        const auto result = secondary.forwardAutomation(args[3], args[4], args.value(5));
         if (!result)
             return 8;
         auto output = QJsonDocument(*result).toJson(QJsonDocument::Compact);

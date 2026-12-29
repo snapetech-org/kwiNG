@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "SettingsDialog.h"
+#include "settings/AutomationGrantStore.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
@@ -29,6 +30,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, TerminalSettings *settings, Term
     : KPageDialog{parent}
     , m_settings{settings}
     , m_presets{presets}
+    , m_automationGrantStore{new AutomationGrantStore{QStringLiteral("kwingautomationrc"), this}}
     , m_palettes{new TerminalPaletteModel(settings, this)}
     , m_presetEditor{new PresetEditor(presets, this)}
 {
@@ -69,6 +71,10 @@ SettingsDialog::SettingsDialog(QWidget *parent, TerminalSettings *settings, Term
             QStringLiteral("preferences-system"),
             {{QStringLiteral("appSettings"), QVariant::fromValue(m_settings)}, {QStringLiteral("showWindowSettings"), false}});
     addForm(QStringLiteral("TerminalSettings"), i18nc("@title", "Terminal"), QStringLiteral("utilities-terminal"), settingsProperties);
+    addForm(QStringLiteral("AutomationSettings"),
+            i18nc("@title", "Automation"),
+            QStringLiteral("security-high"),
+            {{QStringLiteral("automationGrantStore"), QVariant::fromValue(m_automationGrantStore)}});
     m_presetsPage = addForm(QStringLiteral("PresetsSettings"),
                             i18nc("@title", "Presets"),
                             QStringLiteral("view-list-details"),

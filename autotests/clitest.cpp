@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "settings/ConfigSync_p.h"
+#include "settings/AutomationGrantStore.h"
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -135,6 +136,7 @@ private:
     std::unique_ptr<QTemporaryDir> m_directory;
     QProcessEnvironment m_environment;
     QProcess m_primary;
+    QString m_focusGrantToken;
 };
 
 void CliTest::init()
@@ -149,6 +151,11 @@ void CliTest::init()
         QVERIFY(QDir{}.mkpath(path));
         m_environment.insert(QStringLiteral("XDG_%1_HOME").arg(name), path);
     }
+
+    Kwi::AutomationGrantStore automationGrants{m_directory->filePath(QStringLiteral("CONFIG/kwingautomationrc"))};
+    const auto focusGrant = automationGrants.createGrant(QStringLiteral("CLI test"), {QStringLiteral("focusSession")});
+    QVERIFY(focusGrant.value(QStringLiteral("ok")).toBool());
+    m_focusGrantToken = focusGrant.value(QStringLiteral("token")).toString();
 
     const QString presetDirectory{m_directory->filePath(QStringLiteral("DATA/kwi/presets"))};
     QVERIFY(QDir{}.mkpath(presetDirectory));
@@ -447,10 +454,9 @@ void CliTest::splitWithoutInstance()
     legacyFocusClient.setArguments({QStringLiteral("--focus-session"), legacyId});
     legacyFocusClient.start();
     QTRY_COMPARE_WITH_TIMEOUT(legacyFocusClient.state(), QProcess::NotRunning, 10000);
-    QCOMPARE(legacyFocusClient.exitCode(), 0);
+    QCOMPARE(legacyFocusClient.exitCode(), 1);
     const auto legacyFocus = QJsonDocument::fromJson(legacyFocusClient.readAllStandardOutput()).object();
-    QCOMPARE(legacyFocus.value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
-    QCOMPARE(legacyFocus.value(QStringLiteral("sessionId")).toString(), legacyId);
+    QCOMPARE(legacyFocus.value(QStringLiteral("code")).toString(), QStringLiteral("unsupported_operation"));
 
     QProcess legacyPreviewClient;
     prepare(legacyPreviewClient);
@@ -531,7 +537,8 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(capabilities.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(capabilities.value().value(QStringLiteral("interface")).toString(), QStringLiteral("io.github.snapetech_org.kwing.Automation1"));
     const auto authorization = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("authorization")).value<QDBusArgument>());
-    QCOMPARE(authorization.value(QStringLiteral("perOperationGrants")).toBool(), false);
+    QCOMPARE(authorization.value(QStringLiteral("perOperationGrants")).toBool(), true);
+    QCOMPARE(authorization.value(QStringLiteral("grantManagement")).toString(), QStringLiteral("Settings → Automation"));
     const auto cliContract = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("cli")).value<QDBusArgument>());
     QCOMPARE(cliContract.value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(cliContract.value(QStringLiteral("encoding")).toString(), QStringLiteral("JSON"));
@@ -549,6 +556,7 @@ void CliTest::forwardsSplitRequests()
     QVERIFY(operationNames.contains(QStringLiteral("GetSessionsSnapshot")));
     QVERIFY(operationNames.contains(QStringLiteral("PreviewFocusSession")));
     QVERIFY(operationNames.contains(QStringLiteral("FocusSessionResult")));
+    QVERIFY(operationNames.contains(QStringLiteral("FocusSessionAuthorizedResult")));
 
     QProcess capabilityClient;
     prepare(capabilityClient);
@@ -560,12 +568,15 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(capabilityDocument.value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(capabilityDocument.value(QStringLiteral("transport")).toString(), QStringLiteral("D-Bus session bus"));
     const auto capabilityAuthorization = capabilityDocument.value(QStringLiteral("authorization")).toObject();
-    QCOMPARE(capabilityAuthorization.value(QStringLiteral("perOperationGrants")).toBool(), false);
+    QCOMPARE(capabilityAuthorization.value(QStringLiteral("perOperationGrants")).toBool(), true);
+    QCOMPARE(capabilityAuthorization.value(QStringLiteral("grantManagement")).toString(), QStringLiteral("Settings → Automation"));
     QVERIFY(capabilityAuthorization.value(QStringLiteral("boundary")).toString().contains(QStringLiteral("desktop user session")));
     QCOMPARE(capabilityDocument.value(QStringLiteral("events")).toObject().value(QStringLiteral("subscriptions")).toBool(), true);
     const auto capabilityCli = capabilityDocument.value(QStringLiteral("cli")).toObject();
     QCOMPARE(capabilityCli.value(QStringLiteral("capabilities")).toString(), QStringLiteral("kwing --automation-capabilities"));
     QCOMPARE(capabilityCli.value(QStringLiteral("previewFocusSession")).toString(), QStringLiteral("kwing --preview-focus-session <session-id>"));
+    QCOMPARE(capabilityCli.value(QStringLiteral("focusSession")).toString(),
+             QStringLiteral("kwing --focus-session <session-id> (requires KWING_AUTOMATION_TOKEN)"));
     const auto capabilityOperations = capabilityDocument.value(QStringLiteral("operations")).toArray();
     QVERIFY(capabilityOperations.size() >= 6);
     QVERIFY(capabilityOperations.first().toObject().contains(QStringLiteral("arguments")));
@@ -592,15 +603,27 @@ void CliTest::forwardsSplitRequests()
     const QDBusReply<QVariantMap> unavailablePreview{automation.call(QStringLiteral("PreviewFocusSession"), QUuid::createUuid().toString())};
     QVERIFY(unavailablePreview.isValid());
     QCOMPARE(unavailablePreview.value().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
-    const QDBusReply<QVariantMap> typedFocus{automation.call(QStringLiteral("FocusSessionResult"), target)};
+    const QDBusReply<QVariantMap> typedFocus{automation.call(QStringLiteral("FocusSessionAuthorizedResult"), target, m_focusGrantToken)};
     QVERIFY2(typedFocus.isValid(), qPrintable(typedFocus.error().message()));
     QCOMPARE(typedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
     QCOMPARE(typedFocus.value().value(QStringLiteral("sessionId")).toString(), target);
     QVERIFY(typedFocus.value().value(QStringLiteral("paneSelected")).toBool());
     QVERIFY(typedFocus.value().value(QStringLiteral("windowActivationRequested")).toBool());
 
+    QProcess unauthorizedFocusClient;
+    prepare(unauthorizedFocusClient);
+    unauthorizedFocusClient.setArguments({QStringLiteral("--focus-session"), target});
+    unauthorizedFocusClient.start();
+    QVERIFY2(unauthorizedFocusClient.waitForFinished(10000), qPrintable(unauthorizedFocusClient.errorString()));
+    QCOMPARE(unauthorizedFocusClient.exitCode(), 1);
+    QCOMPARE(QJsonDocument::fromJson(unauthorizedFocusClient.readAllStandardOutput()).object().value(QStringLiteral("code")).toString(),
+             QStringLiteral("authorization_required"));
+
     QProcess focusClient;
     prepare(focusClient);
+    auto authorizedEnvironment = m_environment;
+    authorizedEnvironment.insert(QStringLiteral("KWING_AUTOMATION_TOKEN"), m_focusGrantToken);
+    focusClient.setProcessEnvironment(authorizedEnvironment);
     focusClient.setArguments({QStringLiteral("--focus-session"), target});
     focusClient.start();
     QVERIFY2(focusClient.waitForFinished(10000), qPrintable(focusClient.errorString()));
@@ -613,6 +636,7 @@ void CliTest::forwardsSplitRequests()
 
     QProcess invalidFocusClient;
     prepare(invalidFocusClient);
+    invalidFocusClient.setProcessEnvironment(authorizedEnvironment);
     invalidFocusClient.setArguments({QStringLiteral("--focus-session"), QStringLiteral("not-a-uuid")});
     invalidFocusClient.start();
     QVERIFY2(invalidFocusClient.waitForFinished(10000), qPrintable(invalidFocusClient.errorString()));
@@ -633,6 +657,7 @@ void CliTest::forwardsSplitRequests()
 
     QProcess unavailableFocusClient;
     prepare(unavailableFocusClient);
+    unavailableFocusClient.setProcessEnvironment(authorizedEnvironment);
     unavailableFocusClient.setArguments({QStringLiteral("--focus-session"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
     unavailableFocusClient.start();
     QVERIFY2(unavailableFocusClient.waitForFinished(10000), qPrintable(unavailableFocusClient.errorString()));
@@ -651,7 +676,10 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(unavailablePreviewDocument.value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
     QVERIFY(unavailablePreviewDocument.value(QStringLiteral("dryRun")).toBool());
 
-    const QDBusReply<QVariantMap> invalidTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), QStringLiteral("not-a-uuid"))};
+    const QDBusReply<QVariantMap> unauthorizedTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), target)};
+    QVERIFY(unauthorizedTypedFocus.isValid());
+    QCOMPARE(unauthorizedTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("authorization_required"));
+    const QDBusReply<QVariantMap> invalidTypedFocus{automation.call(QStringLiteral("FocusSessionAuthorizedResult"), QStringLiteral("not-a-uuid"), m_focusGrantToken)};
     QVERIFY(invalidTypedFocus.isValid());
     QCOMPARE(invalidTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));
 
@@ -722,9 +750,9 @@ void CliTest::forwardsSplitRequests()
         }
     }
     QVERIFY(!otherPane.isEmpty());
-    const QDBusReply<bool> selectOtherPane{automation.call(QStringLiteral("FocusSession"), otherPane)};
+    const QDBusReply<QVariantMap> selectOtherPane{automation.call(QStringLiteral("FocusSessionAuthorizedResult"), otherPane, m_focusGrantToken)};
     QVERIFY(selectOtherPane.isValid());
-    QVERIFY(selectOtherPane.value());
+    QVERIFY(selectOtherPane.value().value(QStringLiteral("ok")).toBool());
 
     auto selectedPanes = [&automation] {
         const QDBusReply<QVariantList> rows{automation.call(QStringLiteral("ListSessions"))};
@@ -776,10 +804,17 @@ void CliTest::forwardsSplitRequests()
     QVERIFY(!missing.value());
     const QDBusReply<QVariantMap> unavailableTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), QUuid::createUuid().toString())};
     QVERIFY(unavailableTypedFocus.isValid());
-    QCOMPARE(unavailableTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
+    QCOMPARE(unavailableTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("authorization_required"));
+    const QDBusReply<QVariantMap> unavailableGrantedFocus{
+        automation.call(QStringLiteral("FocusSessionAuthorizedResult"), QUuid::createUuid().toString(), m_focusGrantToken)};
+    QVERIFY(unavailableGrantedFocus.isValid());
+    QCOMPARE(unavailableGrantedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
     const QDBusReply<bool> focused{automation.call(QStringLiteral("FocusSession"), target)};
     QVERIFY(focused.isValid());
-    QVERIFY(focused.value());
+    QVERIFY(!focused.value());
+    const QDBusReply<QVariantMap> grantedFocus{automation.call(QStringLiteral("FocusSessionAuthorizedResult"), target, m_focusGrantToken)};
+    QVERIFY(grantedFocus.isValid());
+    QVERIFY(grantedFocus.value().value(QStringLiteral("ok")).toBool());
 
     const QDBusReply<QVariantList> updated{automation.call(QStringLiteral("ListSessions"))};
     QVERIFY2(updated.isValid(), qPrintable(updated.error().message()));

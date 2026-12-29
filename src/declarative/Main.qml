@@ -2726,6 +2726,14 @@ Kirigami.ApplicationWindow {
             },
 
             Settings.ConfigurationModule {
+                moduleId: "automation"
+                text: KI18n.i18nc("@title", "Automation")
+                icon.name: "security-high"
+                page: () => Qt.createComponent("io.github.snapetech_org.kwing", "AutomationSettings")
+                initialProperties: () => ({ automationGrantStore: root.windowManager.automationGrantStore })
+            },
+
+            Settings.ConfigurationModule {
                 moduleId: "presets"
                 text: KI18n.i18nc("@title", "Presets")
                 icon.name: "view-list-details"

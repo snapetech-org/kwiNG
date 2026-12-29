@@ -8,6 +8,7 @@
 #include "TerminalTab.h"
 #include "TerminalView.h"
 #include "WindowManager.h"
+#include "settings/AutomationGrantStore.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
@@ -71,7 +72,9 @@ public:
     TerminalSettings settings;
     TerminalPresets presets{&settings};
     TerminalPaletteModel palettes{&settings};
-    WindowManager windows{&settings, &presets, &palettes};
+    QTemporaryDir automationGrantDirectory;
+    AutomationGrantStore automationGrants{QDir{automationGrantDirectory.path()}.filePath(QStringLiteral("automationrc"))};
+    WindowManager windows{&settings, &presets, &palettes, nullptr, &automationGrants};
 };
 }
 
@@ -95,6 +98,7 @@ private Q_SLOTS:
     void desktopWallpaperFallback();
     void desktopWallpaperPreferences();
     void desktopWallpaperReuse();
+    void automationSettingsCreateAndRevokeFocusGrant();
 };
 
 void ApplicationTest::pastePreview_data()
@@ -206,6 +210,47 @@ void ApplicationTest::desktopWallpaperReuse()
     std::unique_ptr<QObject> second{component.createWithInitialProperties(properties)};
     QVERIFY(second);
     QVERIFY(second->property("ready").toBool());
+}
+
+void ApplicationTest::automationSettingsCreateAndRevokeFocusGrant()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    auto *window = fixture.windows.launch(fixture.shell());
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QStringLiteral("automation"))));
+
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("automationSettings")));
+    auto *page = window->findChild<QObject *>(QStringLiteral("automationSettings"));
+    auto *nameField = page->findChild<QObject *>(QStringLiteral("automationGrantName"));
+    auto *createButton = page->findChild<QObject *>(QStringLiteral("createFocusGrantButton"));
+    QVERIFY(nameField);
+    QVERIFY(createButton);
+    nameField->setProperty("text", QStringLiteral("Editor focus"));
+    QVERIFY(QMetaObject::invokeMethod(createButton, "clicked"));
+
+    QTRY_COMPARE(fixture.automationGrants.grants().size(), 1);
+    auto *tokenField = page->findChild<QObject *>(QStringLiteral("newAutomationGrantToken"));
+    QVERIFY(tokenField);
+    const auto token = tokenField->property("text").toString();
+    QVERIFY(token.startsWith(QStringLiteral("kwng_")));
+    QVERIFY(fixture.automationGrants.allows(token, QStringLiteral("focusSession")));
+
+    auto *grantSelector = page->findChild<QObject *>(QStringLiteral("automationGrantSelector"));
+    auto *revokeButton = page->findChild<QObject *>(QStringLiteral("revokeAutomationGrantButton"));
+    QVERIFY(grantSelector);
+    QVERIFY(revokeButton);
+    QTRY_VERIFY(grantSelector->property("currentIndex").toInt() >= 0);
+    QVERIFY(QMetaObject::invokeMethod(revokeButton, "clicked"));
+    QTRY_COMPARE(fixture.automationGrants.grants().size(), 0);
+    QVERIFY(!fixture.automationGrants.allows(token, QStringLiteral("focusSession")));
+
+    auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QVERIFY(dialog->close());
 }
 
 // Keyboard shortcuts open, switch and close tabs and return focus from search to the terminal.

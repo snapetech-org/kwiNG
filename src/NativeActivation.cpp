@@ -70,18 +70,22 @@ int NativeActivation::forward(const QStringList &arguments,const QString &direct
     if(response=="2")return 2;
     return 1;
 }
-std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &operation, const QString &sessionId)
+std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &operation,
+                                                               const QString &sessionId,
+                                                               const QString &authorizationToken)
 {
     const bool list = operation == QLatin1String("listSessions") && sessionId.isEmpty();
     const bool focus = operation == QLatin1String("focusSession");
     const bool preview = operation == QLatin1String("previewFocusSession");
     const bool capabilities = operation == QLatin1String("getCapabilities") && sessionId.isEmpty();
-    if (m_name.isEmpty() || (!list && !focus && !preview && !capabilities) || sessionId.size() > 128 || sessionId.contains(QChar::Null))
+    if (m_name.isEmpty() || (!list && !focus && !preview && !capabilities) || sessionId.size() > 128 || sessionId.contains(QChar::Null)
+        || authorizationToken.size() > 128 || authorizationToken.contains(QChar::Null) || (!focus && !authorizationToken.isEmpty()))
         return std::nullopt;
     QJsonObject request{{QStringLiteral("version"), 2},
                         {QStringLiteral("type"), QStringLiteral("automation")},
                         {QStringLiteral("operation"), operation},
-                        {QStringLiteral("sessionId"), sessionId}};
+                        {QStringLiteral("sessionId"), sessionId},
+                        {QStringLiteral("authorizationToken"), authorizationToken}};
     const auto frame = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
     QLocalSocket socket;
     for (int i = 0; i < 20; ++i) {
@@ -199,15 +203,18 @@ void NativeActivation::accept(){
                 } else if (obj.value(QStringLiteral("version")).toInt() == 2 && obj.value(QStringLiteral("type")).toString() == QLatin1String("automation")) {
                     const auto operation = obj.value(QStringLiteral("operation")).toString();
                     const auto sessionId = obj.value(QStringLiteral("sessionId")).toString();
+                    const auto authorizationToken = obj.value(QStringLiteral("authorizationToken")).toString();
                     const bool subscription = operation == QLatin1String("subscribeSessions") && sessionId.isEmpty();
                     const bool request = (operation == QLatin1String("listSessions") && sessionId.isEmpty())
                         || operation == QLatin1String("focusSession") || operation == QLatin1String("previewFocusSession")
                         || (operation == QLatin1String("getCapabilities") && sessionId.isEmpty());
                     const bool valid = (subscription || request) && sessionId.size() <= 128 && !sessionId.contains(QChar::Null)
-                        && obj.value(QStringLiteral("sessionId")).isString();
+                        && authorizationToken.size() <= 128 && !authorizationToken.contains(QChar::Null)
+                        && (operation == QLatin1String("focusSession") || authorizationToken.isEmpty()) && obj.value(QStringLiteral("sessionId")).isString()
+                        && (!obj.contains(QStringLiteral("authorizationToken")) || obj.value(QStringLiteral("authorizationToken")).isString());
                     if (valid && m_automationHandler) {
                         if (subscription) {
-                            const auto event = m_automationHandler(operation, sessionId);
+                            const auto event = m_automationHandler(operation, sessionId, authorizationToken);
                             response = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2},
                                                                  {QStringLiteral("type"), QStringLiteral("snapshot")},
                                                                  {QStringLiteral("event"), event}})
@@ -224,7 +231,7 @@ void NativeActivation::accept(){
                                 });
                             }
                         } else {
-                            const auto result = m_automationHandler(operation, sessionId);
+                            const auto result = m_automationHandler(operation, sessionId, authorizationToken);
                             response =
                                 QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("result"), result}}).toJson(QJsonDocument::Compact)
                                 + '\n';

@@ -37,6 +37,7 @@ add_library(kwi-core STATIC
     TerminalTab.cpp PaneNode.cpp
     RunningCommandCheck.cpp
     DesktopIntegration.cpp
+    settings/AutomationGrantStore.cpp settings/AutomationGrantStore.h
     settings/TerminalSettings.cpp settings/SettingsConstraints_p.h
     settings/LaunchSettings.cpp
     settings/TerminalPresets.cpp
@@ -79,6 +80,7 @@ set(kwi_qml_files
     declarative/components/PromptDialogFooter.qml
     declarative/components/WebShortcutMenu.qml
     declarative/settings/AppearanceSettings.qml
+    declarative/settings/AutomationSettings.qml
     declarative/settings/BehaviorSettings.qml
     declarative/settings/ColorSchemeBrowser.qml
     declarative/settings/ColorSchemeEditor.qml

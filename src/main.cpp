@@ -7,6 +7,7 @@
 #include "WorkflowStore.h"
 #include "kwi-config.h"
 #include "kwi-version.h"
+#include "settings/AutomationGrantStore.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
@@ -379,7 +380,9 @@ int runAutomationQuery(const QCommandLineParser &parser)
     const auto sessionId = parser.isSet(QStringLiteral("preview-focus-session")) ? parser.value(QStringLiteral("preview-focus-session"))
                                                                                   : parser.value(QStringLiteral("focus-session"));
     if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
-        if (const auto result = client.forwardAutomation(operation, sessionId)) {
+        if (const auto result = client.forwardAutomation(operation,
+                                                         sessionId,
+                                                         operation == QLatin1String("focusSession") ? qEnvironmentVariable("KWING_AUTOMATION_TOKEN") : QString{})) {
             writeJson(*result);
             if (operation == QLatin1String("getCapabilities")) {
                 return 0;
@@ -481,43 +484,21 @@ int runAutomationQuery(const QCommandLineParser &parser)
         return 0;
     }
 
-    const auto requestedId = parser.value(QStringLiteral("focus-session"));
-    const QUuid parsedId{requestedId};
-    if (parsedId.isNull()) {
-        writeJson({{QStringLiteral("schemaVersion"), 1},
-                   {QStringLiteral("ok"), false},
-                   {QStringLiteral("code"), QStringLiteral("invalid_id")},
-                   {QStringLiteral("sessionId"), QString{}}});
-        return 1;
-    }
-    const auto stableId = parsedId.toString(QUuid::WithoutBraces);
-    const QDBusReply<QVariantMap> reply{automation.call(QStringLiteral("FocusSessionResult"), stableId)};
+    const QDBusReply<QVariantMap> reply{automation.call(QStringLiteral("FocusSessionAuthorizedResult"),
+                                                        parser.value(QStringLiteral("focus-session")),
+                                                        qEnvironmentVariable("KWING_AUTOMATION_TOKEN"))};
     if (reply.isValid()) {
         writeJson(QJsonObject::fromVariantMap(reply.value()));
         return reply.value().value(QStringLiteral("ok")).toBool() ? 0 : 1;
     }
 
-    // Preserve the versioned CLI contract when it talks to an older running instance.
-    const QDBusReply<bool> legacy{automation.call(QStringLiteral("FocusSession"), stableId)};
-    if (!legacy.isValid()) {
-        writeJson({{QStringLiteral("schemaVersion"), 1},
-                   {QStringLiteral("ok"), false},
-                   {QStringLiteral("code"), QStringLiteral("service_unavailable")},
-                   {QStringLiteral("message"), legacy.error().message()}});
-        return 1;
-    }
-
-    const bool focused = legacy.value();
-    writeJson(
-        {{QStringLiteral("schemaVersion"), 1},
-         {QStringLiteral("ok"), focused},
-         {QStringLiteral("code"), focused ? QStringLiteral("focused") : QStringLiteral("unavailable")},
-         {QStringLiteral("sessionId"), stableId},
-         {QStringLiteral("paneSelected"), focused},
-         {QStringLiteral("windowActivationRequested"), focused},
-         {QStringLiteral("message"),
-          focused ? QStringLiteral("Pane selected; window activation requested.") : QStringLiteral("Pane is unavailable, private, or no longer exists.")}});
-    return focused ? 0 : 1;
+    const auto error = reply.error();
+    const bool unsupported = error.name() == QLatin1String("org.freedesktop.DBus.Error.UnknownMethod");
+    writeJson({{QStringLiteral("schemaVersion"), 1},
+               {QStringLiteral("ok"), false},
+               {QStringLiteral("code"), unsupported ? QStringLiteral("unsupported_operation") : QStringLiteral("service_unavailable")},
+               {QStringLiteral("message"), error.message()}});
+    return 1;
 #endif
 }
 }
@@ -652,7 +633,8 @@ int main(int argc, char **argv)
     Kwi::TerminalSettings settings{};
     Kwi::TerminalPresets presets{&settings};
     Kwi::TerminalPaletteModel palettes{&settings};
-    Kwi::WindowManager windows{&settings, &presets, &palettes};
+    Kwi::AutomationGrantStore automationGrants{};
+    Kwi::WindowManager windows{&settings, &presets, &palettes, nullptr, &automationGrants};
     traceStartup("window-manager-ready");
 
     const auto handleActivation=[&](const QStringList &arguments,const QString &directory) {
@@ -692,14 +674,15 @@ int main(int argc, char **argv)
         }
     }
 
-    Kwi::TerminalAutomation automation{windows};
+    Kwi::TerminalAutomation automation{windows, automationGrants};
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    service.setAutomationHandler([&automation](const QString &operation, const QString &sessionId) {
+    service.setAutomationHandler([&automation](const QString &operation, const QString &sessionId, const QString &authorizationToken) {
         if (operation == QLatin1String("getCapabilities")) {
             auto result = automation.GetCapabilities();
             result.insert(QStringLiteral("transport"), QStringLiteral("per-user native activation socket"));
             auto authorization = result.value(QStringLiteral("authorization")).toMap();
-            authorization.insert(QStringLiteral("boundary"), QStringLiteral("authenticated IPC clients in the current desktop user's session"));
+            authorization.insert(QStringLiteral("boundary"),
+                                  QStringLiteral("per-user local IPC; focus requests also require a revocable operation-scoped token"));
             result.insert(QStringLiteral("authorization"), authorization);
             return QJsonObject::fromVariantMap(result);
         }
@@ -717,7 +700,7 @@ int main(int argc, char **argv)
             return QJsonObject::fromVariantMap(result);
         }
         if (operation == QLatin1String("focusSession")) {
-            return QJsonObject::fromVariantMap(automation.FocusSessionResult(sessionId));
+            return QJsonObject::fromVariantMap(automation.FocusSessionAuthorizedResult(sessionId, authorizationToken));
         }
         if (operation == QLatin1String("previewFocusSession")) {
             return QJsonObject::fromVariantMap(automation.PreviewFocusSession(sessionId));

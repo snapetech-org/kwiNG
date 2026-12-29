@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "WindowManager.h"
+#include "settings/AutomationGrantStore.h"
 #include "DesktopIntegration.h"
 #include "ProfileSync.h"
 #include "AccountProfileSync.h"
@@ -498,11 +499,16 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
     return result;
 }
 
-WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *presets, TerminalPaletteModel *palettes, QObject *parent)
+WindowManager::WindowManager(TerminalSettings *settings,
+                             TerminalPresets *presets,
+                             TerminalPaletteModel *palettes,
+                             QObject *parent,
+                             AutomationGrantStore *automationGrantStore)
     : QObject{parent}
     , m_settings{settings}
     , m_presets{presets}
     , m_palettes{palettes}
+    , m_automationGrantStore{automationGrantStore}
     , m_engine{std::make_unique<QQmlApplicationEngine>()}
     , m_folderSync{new ProfileSync(this)}
     , m_accountSync{new AccountProfileSync(this)}

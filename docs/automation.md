@@ -90,7 +90,8 @@ its window can take foreground focus. A private, malformed, or stale ID returns 
 `GetCapabilities() → a{sv}` describes the D-Bus interface's `schemaVersion`,
 operation names, argument and result types, side effects, and access scope.
 Schema version 1 is available to clients on the current desktop user's session
-bus. It omits private panes and does not grant clients per-operation permissions.
+bus. Read-only discovery is available in that boundary. Focus requires a named,
+revocable `focusSession` grant created under **Settings → Automation**.
 `GetSessionsSnapshot() → a{sv}`
 returns the same session records under a versioned `sessions` field and a
 monotonically increasing `revision` during the lifetime of the service.
@@ -104,17 +105,19 @@ changes, tab ordering, selection, title, working directory, and grid-size
 updates are reflected; private panes stay omitted. Version 1 operations are
 bounded synchronous calls and do not support request cancellation.
 
-`FocusSessionResult(sessionId) → a{sv}` returns a stable `code` and `ok` value.
+`FocusSessionAuthorizedResult(sessionId, token) → a{sv}` returns a stable
+`code` and `ok` value after checking the stored `focusSession` grant.
 `focused` means kwiNG selected the pane and requested window activation;
 `unavailable` deliberately combines stale, private, and missing panes so a
 private pane's existence is not disclosed; `invalid_id` means the argument was
-not a UUID. The original `ListSessions` and boolean `FocusSession` methods remain
-available for clients using the first interface contract.
+not a UUID. The old `FocusSessionResult` and boolean `FocusSession` methods stay
+available for interface compatibility but return `authorization_required` or
+`false` without changing focus.
 
 ```sh
 busctl --user --json=short call "$service" "$path" "$interface" GetCapabilities
 busctl --user call "$service" "$path" "$interface" GetSessionsSnapshot
-busctl --user call "$service" "$path" "$interface" FocusSessionResult s "$KWI_SESSION_ID"
+busctl --user call "$service" "$path" "$interface" FocusSessionAuthorizedResult ss "$KWI_SESSION_ID" "$KWING_AUTOMATION_TOKEN"
 ```
 
 The command line provides the versioned JSON list and focus contract on all
@@ -124,8 +127,15 @@ desktop platforms:
 kwing --automation-capabilities
 kwing --list-sessions
 kwing --preview-focus-session "$KWI_SESSION_ID"
-kwing --focus-session "$KWI_SESSION_ID"
+KWING_AUTOMATION_TOKEN="$token" kwing --focus-session "$KWI_SESSION_ID"
 ```
+
+Create a named focus grant in **Settings → Automation**. kwiNG displays its
+high-entropy token once and stores only a salted hash. Save it in the calling
+client's environment as `KWING_AUTOMATION_TOKEN`; do not place it in command
+arguments. Revoke a grant from the same settings page. Every grant is scoped to
+the `focusSession` operation. Listing and watching pane metadata remain
+read-only operations in the current desktop user's session.
 
 `--automation-capabilities` prints the same schema used by `GetCapabilities`,
 including the active transport, authorization boundary, supported operations,
@@ -147,14 +157,17 @@ activation socket's streaming subscription.
 Both commands print one compact JSON object with `schemaVersion: 1`. Listing
 returns `ok` and a `sessions` array with the same public fields as D-Bus. Focus
 returns the `FocusResult1` fields above. A successful query exits with status 0;
-an unavailable service, invalid ID, or unavailable pane emits a structured
-error result and exits with status 1. These query options cannot be combined
-with terminal launch options and do not start a terminal process.
+an unavailable service, invalid ID, unavailable pane, or missing/revoked token
+emits a structured error result and exits with status 1. These query options
+cannot be combined with terminal launch options and do not start a terminal
+process.
 
 Linux clients use the D-Bus service. Windows and macOS clients send the same
 requests through kwiNG's per-user native activation socket to the running app.
 Both transports omit private panes and preserve the existing launch-forwarding
-contract. The query returns `service_unavailable` when kwiNG is not running.
+contract. A focus token is carried only on the local request and is checked by
+the running instance. The query returns `service_unavailable` when kwiNG is not
+running.
 Native clients can request `subscribeSessions` over the version 2 socket
 protocol; the server sends an initial revisioned snapshot followed by change
 events until the client disconnects.

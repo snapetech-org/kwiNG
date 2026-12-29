@@ -30,6 +30,7 @@ class QLockFile;
 Q_MOC_INCLUDE(<QAbstractItemModel>)
 Q_MOC_INCLUDE("TabModel.h")
 Q_MOC_INCLUDE("settings/PresetEditor.h")
+Q_MOC_INCLUDE("settings/AutomationGrantStore.h")
 Q_MOC_INCLUDE("TerminalTab.h")
 Q_MOC_INCLUDE("TerminalSession.h")
 Q_MOC_INCLUDE("PaneNode.h")
@@ -45,6 +46,7 @@ class TabModel;
 class ProfileSync;
 class AccountProfileSync;
 class TerminalSession;
+class AutomationGrantStore;
 class TerminalTab;
 class PaneNode;
 
@@ -70,9 +72,14 @@ class WindowManager final : public QObject
     Q_PROPERTY(Kwi::PaneNode *draggedPane READ draggedPane NOTIFY dragChanged)
     Q_PROPERTY(QString quickTerminalGlobalShortcut READ quickTerminalGlobalShortcut NOTIFY quickTerminalShortcutChanged)
     Q_PROPERTY(bool quickTerminalGlobalShortcutSupported READ quickTerminalGlobalShortcutSupported NOTIFY quickTerminalShortcutChanged)
+    Q_PROPERTY(Kwi::AutomationGrantStore *automationGrantStore READ automationGrantStore CONSTANT)
 
 public:
-    WindowManager(TerminalSettings *settings, TerminalPresets *presets, TerminalPaletteModel *palettes, QObject *parent = nullptr);
+    WindowManager(TerminalSettings *settings,
+                  TerminalPresets *presets,
+                  TerminalPaletteModel *palettes,
+                  QObject *parent = nullptr,
+                  AutomationGrantStore *automationGrantStore = nullptr);
     ~WindowManager() override;
 
     QQuickWindow *launch(const LaunchOptions &options);
@@ -84,6 +91,7 @@ public:
     Q_INVOKABLE bool minimizeQuickTerminal();
     [[nodiscard]] QString quickTerminalGlobalShortcut() const;
     [[nodiscard]] bool quickTerminalGlobalShortcutSupported() const;
+    [[nodiscard]] AutomationGrantStore *automationGrantStore() const { return m_automationGrantStore; }
     Q_INVOKABLE bool configureQuickTerminalGlobalShortcut();
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceSetEntries() const;
@@ -152,6 +160,7 @@ private:
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
     TerminalPaletteModel *m_palettes;
+    AutomationGrantStore *m_automationGrantStore{};
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     ProfileSync *m_folderSync{};
     AccountProfileSync *m_accountSync{};

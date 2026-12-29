@@ -15,6 +15,7 @@ class PresetEditor;
 class TerminalPaletteModel;
 class TerminalPresets;
 class TerminalSettings;
+class AutomationGrantStore;
 
 class SettingsDialog final : public KPageDialog
 {
@@ -44,6 +45,7 @@ private:
 
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
+    AutomationGrantStore *m_automationGrantStore;
     TerminalPaletteModel *m_palettes;
     PresetEditor *m_presetEditor;
     KPageWidgetItem *m_preferencesPage{nullptr};

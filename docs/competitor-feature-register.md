@@ -8,7 +8,8 @@ failure behavior, and kwiNG counterpart are checked against an identified
 release.
 
 Research update: 2026-12-29 adds machine-readable CLI metadata and automation
-authorization details for WezTerm, kitty, and iTerm2.
+authorization details for WezTerm, kitty, and iTerm2, plus kwiNG's named,
+revocable action-scoped focus grants.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).
@@ -280,6 +281,22 @@ choices are validated before POSIX quoting and exact-text review. Values remain
 transient, and completing a template never sends Enter or runs a command.
 Template versions and host associations remain open K28 comparisons. [Warp
 documents argument defaults and enumerated choices](https://docs.warp.dev/knowledge-and-collaboration/warp-drive/workflows/).
+
+## Implementation slice: operation-scoped automation grants
+
+kitty documents remote-control passwords scoped to selected actions and can
+request user approval; iTerm2's Python API is disabled until enabled in settings
+and requires a cookie by default. kwiNG keeps same-user read-only session
+discovery available, and adds a named `focusSession` grant under **Settings →
+Automation**. Each grant creates a 256-bit token, shows it once, stores a salted
+SHA-256 digest, and can be revoked. The CLI reads the token from
+`KWING_AUTOMATION_TOKEN`; D-Bus and native activation accept the same token on
+the focus operation. Legacy focus methods stay discoverable but no longer
+change focus without a grant. Per-client identity prompts, scopes beyond focus,
+request cancellation for future long operations, and Windows/macOS runtime
+qualification remain open comparisons. [kitty remote-control permissions](https://sw.kovidgoyal.net/kitty/remote-control/)
+and [iTerm2 API security](https://iterm2.com/python-api-auth.html) document the
+competitor authorization models behind this slice.
 
 ## Remaining research queue
 

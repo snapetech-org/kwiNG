@@ -11,6 +11,7 @@
 namespace Kwi
 {
 class WindowManager;
+class AutomationGrantStore;
 
 class TerminalAutomation final : public QObject
 {
@@ -18,7 +19,7 @@ class TerminalAutomation final : public QObject
     Q_CLASSINFO("D-Bus Interface", "io.github.snapetech_org.kwing.Automation1")
 
 public:
-    explicit TerminalAutomation(WindowManager &windows);
+    TerminalAutomation(WindowManager &windows, AutomationGrantStore &grants);
     void exportOnSessionBus();
 
 public Q_SLOTS:
@@ -28,13 +29,18 @@ public Q_SLOTS:
     [[nodiscard]] Q_SCRIPTABLE QVariantMap PreviewFocusSession(const QString &sessionId) const;
     [[nodiscard]] Q_SCRIPTABLE bool FocusSession(const QString &sessionId);
     [[nodiscard]] Q_SCRIPTABLE QVariantMap FocusSessionResult(const QString &sessionId);
+    [[nodiscard]] Q_SCRIPTABLE QVariantMap FocusSessionAuthorizedResult(const QString &sessionId, const QString &token);
 
 Q_SIGNALS:
     Q_SCRIPTABLE void SessionsChanged(const QVariantMap &event);
 
 private:
     WindowManager &m_windows;
+    AutomationGrantStore &m_grants;
     QVariantList m_lastSessions;
     quint64 m_sessionRevision{0};
+
+    [[nodiscard]] QVariantMap focusSessionResult(const QString &sessionId);
+    [[nodiscard]] QVariantMap authorizationRequiredResult() const;
 };
 }

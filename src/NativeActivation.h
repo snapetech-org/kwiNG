@@ -21,10 +21,12 @@ public:
     Role prepare();
     int forward(const QStringList &arguments,const QString &directory);
     void setHandler(std::function<int(const QStringList &,const QString &)> handler){m_handler=std::move(handler);}
-    [[nodiscard]] std::optional<QJsonObject> forwardAutomation(const QString &operation, const QString &sessionId = {});
+    [[nodiscard]] std::optional<QJsonObject> forwardAutomation(const QString &operation,
+                                                               const QString &sessionId = {},
+                                                               const QString &authorizationToken = {});
     [[nodiscard]] std::optional<QJsonObject> subscribeAutomationSessions(QLocalSocket &socket);
     void publishAutomationEvent(const QJsonObject &event);
-    void setAutomationHandler(std::function<QJsonObject(const QString &, const QString &)> handler)
+    void setAutomationHandler(std::function<QJsonObject(const QString &, const QString &, const QString &)> handler)
     {
         m_automationHandler = std::move(handler);
     }
@@ -35,7 +37,7 @@ private:
     std::unique_ptr<QLockFile> m_lock;
     QLocalServer m_server;
     std::function<int(const QStringList &,const QString &)> m_handler;
-    std::function<QJsonObject(const QString &, const QString &)> m_automationHandler;
+    std::function<QJsonObject(const QString &, const QString &, const QString &)> m_automationHandler;
     QList<QLocalSocket *> m_sessionSubscribers;
 };
 }

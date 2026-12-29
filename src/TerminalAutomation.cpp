@@ -4,6 +4,7 @@
 #include "TerminalAutomation.h"
 
 #include "WindowManager.h"
+#include "settings/AutomationGrantStore.h"
 
 #include <QDBusConnection>
 #include <QDBusError>
@@ -23,8 +24,9 @@ QVariantMap operation(const QString &name, const QStringList &arguments, const Q
 }
 }
 
-TerminalAutomation::TerminalAutomation(WindowManager &windows)
+TerminalAutomation::TerminalAutomation(WindowManager &windows, AutomationGrantStore &grants)
     : m_windows{windows}
+    , m_grants{grants}
     , m_lastSessions{windows.describeSessions()}
 {
     connect(&m_windows, &WindowManager::automationSessionsChanged, this, [this] {
@@ -63,7 +65,10 @@ QVariantMap TerminalAutomation::GetCapabilities() const
         {QStringLiteral("scope"), QStringLiteral("current desktop user session; private panes are omitted")},
         {QStringLiteral("authorization"),
          QVariantMap{{QStringLiteral("boundary"), QStringLiteral("session-bus clients in the current desktop user session")},
-                     {QStringLiteral("perOperationGrants"), false}}},
+                     {QStringLiteral("perOperationGrants"), true},
+                     {QStringLiteral("grantedOperations"), QStringList{QStringLiteral("focusSession")}},
+                     {QStringLiteral("grantManagement"), QStringLiteral("Settings → Automation")},
+                     {QStringLiteral("tokenEnvironment"), QStringLiteral("KWING_AUTOMATION_TOKEN")}}},
         {QStringLiteral("cli"),
          QVariantMap{{QStringLiteral("schemaVersion"), 1},
                      {QStringLiteral("encoding"), QStringLiteral("JSON")},
@@ -71,7 +76,7 @@ QVariantMap TerminalAutomation::GetCapabilities() const
                      {QStringLiteral("listSessions"), QStringLiteral("kwing --list-sessions")},
                      {QStringLiteral("watchSessions"), QStringLiteral("kwing --watch-sessions")},
                      {QStringLiteral("previewFocusSession"), QStringLiteral("kwing --preview-focus-session <session-id>")},
-                     {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")}}},
+                     {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id> (requires KWING_AUTOMATION_TOKEN)")}}},
         {QStringLiteral("events"),
          QVariantMap{{QStringLiteral("subscriptions"), true},
                      {QStringLiteral("signal"), QStringLiteral("SessionsChanged(a{sv})")},
@@ -99,11 +104,15 @@ QVariantMap TerminalAutomation::GetCapabilities() const
                       operation(QStringLiteral("FocusSessionResult"),
                                 {QStringLiteral("sessionId:string")},
                                 QStringLiteral("a{sv}; FocusResult1"),
-                                QStringLiteral("select pane and request window activation")),
+                                QStringLiteral("legacy call; returns authorization_required without changing focus")),
+                      operation(QStringLiteral("FocusSessionAuthorizedResult"),
+                                {QStringLiteral("sessionId:string"), QStringLiteral("token:string")},
+                                QStringLiteral("a{sv}; FocusResult1"),
+                                QStringLiteral("requires a stored focusSession grant; selects pane and requests window activation")),
                       operation(QStringLiteral("FocusSession"),
                                 {QStringLiteral("sessionId:string")},
                                 QStringLiteral("b; legacy focus result"),
-                                QStringLiteral("select pane and request window activation"))}}};
+                                QStringLiteral("legacy call; returns false without changing focus"))}}};
 }
 
 QVariantMap TerminalAutomation::GetSessionsSnapshot() const
@@ -163,10 +172,33 @@ QVariantMap TerminalAutomation::PreviewFocusSession(const QString &sessionId) co
 
 bool TerminalAutomation::FocusSession(const QString &sessionId)
 {
-    return m_windows.focusSession(QUuid::fromString(sessionId));
+    Q_UNUSED(sessionId);
+    return false;
 }
 
 QVariantMap TerminalAutomation::FocusSessionResult(const QString &sessionId)
+{
+    Q_UNUSED(sessionId);
+    return authorizationRequiredResult();
+}
+
+QVariantMap TerminalAutomation::FocusSessionAuthorizedResult(const QString &sessionId, const QString &token)
+{
+    if (!m_grants.allows(token, QStringLiteral("focusSession"))) {
+        return authorizationRequiredResult();
+    }
+    return focusSessionResult(sessionId);
+}
+
+QVariantMap TerminalAutomation::authorizationRequiredResult() const
+{
+    return {{QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("code"), QStringLiteral("authorization_required")},
+            {QStringLiteral("message"), QStringLiteral("Create a focusSession grant in Settings → Automation and pass its token through KWING_AUTOMATION_TOKEN. No action was taken.")}};
+}
+
+QVariantMap TerminalAutomation::focusSessionResult(const QString &sessionId)
 {
     const QUuid id{sessionId};
     if (id.isNull()) {
