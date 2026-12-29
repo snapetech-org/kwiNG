@@ -1448,10 +1448,14 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - A local Qt 6.12.1 Debug/QML-profiler trace orders first frame before
   `action-definitions-ready`; it places the first `PaneActions.qml` creation
   after initial scenegraph activity. This is structural evidence only; its
-  instrumented timings are not comparable to the Release benchmark. The 58 ms
-  action-definition duration remains a target for profiling against first input.
-  K01 remains open; continue measuring startup and first-use behavior without
-  removing the pane-action deferral.
+  instrumented timings are not comparable to the Release benchmark. A further
+  headless profile of `application-actionPickerFirstInput` passed under Xvfb.
+  With the queued frame callback held, the first Ctrl+Shift+P synchronously
+  initialized action definitions (30.6 ms in the startup trace) and created
+  the pane actions before opening the picker; the first `showActionPicker`
+  range was 50.7 ms in the QML trace. These are Debug profiler measurements,
+  not Release input-latency results. K01 remains open; measure and reduce
+  synchronous first-use work without removing the pane-action deferral.
 
 ### December 28 hosted package and native PTY qualification (`6bded42`)
 
