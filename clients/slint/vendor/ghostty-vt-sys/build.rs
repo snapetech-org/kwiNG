@@ -860,7 +860,6 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         .arg("build")
         .arg("-Demit-lib-vt")
         .arg("-Doptimize=ReleaseFast")
-        .arg("-Dsimd=true")
         .arg(format!("-Dtarget={}", zig_target(target)))
         .arg(format!("-Dcpu={cpu}"))
         // The copy has no git metadata, and Zig must not read the version
@@ -873,6 +872,20 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         .arg("--cache-dir")
         .arg(&cache)
         .current_dir(src);
+    if target == "wasm32-unknown-unknown" {
+        // The browser target is freestanding. Ghostty's SIMD path builds
+        // simdutf as C++ and expects libc headers that this target does not
+        // provide. Ghostty itself defaults SIMD off for freestanding builds.
+        build.arg("-Dsimd=false");
+    } else {
+        build.arg("-Dsimd=true");
+    }
+    if target.contains("android") {
+        // Slint's Android renderer links Skia, which embeds Wuffs v0.3.
+        // Ghostty's Kitty graphics embeds Wuffs v0.4 with the same exported
+        // C symbols, so the Android shared library cannot link both copies.
+        build.arg("-Dvt-features=-kitty-graphics");
+    }
     if lock.release.is_some() {
         build.arg(format!(
             "-Dlib-version-string={}",

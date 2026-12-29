@@ -3,14 +3,12 @@
 
 use crate::session::{SessionTransport, TransportState};
 use crate::{
-    MainWindow, WorkspaceTab, host_keys, input, private_key_import, terminal_core::TerminalCore,
+    MainWindow, WorkspaceTab, host_keys, private_key_import, terminal_core::TerminalCore,
     terminal_grid, update_history, update_review, update_terminal_view,
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -384,9 +382,8 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         refresh_tabs(&window, &workspace);
     });
 
-    let application_cursor = Arc::new(AtomicBool::new(false));
-    let key_application_cursor = Arc::clone(&application_cursor);
     let key_workspace = Rc::clone(&workspace);
+    let encode_workspace = Rc::clone(&workspace);
     let input_window = window.as_weak();
     let send = Rc::new(move |bytes: &[u8]| {
         let Some(window) = input_window.upgrade() else {
@@ -415,14 +412,16 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
     window.on_send_key(move |text, name, control, alt, shift| {
-        let bytes = input::encode(
-            text.as_str(),
-            name.as_str(),
-            control,
-            alt,
-            shift,
-            key_application_cursor.load(Ordering::Relaxed),
-        );
+        let bytes = {
+            let mut workspace = encode_workspace.borrow_mut();
+            workspace.active_mut().terminal.encode_key(
+                text.as_str(),
+                name.as_str(),
+                control,
+                alt,
+                shift,
+            )
+        };
         send(&bytes);
     });
 
@@ -621,7 +620,6 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_pending = Rc::clone(&pending);
     let timer_search_request = Rc::clone(&search_request);
     let timer_private_key = Rc::clone(&selected_private_key);
-    let timer_cursor = Arc::clone(&application_cursor);
     let mut previous_active_id = workspace.borrow().active_id();
     let mut previous_panel_visible = false;
     let timer = slint::Timer::default();
@@ -824,7 +822,6 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     update_history(&window, &mut active.terminal);
                 changed |= scrolled;
                 update_review(&window, &active.terminal);
-                timer_cursor.store(active.terminal.application_cursor(), Ordering::Relaxed);
                 if changed {
                     if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
                         window.set_status(format!("Terminal render failed: {error}").into());

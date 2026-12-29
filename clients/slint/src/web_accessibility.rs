@@ -104,19 +104,21 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 sendText(text);
             });
             const keyNames = new Map([
-                ["Enter", "enter"], ["Backspace", "backspace"], ["Delete", "delete"],
+                ["Enter", "enter"], ["Tab", "tab"], ["Backspace", "backspace"], ["Delete", "delete"],
                 ["Escape", "escape"], ["Insert", "insert"], ["ArrowUp", "up"],
                 ["ArrowDown", "down"], ["ArrowLeft", "left"], ["ArrowRight", "right"],
                 ["Home", "home"], ["End", "end"], ["PageUp", "page-up"], ["PageDown", "page-down"],
                 ...Array.from({ length: 24 }, (_, index) => [`F${index + 1}`, `f${index + 1}`]),
             ]);
+            const nonTextKeys = new Set([
+                "Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock",
+                "ScrollLock", "Dead", "Process", "Unidentified", "ContextMenu", "Fn", "FnLock",
+            ]);
             terminalInput.addEventListener("keydown", event => {
                 if (event.isComposing || (event.getModifierState && event.getModifierState("AltGraph"))) return;
                 let text = "";
                 let name = keyNames.get(event.key) || "";
-                if (!name && event.ctrlKey && event.key.toLowerCase() === "i") {
-                    text = event.key;
-                } else if (!name && (event.ctrlKey || event.altKey) && event.key.length === 1) {
+                if (!name && !nonTextKeys.has(event.key) && event.key.length > 0) {
                     text = event.key;
                 } else if (!name) {
                     return;

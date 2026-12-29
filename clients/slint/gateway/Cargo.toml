@@ -19,3 +19,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
+
+[patch.crates-io]
+ghostty-vt-sys = { path = "../vendor/ghostty-vt-sys" }

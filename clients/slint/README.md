@@ -215,8 +215,11 @@ terminal engine's bounded scrollback search; Ctrl+F opens it while App
 shortcuts are active. The review dialog's **Find exact text** searches its
 full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. Terminal graphics, links, marks, mouse protocols,
-IME and complete keyboard behavior still need implementation and platform
-qualification before this client can replace the Linux application.
+The shared Ghostty encoder now follows terminal cursor, xterm modifyOtherKeys,
+and Kitty keyboard modes. Key release events, physical-layout and platform
+modifier handling, graphics, links, marks, mouse protocols, IME, and per-target
+input qualification remain before this client can replace the Linux
+application.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect

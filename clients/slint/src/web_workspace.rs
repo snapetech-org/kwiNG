@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    MainWindow, WorkspaceTab, host_keys, input, terminal_core::TerminalCore, terminal_grid,
+    MainWindow, WorkspaceTab, host_keys, terminal_core::TerminalCore, terminal_grid,
     update_history, update_review, update_terminal_view, web_accessibility,
 };
 use js_sys::ArrayBuffer;
@@ -347,13 +347,12 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let literal = Rc::clone(&send);
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
     window.on_send_key(move |text, name, control, alt, shift| {
-        let cursor = key_workspace
-            .borrow()
-            .active()
-            .borrow()
-            .terminal
-            .application_cursor();
-        let bytes = input::encode(text.as_str(), name.as_str(), control, alt, shift, cursor);
+        let bytes = {
+            let tab = key_workspace.borrow().active();
+            tab.borrow_mut()
+                .terminal
+                .encode_key(text.as_str(), name.as_str(), control, alt, shift)
+        };
         send(&bytes);
     });
 

@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use ghostty_vt::{
     Event, Terminal, TerminalOptions,
     fmt::{Format, Formatter, FormatterOptions},
+    key::{Action, Encoder as KeyEncoder, Event as KeyEvent, Key, Mods},
     render::{CellIterator, RenderState, RowIterator},
     screen::CellWide,
     search::Search,
@@ -33,6 +34,7 @@ const DEFAULT_BACKGROUND: RgbColor = RgbColor {
 /// All libghostty handles stay on the Slint event-loop thread.
 pub struct TerminalCore {
     terminal: Terminal,
+    key_encoder: KeyEncoder,
     render_state: RenderState,
     row_iterator: RowIterator,
     cell_iterator: CellIterator,
@@ -63,8 +65,10 @@ impl TerminalCore {
             .set_clipboard_write_max_bytes(Some(1024 * 1024))
             .expect("libghostty-vt rejected the clipboard limit");
         let search = Search::new(&terminal).expect("libghostty-vt search allocation failed");
+        let key_encoder = KeyEncoder::new().expect("libghostty-vt key encoder allocation failed");
         Self {
             terminal,
+            key_encoder,
             render_state: RenderState::new().expect("libghostty-vt render-state allocation failed"),
             row_iterator: RowIterator::new().expect("libghostty-vt row iterator allocation failed"),
             cell_iterator: CellIterator::new()
@@ -107,6 +111,50 @@ impl TerminalCore {
         self.terminal
             .mode(ghostty_vt::terminal::Mode::DECCKM)
             .unwrap_or(false)
+    }
+
+    /// Encode an input key using the active terminal modes, including xterm
+    /// modifyOtherKeys and the Kitty keyboard protocol when the application
+    /// enables either one.
+    pub fn encode_key(
+        &mut self,
+        text: &str,
+        name: &str,
+        control: bool,
+        alt: bool,
+        shift: bool,
+    ) -> Vec<u8> {
+        if control && shift && !alt && text.eq_ignore_ascii_case("c") {
+            return b"\x1b[99;6u".to_vec();
+        }
+        let Some(key) = key_from_name(name).or_else(|| key_from_text(text)) else {
+            return Vec::new();
+        };
+        let mut event = KeyEvent::new().expect("libghostty-vt key event allocation failed");
+        let mut mods = Mods::empty();
+        if control {
+            mods.insert(Mods::CTRL);
+        }
+        if alt {
+            mods.insert(Mods::ALT);
+        }
+        if shift || name == "backtab" {
+            mods.insert(Mods::SHIFT);
+        }
+        event.set_action(Action::Press).set_key(key).set_mods(mods);
+        if !text.is_empty() && !text.chars().any(char::is_control) {
+            event.set_utf8(Some(text.to_owned()));
+        }
+        if let Some(unshifted) = text.chars().next().and_then(unshifted_key) {
+            event.set_unshifted_codepoint(unshifted);
+        }
+
+        self.key_encoder.set_options_from_terminal(&self.terminal);
+        let mut bytes = Vec::with_capacity(16);
+        self.key_encoder
+            .encode_to_vec(&event, &mut bytes)
+            .expect("libghostty-vt key encoding failed");
+        bytes
     }
 
     pub fn history_state(&self) -> (usize, usize) {
@@ -204,7 +252,7 @@ impl TerminalCore {
             absolute_row,
             scrollback_offset,
             visible_row,
-            index: total.saturating_sub(selected_index),
+            index: selected_index.saturating_add(1),
             total,
         })
     }
@@ -450,6 +498,102 @@ fn end_row_is_wrapped(terminal: &Terminal, row: u32, columns: u16) -> Result<boo
     Ok(reference.row().context("read terminal row")?.is_wrapped()?)
 }
 
+fn key_from_name(name: &str) -> Option<Key> {
+    let key = match name {
+        "up" => Key::ArrowUp,
+        "down" => Key::ArrowDown,
+        "left" => Key::ArrowLeft,
+        "right" => Key::ArrowRight,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "insert" => Key::Insert,
+        "delete" => Key::Delete,
+        "page-up" | "history-up" => Key::PageUp,
+        "page-down" | "history-down" => Key::PageDown,
+        "enter" => Key::Enter,
+        "backspace" => Key::Backspace,
+        "tab" | "backtab" => Key::Tab,
+        "escape" => Key::Escape,
+        name if name.starts_with('f') => {
+            let number = name[1..].parse::<i32>().ok()?;
+            if !(1..=24).contains(&number) {
+                return None;
+            }
+            return Key::try_from(120 + number).ok();
+        }
+        _ => return None,
+    };
+    Some(key)
+}
+
+fn key_from_text(text: &str) -> Option<Key> {
+    let mut chars = text.chars();
+    let mut ch = chars.next()?;
+    if chars.next().is_some() {
+        return Some(Key::Unidentified);
+    }
+    if ('\u{1}'..='\u{1a}').contains(&ch) {
+        ch = char::from_u32(u32::from(ch) + u32::from('a') - 1).unwrap_or(ch);
+    }
+    let value = match ch {
+        'a'..='z' | 'A'..='Z' => 20 + i32::from(ch.to_ascii_lowercase() as u8 - b'a'),
+        '0'..='9' => 6 + i32::from(ch as u8 - b'0'),
+        '!' => 7,
+        '@' => 8,
+        '#' => 9,
+        '$' => 10,
+        '%' => 11,
+        '^' => 12,
+        '&' => 13,
+        '*' => 14,
+        '(' => 15,
+        ')' => 6,
+        '`' | '~' => 1,
+        '\\' | '|' => 2,
+        '[' | '{' => 3,
+        ']' | '}' => 4,
+        ',' | '<' => 5,
+        '=' | '+' => 16,
+        '-' | '_' => 46,
+        '.' | '>' => 47,
+        '\'' | '"' => 48,
+        ';' | ':' => 49,
+        '/' | '?' => 50,
+        ' ' => 63,
+        _ => return Some(Key::Unidentified),
+    };
+    Key::try_from(value).ok()
+}
+
+fn unshifted_key(ch: char) -> Option<char> {
+    match ch {
+        'A'..='Z' => Some(ch.to_ascii_lowercase()),
+        '!' => Some('1'),
+        '@' => Some('2'),
+        '#' => Some('3'),
+        '$' => Some('4'),
+        '%' => Some('5'),
+        '^' => Some('6'),
+        '&' => Some('7'),
+        '*' => Some('8'),
+        '(' => Some('9'),
+        ')' => Some('0'),
+        '~' => Some('`'),
+        '|' => Some('\\'),
+        '{' => Some('['),
+        '}' => Some(']'),
+        '<' => Some(','),
+        '>' => Some('.'),
+        '+' => Some('='),
+        '_' => Some('-'),
+        '"' => Some('\''),
+        ':' => Some(';'),
+        '?' => Some('/'),
+        ch if ch.is_ascii() => Some(ch),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::TerminalCore;
@@ -460,8 +604,32 @@ mod tests {
         terminal.process("hello\r\n界".as_bytes());
         assert_eq!(terminal.render().unwrap().0, "hello\n界");
 
+        assert_eq!(
+            terminal.encode_key("", "up", false, false, false),
+            b"\x1b[A"
+        );
         terminal.process(b"\x1b[?1h");
         assert!(terminal.application_cursor());
+        assert_eq!(
+            terminal.encode_key("", "up", false, false, false),
+            b"\x1bOA"
+        );
+    }
+
+    #[test]
+    fn key_encoder_obeys_terminal_keyboard_protocol_modes() {
+        let mut terminal = TerminalCore::new(2, 8);
+        assert_eq!(terminal.encode_key("c", "", true, false, false), [3]);
+        assert_eq!(terminal.encode_key("c", "", true, true, false), b"\x1b\x03");
+        assert_eq!(
+            terminal.encode_key("C", "", true, false, true),
+            b"\x1b[99;6u"
+        );
+
+        terminal.process(b"\x1b[>1u");
+        let kitty_key = terminal.encode_key("a", "", true, false, false);
+        assert!(kitty_key.starts_with(b"\x1b["));
+        assert_ne!(kitty_key, [1]);
     }
 
     #[test]
@@ -476,10 +644,10 @@ mod tests {
         let (_, rows) = terminal.render().unwrap();
         assert!(rows.iter().any(|row| row.search_highlight));
 
-        let second = terminal.navigate_search("needle", false).unwrap();
+        let second = terminal.navigate_search("needle", true).unwrap();
         assert_eq!(second.index, 2);
         assert_eq!(second.total, 2);
-        let wrapped = terminal.navigate_search("needle", false).unwrap();
+        let wrapped = terminal.navigate_search("needle", true).unwrap();
         assert_eq!(wrapped.index, 1);
         assert_eq!(wrapped.absolute_row, first.absolute_row);
     }

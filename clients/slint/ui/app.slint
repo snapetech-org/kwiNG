@@ -379,7 +379,7 @@ export component MainWindow inherits Window {
         } else if (!root.input-ready) {
             return;
         } else if (!control && !alt && root.key-name(value).is-empty) {
-            root.send-text(value);
+            root.send-key(value, "", control, alt, shift);
         } else {
             root.send-key(value, root.key-name(value), control, alt, shift);
         }

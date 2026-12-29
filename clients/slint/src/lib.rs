@@ -4,7 +4,6 @@ slint::include_modules!();
 
 mod appearance;
 mod host_keys;
-mod input;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
 #[cfg(not(target_arch = "wasm32"))]
@@ -281,36 +280,6 @@ pub(crate) fn update_terminal_view(
 #[cfg(not(target_arch = "wasm32"))]
 fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     native_workspace::run(window)
-}
-
-#[cfg(test)]
-mod input_tests {
-    use super::{input::encode, terminal_core::TerminalCore};
-
-    #[test]
-    fn control_and_alt_reach_the_foreground_process() {
-        for (text, byte) in [
-            ("c", 3),
-            ("C", 3),
-            (" ", 0),
-            ("@", 0),
-            ("?", 127),
-            ("[", 27),
-            ("7", 31),
-        ] {
-            assert_eq!(encode(text, "", true, false, false, false), vec![byte]);
-            assert_eq!(encode(text, "", true, true, false, false), vec![27, byte]);
-        }
-        assert_eq!(encode("", "up", false, false, false, true), b"\x1bOA");
-        assert_eq!(encode("", "enter", false, false, false, false), b"\r");
-    }
-
-    #[test]
-    fn accessible_terminal_text_keeps_lines_and_wide_glyphs_without_padding() {
-        let mut terminal = TerminalCore::new(2, 8);
-        let _ = terminal.process("hello\r\n界".as_bytes());
-        assert_eq!(terminal.render().unwrap().0, "hello\n界");
-    }
 }
 
 #[cfg(target_arch = "wasm32")]
