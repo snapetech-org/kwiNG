@@ -37,6 +37,7 @@
 #include <QTextBrowser>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QWidget>
 #include <cerrno>
 #include <kde_terminal_interface.h>
@@ -56,6 +57,7 @@ private Q_SLOTS:
     void tabStatusOverlay();
     void tabMenuAndLiteralTitle();
     void fontSizeMenu();
+    void tabBarWheel();
     void callerOwnedPty();
     void hostShortcutNegotiation();
     void overrideKey(QKeyEvent *, bool &override);
@@ -246,6 +248,49 @@ void KwiPartPluginTest::tabMenuAndLiteralTitle()
     tabs->tabBar()->moveTab(0, 1);
     QCOMPARE(tabs->widget(0), second);
     QCOMPARE(tabs->currentWidget(), second);
+}
+
+void KwiPartPluginTest::tabBarWheel()
+{
+    auto *part = createPart();
+    QVERIFY(part);
+    auto *tabs = qobject_cast<QTabWidget *>(part->widget());
+    QVERIFY(tabs);
+    auto *bar = tabs->tabBar();
+    tabs->resize(320, 240);
+    tabs->show();
+    QVERIFY(QTest::qWaitForWindowExposed(tabs));
+    for (int i = 1; i < 8; ++i) {
+        QVERIFY(QMetaObject::invokeMethod(part, "newTab"));
+    }
+    tabs->setCurrentIndex(0);
+    QSignalSpy changes(tabs, &QTabWidget::currentChanged);
+    const auto wheel = [bar](int angle) {
+        const auto point = bar->rect().center();
+        QWheelEvent event(point, bar->mapToGlobal(point), {}, QPoint(0, angle), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(bar, &event);
+        QVERIFY(event.isAccepted());
+    };
+
+    for (auto position : {QTabWidget::West, QTabWidget::North, QTabWidget::South}) {
+        tabs->setTabPosition(position);
+        tabs->setLayoutDirection(position == QTabWidget::South ? Qt::RightToLeft : Qt::LeftToRight);
+        QTRY_VERIFY(bar->rect().contains(bar->tabRect(0).center()));
+        const auto start = bar->tabRect(0);
+        wheel(-60);
+        QCOMPARE(bar->tabRect(0), start);
+        wheel(-60);
+        QVERIFY(bar->tabRect(0) != start);
+        for (int i = 0; i < bar->count(); ++i) {
+            wheel(-120);
+        }
+        QVERIFY(bar->rect().contains(bar->tabRect(bar->count() - 1).center()));
+        for (int i = 0; i < bar->count(); ++i) {
+            wheel(120);
+        }
+        QCOMPARE(bar->tabRect(0), start);
+        QCOMPARE(changes.count(), 0);
+    }
 }
 
 void KwiPartPluginTest::tabStatusOverlay()

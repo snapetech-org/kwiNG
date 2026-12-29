@@ -26,6 +26,7 @@ class QKeyEvent;
 class QPoint;
 class QTabWidget;
 class QUrl;
+class QWheelEvent;
 class QWidget;
 
 namespace Kwi
@@ -108,6 +109,7 @@ private:
     void removeSessionWidget(TerminalSession *session);
     void activateSession();
     void syncTabOrder(int index);
+    void scrollTabBar(const QWheelEvent &wheel);
     void startShell(TerminalSession *session, const QString &directory = {});
 
     void setupActions();
@@ -137,6 +139,7 @@ private:
 
     QPointer<QObject> m_shortcutOrigin{};
     QKeySequence m_negotiatedShortcut{};
+    qreal m_tabWheelRemainder{0};
     bool m_syncingTabs{false};
     bool m_destroying{false};
     bool m_embeddingPending{false};

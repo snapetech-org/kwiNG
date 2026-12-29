@@ -54,8 +54,10 @@
 #include <QTabWidget>
 #include <QTextBrowser>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QWidget>
 #include <QWidgetAction>
 #include <QtGlobal>
@@ -157,6 +159,7 @@ Part::Part(QWidget *, QObject *parent, const KPluginMetaData &metadata, const QV
     m_tabs->setAccessibleDescription(i18ndc("kwi", "@info:accessibility", "Use the Previous Tab and Next Tab actions to move between terminal sessions."));
     m_tabs->setDocumentMode(true);
     m_tabs->setTabsClosable(true);
+    m_tabs->setUsesScrollButtons(true);
     m_tabs->setTabBarAutoHide(m_settings->autoHideTabBar());
     connect(m_settings, &TerminalSettings::autoHideTabBarChanged, m_tabs, [this] {
         m_tabs->setTabBarAutoHide(m_settings->autoHideTabBar());
@@ -1557,9 +1560,47 @@ void Part::updateHostFocus()
     m_desktop->setSessionFocused(!m_destroying && page && page->isVisible() && (page->hasFocus() || page->isAncestorOf(QApplication::focusWidget())));
 }
 
+void Part::scrollTabBar(const QWheelEvent &wheel)
+{
+    auto *bar = m_tabs->tabBar();
+    const bool vertical = m_tabs->tabPosition() == QTabWidget::West;
+    const bool pixels = !wheel.pixelDelta().isNull();
+    const QPoint delta = pixels ? wheel.pixelDelta() : wheel.angleDelta();
+    const bool horizontal = !vertical && qAbs(delta.x()) > qAbs(delta.y());
+    const int distance = horizontal ? (bar->isRightToLeft() ? delta.x() : -delta.x()) : -delta.y();
+    if (wheel.phase() == Qt::ScrollBegin || wheel.phase() == Qt::ScrollEnd || distance * m_tabWheelRemainder < 0) {
+        m_tabWheelRemainder = 0;
+    }
+    if (!distance) {
+        return;
+    }
+
+    // QTabBar has no public scroll offset. Its scroll buttons keep their
+    // logical names even in a sidebar or after a layout direction change.
+    const auto name = distance > 0 ? QStringLiteral("ScrollRightButton") : QStringLiteral("ScrollLeftButton");
+    auto *button = bar->findChild<QToolButton *>(name, Qt::FindDirectChildrenOnly);
+    if (!button || !button->isVisible() || !button->isEnabled()) {
+        m_tabWheelRemainder = 0;
+        return;
+    }
+
+    const int step = pixels ? qMax(1, bar->fontMetrics().lineSpacing()) : QWheelEvent::DefaultDeltasPerStep;
+    m_tabWheelRemainder += qreal(distance) / step;
+    const int steps = int(m_tabWheelRemainder);
+    m_tabWheelRemainder -= steps;
+    for (int i = 0; i < qAbs(steps) && button->isEnabled(); ++i) {
+        button->click();
+    }
+}
+
 bool Part::eventFilter(QObject *object, QEvent *event)
 {
     if (!m_destroying && object == m_tabs->tabBar()) {
+        if (event->type() == QEvent::Wheel) {
+            scrollTabBar(*static_cast<QWheelEvent *>(event));
+            event->accept();
+            return true;
+        }
         if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
             const auto key = static_cast<QKeyEvent *>(event)->keyCombination();
             if (key == QKeyCombination(Qt::ShiftModifier, Qt::Key_F10) || key == QKeyCombination(Qt::Key_Menu)) {

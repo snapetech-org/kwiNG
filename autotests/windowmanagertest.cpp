@@ -183,6 +183,8 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
     void defaultFontSize();
+    void tabBarWheel_data();
+    void tabBarWheel();
     void tabContextMenu();
     void bellIndicators();
     void bellBurst_data();
@@ -490,6 +492,77 @@ void WindowManagerTest::compactTabGeometry()
     QCOMPARE(tab(0)->height(), tab(1)->height());
     QTRY_VERIFY(firstMarker->isVisible() && firstMarker->width() > firstMarker->height());
     QVERIFY(firstMarker->y() > tab(0)->height() / 2);
+}
+
+void WindowManagerTest::tabBarWheel_data()
+{
+    QTest::addColumn<TerminalSettings::TabBarPosition>("position");
+    QTest::newRow("sidebar") << TerminalSettings::Left;
+    QTest::newRow("top") << TerminalSettings::Top;
+    QTest::newRow("bottom") << TerminalSettings::Bottom;
+}
+
+void WindowManagerTest::tabBarWheel()
+{
+    QFETCH(TerminalSettings::TabBarPosition, position);
+    Windows fixture;
+    fixture.settings.setTabBarPosition(position);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *tabs = findVisualItem(window->contentItem(), QStringLiteral("terminalTabs"));
+    QVERIFY(tabs);
+    auto *list = findVisualItem(tabs, QStringLiteral("terminalTabList"));
+    QVERIFY(list);
+    const auto center = [list] { return list->mapToScene(list->boundingRect().center()); };
+    const auto offset = [tabs] { return tabs->property("contentOffset").toReal(); };
+    const bool vertical = position == TerminalSettings::Left;
+
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    QTRY_VERIFY(list->isVisible() && list->width() > 0 && list->height() > 0);
+    QVERIFY(!tabs->property("overflowing").toBool());
+    QTest::wheelEvent(window, center(), QPoint(0, 120));
+    QCOMPARE(model->currentIndex(), 1);
+
+    window->resize(520, 320);
+    while (model->count() < 16) {
+        QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    }
+    model->setCurrentIndex(0);
+    // Finish the deferred reveal triggered by the changes in size and tab count.
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(tabs->property("overflowing").toBool());
+    QTRY_VERIFY(list->property(vertical ? "atYBeginning" : "atXBeginning").toBool());
+    const auto start = offset();
+    QSignalSpy changes(model, &TabModel::currentIndexChanged);
+    const auto point = center();
+    QTest::wheelEvent(window, point, QPoint(0, -120));
+    QVERIFY(offset() > start);
+    const auto afterNotch = offset();
+    const QPoint pixels = vertical ? QPoint(0, -7) : QPoint(-7, 0);
+    QTest::wheelEvent(window, point, QPoint(0, -1), pixels, Qt::NoModifier, Qt::ScrollUpdate);
+    QCOMPARE(offset(), afterNotch + 7);
+
+    for (int i = 0; i < model->count(); ++i) {
+        QTest::wheelEvent(window, point, QPoint(0, -120));
+    }
+    QTRY_VERIFY(list->property(vertical ? "atYEnd" : "atXEnd").toBool());
+    const auto end = offset();
+    QTest::wheelEvent(window, point, QPoint(0, -120));
+    QCOMPARE(offset(), end);
+    for (int i = 0; i < model->count(); ++i) {
+        QTest::wheelEvent(window, point, QPoint(0, 120));
+    }
+    QCOMPARE(offset(), start);
+    QCOMPARE(changes.count(), 0);
+    QCOMPARE(model->currentIndex(), 0);
+
+    // Explicit keyboard focus must still reveal the selected tab after browsing.
+    QTest::wheelEvent(window, point, QPoint(0, -360));
+    QVERIFY(offset() > start);
+    QVERIFY(QMetaObject::invokeMethod(tabs, "focusCurrentTab"));
+    QTRY_COMPARE(offset(), start);
+    QCOMPARE(changes.count(), 0);
 }
 
 void WindowManagerTest::bellIndicators()

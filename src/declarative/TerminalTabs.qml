@@ -16,6 +16,7 @@ GridLayout {
     signal terminalFocusRequested()
     Keys.onEscapePressed: terminalFocusRequested()
     function focusCurrentTab(): void {
+        tabBar.revealCurrent();
         tabBar.currentItem?.forceActiveFocus(Qt.ShortcutFocusReason);
     }
 
@@ -403,25 +404,25 @@ GridLayout {
         }
 
         MouseArea {
-            parent: root.view
+            parent: tabBar
             anchors.fill: parent
-            z: 1
+            z: 3
             acceptedButtons: Qt.NoButton
 
-            property point accumulatedAngleDelta
-
             onWheel: event => {
-                accumulatedAngleDelta = Qt.point(accumulatedAngleDelta.x + event.angleDelta.x, accumulatedAngleDelta.y + event.angleDelta.y);
-                const delta = root.vertical ? accumulatedAngleDelta.y : accumulatedAngleDelta.x !== 0 ? accumulatedAngleDelta.x : accumulatedAngleDelta.y;
-                const direction = delta >= 120 ? -1 : delta <= -120 ? 1 : 0;
+                // Consume the wheel even at the ends so the style cannot switch tabs.
+                event.accepted = true;
+                if (!root.overflowing)
+                    return;
 
-                if (direction !== 0) {
-                    accumulatedAngleDelta = Qt.point(0, 0);
-                    const index = Math.max(0, Math.min(root.count - 1, root.currentIndex + direction));
-
-                    if (index !== root.currentIndex)
-                        root.activated(index);
-                }
+                const pixels = event.pixelDelta;
+                const hasPixels = pixels.x !== 0 || pixels.y !== 0;
+                const delta = hasPixels ? pixels : event.angleDelta;
+                // A vertical wheel follows tab order. Horizontal gestures follow the screen.
+                const horizontal = !root.vertical && Math.abs(delta.x) > Math.abs(delta.y);
+                const distance = horizontal ? -delta.x : root.reversed ? delta.y : -delta.y;
+                const step = (root.vertical ? tabBar.contentHeight : root.minimumTabWidth) + root.view.spacing;
+                root.scrollTabs(hasPixels ? distance : distance / 120 * step);
             }
         }
 
