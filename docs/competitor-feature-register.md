@@ -77,12 +77,14 @@ profile order. Both dynamic entry types are expanded from the reviewed file as
 a snapshot. Each referenced source profile maps to a visible kwiNG preset in
 the review UI; exact name matches are selected automatically. Simple action
 aliases map automatically, and every referenced action can be explicitly
-mapped in the review UI to one of 57 existing kwiNG actions. Imported command
-text remains inert; source parameters and multi-command `wt` sequences are not
-reproduced by the mapping. Remaining menu gaps are live refresh of dynamic
-profile groups and direct support for source action arguments and command
-sequences. Desktop wallpaper resolution is currently qualified to Plasma
-desktops.
+mapped in the review UI to one of 83 existing kwiNG actions. Exact pane split,
+focus, resize, search-next/previous and scrollback-clear parameters also map
+automatically when no unsupported options are present. Imported command text
+remains inert; custom pane launch parameters and multi-command `wt` sequences
+are not reproduced by the mapping. Remaining menu gaps are live refresh of
+dynamic profile groups and direct support for source launch parameters and
+command sequences. Desktop wallpaper resolution is currently qualified to
+Plasma desktops.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).

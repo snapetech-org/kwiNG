@@ -72,8 +72,14 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "group_input"; text: KI18n.i18nc("@action", "Send Text to Selected Panes…"); icon.name: "edit-paste" }
         AC.ActionData { name: "split_right"; text: KI18n.i18nc("@action", "Split Right"); icon.name: "view-split-left-right"; defaultShortcut: "Ctrl+(" }
         AC.ActionData { name: "split_below"; text: KI18n.i18nc("@action", "Split Below"); icon.name: "view-split-top-bottom"; defaultShortcut: "Ctrl+)" }
+        AC.ActionData { name: "split_left"; text: KI18n.i18nc("@action", "Split Left"); icon.name: "view-split-left-right" }
+        AC.ActionData { name: "split_above"; text: KI18n.i18nc("@action", "Split Above"); icon.name: "view-split-top-bottom" }
         AC.ActionData { name: "split_automatically"; text: KI18n.i18nc("@action", "Split Automatically"); defaultShortcut: "Ctrl+*" }
         AC.ActionData { name: "duplicate_pane"; text: KI18n.i18nc("@action", "Duplicate Pane"); icon.name: "tab-duplicate" }
+        AC.ActionData { name: "duplicate_pane_right"; text: KI18n.i18nc("@action", "Duplicate Pane Right"); icon.name: "tab-duplicate" }
+        AC.ActionData { name: "duplicate_pane_down"; text: KI18n.i18nc("@action", "Duplicate Pane Below"); icon.name: "tab-duplicate" }
+        AC.ActionData { name: "duplicate_pane_left"; text: KI18n.i18nc("@action", "Duplicate Pane Left"); icon.name: "tab-duplicate" }
+        AC.ActionData { name: "duplicate_pane_up"; text: KI18n.i18nc("@action", "Duplicate Pane Above"); icon.name: "tab-duplicate" }
         AC.ActionData { name: "close_pane"; text: KI18n.i18nc("@action", "Close Pane"); icon.name: "tab-close-other"; defaultShortcut: "Ctrl+Shift+W" }
         AC.ActionData { name: "maximize_pane"; text: KI18n.i18nc("@action", "Maximize Pane"); icon.name: "view-fullscreen"; defaultShortcut: "Ctrl+Shift+E" }
         AC.ActionData { name: "equalize_panes"; text: KI18n.i18nc("@action", "Equalize Panes"); icon.name: "view-grid"; defaultShortcut: "Ctrl+Shift+\\" }

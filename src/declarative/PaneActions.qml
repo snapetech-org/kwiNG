@@ -46,6 +46,30 @@ QtObject {
         }
     }
 
+    readonly property Kirigami.Action splitLeft: Kirigami.Action {
+        objectName: "splitLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "split_left"
+        enabled: root.enabled && root.currentTab
+
+        onTriggered: {
+            root.sessionModel.splitPane(Qt.LeftEdge);
+            root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action splitAbove: Kirigami.Action {
+        objectName: "splitUpAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "split_above"
+        enabled: root.enabled && root.currentTab
+
+        onTriggered: {
+            root.sessionModel.splitPane(Qt.TopEdge);
+            root.focusRequested();
+        }
+    }
+
     readonly property Kirigami.Action splitAutomatically: Kirigami.Action {
         objectName: "splitAutomaticallyAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
@@ -68,6 +92,46 @@ QtObject {
             const edge = root.currentPane.width > root.currentPane.height ? Qt.RightEdge : Qt.BottomEdge;
             if (root.sessionModel.splitPane(edge))
                 root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action duplicateRight: Kirigami.Action {
+        objectName: "duplicatePaneRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "duplicate_pane_right"
+        enabled: root.enabled && root.currentTab && root.currentSession && !root.currentSession.privatePane
+        onTriggered: {
+            if (root.sessionModel.splitPane(Qt.RightEdge)) root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action duplicateBelow: Kirigami.Action {
+        objectName: "duplicatePaneDownAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "duplicate_pane_down"
+        enabled: root.enabled && root.currentTab && root.currentSession && !root.currentSession.privatePane
+        onTriggered: {
+            if (root.sessionModel.splitPane(Qt.BottomEdge)) root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action duplicateLeft: Kirigami.Action {
+        objectName: "duplicatePaneLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "duplicate_pane_left"
+        enabled: root.enabled && root.currentTab && root.currentSession && !root.currentSession.privatePane
+        onTriggered: {
+            if (root.sessionModel.splitPane(Qt.LeftEdge)) root.focusRequested();
+        }
+    }
+
+    readonly property Kirigami.Action duplicateAbove: Kirigami.Action {
+        objectName: "duplicatePaneUpAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "duplicate_pane_up"
+        enabled: root.enabled && root.currentTab && root.currentSession && !root.currentSession.privatePane
+        onTriggered: {
+            if (root.sessionModel.splitPane(Qt.TopEdge)) root.focusRequested();
         }
     }
 

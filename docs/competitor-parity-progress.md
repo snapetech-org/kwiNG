@@ -134,13 +134,15 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
   kwiNG preset, with exact-name matches selected automatically. Unresolved
   profile references and action definitions block the import.
 - Simple no-argument action aliases map automatically. Other referenced
-  actions can map to 57 existing kwiNG actions in the review dialog; the source
-  command text stays inert. This preserves a deliberate local action choice but
-  does not reproduce source arguments or multi-command `wt` sequences. Dynamic
-  profile groups remain a reviewed snapshot and do not refresh live. [Windows
-  Terminal action definitions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions)
-  distinguish no-argument commands, parameterized commands, and command-line
-  sequences, which is why those latter forms need richer target definitions.
+  actions can map to 83 existing kwiNG actions in the review dialog; the source
+  command text stays inert. Exact pane split, focus, resize, find-next/previous
+  and scrollback-clear parameters also map automatically when the source uses
+  supported values without extra options. Custom launch parameters and
+  multi-command `wt` sequences remain open. Dynamic profile groups remain a
+  reviewed snapshot and do not refresh live. [Windows Terminal action
+  definitions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions)
+  cover additional parameters and command-line sequences that need richer
+  local target behavior.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 

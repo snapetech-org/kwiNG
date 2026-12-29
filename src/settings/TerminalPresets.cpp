@@ -3331,9 +3331,89 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
             name = command.toString();
         } else if (command.isObject()) {
             const auto object = command.toObject();
-            if (object.size() != 1 || !object.value(QStringLiteral("action")).isString())
+            if (!object.value(QStringLiteral("action")).isString())
                 return QString{};
             name = object.value(QStringLiteral("action")).toString();
+
+            const auto hasOnlyKeys = [](const QJsonObject &value, const QStringList &allowed) {
+                for (auto it = value.begin(); it != value.end(); ++it) {
+                    if (!allowed.contains(it.key()))
+                        return false;
+                }
+                return true;
+            };
+            if (name == QLatin1String("splitPane")) {
+                if (!hasOnlyKeys(object, {QStringLiteral("action"), QStringLiteral("split"),
+                                          QStringLiteral("splitMode"), QStringLiteral("size")}))
+                    return QString{};
+                const auto splitValue = object.value(QStringLiteral("split"));
+                if (!splitValue.isString())
+                    return QString{};
+                const auto sizeValue = object.value(QStringLiteral("size"));
+                if (!sizeValue.isUndefined() && (!sizeValue.isDouble() || sizeValue.toDouble() != 0.5))
+                    return QString{};
+                const auto modeValue = object.value(QStringLiteral("splitMode"));
+                if (!modeValue.isUndefined() && (!modeValue.isString() || modeValue.toString() != QLatin1String("duplicate")))
+                    return QString{};
+                const auto split = splitValue.toString();
+                const auto duplicate = !modeValue.isUndefined();
+                static const QHash<QString, QString> splitTargets{
+                    {QStringLiteral("auto"), QStringLiteral("splitAutomaticallyAction")},
+                    {QStringLiteral("vertical"), QStringLiteral("splitRightAction")},
+                    {QStringLiteral("horizontal"), QStringLiteral("splitDownAction")},
+                    {QStringLiteral("left"), QStringLiteral("splitLeftAction")},
+                    {QStringLiteral("right"), QStringLiteral("splitRightAction")},
+                    {QStringLiteral("up"), QStringLiteral("splitUpAction")},
+                    {QStringLiteral("down"), QStringLiteral("splitDownAction")},
+                };
+                static const QHash<QString, QString> duplicateTargets{
+                    {QStringLiteral("auto"), QStringLiteral("duplicatePaneAction")},
+                    {QStringLiteral("vertical"), QStringLiteral("duplicatePaneRightAction")},
+                    {QStringLiteral("horizontal"), QStringLiteral("duplicatePaneDownAction")},
+                    {QStringLiteral("left"), QStringLiteral("duplicatePaneLeftAction")},
+                    {QStringLiteral("right"), QStringLiteral("duplicatePaneRightAction")},
+                    {QStringLiteral("up"), QStringLiteral("duplicatePaneUpAction")},
+                    {QStringLiteral("down"), QStringLiteral("duplicatePaneDownAction")},
+                };
+                return duplicate ? duplicateTargets.value(split) : splitTargets.value(split);
+            }
+            if (name == QLatin1String("moveFocus") || name == QLatin1String("resizePane")) {
+                if (object.size() != 2 || !object.value(QStringLiteral("direction")).isString())
+                    return QString{};
+                const auto direction = object.value(QStringLiteral("direction")).toString();
+                static const QHash<QString, QString> focusTargets{
+                    {QStringLiteral("left"), QStringLiteral("focusPaneLeftAction")},
+                    {QStringLiteral("right"), QStringLiteral("focusPaneRightAction")},
+                    {QStringLiteral("up"), QStringLiteral("focusPaneUpAction")},
+                    {QStringLiteral("down"), QStringLiteral("focusPaneDownAction")},
+                    {QStringLiteral("previousInOrder"), QStringLiteral("previousPaneAction")},
+                    {QStringLiteral("nextInOrder"), QStringLiteral("nextPaneAction")},
+                };
+                static const QHash<QString, QString> resizeTargets{
+                    {QStringLiteral("left"), QStringLiteral("resizePaneLeftAction")},
+                    {QStringLiteral("right"), QStringLiteral("resizePaneRightAction")},
+                    {QStringLiteral("up"), QStringLiteral("resizePaneUpAction")},
+                    {QStringLiteral("down"), QStringLiteral("resizePaneDownAction")},
+                };
+                return name == QLatin1String("moveFocus") ? focusTargets.value(direction) : resizeTargets.value(direction);
+            }
+            if (name == QLatin1String("findMatch")) {
+                if (object.size() != 2 || !object.value(QStringLiteral("direction")).isString())
+                    return QString{};
+                const auto direction = object.value(QStringLiteral("direction")).toString();
+                if (direction == QLatin1String("next"))
+                    return QStringLiteral("findNextAction");
+                if (direction == QLatin1String("prev"))
+                    return QStringLiteral("findPreviousAction");
+                return QString{};
+            }
+            if (name == QLatin1String("clearBuffer")) {
+                if (object.size() != 2 || object.value(QStringLiteral("clear")).toString() != QLatin1String("scrollback"))
+                    return QString{};
+                return QStringLiteral("clearHistoryAction");
+            }
+            if (object.size() != 1)
+                return QString{};
         } else {
             return QString{};
         }
@@ -3350,6 +3430,11 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
             {QStringLiteral("toggleRetroTerminalEffect"), QStringLiteral("toggleRetroEffectAction")},
             {QStringLiteral("toggleFullscreen"), QStringLiteral("fullscreenAction")},
             {QStringLiteral("quit"), QStringLiteral("applicationQuitAction")},
+            {QStringLiteral("closePane"), QStringLiteral("closePaneAction")},
+            {QStringLiteral("togglePaneZoom"), QStringLiteral("maximizePaneAction")},
+            {QStringLiteral("toggleReadOnlyMode"), QStringLiteral("readOnlyAction")},
+            {QStringLiteral("scrollUpPage"), QStringLiteral("scrollPageUpAction")},
+            {QStringLiteral("scrollDownPage"), QStringLiteral("scrollPageDownAction")},
         };
         return targets.value(name);
     };
@@ -3370,6 +3455,32 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
         {QStringLiteral("searchTabsAction"), i18n("Search Tabs")},
         {QStringLiteral("actionPickerAction"), i18n("Action Picker")},
         {QStringLiteral("searchPanesAction"), i18n("Search Panes")},
+        {QStringLiteral("splitRightAction"), i18n("Split Right")},
+        {QStringLiteral("splitDownAction"), i18n("Split Below")},
+        {QStringLiteral("splitLeftAction"), i18n("Split Left")},
+        {QStringLiteral("splitUpAction"), i18n("Split Above")},
+        {QStringLiteral("splitAutomaticallyAction"), i18n("Split Automatically")},
+        {QStringLiteral("duplicatePaneAction"), i18n("Duplicate Pane")},
+        {QStringLiteral("duplicatePaneRightAction"), i18n("Duplicate Pane Right")},
+        {QStringLiteral("duplicatePaneDownAction"), i18n("Duplicate Pane Below")},
+        {QStringLiteral("duplicatePaneLeftAction"), i18n("Duplicate Pane Left")},
+        {QStringLiteral("duplicatePaneUpAction"), i18n("Duplicate Pane Above")},
+        {QStringLiteral("closePaneAction"), i18n("Close Pane")},
+        {QStringLiteral("maximizePaneAction"), i18n("Toggle Pane Zoom")},
+        {QStringLiteral("equalizePanesAction"), i18n("Equalize Panes")},
+        {QStringLiteral("detachPaneAction"), i18n("Detach Pane")},
+        {QStringLiteral("movePaneToTabAction"), i18n("Move Pane to New Tab")},
+        {QStringLiteral("nextPaneAction"), i18n("Next Pane")},
+        {QStringLiteral("previousPaneAction"), i18n("Previous Pane")},
+        {QStringLiteral("focusPaneLeftAction"), i18n("Focus Pane Left")},
+        {QStringLiteral("focusPaneRightAction"), i18n("Focus Pane Right")},
+        {QStringLiteral("focusPaneUpAction"), i18n("Focus Pane Up")},
+        {QStringLiteral("focusPaneDownAction"), i18n("Focus Pane Down")},
+        {QStringLiteral("focusPaneDividerAction"), i18n("Focus Pane Divider")},
+        {QStringLiteral("resizePaneLeftAction"), i18n("Move Divider Left")},
+        {QStringLiteral("resizePaneRightAction"), i18n("Move Divider Right")},
+        {QStringLiteral("resizePaneUpAction"), i18n("Move Divider Up")},
+        {QStringLiteral("resizePaneDownAction"), i18n("Move Divider Down")},
         {QStringLiteral("copyAction"), i18n("Copy")},
         {QStringLiteral("pasteAction"), i18n("Paste")},
         {QStringLiteral("pasteSelectionAction"), i18n("Paste Selection")},
