@@ -727,6 +727,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuFolderAllowEmpty")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuFolderInline")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuIcon")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("windowsTerminalMenuImportButton")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("windowsTerminalMenuClearButton")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("windowsTerminalMenuImportConfirm")));
     auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
     QVERIFY(appearance);
     auto *windowImageSetting = page->findChild<QObject *>(QStringLiteral("presetImportWindowImageAcrossPanes"));

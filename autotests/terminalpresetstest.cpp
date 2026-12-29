@@ -43,6 +43,7 @@ private Q_SLOTS:
     void rejectsOversizedPresetFiles();
     void reviewedPortablePresets();
     void reviewedWindowsTerminalProfiles();
+    void reviewedWindowsTerminalNewTabMenu();
 };
 
 void TerminalPresetsTest::init()
@@ -694,6 +695,89 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
                                                           {}));
     QVERIFY(!presets.preset(QStringLiteral("Stale Shell")));
     QVERIFY(!QFileInfo::exists(marker));
+}
+
+void TerminalPresetsTest::reviewedWindowsTerminalNewTabMenu()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    LaunchSettings recipe;
+    recipe.command = {QStringLiteral("/bin/sh")};
+    QVERIFY(presets.savePreset(QStringLiteral("PowerShell"), recipe, false));
+    QVERIFY(presets.savePreset(QStringLiteral("Ubuntu"), recipe, false));
+    QVERIFY(presets.savePreset(QStringLiteral("Command Prompt"), recipe, false));
+
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    QVERIFY(QDir().mkpath(source.filePath(QStringLiteral("icons"))));
+    const auto settingsPath = source.filePath(QStringLiteral("settings.json"));
+    QFile file{settingsPath};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray menuJson = R"JSON({
+      // The menu supports comments and trailing commas like the source settings file.
+      "profiles": { "defaults": { "commandline": "pwsh.exe" }, "list": [
+        { "guid": "{11111111-1111-1111-1111-111111111111}", "name": "PowerShell" },
+        { "guid": "{22222222-2222-2222-2222-222222222222}", "name": "Ubuntu", "source": "Microsoft.Terminal.Wsl", "commandline": "wsl.exe" },
+        { "guid": "{33333333-3333-3333-3333-333333333333}", "name": "Command Prompt" },
+      ], },
+      "actions": [ { "id": "User.OpenSettings", "name": "Open Settings", "command": "openSettings", "icon": "icons/settings.png" } ],
+      "newTabMenu": [
+        { "type": "profile", "profile": "{11111111-1111-1111-1111-111111111111}", "icon": "icons/shell.png" },
+        { "type": "separator" },
+        { "type": "folder", "name": "Linux", "icon": "🧭", "inline": true, "entries": [
+          { "type": "matchProfiles", "name": "Ubuntu", "commandline": "wsl.exe", "source": "Microsoft.Terminal.Wsl" },
+          { "type": "action", "id": "User.OpenSettings" },
+        ] },
+        { "type": "folder", "name": "Skipped empty", "allowEmpty": false, "entries": [] },
+        { "type": "remainingProfiles" },
+      ],
+    })JSON";
+    QCOMPARE(file.write(menuJson), menuJson.size());
+    file.close();
+
+    const auto url = QUrl::fromLocalFile(settingsPath);
+    const auto review = presets.reviewWindowsTerminalMenu(url);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(review.value(QStringLiteral("importable")).toBool());
+    const auto entries = review.value(QStringLiteral("entries")).toList();
+    QCOMPARE(entries.size(), 5);
+    QCOMPARE(entries.at(0).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("preset"));
+    QCOMPARE(entries.at(0).toMap().value(QStringLiteral("icon")).toString(), source.filePath(QStringLiteral("icons/shell.png")));
+    QCOMPARE(entries.at(1).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("separator"));
+    const auto folder = entries.at(2).toMap();
+    QCOMPARE(folder.value(QStringLiteral("kind")).toString(), QStringLiteral("folder"));
+    QCOMPARE(folder.value(QStringLiteral("name")).toString(), QStringLiteral("Linux"));
+    QCOMPARE(folder.value(QStringLiteral("icon")).toString(), QStringLiteral("🧭"));
+    QCOMPARE(folder.value(QStringLiteral("inline")).toBool(), true);
+    const auto folderEntries = folder.value(QStringLiteral("entries")).toList();
+    QCOMPARE(folderEntries.size(), 2);
+    QCOMPARE(folderEntries.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Ubuntu"));
+    QCOMPARE(folderEntries.at(1).toMap().value(QStringLiteral("appAction")).toString(), QStringLiteral("settingsAction"));
+    QCOMPARE(folderEntries.at(1).toMap().value(QStringLiteral("icon")).toString(), source.filePath(QStringLiteral("icons/settings.png")));
+    const auto skippedEmpty = entries.at(3).toMap();
+    QCOMPARE(skippedEmpty.value(QStringLiteral("name")).toString(), QStringLiteral("Skipped empty"));
+    QCOMPARE(skippedEmpty.value(QStringLiteral("allowEmpty")).toBool(), false);
+    QCOMPARE(entries.at(4).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Command Prompt"));
+
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(presets.importReviewedWindowsTerminalMenu(url, revision));
+    QVERIFY(presets.hasImportedWindowsTerminalMenu());
+    QCOMPARE(presets.importedWindowsTerminalMenu(), entries);
+
+    auto unsupported = menuJson;
+    unsupported.replace("\"command\": \"openSettings\"", "\"command\": \"wt\"");
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write(unsupported), unsupported.size());
+    file.close();
+    const auto unsupportedReview = presets.reviewWindowsTerminalMenu(url);
+    QVERIFY(unsupportedReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!unsupportedReview.value(QStringLiteral("importable")).toBool());
+    QVERIFY(!presets.importReviewedWindowsTerminalMenu(url, unsupportedReview.value(QStringLiteral("revision")).toString()));
+    QCOMPARE(presets.importedWindowsTerminalMenu(), entries);
+
+    QVERIFY(presets.clearImportedWindowsTerminalMenu());
+    QVERIFY(!presets.hasImportedWindowsTerminalMenu());
+    QVERIFY(presets.importedWindowsTerminalMenu().isEmpty());
 }
 
 int main(int argc, char **argv)

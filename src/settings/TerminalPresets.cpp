@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <utility>
 
@@ -2405,6 +2406,20 @@ QStringList TerminalPresets::menuFolders() const
     return result;
 }
 
+bool TerminalPresets::hasImportedWindowsTerminalMenu() const
+{
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    return KConfigGroup{config, QStringLiteral("ImportedWindowsTerminalMenu")}.hasKey("Tree");
+}
+
+QVariantList TerminalPresets::importedWindowsTerminalMenu() const
+{
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    const KConfigGroup group{config, QStringLiteral("ImportedWindowsTerminalMenu")};
+    const auto document = QJsonDocument::fromJson(group.readEntry("Tree", QByteArray{}));
+    return document.isArray() ? document.array().toVariantList() : QVariantList{};
+}
+
 bool TerminalPresets::addMenuFolder(const QString &folder)
 {
     const auto normalized = folder.trimmed();
@@ -3247,6 +3262,286 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("profiles"), windowsTerminalProfileChoices(bytes));
     review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
     return review;
+}
+QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
+{
+    const auto bytes = readImport(url);
+    const auto document = parseJsonc(bytes);
+    if (!document || !document->isObject())
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")}};
+
+    const auto root = document->object();
+    const auto profiles = root.value(QStringLiteral("profiles")).toObject();
+    const auto profilesValue = profiles.value(QStringLiteral("list"));
+    if (!profilesValue.isArray() || profilesValue.toArray().size() > 256)
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")}};
+
+    const auto profilesArray = profilesValue.toArray();
+    auto menuValue = root.value(QStringLiteral("newTabMenu"));
+    if (menuValue.isUndefined())
+        menuValue = QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("remainingProfiles")}}};
+    if (!menuValue.isArray() || menuValue.toArray().size() > 512)
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")}};
+
+    QHash<QString, QJsonObject> actionsById;
+    const auto actionsValue = root.value(QStringLiteral("actions"));
+    if (actionsValue.isArray()) {
+        for (const auto &value : actionsValue.toArray()) {
+            if (!value.isObject())
+                continue;
+            const auto action = value.toObject();
+            const auto id = action.value(QStringLiteral("id"));
+            if (id.isString() && !id.toString().trimmed().isEmpty())
+                actionsById.insert(id.toString().trimmed(), action);
+        }
+    }
+
+    QStringList issues;
+    QSet<QString> representedProfileIds;
+    qsizetype serial = 0;
+    const auto sourceDirectory = QFileInfo(url.toLocalFile()).absolutePath();
+    const auto normalizeIcon = [&](const QJsonValue &value, const QString &description) {
+        if (value.isUndefined() || value.isNull())
+            return QString{};
+        if (!value.isString() || !validWindowsTerminalIcon(value.toString())) {
+            issues.append(i18n("%1 has an invalid icon value.", description));
+            return QString{};
+        }
+        auto icon = value.toString();
+        const bool windowsAbsolute = icon.size() > 2 && icon.at(1) == QLatin1Char(':')
+            && (icon.at(2) == QLatin1Char('\\') || icon.at(2) == QLatin1Char('/'));
+        if (windowsTerminalIconUsesImage(icon) && !icon.isEmpty() && !windowsAbsolute && !QDir::isAbsolutePath(icon)
+            && QUrl(icon).scheme().isEmpty())
+            icon = QFileInfo(QDir(sourceDirectory).filePath(icon)).absoluteFilePath();
+        return icon;
+    };
+    const auto actionTarget = [](const QJsonValue &command) {
+        QString name;
+        if (command.isString()) {
+            name = command.toString();
+        } else if (command.isObject()) {
+            const auto object = command.toObject();
+            if (object.size() != 1 || !object.value(QStringLiteral("action")).isString())
+                return QString{};
+            name = object.value(QStringLiteral("action")).toString();
+        } else {
+            return QString{};
+        }
+        static const QHash<QString, QString> targets{
+            {QStringLiteral("newTab"), QStringLiteral("newTabAction")},
+            {QStringLiteral("newWindow"), QStringLiteral("newWindowAction")},
+            {QStringLiteral("closeTab"), QStringLiteral("closeTabAction")},
+            {QStringLiteral("duplicateTab"), QStringLiteral("duplicateTabAction")},
+            {QStringLiteral("toggleAlwaysOnTop"), QStringLiteral("alwaysOnTopAction")},
+            {QStringLiteral("toggleFocusMode"), QStringLiteral("focusModeAction")},
+            {QStringLiteral("find"), QStringLiteral("findAction")},
+            {QStringLiteral("openSettings"), QStringLiteral("settingsAction")},
+            {QStringLiteral("toggleBackgroundOpacity"), QStringLiteral("toggleBackgroundOpacityAction")},
+            {QStringLiteral("toggleRetroTerminalEffect"), QStringLiteral("toggleRetroEffectAction")},
+        };
+        return targets.value(name);
+    };
+    const auto findSourceProfile = [&](const QString &reference) -> std::optional<QPair<QString, QJsonObject>> {
+        QList<QPair<QString, QJsonObject>> matches;
+        for (qsizetype index = 0; index < profilesArray.size(); ++index) {
+            const auto sourceProfile = profilesArray.at(index).toObject();
+            const auto name = sourceProfile.value(QStringLiteral("name")).toString();
+            const auto guid = sourceProfile.value(QStringLiteral("guid")).toString();
+            if (name == reference || (!guid.isEmpty() && guid.compare(reference, Qt::CaseInsensitive) == 0))
+                matches.append(qMakePair(windowsTerminalProfileId(sourceProfile, index), sourceProfile));
+        }
+        return matches.size() == 1 ? std::optional<QPair<QString, QJsonObject>>(matches.first()) : std::nullopt;
+    };
+    std::function<QVariantList(const QJsonArray &, const QString &, int)> convertEntries;
+    convertEntries = [&](const QJsonArray &entries, const QString &parentPath, int depth) -> QVariantList {
+        QVariantList result;
+        if (depth > 16 || entries.size() > 512) {
+            issues.append(i18n("The Windows Terminal New Tab menu is nested too deeply or has too many entries."));
+            return result;
+        }
+        for (const auto &value : entries) {
+            if (!value.isObject()) {
+                issues.append(i18n("A Windows Terminal New Tab menu entry is not an object."));
+                continue;
+            }
+            const auto entry = value.toObject();
+            const auto typeValue = entry.value(QStringLiteral("type"));
+            if (!typeValue.isString()) {
+                issues.append(i18n("A Windows Terminal New Tab menu entry has no type."));
+                continue;
+            }
+            const auto type = typeValue.toString();
+            const auto identity = QStringLiteral("windows-terminal-%1").arg(serial++);
+            if (type == QLatin1String("separator")) {
+                result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("separator")}, {QStringLiteral("id"), identity}});
+                continue;
+            }
+            if (type == QLatin1String("profile")) {
+                const auto reference = entry.value(QStringLiteral("profile"));
+                if (!reference.isString() || reference.toString().trimmed().isEmpty()) {
+                    issues.append(i18n("A Windows Terminal profile menu entry has no profile name or GUID."));
+                    continue;
+                }
+                const auto sourceProfile = findSourceProfile(reference.toString());
+                if (!sourceProfile) {
+                    issues.append(i18n("The Windows Terminal profile reference “%1” is missing or ambiguous.", reference.toString()));
+                    continue;
+                }
+                const auto name = sourceProfile->second.value(QStringLiteral("name")).toString();
+                const auto targetPreset = preset(name);
+                if (!targetPreset)
+                    issues.append(i18n("Import or create the kwiNG preset “%1” before importing this menu.", name));
+                const auto icon = normalizeIcon(entry.value(QStringLiteral("icon")), i18n("Profile “%1”", name));
+                representedProfileIds.insert(sourceProfile->first);
+                result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("preset")},
+                                          {QStringLiteral("id"), targetPreset ? targetPreset->id : QString{}},
+                                          {QStringLiteral("name"), name},
+                                          {QStringLiteral("sourceProfileId"), sourceProfile->first},
+                                          {QStringLiteral("icon"), icon},
+                                          {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(icon)}});
+                continue;
+            }
+            if (type == QLatin1String("folder")) {
+                const auto nameValue = entry.value(QStringLiteral("name"));
+                const auto childrenValue = entry.value(QStringLiteral("entries"));
+                if (!nameValue.isString() || nameValue.toString().trimmed().isEmpty() || !childrenValue.isArray()) {
+                    issues.append(i18n("A Windows Terminal folder needs a name and an entries list."));
+                    continue;
+                }
+                const auto name = nameValue.toString();
+                const auto path = parentPath.isEmpty() ? identity : parentPath + QLatin1Char('/') + identity;
+                const auto icon = normalizeIcon(entry.value(QStringLiteral("icon")), i18n("Folder “%1”", name));
+                result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("folder")},
+                                          {QStringLiteral("id"), identity},
+                                          {QStringLiteral("path"), path},
+                                          {QStringLiteral("name"), name},
+                                          {QStringLiteral("icon"), icon},
+                                          {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(icon)},
+                                          {QStringLiteral("allowEmpty"), entry.value(QStringLiteral("allowEmpty")).isBool()
+                                               ? entry.value(QStringLiteral("allowEmpty")).toBool() : true},
+                                          {QStringLiteral("inline"), entry.value(QStringLiteral("inline")).toBool(false)},
+                                          {QStringLiteral("entries"), convertEntries(childrenValue.toArray(), path, depth + 1)}});
+                continue;
+            }
+            if (type == QLatin1String("matchProfiles") || type == QLatin1String("remainingProfiles")) {
+                if (type == QLatin1String("matchProfiles") && !entry.value(QStringLiteral("name")).isString()
+                    && !entry.value(QStringLiteral("commandline")).isString() && !entry.value(QStringLiteral("source")).isString()) {
+                    issues.append(i18n("A matchProfiles entry needs a name, commandline, or source value."));
+                    continue;
+                }
+                for (qsizetype index = 0; index < profilesArray.size(); ++index) {
+                    const auto sourceProfile = profilesArray.at(index).toObject();
+                    const auto id = windowsTerminalProfileId(sourceProfile, index);
+                    const auto effective = mergedWindowsTerminalProfile(profiles, sourceProfile);
+                    const auto name = effective.value(QStringLiteral("name")).toString();
+                    if (name.isEmpty() || effective.value(QStringLiteral("hidden")).toBool())
+                        continue;
+                    if (type == QLatin1String("remainingProfiles") && representedProfileIds.contains(id))
+                        continue;
+                    if (type == QLatin1String("matchProfiles")) {
+                        const auto matches = [&](const QString &key) {
+                            const auto criteria = entry.value(key);
+                            return criteria.isUndefined() || (criteria.isString() && effective.value(key).toString() == criteria.toString());
+                        };
+                        if (!matches(QStringLiteral("name")) || !matches(QStringLiteral("commandline")) || !matches(QStringLiteral("source")))
+                            continue;
+                    }
+                    representedProfileIds.insert(id);
+                    const auto targetPreset = preset(name);
+                    if (!targetPreset)
+                        issues.append(i18n("Import or create the kwiNG preset “%1” before importing this menu.", name));
+                    result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("preset")},
+                                              {QStringLiteral("id"), targetPreset ? targetPreset->id : QString{}},
+                                              {QStringLiteral("name"), name},
+                                              {QStringLiteral("sourceProfileId"), id},
+                                              {QStringLiteral("icon"), QString{}},
+                                              {QStringLiteral("iconIsImage"), false}});
+                }
+                continue;
+            }
+            if (type == QLatin1String("action")) {
+                const auto actionId = entry.value(QStringLiteral("id"));
+                const auto action = actionId.isString() ? actionsById.value(actionId.toString()) : QJsonObject{};
+                if (!actionId.isString() || action.isEmpty()) {
+                    issues.append(i18n("The Windows Terminal action “%1” is not defined.", actionId.toString()));
+                    continue;
+                }
+                const auto target = actionTarget(action.value(QStringLiteral("command")));
+                if (target.isEmpty()) {
+                    issues.append(i18n("The Windows Terminal action “%1” has no equivalent kwiNG action with the same behavior.", actionId.toString()));
+                    continue;
+                }
+                auto icon = normalizeIcon(entry.value(QStringLiteral("icon")), i18n("Action “%1”", actionId.toString()));
+                if (icon.isEmpty())
+                    icon = normalizeIcon(action.value(QStringLiteral("icon")), i18n("Action “%1”", actionId.toString()));
+                const auto labelValue = action.value(QStringLiteral("name"));
+                const auto label = labelValue.isString() && !labelValue.toString().trimmed().isEmpty() ? labelValue.toString() : actionId.toString();
+                result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("action")},
+                                          {QStringLiteral("id"), identity},
+                                          {QStringLiteral("actionId"), actionId.toString()},
+                                          {QStringLiteral("appAction"), target},
+                                          {QStringLiteral("name"), label},
+                                          {QStringLiteral("icon"), icon},
+                                          {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(icon)}});
+                continue;
+            }
+            issues.append(i18n("Windows Terminal menu entry type “%1” is not supported.", type));
+        }
+        return result;
+    };
+
+    const auto menu = convertEntries(menuValue.toArray(), {}, 0);
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("importable"), issues.isEmpty()},
+            {QStringLiteral("revision"), hash(bytes)},
+            {QStringLiteral("entries"), menu},
+            {QStringLiteral("issues"), issues},
+            {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")}};
+}
+bool TerminalPresets::importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision)
+{
+    const auto bytes = readImport(url);
+    if (revision.isEmpty() || hash(bytes) != revision)
+        return setError(i18n("The Windows Terminal settings changed or cannot be read. Review the menu again."));
+    const auto review = reviewWindowsTerminalMenu(url);
+    if (!review.value(QStringLiteral("valid")).toBool() || !review.value(QStringLiteral("importable")).toBool())
+        return setError(review.value(QStringLiteral("issues")).toStringList().join(QLatin1Char('\n')));
+
+    const auto tree = QJsonDocument::fromVariant(review.value(QStringLiteral("entries"))).toJson(QJsonDocument::Compact);
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup group{config, QStringLiteral("ImportedWindowsTerminalMenu")};
+    const auto previous = group.readEntry("Tree", QByteArray{});
+    group.writeEntry("Tree", tree);
+    if (!syncConfig(*config)) {
+        if (previous.isEmpty())
+            group.deleteEntry("Tree");
+        else
+            group.writeEntry("Tree", previous);
+        (void)syncConfig(*config);
+        return setError(i18n("The Windows Terminal New Tab menu could not be saved."));
+    }
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+bool TerminalPresets::clearImportedWindowsTerminalMenu()
+{
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup group{config, QStringLiteral("ImportedWindowsTerminalMenu")};
+    if (!group.hasKey("Tree")) {
+        setError({});
+        return true;
+    }
+    const auto previous = group.readEntry("Tree", QByteArray{});
+    group.deleteEntry("Tree");
+    if (!syncConfig(*config)) {
+        group.writeEntry("Tree", previous);
+        (void)syncConfig(*config);
+        return setError(i18n("The imported Windows Terminal New Tab menu could not be cleared."));
+    }
+    Q_EMIT changed();
+    setError({});
+    return true;
 }
 bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                            const QString &revision,

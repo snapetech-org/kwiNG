@@ -334,6 +334,7 @@ SettingsPage {
                 contentItem: Controls.TextField {
                     objectName: "presetMenuFolder"
                     Layout.fillWidth: true
+                    enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu
                     maximumLength: 64
                     text: root.presetMenuFolder(root.editor.selectedName)
                     placeholderText: KI18n.i18nc("@info:placeholder", "Top level, or a path such as Work/Build")
@@ -357,6 +358,7 @@ SettingsPage {
                             id: newMenuFolderPathField
                             objectName: "presetNewMenuFolderPath"
                             Layout.fillWidth: true
+                            enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu
                             maximumLength: 64
                             text: root.newMenuFolderPath
                             placeholderText: KI18n.i18nc("@info:placeholder", "Create an empty folder or nested path")
@@ -368,7 +370,7 @@ SettingsPage {
                             objectName: "presetCreateMenuFolder"
                             text: KI18n.i18nc("@action:button", "Add")
                             icon.name: "list-add"
-                            enabled: root.newMenuFolderPath.trim().length > 0
+                            enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.newMenuFolderPath.trim().length > 0
                             onClicked: {
                                 const path = root.newMenuFolderPath.trim();
                                 if (root.terminalPresets.addMenuFolder(path)) {
@@ -385,6 +387,7 @@ SettingsPage {
                             id: menuFolderSettingsSelector
                             objectName: "presetMenuFolderSettingsPath"
                             Layout.fillWidth: true
+                            enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu
                             model: root.terminalPresets.menuFolders
                             currentIndex: root.terminalPresets.menuFolders.indexOf(root.activeMenuFolderPath())
                             Accessible.name: KI18n.i18nc("@label", "Folder settings")
@@ -395,13 +398,38 @@ SettingsPage {
                             objectName: "presetRemoveMenuFolder"
                             text: KI18n.i18nc("@action:button", "Remove empty folder")
                             icon.name: "list-remove"
-                            enabled: root.canRemoveMenuFolder(root.activeMenuFolderPath())
+                            enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.canRemoveMenuFolder(root.activeMenuFolderPath())
                             onClicked: {
                                 const path = root.activeMenuFolderPath();
                                 if (root.terminalPresets.removeMenuFolder(path))
                                     root.menuFolderSettingsSelection = "";
                             }
                         }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Windows Terminal menu:")
+                contentItem: RowLayout {
+                    Controls.Button {
+                        objectName: "windowsTerminalMenuImportButton"
+                        text: KI18n.i18nc("@action:button", "Review import…")
+                        icon.name: "document-import"
+                        onClicked: windowsTerminalMenuImportDialog.open()
+                    }
+                    Controls.Button {
+                        objectName: "windowsTerminalMenuClearButton"
+                        visible: root.terminalPresets.hasImportedWindowsTerminalMenu
+                        text: KI18n.i18nc("@action:button", "Use kwiNG menu layout")
+                        icon.name: "edit-undo"
+                        onClicked: root.terminalPresets.clearImportedWindowsTerminalMenu()
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: root.terminalPresets.hasImportedWindowsTerminalMenu
+                        text: KI18n.i18nc("@info", "An imported menu layout is active. Clear it to use kwiNG folder and ordering controls.")
+                        wrapMode: Text.WordWrap
                     }
                 }
             }
@@ -416,7 +444,7 @@ SettingsPage {
                         objectName: "presetMenuMoveUp"
                         text: KI18n.i18nc("@action:button", "Move up")
                         icon.name: "go-up"
-                        enabled: root.presetMenuIndex(root.editor.selectedName) > 0
+                        enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.presetMenuIndex(root.editor.selectedName) > 0
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Move this preset earlier in the New Tab with Preset menu.")
 
                         onClicked: root.terminalPresets.movePresetMenuEntry(root.editor.selectedName, -1)
@@ -428,7 +456,7 @@ SettingsPage {
                         icon.name: "go-down"
                         enabled: {
                             const index = root.presetMenuIndex(root.editor.selectedName);
-                            return index >= 0 && index < root.terminalPresets.visibleEntries.length - 1;
+                            return !root.terminalPresets.hasImportedWindowsTerminalMenu && index >= 0 && index < root.terminalPresets.visibleEntries.length - 1;
                         }
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Move this preset later in the New Tab with Preset menu.")
 
@@ -444,7 +472,7 @@ SettingsPage {
                     objectName: "presetMenuFolderIcon"
                     Layout.fillWidth: true
                     maximumLength: 4096
-                    enabled: root.activeMenuFolderPath().length > 0
+                    enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.activeMenuFolderPath().length > 0
                     text: root.menuFolderIcon(root.activeMenuFolderPath())
                     placeholderText: KI18n.i18nc("@info:placeholder", "Use the default folder icon")
                     Accessible.description: KI18n.i18nc("@info:accessibility", "Sets the icon for the selected New Tab menu folder. Clear the field to use the default folder icon.")
@@ -465,7 +493,7 @@ SettingsPage {
                 contentItem: RowLayout {
                     Controls.CheckBox {
                         objectName: "presetMenuFolderAllowEmpty"
-                        enabled: root.activeMenuFolderPath().length > 0
+                        enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.activeMenuFolderPath().length > 0
                         text: KI18n.i18nc("@option:check", "Keep empty folder")
                         checked: root.menuFolderOption(root.activeMenuFolderPath(), "allowEmpty", true)
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Keep this folder in the New Tab menu when it has no visible presets.")
@@ -480,7 +508,7 @@ SettingsPage {
 
                     Controls.CheckBox {
                         objectName: "presetMenuFolderInline"
-                        enabled: root.activeMenuFolderPath().length > 0
+                        enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.activeMenuFolderPath().length > 0
                         text: KI18n.i18nc("@option:check", "Inline one entry")
                         checked: root.menuFolderOption(root.activeMenuFolderPath(), "inlineSingleEntry", false)
                         Accessible.description: KI18n.i18nc("@info:accessibility", "When the folder has exactly one visible entry, show that entry in the parent menu without the folder submenu.")
@@ -500,7 +528,7 @@ SettingsPage {
 
                 contentItem: Controls.CheckBox {
                     objectName: "presetMenuSeparatorBefore"
-                    enabled: root.editor.selectedName.length > 0
+                    enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu && root.editor.selectedName.length > 0
                     text: KI18n.i18nc("@option:check", "Show a divider before this entry")
                     checked: root.presetMenuSeparatorBefore(root.editor.selectedName)
                     Accessible.description: KI18n.i18nc("@info:accessibility", "Adds a separator before this preset in its New Tab menu position.")
@@ -518,6 +546,7 @@ SettingsPage {
                 contentItem: Controls.TextField {
                     objectName: "presetMenuIcon"
                     Layout.fillWidth: true
+                    enabled: !root.terminalPresets.hasImportedWindowsTerminalMenu
                     maximumLength: 4096
                     text: root.presetMenuIcon(root.editor.selectedName)
                     placeholderText: KI18n.i18nc("@info:placeholder", "Use the preset icon")
@@ -1558,6 +1587,98 @@ SettingsPage {
                                                  includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked))
                 transferReview.close();
             else transferReview.message = root.terminalPresets.errorString;
+        }
+    }
+
+    Dialogs.FileDialog {
+        id: windowsTerminalMenuImportDialog
+        title: KI18n.i18nc("@title:window", "Import Windows Terminal New Tab Menu")
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Windows Terminal settings (*.json)")]
+        onAccepted: {
+            windowsTerminalMenuReview.sourceFile = selectedFile;
+            windowsTerminalMenuReview.review = root.terminalPresets.reviewWindowsTerminalMenu(selectedFile);
+            windowsTerminalMenuReview.message = "";
+            windowsTerminalMenuReview.open();
+        }
+    }
+
+    Controls.Dialog {
+        id: windowsTerminalMenuReview
+        objectName: "windowsTerminalMenuReview"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 40)
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
+        title: KI18n.i18nc("@title:window", "Review Windows Terminal New Tab Menu")
+        property url sourceFile
+        property var review: ({valid: false, importable: false, entries: [], issues: []})
+        property string message: ""
+        focus: true
+        closePolicy: Controls.Popup.CloseOnEscape
+
+        contentItem: Controls.ScrollView {
+            ColumnLayout {
+                width: windowsTerminalMenuReview.width - Kirigami.Units.largeSpacing * 2
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@info", "Review the menu tree and every profile or action mapping. Import saves menu definitions only; mapped actions run only when you choose them from the menu.")
+                    wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: !windowsTerminalMenuReview.review.valid
+                    text: KI18n.i18nc("@info", "The settings file has no valid Windows Terminal profiles list or New Tab menu.")
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: (windowsTerminalMenuReview.review.issues?.length ?? 0) > 0
+                    text: (windowsTerminalMenuReview.review.issues ?? []).join("\n")
+                    color: Kirigami.Theme.negativeTextColor
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                }
+                Controls.TextArea {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    text: JSON.stringify(windowsTerminalMenuReview.review.entries ?? [], null, 2)
+                    textFormat: TextEdit.PlainText
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    Accessible.name: KI18n.i18nc("@label", "Reviewed New Tab menu tree")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: windowsTerminalMenuReview.message.length > 0
+                    text: windowsTerminalMenuReview.message
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Cancel")
+                        onClicked: windowsTerminalMenuReview.close()
+                    }
+                    Controls.Button {
+                        objectName: "windowsTerminalMenuImportConfirm"
+                        text: KI18n.i18nc("@action:button", "Import menu")
+                        icon.name: "document-import"
+                        enabled: windowsTerminalMenuReview.review.valid && windowsTerminalMenuReview.review.importable
+                        onClicked: {
+                            if (root.terminalPresets.importReviewedWindowsTerminalMenu(
+                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.review.revision)) {
+                                windowsTerminalMenuReview.close();
+                            } else {
+                                windowsTerminalMenuReview.message = root.terminalPresets.errorString;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

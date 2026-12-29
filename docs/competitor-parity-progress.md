@@ -127,8 +127,14 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - Windows Terminal documents a configurable new-tab menu with profile,
   folder, separator, match-profile, remaining-profile, and action entries in
   its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
-- Direct `newTabMenu` import, profile matching, remaining profiles, and custom
-  action entries remain gaps.
+- Reviewed `newTabMenu` import now preserves the ordered tree, nested folders,
+  separators, icons, and the `allowEmpty`/`inline` folder semantics. Exact
+  `matchProfiles` and source-order `remainingProfiles` entries expand from the
+  reviewed settings snapshot. Existing same-name kwiNG presets are required;
+  unresolved profile references and action definitions block the import.
+- Action menu entries map through a reviewed allowlist of no-argument kwiNG
+  actions. Dynamic groups do not refresh after import, and custom or
+  argument-bearing actions still need a broader mapping workflow.
 
 See [Workspace tools](workspace-tools.md) for usage. The separate [desktop automation guide](automation.md) documents local discovery, focus and CLI launching.
 

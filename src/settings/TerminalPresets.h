@@ -78,6 +78,8 @@ class TerminalPresets : public QObject
     Q_PROPERTY(QVariantList visibleEntries READ visibleEntries NOTIFY changed)
     Q_PROPERTY(QStringList menuFolders READ menuFolders NOTIFY changed)
     Q_PROPERTY(QVariantList menuFolderEntries READ menuFolderEntries NOTIFY changed)
+    Q_PROPERTY(bool hasImportedWindowsTerminalMenu READ hasImportedWindowsTerminalMenu NOTIFY changed)
+    Q_PROPERTY(QVariantList importedWindowsTerminalMenu READ importedWindowsTerminalMenu NOTIFY changed)
     Q_PROPERTY(QString defaultPresetName READ defaultPresetName NOTIFY defaultPresetNameChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
 
@@ -93,6 +95,8 @@ public:
     [[nodiscard]] QVariantList visibleEntries() const;
     [[nodiscard]] QStringList menuFolders() const;
     [[nodiscard]] QVariantList menuFolderEntries() const;
+    [[nodiscard]] bool hasImportedWindowsTerminalMenu() const;
+    [[nodiscard]] QVariantList importedWindowsTerminalMenu() const;
     Q_INVOKABLE bool addMenuFolder(const QString &folder);
     Q_INVOKABLE bool removeMenuFolder(const QString &folder);
     Q_INVOKABLE bool setMenuFolderForPreset(const QString &name, const QString &folder);
@@ -135,6 +139,9 @@ public:
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalProfile(const QUrl &url, const QString &profileId) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url) const;
+    Q_INVOKABLE bool importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision);
+    Q_INVOKABLE bool clearImportedWindowsTerminalMenu();
     Q_INVOKABLE bool importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
                                          bool command, bool directory, bool container, bool appearance);
     Q_INVOKABLE bool importReviewedWindowsTerminalProfile(const QUrl &url, const QString &revision, const QString &profileId,

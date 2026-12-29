@@ -214,6 +214,39 @@ Kirigami.ApplicationWindow {
     readonly property TerminalTab currentTab: root.sessionModel.currentTab
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
     function buildPresetMenuEntries(presets: var): var {
+        if (root.terminalPresets.hasImportedWindowsTerminalMenu) {
+            const expandImported = entries => {
+                const expanded = [];
+                for (const entry of entries) {
+                    if (entry.kind === "preset") {
+                        const preset = presets.find(item => item.id === entry.id);
+                        if (preset) {
+                            const resolved = Object.assign({}, entry);
+                            resolved.name = preset.name;
+                            expanded.push(resolved);
+                        }
+                        continue;
+                    }
+                    if (entry.kind === "folder") {
+                        const children = expandImported(entry.entries ?? []);
+                        if (children.length === 0 && !entry.allowEmpty)
+                            continue;
+                        if (entry.inline && children.length === 1)
+                            expanded.push(children[0]);
+                        else {
+                            const resolved = Object.assign({}, entry);
+                            resolved.entries = children;
+                            expanded.push(resolved);
+                        }
+                        continue;
+                    }
+                    expanded.push(entry);
+                }
+                return expanded;
+            };
+            return expandImported(root.terminalPresets.importedWindowsTerminalMenu);
+        }
+
         const roots = [];
         const folderDefinitions = root.terminalPresets.menuFolderEntries;
         const folderDefinition = path => folderDefinitions.find(item => item.path === path) ?? null;
@@ -289,6 +322,22 @@ Kirigami.ApplicationWindow {
             return normalized;
         };
         return normalize(roots);
+    }
+
+    function windowsTerminalMenuAction(name: string): var {
+        const actions = {
+            newTabAction: newTabAction,
+            newWindowAction: newWindowAction,
+            closeTabAction: closeTabAction,
+            duplicateTabAction: duplicateTabAction,
+            alwaysOnTopAction: alwaysOnTopAction,
+            focusModeAction: focusModeAction,
+            findAction: findAction,
+            settingsAction: settingsAction,
+            toggleBackgroundOpacityAction: toggleBackgroundOpacityAction,
+            toggleRetroEffectAction: toggleRetroEffectAction
+        };
+        return actions[name] ?? null;
     }
 
     readonly property var presetMenuRoots: root.buildPresetMenuEntries(root.terminalPresets.visibleEntries)
@@ -420,9 +469,31 @@ Kirigami.ApplicationWindow {
 
                     readonly property int rootMenuIndex: presetFolderMenu.menuEntry.entries
                         .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+                    readonly property var presetAction: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
 
                     objectName: "launchPreset_" + modelData.name
-                    action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                    action: presetAction
+                    icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : presetAction?.icon.name ?? ""
+                    icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : presetAction?.icon.source ?? ""
+                }
+
+                onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
+                onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+            }
+
+            Instantiator {
+                model: presetFolderMenu.menuEntry.entries.filter(item => item.kind === "action")
+
+                delegate: Controls.MenuItem {
+                    required property var modelData
+                    readonly property int rootMenuIndex: presetFolderMenu.menuEntry.entries
+                        .findIndex(item => item.kind === "action" && item.id === modelData.id)
+                    objectName: "windowsTerminalAction_" + modelData.actionId
+                    action: root.windowsTerminalMenuAction(modelData.appAction)
+                    text: modelData.name
+                    enabled: action !== null && action.enabled
+                    icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : action?.icon.name ?? ""
+                    icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : action?.icon.source ?? ""
                 }
 
                 onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
@@ -494,9 +565,30 @@ Kirigami.ApplicationWindow {
                 required property var modelData
 
                 readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "preset" && item.id === modelData.id)
+                readonly property var presetAction: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
 
                 objectName: "launchPreset_" + modelData.name
-                action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                action: presetAction
+                icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : presetAction?.icon.name ?? ""
+                icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : presetAction?.icon.source ?? ""
+            }
+
+            onObjectAdded: (index, object) => presetMenu.insertItem(object.rootMenuIndex, object)
+            onObjectRemoved: (index, object) => presetMenu.removeItem(object)
+        }
+
+        Instantiator {
+            model: root.presetMenuRoots.filter(item => item.kind === "action")
+
+            delegate: Controls.MenuItem {
+                required property var modelData
+                readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "action" && item.id === modelData.id)
+                objectName: "windowsTerminalAction_" + modelData.actionId
+                action: root.windowsTerminalMenuAction(modelData.appAction)
+                text: modelData.name
+                enabled: action !== null && action.enabled
+                icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : action?.icon.name ?? ""
+                icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : action?.icon.source ?? ""
             }
 
             onObjectAdded: (index, object) => presetMenu.insertItem(object.rootMenuIndex, object)
@@ -541,9 +633,31 @@ Kirigami.ApplicationWindow {
 
                         readonly property int rootMenuIndex: presetRootFolderMenu.modelData.entries
                             .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+                        readonly property var presetAction: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
 
                         objectName: "launchPreset_" + modelData.name
-                        action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                        action: presetAction
+                        icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : presetAction?.icon.name ?? ""
+                        icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : presetAction?.icon.source ?? ""
+                    }
+
+                    onObjectAdded: (index, object) => presetRootFolderMenu.insertItem(object.rootMenuIndex, object)
+                    onObjectRemoved: (index, object) => presetRootFolderMenu.removeItem(object)
+                }
+
+                Instantiator {
+                    model: presetRootFolderMenu.modelData.entries.filter(item => item.kind === "action")
+
+                    delegate: Controls.MenuItem {
+                        required property var modelData
+                        readonly property int rootMenuIndex: presetRootFolderMenu.modelData.entries
+                            .findIndex(item => item.kind === "action" && item.id === modelData.id)
+                        objectName: "windowsTerminalAction_" + modelData.actionId
+                        action: root.windowsTerminalMenuAction(modelData.appAction)
+                        text: modelData.name
+                        enabled: action !== null && action.enabled
+                        icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : action?.icon.name ?? ""
+                        icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : action?.icon.source ?? ""
                     }
 
                     onObjectAdded: (index, object) => presetRootFolderMenu.insertItem(object.rootMenuIndex, object)
@@ -2957,8 +3071,32 @@ Kirigami.ApplicationWindow {
 
                     readonly property int rootMenuIndex: nativePresetFolderMenu.menuEntry.entries
                         .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+                    readonly property var presetAction: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
 
-                    action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                    action: presetAction
+                    labelOverride: ""
+                    hasIconOverride: !!modelData.icon
+                    iconNameOverride: modelData.icon && !modelData.iconIsImage ? modelData.icon : ""
+                    iconSourceOverride: modelData.icon && modelData.iconIsImage ? modelData.icon : ""
+                }
+
+                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
+                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
+            }
+
+            Instantiator {
+                model: nativePresetFolderMenu.menuEntry.entries.filter(item => item.kind === "action")
+
+                delegate: NativeMenuItem {
+                    required property var modelData
+                    readonly property int rootMenuIndex: nativePresetFolderMenu.menuEntry.entries
+                        .findIndex(item => item.kind === "action" && item.id === modelData.id)
+                    objectName: "windowsTerminalAction_" + modelData.actionId
+                    action: root.windowsTerminalMenuAction(modelData.appAction)
+                    labelOverride: modelData.name
+                    hasIconOverride: !!modelData.icon
+                    iconNameOverride: modelData.icon && !modelData.iconIsImage ? modelData.icon : ""
+                    iconSourceOverride: modelData.icon && modelData.iconIsImage ? modelData.icon : ""
                 }
 
                 onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
@@ -3032,8 +3170,30 @@ Kirigami.ApplicationWindow {
                             required property var modelData
 
                             readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "preset" && item.id === modelData.id)
+                            readonly property var presetAction: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
 
-                            action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
+                            action: presetAction
+                            hasIconOverride: !!modelData.icon
+                            iconNameOverride: modelData.icon && !modelData.iconIsImage ? modelData.icon : ""
+                            iconSourceOverride: modelData.icon && modelData.iconIsImage ? modelData.icon : ""
+                        }
+
+                        onObjectAdded: (index, object) => nativePresetsMenu.insertItem(object.rootMenuIndex, object)
+                        onObjectRemoved: (index, object) => nativePresetsMenu.removeItem(object)
+                    }
+
+                    Instantiator {
+                        model: root.presetMenuRoots.filter(item => item.kind === "action")
+
+                        delegate: NativeMenuItem {
+                            required property var modelData
+                            readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "action" && item.id === modelData.id)
+                            objectName: "windowsTerminalAction_" + modelData.actionId
+                            action: root.windowsTerminalMenuAction(modelData.appAction)
+                            labelOverride: modelData.name
+                            hasIconOverride: !!modelData.icon
+                            iconNameOverride: modelData.icon && !modelData.iconIsImage ? modelData.icon : ""
+                            iconSourceOverride: modelData.icon && modelData.iconIsImage ? modelData.icon : ""
                         }
 
                         onObjectAdded: (index, object) => nativePresetsMenu.insertItem(object.rootMenuIndex, object)

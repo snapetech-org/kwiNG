@@ -474,6 +474,41 @@ void WindowManagerTest::newTabPresetMenuFolders()
     QVERIFY(omittedEmptyParent->toMap().value(QStringLiteral("entries")).toList().isEmpty());
     QVERIFY(fixture.presets.removeMenuFolder(QStringLiteral("Empty/Folder")));
     QVERIFY(fixture.presets.removeMenuFolder(QStringLiteral("Empty")));
+
+    QTemporaryDir importedSettings;
+    QVERIFY(importedSettings.isValid());
+    const auto importedPath = importedSettings.filePath(QStringLiteral("settings.json"));
+    QFile importedFile{importedPath};
+    QVERIFY(importedFile.open(QIODevice::WriteOnly));
+    const QJsonObject importedMenu{{QStringLiteral("profiles"), QJsonObject{{QStringLiteral("list"),
+        QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("System Shell")}},
+                   QJsonObject{{QStringLiteral("name"), QStringLiteral("Transfer test")}}}}}},
+        {QStringLiteral("actions"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("User.OpenSettings")},
+                                                         {QStringLiteral("name"), QStringLiteral("Open settings")},
+                                                         {QStringLiteral("command"), QStringLiteral("openSettings")}}}},
+        {QStringLiteral("newTabMenu"), QJsonArray{
+            QJsonObject{{QStringLiteral("type"), QStringLiteral("profile")}, {QStringLiteral("profile"), QStringLiteral("System Shell")}},
+            QJsonObject{{QStringLiteral("type"), QStringLiteral("folder")}, {QStringLiteral("name"), QStringLiteral("Imported")},
+                        {QStringLiteral("entries"), QJsonArray{
+                            QJsonObject{{QStringLiteral("type"), QStringLiteral("profile")}, {QStringLiteral("profile"), QStringLiteral("Transfer test")}},
+                            QJsonObject{{QStringLiteral("type"), QStringLiteral("action")}, {QStringLiteral("id"), QStringLiteral("User.OpenSettings")}}}}}}}};
+    const auto importedBytes = QJsonDocument(importedMenu).toJson();
+    QCOMPARE(importedFile.write(importedBytes), importedBytes.size());
+    importedFile.close();
+    const auto importedUrl = QUrl::fromLocalFile(importedPath);
+    const auto importedReview = fixture.presets.reviewWindowsTerminalMenu(importedUrl);
+    QVERIFY(importedReview.value(QStringLiteral("importable")).toBool());
+    QVERIFY(fixture.presets.importReviewedWindowsTerminalMenu(importedUrl,
+                                                              importedReview.value(QStringLiteral("revision")).toString()));
+    const auto importedRoots = window->property("presetMenuRoots").toList();
+    QCOMPARE(importedRoots.size(), 2);
+    QCOMPARE(importedRoots.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("System Shell"));
+    QCOMPARE(importedRoots.at(1).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("folder"));
+    auto *importedFolder = window->findChild<QObject *>(QStringLiteral("newTabPresetFolder_windows-terminal-1"));
+    QTRY_VERIFY(importedFolder);
+    QVERIFY(QMetaObject::invokeMethod(importedFolder, "open"));
+    QTRY_VERIFY(importedFolder->findChild<QObject *>(QStringLiteral("windowsTerminalAction_User.OpenSettings")));
+    QVERIFY(fixture.presets.clearImportedWindowsTerminalMenu());
 }
 
 void WindowManagerTest::workflowDialogs()

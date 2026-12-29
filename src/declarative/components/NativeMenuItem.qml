@@ -8,10 +8,14 @@ Platform.MenuItem {
     id: root
 
     required property Kirigami.Action action
+    property string labelOverride: ""
+    property bool hasIconOverride: false
+    property string iconNameOverride: ""
+    property url iconSourceOverride: ""
 
-    text: action?.text ?? ""
-    icon.name: action?.icon.name ?? ""
-    icon.source: action?.icon.source ?? ""
+    text: labelOverride.length > 0 ? labelOverride : action?.text ?? ""
+    icon.name: hasIconOverride ? iconNameOverride : action?.icon.name ?? ""
+    icon.source: hasIconOverride ? iconSourceOverride : action?.icon.source ?? ""
     shortcut: action?.shortcut ?? ""
     enabled: action?.enabled ?? false
     visible: action?.visible ?? true
