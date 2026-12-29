@@ -15,7 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += setOf("arm64-v8a", "x86_64")
         }
     }
 }
@@ -23,7 +23,7 @@ android {
 val buildRust by tasks.registering(Exec::class) {
     workingDir = rootProject.projectDir.parentFile
     commandLine(
-        "cargo", "ndk", "-t", "arm64-v8a", "--platform", "26",
+        "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "26",
         "-o", "android/app/src/main/jniLibs", "build", "--release", "--lib",
     )
 }
