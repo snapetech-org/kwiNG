@@ -1173,6 +1173,16 @@ bool TabModel::pasteDraft(const QString &paneId, const QString &text)
     return session->pasteApprovedText(text);
 }
 
+bool TabModel::sendReviewedInput(const QString &paneId, const QString &text)
+{
+    auto *session = currentSession();
+    if (!session || paneId != currentPaneId() || session->state() != Session::State::Running
+        || session->isReadOnly() || text.isEmpty() || text.size() > 8192 || text.contains(QChar::Null)) {
+        return false;
+    }
+    return session->sendInput(text);
+}
+
 bool TabModel::hasPrivatePanes() const
 {
     const auto sessions = sessionSnapshot();

@@ -134,12 +134,13 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
   kwiNG preset, with exact-name matches selected automatically. Unresolved
   profile references and action definitions block the import.
 - Simple no-argument action aliases map automatically. Other referenced
-  actions can map to 83 existing kwiNG actions in the review dialog; the source
-  command text stays inert. Exact pane split, focus, resize, find-next/previous
-  and scrollback-clear parameters also map automatically when the source uses
-  supported values without extra options. Custom launch parameters and
-  multi-command `wt` sequences remain open. Dynamic profile groups remain a
-  reviewed snapshot and do not refresh live. [Windows Terminal action
+  actions can map to 84 existing kwiNG actions in the review dialog. Exact pane
+  split, focus, resize, find-next/previous and scrollback-clear parameters also
+  map automatically when the source uses supported values without extra
+  options. A bounded `sendInput` payload is shown as escaped text and sent to
+  the reviewed current pane only after an explicit click, with no Enter added.
+  Other custom launch parameters and multi-command `wt` sequences remain open.
+  Dynamic profile groups remain a reviewed snapshot and do not refresh live. [Windows Terminal action
   definitions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions)
   cover additional parameters and command-line sequences that need richer
   local target behavior.

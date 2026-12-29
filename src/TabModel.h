@@ -135,6 +135,7 @@ public:
     Q_INVOKABLE QString previewPaneOutput(const QString &paneId,bool confirmed);
     Q_INVOKABLE QVariantList terminalAdvice(const QString &reviewedText,const QString &shell) const;
     Q_INVOKABLE bool pasteDraft(const QString &paneId, const QString &text);
+    Q_INVOKABLE bool sendReviewedInput(const QString &paneId, const QString &text);
     [[nodiscard]] Q_INVOKABLE QString currentPaneId() const;
     [[nodiscard]] Q_INVOKABLE bool hasPrivatePanes() const;
     [[nodiscard]] Q_INVOKABLE QVariantList inputRecipients() const;

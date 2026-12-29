@@ -342,6 +342,7 @@ Kirigami.ApplicationWindow {
             searchTabsAction: searchTabsAction,
             actionPickerAction: actionPickerAction,
             searchPanesAction: searchPanesAction,
+            sendInputReviewAction: sendInputReviewAction,
             splitRightAction: paneActions.splitRight,
             splitDownAction: paneActions.splitBelow,
             splitLeftAction: paneActions.splitLeft,
@@ -411,6 +412,14 @@ Kirigami.ApplicationWindow {
             toggleRetroEffectAction: toggleRetroEffectAction,
         };
         return actions[name] ?? null;
+    }
+
+    function reviewImportedMenuInput(name: string, input: string): void {
+        windowsTerminalMenuInputReview.actionName = name;
+        windowsTerminalMenuInputReview.inputText = input;
+        windowsTerminalMenuInputReview.paneId = root.sessionModel.currentPaneId();
+        windowsTerminalMenuInputReview.message = "";
+        windowsTerminalMenuInputReview.open();
     }
 
     readonly property var presetMenuRoots: root.buildPresetMenuEntries(root.terminalPresets.visibleEntries)
@@ -567,6 +576,10 @@ Kirigami.ApplicationWindow {
                     enabled: action !== null && action.enabled
                     icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : action?.icon.name ?? ""
                     icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : action?.icon.source ?? ""
+                    onTriggered: {
+                        if (modelData.appAction === "sendInputReviewAction")
+                            root.reviewImportedMenuInput(modelData.name, modelData.inputText);
+                    }
                 }
 
                 onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
@@ -662,6 +675,10 @@ Kirigami.ApplicationWindow {
                 enabled: action !== null && action.enabled
                 icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : action?.icon.name ?? ""
                 icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : action?.icon.source ?? ""
+                onTriggered: {
+                    if (modelData.appAction === "sendInputReviewAction")
+                        root.reviewImportedMenuInput(modelData.name, modelData.inputText);
+                }
             }
 
             onObjectAdded: (index, object) => presetMenu.insertItem(object.rootMenuIndex, object)
@@ -731,6 +748,10 @@ Kirigami.ApplicationWindow {
                         enabled: action !== null && action.enabled
                         icon.name: modelData.icon ? (modelData.iconIsImage ? "" : modelData.icon) : action?.icon.name ?? ""
                         icon.source: modelData.icon ? (modelData.iconIsImage ? modelData.icon : "") : action?.icon.source ?? ""
+                        onTriggered: {
+                            if (modelData.appAction === "sendInputReviewAction")
+                                root.reviewImportedMenuInput(modelData.name, modelData.inputText);
+                        }
                     }
 
                     onObjectAdded: (index, object) => presetRootFolderMenu.insertItem(object.rootMenuIndex, object)
@@ -2191,6 +2212,80 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: sendInputReviewAction
+        objectName: "sendInputReviewAction"
+        enabled: root.terminalActionsEnabled && !!root.currentSession && !root.currentSession.readOnly
+    }
+
+    Controls.Dialog {
+        id: windowsTerminalMenuInputReview
+        objectName: "windowsTerminalMenuInputReview"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 24)
+        title: KI18n.i18nc("@title:window", "Review Terminal Input")
+        property string actionName: ""
+        property string inputText: ""
+        property string paneId: ""
+        property string message: ""
+        closePolicy: Controls.Popup.CloseOnEscape
+
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Review the exact input before sending it to the current pane. kwiNG will not add Enter.")
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: windowsTerminalMenuInputReview.actionName
+                textFormat: Text.PlainText
+                font.bold: true
+            }
+            Controls.TextArea {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                text: JSON.stringify(windowsTerminalMenuInputReview.inputText)
+                textFormat: TextEdit.PlainText
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                Accessible.name: KI18n.i18nc("@label", "Escaped input to send")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: windowsTerminalMenuInputReview.message.length > 0
+                text: windowsTerminalMenuInputReview.message
+                color: Kirigami.Theme.negativeTextColor
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Cancel")
+                    onClicked: windowsTerminalMenuInputReview.reject()
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Send reviewed input")
+                    enabled: windowsTerminalMenuInputReview.paneId.length > 0
+                        && windowsTerminalMenuInputReview.paneId === root.sessionModel.currentPaneId()
+                        && !!root.currentSession && !root.currentSession.readOnly
+                    onClicked: {
+                        if (root.sessionModel.sendReviewedInput(windowsTerminalMenuInputReview.paneId,
+                                                               windowsTerminalMenuInputReview.inputText)) {
+                            windowsTerminalMenuInputReview.accept();
+                        } else {
+                            windowsTerminalMenuInputReview.message = KI18n.i18nc("@info", "The current pane changed or can no longer accept input. Review the target and try again.");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Kirigami.Action {
         id: pasteSelectionAction
 
         objectName: "pasteSelectionAction"
@@ -3170,6 +3265,10 @@ Kirigami.ApplicationWindow {
                     hasIconOverride: !!modelData.icon
                     iconNameOverride: modelData.icon && !modelData.iconIsImage ? modelData.icon : ""
                     iconSourceOverride: modelData.icon && modelData.iconIsImage ? modelData.icon : ""
+                    onTriggered: {
+                        if (modelData.appAction === "sendInputReviewAction")
+                            root.reviewImportedMenuInput(modelData.name, modelData.inputText);
+                    }
                 }
 
                 onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
@@ -3267,6 +3366,10 @@ Kirigami.ApplicationWindow {
                             hasIconOverride: !!modelData.icon
                             iconNameOverride: modelData.icon && !modelData.iconIsImage ? modelData.icon : ""
                             iconSourceOverride: modelData.icon && modelData.iconIsImage ? modelData.icon : ""
+                            onTriggered: {
+                                if (modelData.appAction === "sendInputReviewAction")
+                                    root.reviewImportedMenuInput(modelData.name, modelData.inputText);
+                            }
                         }
 
                         onObjectAdded: (index, object) => nativePresetsMenu.insertItem(object.rootMenuIndex, object)

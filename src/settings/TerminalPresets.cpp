@@ -3412,6 +3412,13 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
                     return QString{};
                 return QStringLiteral("clearHistoryAction");
             }
+            if (name == QLatin1String("sendInput")) {
+                const auto input = object.value(QStringLiteral("input"));
+                if (object.size() != 2 || !input.isString() || input.toString().isEmpty()
+                    || input.toString().size() > 8192 || input.toString().contains(QChar::Null))
+                    return QString{};
+                return QStringLiteral("sendInputReviewAction");
+            }
             if (object.size() != 1)
                 return QString{};
         } else {
@@ -3455,6 +3462,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
         {QStringLiteral("searchTabsAction"), i18n("Search Tabs")},
         {QStringLiteral("actionPickerAction"), i18n("Action Picker")},
         {QStringLiteral("searchPanesAction"), i18n("Search Panes")},
+        {QStringLiteral("sendInputReviewAction"), i18n("Review and Send Input")},
         {QStringLiteral("splitRightAction"), i18n("Split Right")},
         {QStringLiteral("splitDownAction"), i18n("Split Below")},
         {QStringLiteral("splitLeftAction"), i18n("Split Left")},
@@ -3711,22 +3719,41 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
                 }
                 const auto actionName = action.value(QStringLiteral("name")).toString().trimmed();
                 const auto sourceName = actionName.isEmpty() ? actionId.toString() : actionName;
-                const auto target = targetActionFor(actionId.toString(), sourceName, action.value(QStringLiteral("command")));
+                const auto command = action.value(QStringLiteral("command"));
+                const auto target = targetActionFor(actionId.toString(), sourceName, command);
                 if (target.isEmpty()) {
                     continue;
+                }
+                QString inputText;
+                if (target == QLatin1String("sendInputReviewAction")) {
+                    const auto sourceCommand = command.toObject();
+                    if (!command.isObject() || sourceCommand.size() != 2
+                        || sourceCommand.value(QStringLiteral("action")).toString() != QLatin1String("sendInput")
+                        || !sourceCommand.value(QStringLiteral("input")).isString()) {
+                        issues.append(i18n("The Windows Terminal action “%1” has no valid input text to review.", sourceName));
+                        continue;
+                    }
+                    inputText = sourceCommand.value(QStringLiteral("input")).toString();
+                    if (inputText.isEmpty() || inputText.size() > 8192 || inputText.contains(QChar::Null)) {
+                        issues.append(i18n("The Windows Terminal action “%1” has input that is empty or exceeds kwiNG's reviewed input limit.", sourceName));
+                        continue;
+                    }
                 }
                 auto icon = normalizeIcon(entry.value(QStringLiteral("icon")), i18n("Action “%1”", actionId.toString()));
                 if (icon.isEmpty())
                     icon = normalizeIcon(action.value(QStringLiteral("icon")), i18n("Action “%1”", actionId.toString()));
                 const auto labelValue = action.value(QStringLiteral("name"));
                 const auto label = labelValue.isString() && !labelValue.toString().trimmed().isEmpty() ? labelValue.toString() : actionId.toString();
-                result.append(QVariantMap{{QStringLiteral("kind"), QStringLiteral("action")},
+                auto converted = QVariantMap{{QStringLiteral("kind"), QStringLiteral("action")},
                                           {QStringLiteral("id"), identity},
                                           {QStringLiteral("actionId"), actionId.toString()},
                                           {QStringLiteral("appAction"), target},
                                           {QStringLiteral("name"), label},
                                           {QStringLiteral("icon"), icon},
-                                          {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(icon)}});
+                                          {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(icon)}};
+                if (target == QLatin1String("sendInputReviewAction"))
+                    converted.insert(QStringLiteral("inputText"), inputText);
+                result.append(converted);
                 continue;
             }
             issues.append(i18n("Windows Terminal menu entry type “%1” is not supported.", type));
