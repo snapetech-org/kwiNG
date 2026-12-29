@@ -15,6 +15,7 @@ Kirigami.Page {
     id: root
 
     required property WindowManager windowManager
+    required property AppSettings appSettings
     property AC.ShortcutsEditor editor: editorComponent.createObject(editorHost) as AC.ShortcutsEditor
     property var pendingEdits: ({})
     property var diagnostics: []
@@ -60,6 +61,32 @@ Kirigami.Page {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label:spinbox", "Shortcut mode timeout:")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "How long a pane or tab shortcut mode remains active before it exits automatically.")
+            }
+            Controls.SpinBox {
+                id: keyModeTimeout
+                objectName: "keyModeTimeout"
+                from: 250
+                to: 10000
+                stepSize: 250
+                editable: true
+                value: root.appSettings.keyModeTimeoutMs
+                textFromValue: value => KI18n.i18nc("@label", "%1 ms", value)
+                valueFromText: text => Number(text.replace(/[^0-9]/g, ""))
+                Accessible.name: KI18n.i18nc("@label:spinbox", "Shortcut mode timeout in milliseconds")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Pane and tab shortcut modes exit after this many milliseconds unless a mode action is used first.")
+                onValueModified: {
+                    root.appSettings.keyModeTimeoutMs = value;
+                    root.appSettings.saveChanges();
+                }
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.smallSpacing

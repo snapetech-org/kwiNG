@@ -166,6 +166,7 @@ Kirigami.ApplicationWindow {
     property bool quickTerminalWindow: false
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
+    property string activeKeyboardMode: ""
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode
@@ -182,10 +183,24 @@ Kirigami.ApplicationWindow {
         root.applyProfileBlurState();
     }
 
+    Timer {
+        id: keyboardModeTimer
+        interval: root.appSettings.keyModeTimeoutMs
+        repeat: false
+        onTriggered: root.leaveKeyboardMode()
+    }
+
     onActiveChanged: {
+        if (!active)
+            leaveKeyboardMode();
         if (!active && menuBarRevealed)
             dismissTraditionalMenu();
     }
+    onTerminalActionsEnabledChanged: {
+        if (!terminalActionsEnabled)
+            leaveKeyboardMode();
+    }
+    onCurrentTabChanged: leaveKeyboardMode()
     onUseLocalMenuBarChanged: {
         if (!useLocalMenuBar && menuBarRevealed)
             dismissTraditionalMenu();
@@ -1079,6 +1094,13 @@ Kirigami.ApplicationWindow {
     function actionKeywords(action): string {
         if (action === closeOtherTabsAction) return KI18n.i18nc("@info:keywords", "close all other tabs except current preserve pinned");
         if (action === closeTabsAfterAction) return KI18n.i18nc("@info:keywords", "close tabs after current preserve pinned");
+        if ([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction,
+             paneModeFocusLeftAction, paneModeFocusRightAction, paneModeFocusUpAction, paneModeFocusDownAction,
+             paneModeResizeLeftAction, paneModeResizeRightAction, paneModeResizeUpAction, paneModeResizeDownAction,
+             paneModeSplitRightAction, paneModeSplitBelowAction, paneModeMaximizeAction, paneModeCloseAction,
+             tabModePreviousAction, tabModeNextAction, tabModeMoveLeftAction, tabModeMoveRightAction,
+             tabModeNewAction, tabModeCloseAction, tabModeRenameAction].includes(action))
+            return KI18n.i18nc("@info:keywords", "keyboard mode modal leader layer shortcut navigation timeout Escape");
         if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
         if (action === alwaysOnTopAction) return KI18n.i18nc("@info:keywords", "always on top keep above floating overlay window stack");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
@@ -1121,6 +1143,17 @@ Kirigami.ApplicationWindow {
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        if (action === exitKeyboardModeAction)
+            return KI18n.i18nc("@info:status", "No shortcut mode is active");
+        if ([paneModeFocusLeftAction, paneModeFocusRightAction, paneModeFocusUpAction, paneModeFocusDownAction,
+             paneModeResizeLeftAction, paneModeResizeRightAction, paneModeResizeUpAction, paneModeResizeDownAction,
+             paneModeSplitRightAction, paneModeSplitBelowAction, paneModeMaximizeAction, paneModeCloseAction].includes(action)
+            && root.activeKeyboardMode !== "pane")
+            return KI18n.i18nc("@info:status", "Enter Pane Mode first");
+        if ([tabModePreviousAction, tabModeNextAction, tabModeMoveLeftAction, tabModeMoveRightAction,
+             tabModeNewAction, tabModeCloseAction, tabModeRenameAction].includes(action)
+            && root.activeKeyboardMode !== "tab")
+            return KI18n.i18nc("@info:status", "Enter Tab Mode first");
         if (action === pasteHistoryAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
         if (action === duplicateTabAction && root.currentSession.privatePane)
@@ -1202,6 +1235,20 @@ Kirigami.ApplicationWindow {
         return false;
     }
 
+    function enterKeyboardMode(mode: string): void {
+        if (!root.terminalActionsEnabled || (mode !== "pane" && mode !== "tab")) return;
+        root.activeKeyboardMode = mode;
+        keyboardModeTimer.interval = root.appSettings.keyModeTimeoutMs;
+        keyboardModeTimer.restart();
+        root.focusTerminal();
+    }
+
+    function leaveKeyboardMode(): void {
+        keyboardModeTimer.stop();
+        if (root.activeKeyboardMode.length > 0)
+            root.activeKeyboardMode = "";
+    }
+
     function rememberPaletteAction(action): void {
         recentPaletteActions = [action].concat(recentPaletteActions.filter(previous => !!previous && previous !== action)).slice(0, 8);
     }
@@ -1271,15 +1318,20 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction,
                 closeOtherTabsAction, closeTabsAfterAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction,
-                previousWorkspaceAction, moveTabLeftAction,
-                moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction, alwaysOnTopAction,
+                previousWorkspaceAction, moveTabLeftAction, moveTabRightAction, detachTabAction,
+                tabModePreviousAction, tabModeNextAction, tabModeMoveLeftAction, tabModeMoveRightAction,
+                tabModeNewAction, tabModeCloseAction, tabModeRenameAction, searchTabsAction, searchPanesAction, fullscreenAction, alwaysOnTopAction,
                 autoHideTabBarAction, focusModeAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
                 paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
                 paneActions.focusDivider, paneActions.resizeLeft, paneActions.resizeRight,
-                paneActions.resizeUp, paneActions.resizeDown]],
+                paneActions.resizeUp, paneActions.resizeDown, paneModeFocusLeftAction, paneModeFocusRightAction,
+                paneModeFocusUpAction, paneModeFocusDownAction, paneModeResizeLeftAction, paneModeResizeRightAction,
+                paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
+                paneModeMaximizeAction, paneModeCloseAction]],
+            [KI18n.i18nc("@title:group", "Keyboard Modes"), [enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction]],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
@@ -1509,6 +1561,187 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.action: "close_tabs_after"
         enabled: root.terminalActionsEnabled && root.hasClosableTabsAfterCurrent()
         onTriggered: root.sessionModel.closeTabsAfter()
+    }
+
+    Kirigami.Action {
+        id: enterPaneModeAction
+        objectName: "enterPaneModeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes"
+        AC.ActionCollection.action: "enter_pane_mode"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.enterKeyboardMode("pane")
+    }
+
+    Kirigami.Action {
+        id: enterTabModeAction
+        objectName: "enterTabModeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes"
+        AC.ActionCollection.action: "enter_tab_mode"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.enterKeyboardMode("tab")
+    }
+
+    Kirigami.Action {
+        id: exitKeyboardModeAction
+        objectName: "exitKeyboardModeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes"
+        AC.ActionCollection.action: "exit_keyboard_mode"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode.length > 0
+        onTriggered: root.leaveKeyboardMode()
+    }
+
+    Kirigami.Action {
+        id: paneModeFocusLeftAction
+        objectName: "paneModeFocusLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_focus_left"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.focusLeft.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.focusLeft.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeFocusRightAction
+        objectName: "paneModeFocusRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_focus_right"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.focusRight.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.focusRight.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeFocusUpAction
+        objectName: "paneModeFocusUpAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_focus_up"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.focusUp.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.focusUp.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeFocusDownAction
+        objectName: "paneModeFocusDownAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_focus_down"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.focusDown.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.focusDown.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeResizeLeftAction
+        objectName: "paneModeResizeLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_resize_left"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.resizeLeft.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.resizeLeft.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeResizeRightAction
+        objectName: "paneModeResizeRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_resize_right"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.resizeRight.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.resizeRight.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeResizeUpAction
+        objectName: "paneModeResizeUpAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_resize_up"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.resizeUp.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.resizeUp.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeResizeDownAction
+        objectName: "paneModeResizeDownAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_resize_down"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.resizeDown.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.resizeDown.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeSplitRightAction
+        objectName: "paneModeSplitRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_split_right"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.splitRight.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.splitRight.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeSplitBelowAction
+        objectName: "paneModeSplitBelowAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_split_below"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.splitBelow.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.splitBelow.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeMaximizeAction
+        objectName: "paneModeMaximizeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_maximize"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.maximize.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.maximize.trigger(); }
+    }
+    Kirigami.Action {
+        id: paneModeCloseAction
+        objectName: "paneModeCloseAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        AC.ActionCollection.action: "pane_close"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "pane" && paneActions.close.enabled
+        onTriggered: { root.leaveKeyboardMode(); paneActions.close.trigger(); }
+    }
+
+    Kirigami.Action {
+        id: tabModePreviousAction
+        objectName: "tabModePreviousAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_previous"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && previousTabAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); previousTabAction.trigger(); }
+    }
+    Kirigami.Action {
+        id: tabModeNextAction
+        objectName: "tabModeNextAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_next"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && nextTabAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); nextTabAction.trigger(); }
+    }
+    Kirigami.Action {
+        id: tabModeMoveLeftAction
+        objectName: "tabModeMoveLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_move_left"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && moveTabLeftAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); moveTabLeftAction.trigger(); }
+    }
+    Kirigami.Action {
+        id: tabModeMoveRightAction
+        objectName: "tabModeMoveRightAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_move_right"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && moveTabRightAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); moveTabRightAction.trigger(); }
+    }
+    Kirigami.Action {
+        id: tabModeNewAction
+        objectName: "tabModeNewAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_new"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && newTabAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); newTabAction.trigger(); }
+    }
+    Kirigami.Action {
+        id: tabModeCloseAction
+        objectName: "tabModeCloseAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_close"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && closeTabAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); closeTabAction.trigger(); }
+    }
+    Kirigami.Action {
+        id: tabModeRenameAction
+        objectName: "tabModeRenameAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        AC.ActionCollection.action: "tab_rename"
+        enabled: root.terminalActionsEnabled && root.activeKeyboardMode === "tab" && renameTabAction.enabled
+        onTriggered: { root.leaveKeyboardMode(); renameTabAction.trigger(); }
     }
 
     Kirigami.Action {
@@ -3116,6 +3349,7 @@ Kirigami.ApplicationWindow {
     component TabsCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Tabs")
 
+        Controls.MenuItem { action: enterTabModeAction }
         Controls.MenuItem { action: duplicateTabAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(duplicateTabAction) }
         Controls.MenuItem { action: closeOtherTabsAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(closeOtherTabsAction) }
         Controls.MenuItem { action: closeTabsAfterAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(closeTabsAfterAction) }
@@ -3136,6 +3370,7 @@ Kirigami.ApplicationWindow {
     component PanesCommands: CommandMenu {
         title: KI18n.i18nc("@title:menu", "Panes")
 
+        Controls.MenuItem { action: enterPaneModeAction }
         Controls.MenuItem { action: paneActions.splitRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitRight) }
         Controls.MenuItem { action: paneActions.splitBelow; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitBelow) }
         Controls.MenuItem { action: paneActions.splitAutomatically; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.splitAutomatically) }
@@ -3668,7 +3903,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Keyboard")
                 icon.name: "input-keyboard"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "KeyboardSettings")
-                initialProperties: () => ({ windowManager: root.windowManager })
+                initialProperties: () => ({ windowManager: root.windowManager, appSettings: root.appSettings })
             }
         ]
     }
@@ -4105,6 +4340,24 @@ Kirigami.ApplicationWindow {
                         if (!visible && text.length > 0) {
                             root.desktopIntegration.clearError();
                         }
+                    }
+                }
+
+                Controls.Label {
+                    objectName: "keyboardModeStatus"
+                    Layout.fillWidth: true
+                    visible: root.activeKeyboardMode.length > 0
+                    padding: Kirigami.Units.smallSpacing
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.activeKeyboardMode === "pane"
+                        ? KI18n.i18nc("@info", "Pane mode · H/J/K/L focus · Shift+H/J/K/L resize · R/D split · M maximize · X close · Esc exits · %1 ms timeout", root.appSettings.keyModeTimeoutMs)
+                        : KI18n.i18nc("@info", "Tab mode · [/] switch · Shift+[/] move · T new · C close · E rename · Esc exits · %1 ms timeout", root.appSettings.keyModeTimeoutMs)
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Unmapped keys continue to the terminal. Use Escape to leave this shortcut mode.")
+                    background: Rectangle {
+                        color: Kirigami.Theme.alternateBackgroundColor
+                        border.color: Kirigami.Theme.separatorColor
                     }
                 }
             }

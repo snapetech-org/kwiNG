@@ -92,6 +92,7 @@ public:
 private Q_SLOTS:
     void keyboardTabsAndSearch();
     void keyboardPanes();
+    void keyboardShortcutModes();
     void actionPicker();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -1339,6 +1340,65 @@ void ApplicationTest::keyboardPanes()
     model->closeAll(true);
     QTRY_COMPARE(fixture.windows.count(), 0);
     QTRY_VERIFY(right.isNull());
+}
+
+// Shortcut modes route their mapped actions, exit after an action or Escape, and honor the saved timeout.
+void ApplicationTest::keyboardShortcutModes()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    fixture.settings.setKeyModeTimeoutMs(500);
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *model = fixture.windows.sessions(window);
+    QVERIFY(model);
+    QPointer<TerminalSession> left{model->currentSession()};
+    QTRY_COMPARE(left->state(), Session::State::Running);
+
+    QTest::keyClick(window, Qt::Key_ParenLeft, Qt::ControlModifier);
+    QTRY_COMPARE(model->currentTab()->paneCount(), 2);
+    QPointer<TerminalSession> right{model->currentSession()};
+    QVERIFY(left != right);
+
+    auto *enterPane = window->findChild<QObject *>(QStringLiteral("enterPaneModeAction"));
+    auto *enterTab = window->findChild<QObject *>(QStringLiteral("enterTabModeAction"));
+    auto *status = window->findChild<QObject *>(QStringLiteral("keyboardModeStatus"));
+    QVERIFY(enterPane);
+    QVERIFY(enterTab);
+    QVERIFY(status);
+
+    QVERIFY(QMetaObject::invokeMethod(enterPane, "trigger"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("pane"));
+    QTRY_VERIFY(status->property("visible").toBool());
+    QTest::keyClick(window, Qt::Key_H);
+    QTRY_COMPARE(model->currentSession(), left.data());
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QTRY_VERIFY(!status->property("visible").toBool());
+
+    fixture.settings.setKeyModeTimeoutMs(5000);
+    QVERIFY(QMetaObject::invokeMethod(enterPane, "trigger"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("pane"));
+    QTest::keyClick(window, Qt::Key_Q);
+    QTRY_VERIFY(left->historyText().contains(QLatin1Char('q')));
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("pane"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+
+    QVERIFY(QMetaObject::invokeMethod(enterTab, "trigger"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("tab"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    fixture.settings.setKeyModeTimeoutMs(500);
+    QVERIFY(QMetaObject::invokeMethod(enterPane, "trigger"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("pane"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    model->closeAll(true);
+    QTRY_COMPARE(fixture.windows.count(), 0);
 }
 
 // Closing a pane with its button keeps the other terminal and window open.

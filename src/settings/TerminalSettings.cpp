@@ -110,6 +110,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::quickTerminalHeightPercentChanged,
                                 &TerminalPreferences::quickTerminalHideOnFocusLossChanged,
                                 &TerminalPreferences::restoreLastLayoutOnStartupChanged,
+                                &TerminalPreferences::keyModeTimeoutMsChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmCloseAllTabsChanged,
                                 &TerminalPreferences::alwaysOnTopChanged,
@@ -269,6 +270,10 @@ bool TerminalSettings::clearPalettePins()
 
 void TerminalSettings::usrRead()
 {
+    if (TerminalPreferences::keyModeTimeoutMs() < 250 || TerminalPreferences::keyModeTimeoutMs() > 10000) {
+        TerminalPreferences::setKeyModeTimeoutMs(std::clamp(TerminalPreferences::keyModeTimeoutMs(), 250, 10000));
+    }
+
     if (!std::isfinite(TerminalPreferences::fontPointSize())) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());
     }

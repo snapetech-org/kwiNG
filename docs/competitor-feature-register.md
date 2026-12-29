@@ -12,6 +12,11 @@ authorization details for WezTerm, kitty, and iTerm2, plus kwiNG's named,
 revocable action-scoped focus grants. It also checks live pane broadcast in
 iTerm2, Terminator, and SecureCRT against kwiNG's revision-bound local mode,
 and compares theme color formats across iTerm2, kitty, Ghostty, and Alacritty.
+The keyboard comparison checks WezTerm timed key tables and leader assignments,
+kitty multi-key and custom modes, Zellij's separately scoped named modes, and
+Windows Terminal's action/keybinding separation. kwiNG now includes timed,
+editable built-in Pane and Tab shortcut modes; arbitrary user-created tables,
+profile-scoped input maps, and physical-key/IME qualification remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -218,6 +223,25 @@ work is recorded in the backlog: exact wrapped-cell and copy-format fidelity,
 screen-reader qualification, broader remote path resolution and destination
 disclosure. This behavior is implemented but is not yet a cross-product parity
 claim.
+
+## Implementation slice: timed keyboard modes
+
+WezTerm documents user-defined key tables and a timed leader; kitty documents
+multi-key mappings and custom keyboard modes; Zellij divides bindings into
+named modes. kwiNG now provides built-in Pane and Tab modes with action
+shortcuts editable in the existing keyboard settings, a configurable 250 to
+10,000 ms timeout (2,000 ms default), Escape exit, and a visible accessible
+mode summary. Mapped actions leave the mode after dispatch; focus loss, tab
+change, dialogs that disable terminal actions, and timeout also leave it.
+Unmapped keys continue to the terminal. The defaults are H/J/K/L for pane
+focus, Shift+H/J/K/L for resize, R/D for split, M for maximize and X for close;
+Tab Mode uses [/] to switch, Shift+[/] to move, T to create, C to close, and E
+to rename. User-created mode tables, profile-scoped terminal maps, key-release
+and physical-vs-mapped identity, AltGr/IME behavior, and native platform
+qualification remain open. [WezTerm key bindings](https://wezterm.org/config/keys.html),
+[kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
+[Zellij modes](https://zellij.dev/documentation/keybindings-modes),
+[Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions).
 
 ## Implementation slice: clipboard history
 

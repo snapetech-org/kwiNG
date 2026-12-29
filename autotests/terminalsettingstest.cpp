@@ -41,6 +41,7 @@ private Q_SLOTS:
     void confirmCloseAllTabsPersistsAndTracksDefaults();
     void alwaysOnTopPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
+    void keyModeTimeoutPersistsAndClamps();
 };
 
 void TerminalSettingsTest::init()
@@ -349,6 +350,34 @@ void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()
     QVERIFY(reopened.canResetTerminal());
     reopened.resetTerminalDefaults();
     QVERIFY(!reopened.sixelScrollsRight());
+}
+
+void TerminalSettingsTest::keyModeTimeoutPersistsAndClamps()
+{
+    {
+        TerminalSettings settings;
+        QCOMPARE(settings.keyModeTimeoutMs(), 2000);
+        settings.setKeyModeTimeoutMs(3250);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Behavior")).readEntry("KeyModeTimeoutMs", 0), 3250);
+    {
+        TerminalSettings settings;
+        QCOMPARE(settings.keyModeTimeoutMs(), 3250);
+    }
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    config->group(QStringLiteral("Behavior")).writeEntry("KeyModeTimeoutMs", 0);
+    QVERIFY(config->syncNow());
+    TerminalSettings invalidLow;
+    QCOMPARE(invalidLow.keyModeTimeoutMs(), 250);
+
+    config->group(QStringLiteral("Behavior")).writeEntry("KeyModeTimeoutMs", 12000);
+    QVERIFY(config->syncNow());
+    TerminalSettings invalidHigh;
+    QCOMPARE(invalidHigh.keyModeTimeoutMs(), 10000);
 }
 
 int main(int argc, char **argv)

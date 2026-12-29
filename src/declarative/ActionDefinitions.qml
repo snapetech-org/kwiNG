@@ -101,6 +101,46 @@ AC.ActionCollectionManager {
     }
 
     AC.ActionCollection {
+        name: "io.github.snapetech_org.kwing.keyboard_modes"
+        text: KI18n.i18nc("@title:group", "Keyboard Modes")
+
+        AC.ActionData { name: "enter_pane_mode"; text: KI18n.i18nc("@action", "Enter Pane Mode"); icon.name: "view-grid" }
+        AC.ActionData { name: "enter_tab_mode"; text: KI18n.i18nc("@action", "Enter Tab Mode"); icon.name: "tab" }
+        AC.ActionData { name: "exit_keyboard_mode"; text: KI18n.i18nc("@action", "Exit Shortcut Mode"); icon.name: "dialog-cancel"; defaultShortcut: "Esc" }
+    }
+
+    AC.ActionCollection {
+        name: "io.github.snapetech_org.kwing.keyboard_modes.panes"
+        text: KI18n.i18nc("@title:group", "Pane Mode")
+
+        AC.ActionData { name: "pane_focus_left"; text: KI18n.i18nc("@action", "Pane Mode: Focus Left"); icon.name: "go-previous"; defaultShortcut: "H" }
+        AC.ActionData { name: "pane_focus_right"; text: KI18n.i18nc("@action", "Pane Mode: Focus Right"); icon.name: "go-next"; defaultShortcut: "L" }
+        AC.ActionData { name: "pane_focus_up"; text: KI18n.i18nc("@action", "Pane Mode: Focus Up"); icon.name: "go-up"; defaultShortcut: "K" }
+        AC.ActionData { name: "pane_focus_down"; text: KI18n.i18nc("@action", "Pane Mode: Focus Down"); icon.name: "go-down"; defaultShortcut: "J" }
+        AC.ActionData { name: "pane_resize_left"; text: KI18n.i18nc("@action", "Pane Mode: Resize Left"); icon.name: "go-previous"; defaultShortcut: "Shift+H" }
+        AC.ActionData { name: "pane_resize_right"; text: KI18n.i18nc("@action", "Pane Mode: Resize Right"); icon.name: "go-next"; defaultShortcut: "Shift+L" }
+        AC.ActionData { name: "pane_resize_up"; text: KI18n.i18nc("@action", "Pane Mode: Resize Up"); icon.name: "go-up"; defaultShortcut: "Shift+K" }
+        AC.ActionData { name: "pane_resize_down"; text: KI18n.i18nc("@action", "Pane Mode: Resize Down"); icon.name: "go-down"; defaultShortcut: "Shift+J" }
+        AC.ActionData { name: "pane_split_right"; text: KI18n.i18nc("@action", "Pane Mode: Split Right"); icon.name: "view-split-left-right"; defaultShortcut: "R" }
+        AC.ActionData { name: "pane_split_below"; text: KI18n.i18nc("@action", "Pane Mode: Split Below"); icon.name: "view-split-top-bottom"; defaultShortcut: "D" }
+        AC.ActionData { name: "pane_maximize"; text: KI18n.i18nc("@action", "Pane Mode: Maximize"); icon.name: "view-fullscreen"; defaultShortcut: "M" }
+        AC.ActionData { name: "pane_close"; text: KI18n.i18nc("@action", "Pane Mode: Close Pane"); icon.name: "tab-close-other"; defaultShortcut: "X" }
+    }
+
+    AC.ActionCollection {
+        name: "io.github.snapetech_org.kwing.keyboard_modes.tabs"
+        text: KI18n.i18nc("@title:group", "Tab Mode")
+
+        AC.ActionData { name: "tab_previous"; text: KI18n.i18nc("@action", "Tab Mode: Previous Tab"); icon.name: "go-previous"; defaultShortcut: "[" }
+        AC.ActionData { name: "tab_next"; text: KI18n.i18nc("@action", "Tab Mode: Next Tab"); icon.name: "go-next"; defaultShortcut: "]" }
+        AC.ActionData { name: "tab_move_left"; text: KI18n.i18nc("@action", "Tab Mode: Move Tab Left"); icon.name: "go-previous"; defaultShortcut: "Shift+[" }
+        AC.ActionData { name: "tab_move_right"; text: KI18n.i18nc("@action", "Tab Mode: Move Tab Right"); icon.name: "go-next"; defaultShortcut: "Shift+]" }
+        AC.ActionData { name: "tab_new"; text: KI18n.i18nc("@action", "Tab Mode: New Tab"); icon.name: "tab-new"; defaultShortcut: "T" }
+        AC.ActionData { name: "tab_close"; text: KI18n.i18nc("@action", "Tab Mode: Close Tab"); icon.name: "tab-close"; defaultShortcut: "C" }
+        AC.ActionData { name: "tab_rename"; text: KI18n.i18nc("@action", "Tab Mode: Rename Tab"); icon.name: "edit-rename"; defaultShortcut: "E" }
+    }
+
+    AC.ActionCollection {
         name: "io.github.snapetech_org.kwing.terminal"
         text: KI18n.i18nc("@title:group", "Terminal")
 
