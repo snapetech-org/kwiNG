@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "DesktopIntegration.h"
+#include "Session.h"
 #include "SettingsTestSupport.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
@@ -31,6 +32,7 @@
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QSignalBlocker>
+#include <QSignalSpy>
 #include <QString>
 #include <QStringList>
 #include <QStringLiteral>
@@ -309,7 +311,7 @@ void ApplicationTest::actionPicker()
     QCOMPARE(sessions->count(), 2);
 }
 
-// The first keyboard event can arrive before the first-frame callback initializes actions.
+// Plain terminal text bypasses deferred actions; the first shortcut initializes and replays them.
 void ApplicationTest::actionPickerFirstInput()
 {
     ApplicationFixture fixture;
@@ -322,10 +324,28 @@ void ApplicationTest::actionPickerFirstInput()
     QVERIFY(QTest::qWaitForWindowExposed(window));
     window->requestActivate();
     QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
     auto *paneActionsLoader = window->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
     QVERIFY(paneActionsLoader);
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+    QVERIFY(terminal);
+    auto *terminalSession = terminal->session();
+    QVERIFY(terminalSession);
+    QSignalSpy outputSpy{terminalSession, &Session::outputChunkReceived};
+    QTest::keyClick(window, Qt::Key_Z);
+    QTRY_VERIFY([&] {
+        for (const auto &arguments : outputSpy) {
+            if (arguments.size() == 1 && arguments.constFirst().toByteArray().contains('z'))
+                return true;
+        }
+        return false;
+    }());
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
     QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("actionPicker")));
     auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));

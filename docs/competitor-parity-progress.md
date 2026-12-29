@@ -1457,6 +1457,21 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   not Release input-latency results. K01 remains open; measure and reduce
   synchronous first-use work without removing the pane-action deferral.
 
+### December 28 first terminal text path
+
+- When the first key is plain text and the terminal has focus, the window event
+  filter now lets the text reach the PTY without synchronously loading shared
+  action definitions or cloning and replaying that key. The first shortcut
+  still initializes those definitions before it is replayed.
+- `application-actionPickerFirstInput` verifies that terminal text is echoed
+  while pane actions remain unloaded, then checks that `Ctrl+Shift+P` opens the
+  picker and loads its actions. A clean Release rebuild passed the full CTest
+  suite **53/53** with Qt's offscreen platform and software renderer.
+- This removes the traced action setup from ordinary first-text input, but no
+  paired Release input-latency measurement was collected for this change. It
+  does not establish a K01 performance win; the measurable input-latency,
+  idle, ten-pane and native hardware matrix remains open.
+
 ### December 28 hosted package and native PTY qualification (`6bded42`)
 
 - Hosted [Flatpak run 52341110389](https://github.com/snapetech-org/kwiNG/actions/runs/52341110389)

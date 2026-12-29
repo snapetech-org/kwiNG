@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "WindowManager.h"
-#include "DesktopIntegration.h"
-#include "ProfileSync.h"
 #include "AccountProfileSync.h"
+#include "DesktopIntegration.h"
 #include "PaneNode.h"
+#include "ProfileSync.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
 #include "StartupTrace.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
+#include "TerminalView.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
@@ -906,8 +907,20 @@ void WindowManager::initializeWindow(WindowContext *context)
 bool WindowManager::eventFilter(QObject *watched, QEvent *event)
 {
     bool initializeFromInput{false};
+    bool focusedTerminalTextInput{false};
+    if (event->type() == QEvent::KeyPress) {
+        const auto *keyEvent = static_cast<const QKeyEvent *>(event);
+        const auto *window = qobject_cast<QQuickWindow *>(watched);
+        const auto *terminal = window ? qobject_cast<TerminalView *>(window->activeFocusItem()) : nullptr;
+        const auto actionModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+        focusedTerminalTextInput = terminal && !keyEvent->text().isEmpty() && (keyEvent->modifiers() & actionModifiers) == Qt::NoModifier;
+    }
+
     switch (event->type()) {
     case QEvent::KeyPress:
+        // Plain text already has a destination; don't make it wait for shared action setup.
+        initializeFromInput = !m_actionDefinitionsLoaded && !focusedTerminalTextInput;
+        break;
     case QEvent::MouseButtonPress:
     case QEvent::TouchBegin:
     case QEvent::TabletPress:
