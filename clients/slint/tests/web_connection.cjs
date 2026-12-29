@@ -83,7 +83,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -101,6 +101,8 @@ assert.equal(document.activeElement, elements["kwing-ssh-host"]);
 assert.equal(elements["kwing-ssh-fingerprint"].value, "SHA256:key");
 elements["kwing-ssh-host"].value = "shell.example";
 elements["kwing-ssh-port"].value = "2222";
+elements["kwing-ssh-port"].dispatchEvent(new TestEvent("input", { target: elements["kwing-ssh-port"] }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("field-update"))), { field: "kwing-ssh-port", value: "2222" });
 elements["kwing-ssh-user"].value = "keith";
 elements["kwing-ssh-fingerprint"].value = "SHA256:trusted";
 elements["kwing-gateway-token"].value = "temporary-token";

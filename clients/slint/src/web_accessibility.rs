@@ -68,6 +68,13 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }));
         button("kwing-keep-session", () => dispatch("keep"));
         button("kwing-confirm-disconnect", () => dispatch("confirm-disconnect"));
+        for (const id of ["kwing-gateway-url", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint"]) {
+            const input = document.getElementById(id);
+            if (input) input.addEventListener("input", event => dispatch("field-update", {
+                field: id,
+                value: event.target.value,
+            }));
+        }
 
         panel.addEventListener("submit", event => {
             event.preventDefault();
@@ -88,7 +95,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -366,6 +373,27 @@ pub fn install_connection_events(window: &super::MainWindow) {
         match event.type_().as_str() {
             "kwing-connection-open" => window.invoke_open_panel(),
             "kwing-connection-cancel" => window.invoke_cancel_panel(),
+            "kwing-connection-field-update" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let field = js_sys::Reflect::get(&detail, &"field".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                let value = js_sys::Reflect::get(&detail, &"value".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                match field.as_str() {
+                    "kwing-gateway-url" => window.set_gateway_url(value.into()),
+                    "kwing-ssh-host" => window.set_ssh_host(value.into()),
+                    "kwing-ssh-port" => window.set_ssh_port(value.into()),
+                    "kwing-ssh-user" => window.set_ssh_user(value.into()),
+                    "kwing-ssh-fingerprint" => window.set_ssh_fingerprint(value.into()),
+                    _ => {}
+                }
+            }
             "kwing-connection-submit" => {
                 let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
                     return;
