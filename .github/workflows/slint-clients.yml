@@ -33,7 +33,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
       - name: Build native desktop client
         run: cargo build --locked --release --manifest-path clients/slint/Cargo.toml
 
