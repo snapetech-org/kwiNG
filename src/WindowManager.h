@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QPair>
 #include <QString>
+#include <QTimer>
 #include <QUuid>
 #include <QVariantList>
 #include <QVariantMap>
@@ -23,6 +24,7 @@ class QAction;
 class QQuickWindow;
 class QQuickItem;
 class QQmlApplicationEngine;
+class QLockFile;
 
 Q_MOC_INCLUDE(<QAbstractItemModel>)
 Q_MOC_INCLUDE("TabModel.h")
@@ -134,6 +136,9 @@ private:
     void requestQuit(WindowContext *context, bool force);
     void cancelQuit(const TabModel *source);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
+    void scheduleWorkspaceSetRecoverySnapshot();
+    void writeWorkspaceSetRecoverySnapshot();
+    void removeWorkspaceSetRecoverySnapshot();
 
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
@@ -149,6 +154,9 @@ private:
     QPointer<QQuickWindow> m_quickWindow{};
     QAction *m_quickTerminalShortcutAction{};
     QVariantMap m_lastProgress{};
+    QTimer m_workspaceSetRecoveryTimer{};
+    QString m_workspaceSetRecoveryPath{};
+    std::unique_ptr<QLockFile> m_workspaceSetRecoveryLock{};
 
     QString m_dragToken{};
     QPointer<TabModel> m_dragSource{};

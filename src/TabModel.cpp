@@ -614,6 +614,25 @@ void TabModel::writeRecoverySnapshot()
     if (bytes.size() > MaxLayoutBytes || !writeLayoutFile(m_recoveryPath, bytes)) return;
 }
 
+QString TabModel::refreshRecoverySnapshot()
+{
+    writeRecoverySnapshot();
+    if (m_recoveryPath.isEmpty()) return {};
+    const auto base = QFileInfo(m_recoveryPath).completeBaseName();
+    const auto prefix = QStringLiteral("workspace-recovery-");
+    if (!base.startsWith(prefix)) return {};
+    const auto id = base.mid(prefix.size());
+    return readRecoveryFile(id).isEmpty() ? QString{} : id;
+}
+
+bool TabModel::removeRecoverySnapshotById(const QString &id)
+{
+    const auto path = recoveryPath(id);
+    if (path.isEmpty() || QFileInfo(path).isSymLink()) return false;
+    QLockFile lock(path + QStringLiteral(".lock"));
+    return lock.tryLock(0) && !readRecoveryFile(id).isEmpty() && QFile::remove(path);
+}
+
 QByteArray TabModel::readWorkspaceSource(const QString &name) const
 {
     const auto id = recoveryId(name);

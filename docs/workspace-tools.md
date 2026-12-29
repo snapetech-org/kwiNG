@@ -88,11 +88,18 @@ workspace** in the workspace picker. Review missing paths and presets, then open
 fresh local shells or discard it. Checkpoints store layout, directory, preset and title
 metadata only; they never store commands, terminal output, process state,
 secrets or a private pane. A private pane immediately deletes that window's
-checkpoint. Cleanly closed windows remove their checkpoint. Crash recovery
-currently reopens one window at a time; it does not reattach to a persistent
-multiplexer or reconstruct geometry. Named multi-window sets preserve geometry
-for deliberate restores, but do not provide automatic cross-window crash
-recovery or live workspace switching.
+checkpoint. Cleanly closed windows remove their checkpoint. When two or more
+regular terminal windows are open, kwiNG also keeps one bounded grouped
+checkpoint with each window's geometry, state and layout. After an unclean
+exit, **Manage Multi-window Sets…** lists it as a recovered window set. Review
+all panes and restore them together into fresh local shells, or discard the
+checkpoint. A private pane in any regular window disables the grouped
+checkpoint; the quick terminal is excluded. Clean shutdown removes it. Neither
+recovery mode resumes commands, processes, output or remote sessions, and
+window placement remains compositor-dependent. After a successful grouped
+restore, the matching per-window checkpoints are removed to avoid duplicate
+recovery entries. Live workspace switching and persistent multiplexer
+reattachment remain unavailable.
 
 In **Behavior**, enable **Restore last saved workspace when kwiNG starts** to
 open the most recently saved quick layout in the initial window. This starts

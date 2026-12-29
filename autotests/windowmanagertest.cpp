@@ -25,6 +25,9 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QLatin1StringView>
@@ -36,6 +39,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringLiteral>
 #include <QTemporaryDir>
@@ -141,6 +145,7 @@ private Q_SLOTS:
     void compactTabGeometry();
     void workflowDialogs();
     void workspaceSetRoundTrip();
+    void workspaceSetCrashRecovery();
     void privatePaneAutomation();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
@@ -506,6 +511,95 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
     QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
     QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
+}
+
+void WindowManagerTest::workspaceSetCrashRecovery()
+{
+    Windows fixture;
+    auto *first = fixture.open();
+    auto *second = fixture.open();
+    QVERIFY(first && second);
+    auto *firstModel = fixture.manager.sessions(first);
+    auto *secondModel = fixture.manager.sessions(second);
+    QVERIFY(firstModel && secondModel);
+
+    const auto directory = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("workspace-sets"));
+    QTRY_VERIFY_WITH_TIMEOUT(!QDir(directory).entryList({QStringLiteral("workspace-set-recovery-*.json")}, QDir::Files).isEmpty(), 6000);
+    const auto activeFiles = QDir(directory).entryInfoList({QStringLiteral("workspace-set-recovery-*.json")}, QDir::Files, QDir::Name);
+    QCOMPARE(activeFiles.size(), 1);
+    QFile activeFile(activeFiles.constFirst().absoluteFilePath());
+    QVERIFY(activeFile.open(QIODevice::ReadOnly));
+    const auto activeSet = QJsonDocument::fromJson(activeFile.readAll()).object();
+    QCOMPARE(activeSet.value(QStringLiteral("windows")).toArray().size(), 2);
+
+    firstModel->currentSession()->setPrivatePane(true);
+    QTRY_VERIFY_WITH_TIMEOUT(QDir(directory).entryList({QStringLiteral("workspace-set-recovery-*.json")}, QDir::Files).isEmpty(), 1500);
+    firstModel->currentSession()->setPrivatePane(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!QDir(directory).entryList({QStringLiteral("workspace-set-recovery-*.json")}, QDir::Files).isEmpty(), 6000);
+
+    QJsonArray windows;
+    for (const auto &[window, model] : {qMakePair(first, firstModel), qMakePair(second, secondModel)}) {
+        const auto geometry = window->geometry();
+        const auto screen = window->screen();
+        const auto layoutBytes = model->workspaceDocument();
+        const auto checkpointId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto checkpointPath = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                                        .filePath(QStringLiteral("workspace-recovery-%1.json").arg(checkpointId));
+        QFile checkpointFile(checkpointPath);
+        QVERIFY(checkpointFile.open(QIODevice::WriteOnly));
+        QCOMPARE(checkpointFile.write(layoutBytes), layoutBytes.size());
+        checkpointFile.close();
+        windows.append(QJsonObject{{QStringLiteral("layout"), QJsonDocument::fromJson(layoutBytes).object()},
+                                   {QStringLiteral("geometry"), QJsonObject{{QStringLiteral("x"), geometry.x()},
+                                                                            {QStringLiteral("y"), geometry.y()},
+                                                                            {QStringLiteral("width"), geometry.width()},
+                                                                            {QStringLiteral("height"), geometry.height()}}},
+                                   {QStringLiteral("state"), QStringLiteral("normal")},
+                                   {QStringLiteral("screen"), screen ? screen->name() : QString{}},
+                                   {QStringLiteral("recoveryId"), checkpointId}});
+    }
+    const auto savedBytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                                      {QStringLiteral("name"), QStringLiteral("Recovered multi-window workspace")},
+                                                      {QStringLiteral("windows"), windows}})
+                                .toJson(QJsonDocument::Compact);
+    const auto recoveryId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto recoveryName = QStringLiteral("recovery-set:") + recoveryId;
+    const auto recoveryPath = QDir(directory).filePath(QStringLiteral("workspace-set-recovery-%1.json").arg(recoveryId));
+    QFile recoveryFile(recoveryPath);
+    QVERIFY(recoveryFile.open(QIODevice::WriteOnly));
+    QCOMPARE(recoveryFile.write(savedBytes), savedBytes.size());
+    recoveryFile.close();
+
+    const auto records = fixture.manager.workspaceSetEntries();
+    const auto recoveryRecord = std::ranges::find_if(records, [&recoveryName](const auto &value) {
+        return value.toMap().value(QStringLiteral("name")).toString() == recoveryName;
+    });
+    QVERIFY(recoveryRecord != records.cend());
+    QCOMPARE(recoveryRecord->toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("recovery"));
+    const auto review = fixture.manager.reviewWorkspaceSet(recoveryName);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("windows")).toList().size(), 2);
+    QCOMPARE(review.value(QStringLiteral("panes")).toInt(), 2);
+    QVERIFY(fixture.manager.restoreWorkspaceSet(recoveryName, review.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(!QFileInfo::exists(recoveryPath));
+    for (const auto &value : windows) {
+        const auto checkpointPath = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                                        .filePath(QStringLiteral("workspace-recovery-%1.json").arg(value.toObject().value(QStringLiteral("recoveryId")).toString()));
+        QVERIFY(!QFileInfo::exists(checkpointPath));
+    }
+    QCOMPARE(fixture.manager.count(), 4);
+
+    const auto discardId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto discardName = QStringLiteral("recovery-set:") + discardId;
+    const auto discardPath = QDir(directory).filePath(QStringLiteral("workspace-set-recovery-%1.json").arg(discardId));
+    QFile discardFile(discardPath);
+    QVERIFY(discardFile.open(QIODevice::WriteOnly));
+    QCOMPARE(discardFile.write(savedBytes), savedBytes.size());
+    discardFile.close();
+    const auto discardReview = fixture.manager.reviewWorkspaceSet(discardName);
+    QVERIFY(discardReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(fixture.manager.removeWorkspaceSet(discardName, discardReview.value(QStringLiteral("revision")).toString()));
+    QVERIFY(!QFileInfo::exists(discardPath));
 }
 
 void WindowManagerTest::privatePaneAutomation()

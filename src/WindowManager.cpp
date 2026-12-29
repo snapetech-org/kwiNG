@@ -151,14 +151,17 @@ private:
 
 namespace {
 constexpr int MaxWorkspaceSetWindows = 16;
+constexpr int MaxWorkspaceSetRecoverySnapshots = 16;
 constexpr qsizetype MaxWorkspaceSetLayoutBytes = 256 * 1024;
 constexpr qsizetype MaxWorkspaceSetBytes = MaxWorkspaceSetWindows * MaxWorkspaceSetLayoutBytes + 64 * 1024;
+const QString WorkspaceSetRecoveryNamePrefix = QStringLiteral("recovery-set:");
 
 struct SavedWorkspaceWindow {
     QByteArray layout;
     QRect geometry;
     QString state;
     QString screen;
+    QString recoveryId;
 };
 
 struct SavedWorkspaceSet {
@@ -179,6 +182,21 @@ QString workspaceSetPath(const QString &name)
         QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex()));
     const auto directory = workspaceSetDirectory();
     return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
+}
+
+QString workspaceSetRecoveryPath(const QString &id)
+{
+    const QUuid uuid{id};
+    if (uuid.isNull() || uuid.toString(QUuid::WithoutBraces) != id) return {};
+    const auto directory = workspaceSetDirectory();
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(QStringLiteral("workspace-set-recovery-%1.json").arg(id));
+}
+
+QString workspaceSetRecoveryId(const QString &name)
+{
+    if (!name.startsWith(WorkspaceSetRecoveryNamePrefix)) return {};
+    const auto id = name.mid(WorkspaceSetRecoveryNamePrefix.size());
+    return workspaceSetRecoveryPath(id).isEmpty() ? QString{} : id;
 }
 
 QByteArray readWorkspaceSetBytes(const QString &path)
@@ -214,6 +232,8 @@ std::optional<SavedWorkspaceSet> decodeWorkspaceSet(const QByteArray &bytes, con
         const auto geometry = entry.value(QStringLiteral("geometry")).toObject();
         const auto state = entry.value(QStringLiteral("state")).toString();
         const auto screen = entry.value(QStringLiteral("screen")).toString();
+        const auto recoveryId = entry.value(QStringLiteral("recoveryId")).toString();
+        const QUuid recoveryUuid{recoveryId};
         const auto integer = [&geometry](const QString &key, int low, int high) -> std::optional<int> {
             const auto value = geometry.value(key);
             if (!value.isDouble()) return std::nullopt;
@@ -228,10 +248,13 @@ std::optional<SavedWorkspaceSet> decodeWorkspaceSet(const QByteArray &bytes, con
         const auto layoutBytes = QJsonDocument(layout).toJson(QJsonDocument::Compact);
         if (layout.isEmpty() || layoutBytes.size() > MaxWorkspaceSetLayoutBytes || !x || !y || !width || !height
             || (state != QLatin1String("normal") && state != QLatin1String("maximized") && state != QLatin1String("fullscreen"))
-            || screen.size() > 256 || !WorkflowStore::validText(screen)) {
+            || screen.size() > 256 || !WorkflowStore::validText(screen)
+            || (entry.contains(QStringLiteral("recoveryId"))
+                && (!entry.value(QStringLiteral("recoveryId")).isString() || recoveryUuid.isNull()
+                    || recoveryUuid.toString(QUuid::WithoutBraces) != recoveryId))) {
             return std::nullopt;
         }
-        result.windows.append({layoutBytes, QRect(*x, *y, *width, *height), state, screen});
+        result.windows.append({layoutBytes, QRect(*x, *y, *width, *height), state, screen, recoveryId});
     }
     return result;
 }
@@ -401,6 +424,9 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_folderSync{new ProfileSync(this)}
     , m_accountSync{new AccountProfileSync(this)}
 {
+    m_workspaceSetRecoveryTimer.setSingleShot(true);
+    m_workspaceSetRecoveryTimer.setInterval(1500);
+    connect(&m_workspaceSetRecoveryTimer, &QTimer::timeout, this, &WindowManager::writeWorkspaceSetRecoverySnapshot);
     const bool traceStartup{StartupTrace::enabled()};
     QElapsedTimer startupPhase;
     if (traceStartup) {
@@ -454,6 +480,8 @@ TabModel *WindowManager::profileSyncModel()
 
 WindowManager::~WindowManager()
 {
+    m_workspaceSetRecoveryTimer.stop();
+    removeWorkspaceSetRecoverySnapshot();
     clearDrag();
 
     // Dispose children while members accessed by destroyed callbacks still exist.
@@ -892,10 +920,21 @@ WindowManager::WindowContext *WindowManager::createWindow()
     });
 
     connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::updateProgress);
+    connect(context->sessions, &TabModel::countChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->sessions, &TabModel::currentIndexChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->sessions, &TabModel::currentSessionChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->sessions, &TabModel::sessionAdded, this, [this](TerminalSession *) { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->sessions, &TabModel::sessionRemoved, this, [this](TerminalSession *) { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->window, &QWindow::xChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->window, &QWindow::yChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->window, &QWindow::widthChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->window, &QWindow::heightChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
+    connect(context->window, &QWindow::windowStateChanged, this, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
     connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
         connect(session, &TerminalSession::progressChanged, context, [this] {
             updateProgress();
         });
+        connect(session, &TerminalSession::privatePaneChanged, context, [this] { scheduleWorkspaceSetRecoverySnapshot(); });
     });
     connect(context->sessions, &TabModel::sessionRemoved, context, [context](TerminalSession *session) {
         disconnect(session, nullptr, context, nullptr);
@@ -1019,6 +1058,116 @@ void WindowManager::updateProgress()
         QDBusMessage::createSignal(QStringLiteral("/io/github/snapetech_org/kwing/UnityLauncher"), QStringLiteral("com.canonical.Unity.LauncherEntry"), QStringLiteral("Update"));
     message.setArguments({launcherId, properties});
     QDBusConnection::sessionBus().send(message);
+}
+
+void WindowManager::scheduleWorkspaceSetRecoverySnapshot()
+{
+    for (const auto *context : m_windows) {
+        if (context->window && context->window != m_quickWindow && !context->disposeAfterDrag
+            && context->sessions->hasPrivatePanes()) {
+            removeWorkspaceSetRecoverySnapshot();
+            return;
+        }
+    }
+    if (!m_workspaceSetRecoveryTimer.isActive()) m_workspaceSetRecoveryTimer.start();
+}
+
+void WindowManager::removeWorkspaceSetRecoverySnapshot()
+{
+    if (!m_workspaceSetRecoveryPath.isEmpty()) QFile::remove(m_workspaceSetRecoveryPath);
+    m_workspaceSetRecoveryPath.clear();
+    m_workspaceSetRecoveryLock.reset();
+}
+
+void WindowManager::writeWorkspaceSetRecoverySnapshot()
+{
+    QJsonArray windows;
+    int captured{0};
+    for (const auto *context : m_windows) {
+        if (!context->window || !context->window->isVisible() || context->sessions->count() == 0
+            || context->disposeAfterDrag || context->window == m_quickWindow) continue;
+        if (context->sessions->hasPrivatePanes() || captured >= MaxWorkspaceSetWindows) {
+            removeWorkspaceSetRecoverySnapshot();
+            return;
+        }
+        const auto recoveryId = context->sessions->refreshRecoverySnapshot();
+        const auto layoutBytes = context->sessions->workspaceDocument();
+        if (recoveryId.isEmpty() || layoutBytes.isEmpty() || layoutBytes.size() > MaxWorkspaceSetLayoutBytes) {
+            removeWorkspaceSetRecoverySnapshot();
+            return;
+        }
+        const auto windowState = context->window->windowState();
+        const auto state = windowState == Qt::WindowFullScreen ? QStringLiteral("fullscreen")
+            : windowState == Qt::WindowMaximized ? QStringLiteral("maximized") : QStringLiteral("normal");
+        const auto geometry = windowState == Qt::WindowNoState || !context->normalGeometry.isValid()
+            ? context->window->geometry() : context->normalGeometry;
+        if (!geometry.isValid() || geometry.width() < 240 || geometry.height() < 180) {
+            removeWorkspaceSetRecoverySnapshot();
+            return;
+        }
+        const auto screen = context->window->screen();
+        windows.append(QJsonObject{
+            {QStringLiteral("layout"), QJsonDocument::fromJson(layoutBytes).object()},
+            {QStringLiteral("geometry"), QJsonObject{{QStringLiteral("x"), geometry.x()},
+                                                     {QStringLiteral("y"), geometry.y()},
+                                                     {QStringLiteral("width"), geometry.width()},
+                                                     {QStringLiteral("height"), geometry.height()}}},
+            {QStringLiteral("state"), state},
+            {QStringLiteral("screen"), screen ? screen->name() : QString{}},
+            {QStringLiteral("recoveryId"), recoveryId}});
+        ++captured;
+    }
+    if (captured < 2) {
+        removeWorkspaceSetRecoverySnapshot();
+        return;
+    }
+
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                                 {QStringLiteral("name"), QStringLiteral("Recovered multi-window workspace")},
+                                                 {QStringLiteral("windows"), windows}})
+                           .toJson(QJsonDocument::Compact);
+    if (bytes.size() > MaxWorkspaceSetBytes) {
+        removeWorkspaceSetRecoverySnapshot();
+        return;
+    }
+
+    if (m_workspaceSetRecoveryPath.isEmpty()) {
+        const auto directoryPath = workspaceSetDirectory();
+        if (directoryPath.isEmpty() || !QDir().mkpath(directoryPath)) {
+            m_workspaceSetRecoveryTimer.start(5000);
+            return;
+        }
+        const QDir directory{directoryPath};
+        const auto existing = directory.entryInfoList({QStringLiteral("workspace-set-recovery-*.json")},
+                                                      QDir::Files | QDir::NoSymLinks, QDir::Time);
+        int remaining = existing.size();
+        for (auto it = existing.crbegin(); remaining >= MaxWorkspaceSetRecoverySnapshots && it != existing.crend(); ++it) {
+            const auto path = it->absoluteFilePath();
+            QLockFile lock(path + QStringLiteral(".lock"));
+            if (!lock.tryLock(0)) continue;
+            if (QFile::remove(path)) --remaining;
+        }
+        if (remaining >= MaxWorkspaceSetRecoverySnapshots) {
+            m_workspaceSetRecoveryTimer.start(5000);
+            return;
+        }
+        for (int attempt = 0; attempt < 8 && m_workspaceSetRecoveryPath.isEmpty(); ++attempt) {
+            const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            const auto path = workspaceSetRecoveryPath(id);
+            auto lock = std::make_unique<QLockFile>(path + QStringLiteral(".lock"));
+            if (!path.isEmpty() && lock->tryLock(0)) {
+                m_workspaceSetRecoveryPath = path;
+                m_workspaceSetRecoveryLock = std::move(lock);
+            }
+        }
+        if (m_workspaceSetRecoveryPath.isEmpty()) {
+            m_workspaceSetRecoveryTimer.start(5000);
+            return;
+        }
+    }
+
+    if (readWorkspaceSetBytes(m_workspaceSetRecoveryPath) != bytes) writeWorkspaceSetBytes(m_workspaceSetRecoveryPath, bytes);
+    m_workspaceSetRecoveryTimer.start(5000);
 }
 
 QList<QPointer<TerminalSession>> WindowManager::sessionSnapshot() const
@@ -1180,15 +1329,42 @@ QVariantList WindowManager::workspaceSetEntries() const
                                   {QStringLiteral("windows"), set->windows.size()},
                                   {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
     }
+    const auto recoveryFiles = directory.entryInfoList({QStringLiteral("workspace-set-recovery-*.json")},
+                                                       QDir::Files | QDir::NoSymLinks, QDir::Time);
+    for (const auto &file : recoveryFiles) {
+        const QString prefix = QStringLiteral("workspace-set-recovery-");
+        const auto base = file.completeBaseName();
+        if (!base.startsWith(prefix)) continue;
+        const auto id = base.mid(prefix.size());
+        const auto path = workspaceSetRecoveryPath(id);
+        if (path.isEmpty() || QFileInfo(path).absoluteFilePath() != file.absoluteFilePath()) continue;
+        QLockFile lock(path + QStringLiteral(".lock"));
+        if (!lock.tryLock(0)) continue;
+        const auto bytes = readWorkspaceSetBytes(path);
+        const auto set = decodeWorkspaceSet(bytes);
+        if (!set || set->windows.size() < 2) continue;
+        result.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("recovery-set:%1").arg(id)},
+                                  {QStringLiteral("label"), i18nc("@item", "Recovered window set · %1",
+                                                                    file.lastModified().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")))},
+                                  {QStringLiteral("kind"), QStringLiteral("recovery")},
+                                  {QStringLiteral("windows"), set->windows.size()},
+                                  {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+    }
     std::ranges::sort(result, {}, [](const QVariant &value) { return value.toMap().value(QStringLiteral("name")).toString(); });
     return result;
 }
 
 QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
 {
-    const auto path = workspaceSetPath(name);
+    const auto recoveryId = workspaceSetRecoveryId(name);
+    const auto path = recoveryId.isEmpty() ? workspaceSetPath(name) : workspaceSetRecoveryPath(recoveryId);
+    std::unique_ptr<QLockFile> recoveryLock;
+    if (!recoveryId.isEmpty()) {
+        recoveryLock = std::make_unique<QLockFile>(path + QStringLiteral(".lock"));
+        if (!recoveryLock->tryLock(0)) return {{QStringLiteral("valid"), false}};
+    }
     const auto bytes = readWorkspaceSetBytes(path);
-    const auto set = decodeWorkspaceSet(bytes, name);
+    const auto set = decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{});
     if (!set || path.isEmpty() || QFileInfo(path).absoluteFilePath() != path) return {{QStringLiteral("valid"), false}};
 
     QVariantList windows;
@@ -1214,6 +1390,7 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
     return {{QStringLiteral("valid"), true},
             {QStringLiteral("name"), set->name},
             {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
+            {QStringLiteral("kind"), recoveryId.isEmpty() ? QStringLiteral("saved") : QStringLiteral("recovery")},
             {QStringLiteral("windows"), windows},
             {QStringLiteral("tabs"), tabCount},
             {QStringLiteral("panes"), paneCount},
@@ -1222,7 +1399,7 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
 
 bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expectedRevision) const
 {
-    if (!WorkflowStore::validName(name)) return false;
+    if (!WorkflowStore::validName(name) || name.startsWith(WorkspaceSetRecoveryNamePrefix)) return false;
     QJsonArray windows;
     int captured{0};
     for (const auto *context : m_windows) {
@@ -1268,23 +1445,26 @@ bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expecte
 
 bool WindowManager::removeWorkspaceSet(const QString &name, const QString &revision) const
 {
-    const auto path = workspaceSetPath(name);
+    const auto recoveryId = workspaceSetRecoveryId(name);
+    const auto path = recoveryId.isEmpty() ? workspaceSetPath(name) : workspaceSetRecoveryPath(recoveryId);
     if (path.isEmpty() || revision.isEmpty() || QFileInfo(path).isSymLink()) return false;
     QLockFile lock(path + QStringLiteral(".lock"));
     if (!lock.tryLock(0)) return false;
     const auto bytes = readWorkspaceSetBytes(path);
-    return decodeWorkspaceSet(bytes, name) && QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) == revision
+    return decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{})
+        && QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) == revision
         && QFile::remove(path);
 }
 
 bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement)
 {
-    const auto path = workspaceSetPath(name);
+    const auto recoveryId = workspaceSetRecoveryId(name);
+    const auto path = recoveryId.isEmpty() ? workspaceSetPath(name) : workspaceSetRecoveryPath(recoveryId);
     if (path.isEmpty() || revision.isEmpty()) return false;
     QLockFile lock(path + QStringLiteral(".lock"));
     if (!lock.tryLock(0)) return false;
     const auto bytes = readWorkspaceSetBytes(path);
-    const auto set = decodeWorkspaceSet(bytes, name);
+    const auto set = decodeWorkspaceSet(bytes, recoveryId.isEmpty() ? name : QString{});
     if (!set || QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != revision) return false;
 
     TabModel reviewer{m_settings, m_presets};
@@ -1339,6 +1519,12 @@ bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revi
         context->window->setVisible(true);
     }
     activate(created.constLast());
+    if (!recoveryId.isEmpty()) {
+        for (const auto &saved : set->windows) {
+            if (!saved.recoveryId.isEmpty()) TabModel::removeRecoverySnapshotById(saved.recoveryId);
+        }
+        QFile::remove(path);
+    }
     return true;
 }
 

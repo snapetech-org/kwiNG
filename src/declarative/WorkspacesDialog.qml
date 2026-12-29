@@ -182,9 +182,10 @@ Controls.Dialog {
         property string setMessage: ""
         property bool confirmingRemoval: false
         readonly property string selectedSetName: setBox.currentIndex >= 0 ? setRecords[setBox.currentIndex]?.name ?? "" : ""
+        readonly property bool selectedSetIsRecovery: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "recovery"
         readonly property string saveRevision: {
             const targetName = setName.text.trim();
-            const record = setRecords.find(item => item.name === targetName);
+            const record = setRecords.find(item => item.name === targetName && item.kind !== "recovery");
             return record?.revision ?? "";
         }
 
@@ -197,6 +198,7 @@ Controls.Dialog {
         function updateSetReview(): void {
             setReview = selectedSetName.length > 0 ? dialog.windowManager.reviewWorkspaceSet(selectedSetName) : ({});
             confirmingRemoval = false;
+            setReplacement.checked = false;
         }
         function reviewRows(): var {
             const rows = [];
@@ -225,7 +227,9 @@ Controls.Dialog {
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Save all open regular terminal windows as a named set. Review each tab and pane before restoring; restore opens new windows with fresh local shells and never replays commands, process state, terminal output or remote sessions. The quick terminal is excluded. Window placement depends on desktop compositor support.")
+                text: workspaceSetDialog.selectedSetIsRecovery
+                    ? KI18n.i18nc("@info", "This multi-window checkpoint came from an uncleanly closed application. Review every pane before restoring fresh local shells; commands, processes, terminal output, private panes and remote sessions are never restored.")
+                    : KI18n.i18nc("@info", "Save all open regular terminal windows as a named set. Review each tab and pane before restoring; restore opens new windows with fresh local shells and never replays commands, process state, terminal output or remote sessions. The quick terminal is excluded. Window placement depends on desktop compositor support.")
                 wrapMode: Text.WordWrap
             }
             RowLayout {
@@ -260,7 +264,7 @@ Controls.Dialog {
                     displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "No multi-window sets") : currentText
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Saved multi-window workspace set")
                     onActivated: {
-                        setName.text = workspaceSetDialog.selectedSetName;
+                        setName.text = workspaceSetDialog.selectedSetIsRecovery ? "" : workspaceSetDialog.selectedSetName;
                         workspaceSetDialog.updateSetReview();
                     }
                 }
@@ -269,8 +273,11 @@ Controls.Dialog {
                     onClicked: workspaceSetDialog.refreshSets(workspaceSetDialog.selectedSetName)
                 }
                 Controls.Button {
-                    text: workspaceSetDialog.confirmingRemoval ? KI18n.i18nc("@action:button", "Confirm Removal")
-                        : KI18n.i18nc("@action:button", "Remove Set")
+                    text: workspaceSetDialog.confirmingRemoval
+                        ? (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@action:button", "Confirm Discard")
+                           : KI18n.i18nc("@action:button", "Confirm Removal"))
+                        : (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@action:button", "Discard Recovery")
+                           : KI18n.i18nc("@action:button", "Remove Set"))
                     enabled: !!workspaceSetDialog.setReview.valid
                     onClicked: {
                         if (!workspaceSetDialog.confirmingRemoval) {
@@ -336,14 +343,18 @@ Controls.Dialog {
         }
         footer: Controls.DialogButtonBox {
             Controls.Button {
-                text: KI18n.i18nc("@action:button", "Open New Windows")
+                text: workspaceSetDialog.selectedSetIsRecovery
+                    ? KI18n.i18nc("@action:button", "Restore Recovered Windows")
+                    : KI18n.i18nc("@action:button", "Open New Windows")
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
                 enabled: !!workspaceSetDialog.setReview.valid
                     && (!workspaceSetDialog.setReview.needsReplacement || setReplacement.checked)
                 onClicked: {
                     const ok = dialog.windowManager.restoreWorkspaceSet(workspaceSetDialog.selectedSetName,
                         workspaceSetDialog.setReview.revision, setReplacement.checked);
-                    workspaceSetDialog.setMessage = ok ? KI18n.i18nc("@info", "Fresh workspace windows opened.")
+                    workspaceSetDialog.setMessage = ok
+                        ? (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@info", "Recovered workspace windows opened.")
+                           : KI18n.i18nc("@info", "Fresh workspace windows opened."))
                         : KI18n.i18nc("@info", "Restore failed or the saved set changed. Review it again.");
                     if (ok) workspaceSetDialog.close();
                 }
