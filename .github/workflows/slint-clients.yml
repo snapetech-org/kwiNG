@@ -212,9 +212,9 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
-      - name: Install Android SDK and NDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;30.0.16248370'
+          packages: platform-tools emulator
+      - name: Install Android SDK, NDK, and x86_64 emulator image
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;30.0.16248370' 'system-images;android-35;google_apis;x86_64'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android x86_64-linux-android
@@ -235,6 +235,8 @@ jobs:
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           test -f "$ANDROID_JAR"
           gradle --no-daemon :app:assembleDebug
+      - name: Install and launch Android APK in x86_64 emulator
+        run: bash clients/slint/android/smoke-x86_64.sh clients/slint/android/app/build/outputs/apk/debug/app-debug.apk
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
         with:
