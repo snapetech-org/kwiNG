@@ -66,6 +66,7 @@ const ids = [
     "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right",
     "kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile",
     "kwing-profile-transfer-json", "kwing-replace-profiles", "kwing-export-profiles", "kwing-import-profiles",
+    "kwing-copy-profiles",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -84,6 +85,7 @@ const document = {
     activeElement: null,
     getElementById: id => elements[id] ?? null,
     createElement: tag => new Element(tag),
+    execCommand: command => command === "copy",
 };
 const windowListeners = new Map();
 const window = {
@@ -106,6 +108,7 @@ assert.match(html, /id="kwing-connection-profile"/);
 assert.match(html, /id="kwing-save-profile"/);
 assert.match(html, /id="kwing-export-profiles"/);
 assert.match(html, /id="kwing-import-profiles"/);
+assert.match(html, /id="kwing-copy-profiles"/);
 assert.match(html, /id="kwing-profile-transfer-json"[^>]*maxlength="131072"/);
 assert.match(html, /Passwords and gateway tokens are not stored/);
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
@@ -162,6 +165,8 @@ elements["kwing-import-profiles"].click();
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-import"))), { json: profileJson, replace: true });
 elements["kwing-export-profiles"].click();
 assert.equal(actions.has("profile-export"), true);
+elements["kwing-copy-profiles"].click();
+assert.equal(elements["kwing-connection-status"].textContent, "Connection profile JSON copied.");
 elements["kwing-gateway-token"].value = "temporary-token";
 elements["kwing-ssh-password"].value = "temporary-password";
 elements["kwing-connection-panel"].dispatchEvent(new TestEvent("submit"));

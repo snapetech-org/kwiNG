@@ -195,6 +195,28 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }));
         button("kwing-remove-profile", () => dispatch("profile-remove", { name: value("kwing-connection-profile") }));
         button("kwing-export-profiles", () => dispatch("profile-export"));
+        button("kwing-copy-profiles", () => {
+            const editor = document.getElementById("kwing-profile-transfer-json");
+            const status = document.getElementById("kwing-connection-status");
+            if (!editor || !editor.value) {
+                if (status) status.textContent = "Export profiles before copying the JSON.";
+                return;
+            }
+            editor.focus();
+            editor.select();
+            const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : null;
+            if (clipboard && clipboard.writeText && window.isSecureContext) {
+                clipboard.writeText(editor.value).then(() => {
+                    if (status) status.textContent = "Connection profile JSON copied.";
+                }).catch(() => {
+                    if (status) status.textContent = "Clipboard access failed. Use the browser copy command.";
+                });
+            } else if (document.execCommand("copy")) {
+                if (status) status.textContent = "Connection profile JSON copied.";
+            } else if (status) {
+                status.textContent = "Select the profile JSON and use the browser copy command.";
+            }
+        });
         button("kwing-import-profiles", () => {
             const replace = document.getElementById("kwing-replace-profiles");
             dispatch("profile-import", {

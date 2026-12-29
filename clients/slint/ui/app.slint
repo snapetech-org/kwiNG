@@ -1028,7 +1028,7 @@ export component MainWindow inherits Window {
                         wrap: word-wrap;
                         max-height: 36px;
                     }
-                    TextEdit {
+                    profile-transfer-editor := TextEdit {
                         text <=> root.profile-transfer-json;
                         accessible-label: "Connection profile JSON import and export";
                         height: 120px;
@@ -1042,6 +1042,15 @@ export component MainWindow inherits Window {
                         Button {
                             text: "Export profile JSON";
                             clicked => { root.profile-transfer-json = root.export-profiles(); }
+                        }
+                        Button {
+                            text: "Copy profile JSON";
+                            enabled: !root.profile-transfer-json.is-empty;
+                            clicked => {
+                                profile-transfer-editor.focus();
+                                profile-transfer-editor.select-all();
+                                profile-transfer-editor.copy();
+                            }
                         }
                         Button {
                             text: "Import profile JSON";

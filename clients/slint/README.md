@@ -62,8 +62,8 @@ in the app's private configuration directory or browser local storage. Use
 never stored. The Connect SSH form can save and load named connection profiles
 with the host, port, user, pin and optional HTTPS gateway URL. Profile files are
 versioned and exclude passwords and gateway tokens. **Export profile JSON**
-fills the JSON field; copy its contents to another client, paste them there,
-and choose whether matching names may be replaced before importing.
+fills the JSON field; **Copy profile JSON** copies it to the clipboard. Paste it
+into another client and choose whether matching names may be replaced before importing.
 Key-agent, private-key and keyboard-interactive authentication are not
 implemented yet.
 
