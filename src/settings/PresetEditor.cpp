@@ -114,6 +114,10 @@ qreal PresetEditor::backgroundOpacity() const
 
 qreal PresetEditor::unfocusedBackgroundOpacity() const { return m_unfocusedBackgroundOpacity; }
 
+QString PresetEditor::padding() const { return m_padding; }
+
+QString PresetEditor::scrollbarState() const { return m_scrollbarState; }
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -153,7 +157,8 @@ bool PresetEditor::isDirty() const
         || m_fontFamily != m_savedFontFamily || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
         || m_fontWeight != m_savedFontWeight || m_fontFeatures != m_savedFontFeatures || m_fontAxes != m_savedFontAxes
         || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
-        || !qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, m_savedUnfocusedBackgroundOpacity + 2);
+        || !qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, m_savedUnfocusedBackgroundOpacity + 2)
+        || m_padding != m_savedPadding || m_scrollbarState != m_savedScrollbarState;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -333,6 +338,22 @@ void PresetEditor::setUnfocusedBackgroundOpacity(qreal newBackgroundOpacity)
     }
 }
 
+void PresetEditor::setPadding(const QString &padding)
+{
+    if (m_padding == padding)
+        return;
+    m_padding = padding;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setScrollbarState(const QString &state)
+{
+    if (m_scrollbarState == state)
+        return;
+    m_scrollbarState = state;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -463,6 +484,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedBackgroundOpacity = m_backgroundOpacity;
     m_unfocusedBackgroundOpacity = preset->unfocusedBackgroundOpacity;
     m_savedUnfocusedBackgroundOpacity = m_unfocusedBackgroundOpacity;
+    m_padding = preset->padding;
+    m_savedPadding = m_padding;
+    m_scrollbarState = preset->scrollbarState;
+    m_savedScrollbarState = m_scrollbarState;
     setError({});
 
     Q_EMIT changed();
@@ -571,7 +596,9 @@ bool PresetEditor::save()
                                                                    m_fontWeight,
                                                                    m_fontFeatures,
                                                                    m_fontAxes,
-                                                                   m_unfocusedBackgroundOpacity)
+                                                                   m_unfocusedBackgroundOpacity,
+                                                                   m_padding,
+                                                                   m_scrollbarState)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -587,7 +614,9 @@ bool PresetEditor::save()
                                                                  m_fontWeight,
                                                                  m_fontFeatures,
                                                                  m_fontAxes,
-                                                                 m_unfocusedBackgroundOpacity)};
+                                                                 m_unfocusedBackgroundOpacity,
+                                                                 m_padding,
+                                                                 m_scrollbarState)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

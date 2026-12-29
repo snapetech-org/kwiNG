@@ -85,7 +85,9 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                750,
                                {{QStringLiteral("liga"), 0}, {QStringLiteral("ss01"), 1}},
                                {{QStringLiteral("wght"), 750.0}, {QStringLiteral("wdth"), 95.0}},
-                               0.65));
+                               0.65,
+                               QStringLiteral("2, 4"),
+                               QStringLiteral("always")));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -100,13 +102,17 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->fontFeatures.value(QStringLiteral("liga")).toInt(), 0);
     QCOMPARE(loaded->fontAxes.value(QStringLiteral("wdth")).toDouble(), 95.0);
     QCOMPARE(loaded->unfocusedBackgroundOpacity, 0.65);
+    QCOMPARE(loaded->padding, QStringLiteral("2, 4, 2, 4"));
+    QCOMPARE(loaded->scrollbarState, QStringLiteral("always"));
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 6);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 7);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
     QCOMPARE(portableReview.value(QStringLiteral("fontFeatures")).toMap().value(QStringLiteral("ss01")).toInt(), 1);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.65);
+    QCOMPARE(portableReview.value(QStringLiteral("padding")).toString(), QStringLiteral("2, 4, 2, 4"));
+    QCOMPARE(portableReview.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("always"));
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));
@@ -221,6 +227,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
       "font": { "face": "Cascadia Mono", "size": 12, "weight": "bold", "features": { "liga": 0, "ss01": 1, }, "axes": { "wdth": 90, }, },
       "acrylicOpacity": 0.65,
       "useAcrylic": true,
+      "padding": 8,
+      "scrollbarState": "always",
       "colorScheme": "Campbell",
       "unfocusedAppearance": { "background": "#222222", },
     },
@@ -233,6 +241,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
         "environment": { "PROFILE_TOKEN": "profile-secret", },
         "font": { "size": 15, "axes": { "wght": 650, }, },
         "opacity": 78,
+        "padding": "1, 2, 3, 4",
+        "scrollbarState": "hidden",
         "colorScheme": "Test Scheme",
         "foreground": "#123456",
         "background": "#234567",
@@ -287,6 +297,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(review.value(QStringLiteral("fontAxes")).toMap().value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(review.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.78);
     QCOMPARE(review.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.5);
+    QCOMPARE(review.value(QStringLiteral("padding")).toString(), QStringLiteral("1, 2, 3, 4"));
+    QCOMPARE(review.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("hidden"));
     QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
     const auto omitted = review.value(QStringLiteral("omittedFields")).toStringList();
     QVERIFY(omitted.contains(QStringLiteral("useAcrylic")));
@@ -329,6 +341,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(imported->fontAxes.value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(imported->backgroundOpacity, 0.78);
     QCOMPARE(imported->unfocusedBackgroundOpacity, 0.5);
+    QCOMPARE(imported->padding, QStringLiteral("1, 2, 3, 4"));
+    QCOMPARE(imported->scrollbarState, QStringLiteral("hidden"));
     QVERIFY(imported->colorScheme.isEmpty());
     QVERIFY(!QFileInfo::exists(marker));
 
@@ -338,6 +352,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(defaultReview.value(QStringLiteral("command")).toStringList(), QStringList{QStringLiteral("cmd.exe")});
     QVERIFY(defaultReview.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("startingDirectory (launch-context default)")));
     QCOMPARE(defaultReview.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.65);
+    QCOMPARE(defaultReview.value(QStringLiteral("padding")).toString(), QStringLiteral("8, 8, 8, 8"));
+    QCOMPARE(defaultReview.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("always"));
     const auto pairedPalettes = defaultReview.value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(pairedPalettes.contains(QStringLiteral("light")));
     QVERIFY(pairedPalettes.contains(QStringLiteral("dark")));

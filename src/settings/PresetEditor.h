@@ -42,6 +42,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QVariantMap fontAxes READ fontAxes WRITE setFontAxes NOTIFY changed)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY changed)
     Q_PROPERTY(qreal unfocusedBackgroundOpacity READ unfocusedBackgroundOpacity WRITE setUnfocusedBackgroundOpacity NOTIFY changed)
+    Q_PROPERTY(QString padding READ padding WRITE setPadding NOTIFY changed)
+    Q_PROPERTY(QString scrollbarState READ scrollbarState WRITE setScrollbarState NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -70,6 +72,8 @@ public:
     [[nodiscard]] QVariantMap fontAxes() const;
     [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] qreal unfocusedBackgroundOpacity() const;
+    [[nodiscard]] QString padding() const;
+    [[nodiscard]] QString scrollbarState() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -94,6 +98,8 @@ public:
     void setFontAxes(const QVariantMap &newFontAxes);
     void setBackgroundOpacity(qreal newBackgroundOpacity);
     void setUnfocusedBackgroundOpacity(qreal newBackgroundOpacity);
+    void setPadding(const QString &padding);
+    void setScrollbarState(const QString &state);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -159,6 +165,10 @@ private:
     qreal m_savedBackgroundOpacity{-1};
     qreal m_unfocusedBackgroundOpacity{-1};
     qreal m_savedUnfocusedBackgroundOpacity{-1};
+    QString m_padding{};
+    QString m_savedPadding{};
+    QString m_scrollbarState{};
+    QString m_savedScrollbarState{};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

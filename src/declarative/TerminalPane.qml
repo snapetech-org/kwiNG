@@ -15,8 +15,10 @@ TerminalComponents.Terminal {
     readonly property alias terminal: root.view
 
     session: applicationSession
-    showScrollBar: settings ? settings.showScrollBar : true
-    autoHideScrollBar: settings ? settings.autoHideScrollBar : true
+    showScrollBar: applicationSession?.presetScrollbarState.length
+        ? applicationSession.presetScrollbarState !== "hidden" : settings ? settings.showScrollBar : true
+    autoHideScrollBar: applicationSession?.presetScrollbarState === "always" ? false
+        : applicationSession?.presetScrollbarState === "hidden" ? true : settings ? settings.autoHideScrollBar : true
     visualBell: settings ? settings.visualBell : true
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
     view.Accessible.description: [
@@ -56,6 +58,10 @@ TerminalComponents.Terminal {
             ? applicationSession.presetUnfocusedBackgroundOpacity : focusedOpacity;
     }
     view.padding: settings ? settings.padding : 1
+    view.paddingMargins: {
+        const padding = applicationSession ? applicationSession.presetPadding : "";
+        return padding.length ? padding.split(",").map(value => Number(value.trim())) : [];
+    }
     view.cursorStyle: settings ? settings.cursorStyle : "block"
     view.cursorBlinking: settings ? settings.cursorBlinking : false
     view.confirmMultilinePaste: settings ? settings.confirmMultilinePaste : true

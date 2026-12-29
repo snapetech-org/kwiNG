@@ -595,9 +595,40 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Window padding:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetPadding"
+                    Layout.fillWidth: true
+                    text: root.editor.padding
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Application default or 8, 8, 8, 8")
+                    onTextEdited: root.editor.padding = text
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Scrollbar visibility:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetScrollbarState"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Application default"), value: ""},
+                        {label: KI18n.i18nc("@item", "Visible"), value: "visible"},
+                        {label: KI18n.i18nc("@item", "Hidden"), value: "hidden"},
+                        {label: KI18n.i18nc("@item", "Always"), value: "always"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.scrollbarState))
+                    onActivated: index => root.editor.scrollbarState = model[index].value
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave color schemes, font family and size, weight, features, axes, and opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave color schemes, font family and size, weight, features, axes, opacity, padding, and scrollbar visibility at Application default to follow application settings. Padding accepts one value, horizontal and vertical values, or left, top, right, bottom values (0–64). Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1222,7 +1253,9 @@ SettingsPage {
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
-                           transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused")].join(" · ")
+                           transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused"),
+                           transferReview.review.padding || KI18n.i18nc("@info", "Application padding"),
+                           transferReview.review.scrollbarState || KI18n.i18nc("@info", "Application scrollbar visibility")].join(" · ")
                         : [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
                            transferReview.review.lightColorScheme
                                ? KI18n.i18nc("@info", "Light: %1", root.presetColorSchemeName(transferReview.review.lightColorScheme))
@@ -1236,7 +1269,9 @@ SettingsPage {
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
-                           transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused")].join(" · ")
+                           transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused"),
+                           transferReview.review.padding || KI18n.i18nc("@info", "Application padding"),
+                           transferReview.review.scrollbarState || KI18n.i18nc("@info", "Application scrollbar visibility")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

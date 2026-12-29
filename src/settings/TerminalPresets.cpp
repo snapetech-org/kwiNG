@@ -89,6 +89,28 @@ bool validOpenTypeMap(const QVariantMap &values, bool integerValues)
     return true;
 }
 
+std::optional<QString> normalizedPadding(const QString &source)
+{
+    if (source.trimmed().isEmpty())
+        return QString{};
+    const auto parts = source.split(QLatin1Char(','), Qt::KeepEmptyParts);
+    if (parts.size() != 1 && parts.size() != 2 && parts.size() != 4)
+        return {};
+    QList<int> values;
+    for (const auto &part : parts) {
+        bool ok{false};
+        const int value = part.trimmed().toInt(&ok);
+        if (!ok || value < 0 || value > 64)
+            return {};
+        values.append(value);
+    }
+    if (values.size() == 1)
+        values = {values.first(), values.first(), values.first(), values.first()};
+    else if (values.size() == 2)
+        values = {values.first(), values.last(), values.first(), values.last()};
+    return QStringLiteral("%1, %2, %3, %4").arg(values.at(0)).arg(values.at(1)).arg(values.at(2)).arg(values.at(3));
+}
+
 bool validAppearance(const QString &colorScheme,
                      const QString &fontFamily,
                      qreal fontPointSize,
@@ -101,7 +123,9 @@ bool validAppearance(const QString &colorScheme,
                      int fontWeight = 0,
                      const QVariantMap &fontFeatures = {},
                      const QVariantMap &fontAxes = {},
-                     qreal unfocusedBackgroundOpacity = -1)
+                     qreal unfocusedBackgroundOpacity = -1,
+                     const QString &padding = {},
+                     const QString &scrollbarState = {})
 {
     const auto hasUnsafeCharacter = [](const QString &value) {
         return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
@@ -114,6 +138,8 @@ bool validAppearance(const QString &colorScheme,
         || (unfocusedBackgroundOpacity != -1 && (unfocusedBackgroundOpacity < 0 || unfocusedBackgroundOpacity > 1))
         || (fontWeight != 0 && (fontWeight < 1 || fontWeight > 1000)) || !validOpenTypeMap(fontFeatures, true) || !validOpenTypeMap(fontAxes, false)
         || !validPaletteReference(colorScheme)
+        || !normalizedPadding(padding) || (scrollbarState != QLatin1String("") && scrollbarState != QLatin1String("visible")
+            && scrollbarState != QLatin1String("hidden") && scrollbarState != QLatin1String("always"))
         || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme) || !validPaletteReference(unfocusedColorScheme)
         || !validPaletteReference(unfocusedLightColorScheme) || !validPaletteReference(unfocusedDarkColorScheme)) {
         return false;
@@ -136,7 +162,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 6)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 7)) {
         return {};
     }
 
@@ -184,6 +210,14 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.fontAxes = axisDocument.object().toVariantMap();
             preset.unfocusedBackgroundOpacity = appearance.readEntry("UnfocusedBackgroundOpacity", -1.0);
         }
+        if (version >= 7) {
+            preset.padding = appearance.readEntry("Padding", QString{});
+            preset.scrollbarState = appearance.readEntry("ScrollbarState", QString{});
+        }
+        const auto normalized = normalizedPadding(preset.padding);
+        if (!normalized)
+            return {};
+        preset.padding = *normalized;
         if (!validAppearance(preset.colorScheme,
                              preset.fontFamily,
                              preset.fontPointSize,
@@ -196,7 +230,9 @@ std::optional<TerminalPreset> readPreset(const QString &path)
                              preset.fontWeight,
                              preset.fontFeatures,
                              preset.fontAxes,
-                             preset.unfocusedBackgroundOpacity))
+                             preset.unfocusedBackgroundOpacity,
+                             preset.padding,
+                             preset.scrollbarState))
             return {};
     }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
@@ -229,7 +265,9 @@ bool writePreset(const QString &path,
                  int fontWeight = 0,
                  const QVariantMap &fontFeatures = {},
                  const QVariantMap &fontAxes = {},
-                 qreal unfocusedBackgroundOpacity = -1)
+                 qreal unfocusedBackgroundOpacity = -1,
+                 const QString &padding = {},
+                 const QString &scrollbarState = {})
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme,
@@ -244,7 +282,9 @@ bool writePreset(const QString &path,
                             fontWeight,
                             fontFeatures,
                             fontAxes,
-                            unfocusedBackgroundOpacity))
+                            unfocusedBackgroundOpacity,
+                            padding,
+                            scrollbarState))
         return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
@@ -254,7 +294,7 @@ bool writePreset(const QString &path,
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 6);
+    general.writeEntry("Version", 7);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -280,6 +320,8 @@ bool writePreset(const QString &path,
     appearance.writeEntry("FontFeatures", QJsonDocument(QJsonObject::fromVariantMap(fontFeatures)).toJson(QJsonDocument::Compact));
     appearance.writeEntry("FontAxes", QJsonDocument(QJsonObject::fromVariantMap(fontAxes)).toJson(QJsonDocument::Compact));
     appearance.writeEntry("UnfocusedBackgroundOpacity", unfocusedBackgroundOpacity);
+    appearance.writeEntry("Padding", *normalizedPadding(padding));
+    appearance.writeEntry("ScrollbarState", scrollbarState);
 
     if (!syncConfig(config))
         return false;
@@ -407,6 +449,8 @@ struct Import {
     QVariantMap fontAxes;
     qreal backgroundOpacity{-1};
     qreal unfocusedBackgroundOpacity{-1};
+    QString padding;
+    QString scrollbarState;
     int environmentCount{};
     QString sourceFormat{QStringLiteral("kwiNG")};
     QString profileId;
@@ -760,6 +804,28 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                 result.omittedFields.append(QStringLiteral("acrylicOpacity (unsupported value)"));
             }
         }
+        const auto paddingValue = profile.value(QStringLiteral("padding"));
+        if (!paddingValue.isUndefined()) {
+            QString sourcePadding;
+            if (paddingValue.isString())
+                sourcePadding = paddingValue.toString();
+            else if (paddingValue.isDouble() && std::floor(paddingValue.toDouble()) == paddingValue.toDouble())
+                sourcePadding = QString::number(paddingValue.toInt());
+            const auto normalized = normalizedPadding(sourcePadding);
+            if (normalized)
+                result.padding = *normalized;
+            else
+                result.omittedFields.append(QStringLiteral("padding (unsupported value)"));
+        }
+        const auto scrollbarState = profile.value(QStringLiteral("scrollbarState"));
+        if (!scrollbarState.isUndefined()) {
+            if (scrollbarState.isString() && (scrollbarState.toString() == QLatin1String("visible")
+                                              || scrollbarState.toString() == QLatin1String("hidden")
+                                              || scrollbarState.toString() == QLatin1String("always")))
+                result.scrollbarState = scrollbarState.toString();
+            else
+                result.omittedFields.append(QStringLiteral("scrollbarState (unsupported value)"));
+        }
         if (!validAppearance({}, result.fontFamily, result.fontPointSize, -1, {}, {}, {}, {}, {}, result.fontWeight, result.fontFeatures, result.fontAxes)) {
             result.fontFamily.clear();
             result.fontPointSize = 0;
@@ -936,6 +1002,8 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                                        QStringLiteral("fontFace"),
                                        QStringLiteral("fontSize"),
                                        QStringLiteral("fontWeight"),
+                                       QStringLiteral("padding"),
+                                       QStringLiteral("scrollbarState"),
                                        QStringLiteral("colorScheme"),
                                        QStringLiteral("foreground"),
                                        QStringLiteral("background"),
@@ -966,7 +1034,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 6) return std::nullopt;
+        if (version < 1 || version > 7) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -1035,6 +1103,17 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                 result.fontAxes = axesValue.toObject().toVariantMap();
                 result.unfocusedBackgroundOpacity = unfocusedOpacityValue.toDouble();
             }
+            if (version >= 7) {
+                const auto paddingValue = appearance.value(QStringLiteral("padding"));
+                const auto scrollbarValue = appearance.value(QStringLiteral("scrollbarState"));
+                if (!paddingValue.isString() || !scrollbarValue.isString())
+                    return std::nullopt;
+                const auto normalized = normalizedPadding(paddingValue.toString());
+                if (!normalized)
+                    return std::nullopt;
+                result.padding = *normalized;
+                result.scrollbarState = scrollbarValue.toString();
+            }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
                                  result.fontPointSize,
@@ -1047,7 +1126,9 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                                  result.fontWeight,
                                  result.fontFeatures,
                                  result.fontAxes,
-                                 result.unfocusedBackgroundOpacity))
+                                 result.unfocusedBackgroundOpacity,
+                                 result.padding,
+                                 result.scrollbarState))
                 return std::nullopt;
         }
         // Portable documents never accept environment data, even when an untrusted source includes it.
@@ -1079,6 +1160,8 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     result.fontAxes = preset->fontAxes;
     result.backgroundOpacity = preset->backgroundOpacity;
     result.unfocusedBackgroundOpacity = preset->unfocusedBackgroundOpacity;
+    result.padding = preset->padding;
+    result.scrollbarState = preset->scrollbarState;
     result.environmentCount = static_cast<int>(preset->launch.environment.size());
     result.launch.environment.clear();
     return result;
@@ -1118,7 +1201,9 @@ QVariantMap summary(const QString &name,
                     int fontWeight = 0,
                     const QVariantMap &fontFeatures = {},
                     const QVariantMap &fontAxes = {},
-                    qreal unfocusedBackgroundOpacity = -1)
+                    qreal unfocusedBackgroundOpacity = -1,
+                    const QString &padding = {},
+                    const QString &scrollbarState = {})
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true},
@@ -1141,10 +1226,13 @@ QVariantMap summary(const QString &name,
             {QStringLiteral("fontFeatures"), fontFeatures},
             {QStringLiteral("fontAxes"), fontAxes},
             {QStringLiteral("unfocusedBackgroundOpacity"), unfocusedBackgroundOpacity},
+            {QStringLiteral("padding"), padding},
+            {QStringLiteral("scrollbarState"), scrollbarState},
             {QStringLiteral("hasAppearance"),
              !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0 || !lightColorScheme.isEmpty()
                  || !darkColorScheme.isEmpty() || !unfocusedColorScheme.isEmpty() || !unfocusedLightColorScheme.isEmpty() || !unfocusedDarkColorScheme.isEmpty()
                  || fontWeight != 0 || !fontFeatures.isEmpty() || !fontAxes.isEmpty() || unfocusedBackgroundOpacity >= 0
+                 || !padding.isEmpty() || !scrollbarState.isEmpty()
                  || !windowsTerminalPalettes.isEmpty() || !windowsTerminalPaletteOverrides.isEmpty()},
             {QStringLiteral("omittedEnvironment"), ignoredEnvironment},
             {QStringLiteral("sourceFormat"), sourceFormat},
@@ -1168,6 +1256,8 @@ struct AppearanceSettings {
     QVariantMap fontFeatures;
     QVariantMap fontAxes;
     qreal unfocusedBackgroundOpacity{-1};
+    QString padding;
+    QString scrollbarState;
 };
 AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include)
 {
@@ -1183,7 +1273,9 @@ AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include
                                         source.fontWeight,
                                         source.fontFeatures,
                                         source.fontAxes,
-                                        source.unfocusedBackgroundOpacity}
+                                        source.unfocusedBackgroundOpacity,
+                                        source.padding,
+                                        source.scrollbarState}
                    : AppearanceSettings{};
 }
 QByteArray portable(const QString &name,
@@ -1200,7 +1292,9 @@ QByteArray portable(const QString &name,
                     int fontWeight = 0,
                     const QVariantMap &fontFeatures = {},
                     const QVariantMap &fontAxes = {},
-                    qreal unfocusedBackgroundOpacity = -1)
+                    qreal unfocusedBackgroundOpacity = -1,
+                    const QString &padding = {},
+                    const QString &scrollbarState = {})
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
                                    {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)},
@@ -1219,8 +1313,10 @@ QByteArray portable(const QString &name,
                                        {QStringLiteral("fontWeight"), fontWeight},
                                        {QStringLiteral("fontFeatures"), QJsonObject::fromVariantMap(fontFeatures)},
                                        {QStringLiteral("fontAxes"), QJsonObject::fromVariantMap(fontAxes)},
-                                       {QStringLiteral("unfocusedBackgroundOpacity"), unfocusedBackgroundOpacity}};
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 6},
+                                       {QStringLiteral("unfocusedBackgroundOpacity"), unfocusedBackgroundOpacity},
+                                       {QStringLiteral("padding"), padding},
+                                       {QStringLiteral("scrollbarState"), scrollbarState}};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 7},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObject}})
         .toJson(QJsonDocument::Indented);
@@ -1398,7 +1494,9 @@ bool TerminalPresets::savePreset(const QString &name,
                                  int fontWeight,
                                  const QVariantMap &fontFeatures,
                                  const QVariantMap &fontAxes,
-                                 qreal unfocusedBackgroundOpacity)
+                                 qreal unfocusedBackgroundOpacity,
+                                 const QString &padding,
+                                 const QString &scrollbarState)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -1420,7 +1518,9 @@ bool TerminalPresets::savePreset(const QString &name,
                             fontWeight,
                             fontFeatures,
                             fontAxes,
-                            unfocusedBackgroundOpacity)) {
+                            unfocusedBackgroundOpacity,
+                            padding,
+                            scrollbarState)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -1458,7 +1558,9 @@ bool TerminalPresets::savePreset(const QString &name,
                      fontWeight,
                      fontFeatures,
                      fontAxes,
-                     unfocusedBackgroundOpacity)) {
+                     unfocusedBackgroundOpacity,
+                     padding,
+                     scrollbarState)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -1483,7 +1585,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                                    int fontWeight,
                                    const QVariantMap &fontFeatures,
                                    const QVariantMap &fontAxes,
-                                   qreal unfocusedBackgroundOpacity)
+                                   qreal unfocusedBackgroundOpacity,
+                                   const QString &padding,
+                                   const QString &scrollbarState)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0))
@@ -1510,7 +1614,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                             fontWeight,
                             fontFeatures,
                             fontAxes,
-                            unfocusedBackgroundOpacity)) {
+                            unfocusedBackgroundOpacity,
+                            padding,
+                            scrollbarState)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -1531,7 +1637,9 @@ bool TerminalPresets::updatePreset(const QString &name,
                      fontWeight,
                      fontFeatures,
                      fontAxes,
-                     unfocusedBackgroundOpacity)) {
+                     unfocusedBackgroundOpacity,
+                     padding,
+                     scrollbarState)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -1625,7 +1733,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
                           imported->windowsTerminalPalettes,
                           imported->windowsTerminalPaletteOverrides,
                           {}, {}, {}, imported->fontWeight, imported->fontFeatures, imported->fontAxes,
-                          imported->unfocusedBackgroundOpacity);
+                          imported->unfocusedBackgroundOpacity, imported->padding, imported->scrollbarState);
     review.insert(QStringLiteral("windowsTerminalSchemeNames"), imported->windowsTerminalSchemeNames);
     if (!imported->windowsTerminalSchemeNames.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -1664,7 +1772,9 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                     appearance ? imported->fontWeight : 0,
                                     appearance ? imported->fontFeatures : QVariantMap{},
                                     appearance ? imported->fontAxes : QVariantMap{},
-                                    appearance ? imported->unfocusedBackgroundOpacity : -1};
+                                    appearance ? imported->unfocusedBackgroundOpacity : -1,
+                                    appearance ? imported->padding : QString{},
+                                    appearance ? imported->scrollbarState : QString{}};
     return savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -1680,7 +1790,9 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                       visual.fontWeight,
                       visual.fontFeatures,
                       visual.fontAxes,
-                      visual.unfocusedBackgroundOpacity);
+                      visual.unfocusedBackgroundOpacity,
+                      visual.padding,
+                      visual.scrollbarState);
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                                                            const QString &revision,
@@ -1720,7 +1832,9 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance ? imported->fontWeight : 0,
                       appearance ? imported->fontFeatures : QVariantMap{},
                       appearance ? imported->fontAxes : QVariantMap{},
-                      appearance ? imported->unfocusedBackgroundOpacity : -1);
+                      appearance ? imported->unfocusedBackgroundOpacity : -1,
+                      appearance ? imported->padding : QString{},
+                      appearance ? imported->scrollbarState : QString{});
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -1749,7 +1863,9 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                           visual.fontWeight,
                           visual.fontFeatures,
                           visual.fontAxes,
-                          visual.unfocusedBackgroundOpacity);
+                          visual.unfocusedBackgroundOpacity,
+                          visual.padding,
+                          visual.scrollbarState);
     review.insert(QStringLiteral("revision"),
                   hash(portable(name,
                                 launch,
@@ -1765,7 +1881,9 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                 visual.fontWeight,
                                 visual.fontFeatures,
                                 visual.fontAxes,
-                                visual.unfocusedBackgroundOpacity)));
+                                visual.unfocusedBackgroundOpacity,
+                                visual.padding,
+                                visual.scrollbarState)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -1788,7 +1906,9 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
                     visual.fontWeight,
                     visual.fontFeatures,
                     visual.fontAxes,
-                    visual.unfocusedBackgroundOpacity);
+                    visual.unfocusedBackgroundOpacity,
+                    visual.padding,
+                    visual.scrollbarState);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -1819,7 +1939,9 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
                           incoming->fontWeight,
                           incoming->fontFeatures,
                           incoming->fontAxes,
-                          incoming->unfocusedBackgroundOpacity);
+                          incoming->unfocusedBackgroundOpacity,
+                          incoming->padding,
+                          incoming->scrollbarState);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -1852,7 +1974,9 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                     appearance ? imported->fontWeight : 0,
                                     appearance ? imported->fontFeatures : QVariantMap{},
                                     appearance ? imported->fontAxes : QVariantMap{},
-                                    appearance ? imported->unfocusedBackgroundOpacity : -1};
+                                    appearance ? imported->unfocusedBackgroundOpacity : -1,
+                                    appearance ? imported->padding : QString{},
+                                    appearance ? imported->scrollbarState : QString{}};
     return savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -1868,7 +1992,9 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.fontWeight,
                       visual.fontFeatures,
                       visual.fontAxes,
-                      visual.unfocusedBackgroundOpacity);
+                      visual.unfocusedBackgroundOpacity,
+                      visual.padding,
+                      visual.scrollbarState);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &expected, const QByteArray &incoming)
@@ -1901,7 +2027,9 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                             decoded->fontWeight,
                             decoded->fontFeatures,
                             decoded->fontAxes,
-                            decoded->unfocusedBackgroundOpacity)
+                            decoded->unfocusedBackgroundOpacity,
+                            decoded->padding,
+                            decoded->scrollbarState)
         || !writePreset(current->path,
                         name,
                         launch,
@@ -1917,7 +2045,9 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                         decoded->fontWeight,
                         decoded->fontFeatures,
                         decoded->fontAxes,
-                        decoded->unfocusedBackgroundOpacity))
+                        decoded->unfocusedBackgroundOpacity,
+                        decoded->padding,
+                        decoded->scrollbarState))
         return false;
     refresh();
     return true;
@@ -1934,7 +2064,7 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
                                 visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
                                 visual.lightColorScheme, visual.darkColorScheme, visual.unfocusedColorScheme,
                                 visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme, visual.fontWeight,
-                                visual.fontFeatures, visual.fontAxes, visual.unfocusedBackgroundOpacity);
+                                visual.fontFeatures, visual.fontAxes, visual.unfocusedBackgroundOpacity, visual.padding, visual.scrollbarState);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

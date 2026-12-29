@@ -656,6 +656,48 @@ void TerminalView::setPadding(qreal padding)
     Q_EMIT paddingChanged();
 }
 
+QVariantList TerminalView::paddingMargins() const
+{
+    return m_hasCustomPadding ? QVariantList{m_customPadding.left(), m_customPadding.top(), m_customPadding.right(), m_customPadding.bottom()} : QVariantList{};
+}
+
+void TerminalView::setPaddingMargins(const QVariantList &padding)
+{
+    if (padding.isEmpty()) {
+        if (!m_hasCustomPadding)
+            return;
+        m_hasCustomPadding = false;
+        m_customPadding = {};
+    } else {
+        if (padding.size() != 4)
+            return;
+        qreal values[4]{};
+        for (qsizetype index = 0; index < 4; ++index) {
+            bool ok{false};
+            const qreal value = padding.at(index).toDouble(&ok);
+            if (!ok || !std::isfinite(value) || value < 0 || value > MaximumPadding)
+                return;
+            values[index] = value;
+        }
+        const QMarginsF margins{values[0], values[1], values[2], values[3]};
+        if (m_hasCustomPadding && m_customPadding == margins)
+            return;
+        m_hasCustomPadding = true;
+        m_customPadding = margins;
+    }
+    refresh();
+    updateInputMethod(Qt::ImCursorRectangle);
+    update();
+    if (m_keyboardSelectionMode)
+        Q_EMIT keyboardSelectionChanged();
+    Q_EMIT paddingChanged();
+}
+
+qreal TerminalView::leftPadding() const { return m_hasCustomPadding ? m_customPadding.left() : m_padding; }
+qreal TerminalView::topPadding() const { return m_hasCustomPadding ? m_customPadding.top() : m_padding; }
+qreal TerminalView::rightPadding() const { return m_hasCustomPadding ? m_customPadding.right() : m_padding; }
+qreal TerminalView::bottomPadding() const { return m_hasCustomPadding ? m_customPadding.bottom() : m_padding; }
+
 QString TerminalView::cursorStyle() const
 {
     return m_cursorStyle;
@@ -879,17 +921,18 @@ QSizeF TerminalView::sizeForGrid(int columns, int rows) const
         return {};
     }
 
-    return {columns * m_cellWidth + 2 * m_padding, rows * m_cellHeight + 2 * m_padding};
+    return {columns * m_cellWidth + leftPadding() + rightPadding(), rows * m_cellHeight + topPadding() + bottomPadding()};
 }
 
 void TerminalView::resizeTerminal()
 {
     // Wait for layout instead of reflowing a live session through a 2×1 grid.
-    if (m_session && width() >= 2 * m_padding + 2 * m_cellWidth && height() >= 2 * m_padding + m_cellHeight) {
+    if (m_session && width() >= leftPadding() + rightPadding() + 2 * m_cellWidth
+        && height() >= topPadding() + bottomPadding() + m_cellHeight) {
         const qreal dpr{window() ? window()->effectiveDevicePixelRatio() : 1};
         m_session->setCellScale(dpr);
-        m_session->resize(int((width() - 2 * m_padding) / m_cellWidth),
-                          int((height() - 2 * m_padding) / m_cellHeight),
+        m_session->resize(int((width() - leftPadding() - rightPadding()) / m_cellWidth),
+                          int((height() - topPadding() - bottomPadding()) / m_cellHeight),
                           QSize(qRound(m_cellWidth * dpr), qRound(m_cellHeight * dpr)));
     }
 }
@@ -1016,8 +1059,10 @@ QSGNode *TerminalView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     options.font = m_font;
     options.devicePixelRatio = window()->effectiveDevicePixelRatio();
     // Align the painted origin without changing the grid's logical size.
-    const qreal padding{qRound(m_padding * options.devicePixelRatio) / options.devicePixelRatio};
-    options.contentRect = QRectF(QPointF(padding, padding), QSizeF(qMax(0.0, width() - 2 * m_padding), qMax(0.0, height() - 2 * m_padding)));
+    const qreal left{qRound(leftPadding() * options.devicePixelRatio) / options.devicePixelRatio};
+    const qreal top{qRound(topPadding() * options.devicePixelRatio) / options.devicePixelRatio};
+    options.contentRect = QRectF(QPointF(left, top), QSizeF(qMax(0.0, width() - leftPadding() - rightPadding()),
+                                                           qMax(0.0, height() - topPadding() - bottomPadding())));
     options.focused = hasActiveFocus();
     options.cursorBlinkVisible = m_cursorBlinkVisible || !hasActiveFocus();
     options.textBlinkVisible = m_textBlinkVisible;
@@ -1077,8 +1122,8 @@ QUrl TerminalView::hoveredLink() const
 
 QUrl TerminalView::linkAtPosition(QPointF position, QRegion *cells) const
 {
-    if (!m_session || !m_session->terminal() || position.x() < m_padding || position.y() < m_padding
-        || position.x() >= m_padding + m_frame.columns * m_cellWidth || position.y() >= m_padding + m_frame.rows.size() * m_cellHeight) {
+    if (!m_session || !m_session->terminal() || position.x() < leftPadding() || position.y() < topPadding()
+        || position.x() >= leftPadding() + m_frame.columns * m_cellWidth || position.y() >= topPadding() + m_frame.rows.size() * m_cellHeight) {
         return {};
     }
 
@@ -1775,7 +1820,7 @@ QRectF TerminalView::selectionCursorRectangle() const
         width = qMax(1, int(m_frame.rows[cell.y()][cell.x()].width));
     }
 
-    return QRectF(m_padding + cell.x() * m_cellWidth, m_padding + cell.y() * m_cellHeight, width * m_cellWidth, m_cellHeight);
+    return QRectF(leftPadding() + cell.x() * m_cellWidth, topPadding() + cell.y() * m_cellHeight, width * m_cellWidth, m_cellHeight);
 }
 
 void TerminalView::toggleSelectionMode()
@@ -2067,7 +2112,7 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
     case Qt::ImCursorRectangle: {
         const QPoint caret{GhosttyQt::Quick::layoutPreedit(m_frame, m_preedit, m_preeditAttributes).caret};
 
-        return QRectF(m_padding + caret.x() * m_cellWidth, m_padding + caret.y() * m_cellHeight, m_cellWidth, m_cellHeight);
+        return QRectF(leftPadding() + caret.x() * m_cellWidth, topPadding() + caret.y() * m_cellHeight, m_cellWidth, m_cellHeight);
     }
     case Qt::ImFont:
         return m_font;
@@ -2085,13 +2130,14 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
 
 QPoint TerminalView::cellAt(QPointF position) const
 {
-    return {qBound(0, int((position.x() - m_padding) / m_cellWidth), qMax(0, m_frame.columns - 1)),
-            qBound(0, int((position.y() - m_padding) / m_cellHeight), qMax(0, int(m_frame.rows.size()) - 1))};
+    return {qBound(0, int((position.x() - leftPadding()) / m_cellWidth), qMax(0, m_frame.columns - 1)),
+            qBound(0, int((position.y() - topPadding()) / m_cellHeight), qMax(0, int(m_frame.rows.size()) - 1))};
 }
 
 QPointF TerminalView::terminalPosition(QPointF position) const
 {
-    return {(position.x() - m_padding) * m_frame.cellPixels.width() / m_cellWidth, (position.y() - m_padding) * m_frame.cellPixels.height() / m_cellHeight};
+    return {(position.x() - leftPadding()) * m_frame.cellPixels.width() / m_cellWidth,
+            (position.y() - topPadding()) * m_frame.cellPixels.height() / m_cellHeight};
 }
 
 bool TerminalView::updateSelection(GhosttyQt::SelectionEvent::Type type, QPointF position, quint64 timestamp)
@@ -2119,8 +2165,8 @@ bool TerminalView::updateSelection(GhosttyQt::SelectionEvent::Type type, QPointF
     });
 
     if (m_session->terminal()->selectionAutoscroll()) {
-        const qreal bottom{m_padding + m_frame.rows.size() * m_cellHeight};
-        const qreal distance{qMax(m_padding - position.y(), position.y() - bottom)};
+        const qreal bottom{topPadding() + m_frame.rows.size() * m_cellHeight};
+        const qreal distance{qMax(topPadding() - position.y(), position.y() - bottom)};
         const int acceleration{qBound(1, int(distance / m_cellHeight) + 1, 10)};
         // Ghostty scrolls one row per tick, so vary the tick rate to accelerate selection scrolling.
         if (!m_selectionScrollTimer.isActive())

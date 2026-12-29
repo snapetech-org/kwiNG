@@ -581,6 +581,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                                              {QStringLiteral("features"), QJsonObject{{QStringLiteral("liga"), 0}, {QStringLiteral("ss01"), 1}}},
                                              {QStringLiteral("axes"), QJsonObject{{QStringLiteral("wght"), 650}, {QStringLiteral("wdth"), 95}}}}},
         {QStringLiteral("opacity"), 78},
+        {QStringLiteral("padding"), QStringLiteral("1, 2, 3, 4")},
+        {QStringLiteral("scrollbarState"), QStringLiteral("hidden")},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -664,6 +666,12 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *unfocusedOpacity = page->findChild<QObject *>(QStringLiteral("presetUnfocusedOpacityOverride"));
     QVERIFY(unfocusedOpacity);
     QVERIFY(unfocusedOpacity->property("checked").toBool());
+    auto *paddingField = page->findChild<QObject *>(QStringLiteral("presetPadding"));
+    QVERIFY(paddingField);
+    QCOMPARE(paddingField->property("text").toString(), QStringLiteral("1, 2, 3, 4"));
+    auto *scrollbarState = page->findChild<QObject *>(QStringLiteral("presetScrollbarState"));
+    QVERIFY(scrollbarState);
+    QCOMPARE(scrollbarState->property("currentIndex").toInt(), 2);
     QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
     QVERIFY(imported->unfocusedLightColorScheme.startsWith(QStringLiteral("user:")));
     QVERIFY(imported->unfocusedDarkColorScheme.startsWith(QStringLiteral("user:")));
@@ -673,6 +681,14 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(unfocusedDark.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#0a0b0c")});
     QCOMPARE(fixture.settings.colorScheme(), originalPalette);
     QVERIFY(!QFileInfo::exists(marker));
+
+    auto *sessionModel = fixture.windows.sessions(window);
+    QVERIFY(sessionModel && sessionModel->currentSession());
+    QVERIFY(sessionModel->currentSession()->setCurrentPreset(QStringLiteral("Reviewed Windows Preset")));
+    auto *session = qobject_cast<TerminalSession *>(sessionModel->currentSession());
+    QVERIFY(session);
+    QCOMPARE(session->presetPadding(), QStringLiteral("1, 2, 3, 4"));
+    QCOMPARE(session->presetScrollbarState(), QStringLiteral("hidden"));
 
     selector->setProperty("currentIndex", 1);
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));

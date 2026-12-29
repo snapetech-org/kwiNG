@@ -835,6 +835,16 @@ qreal TerminalSession::presetUnfocusedBackgroundOpacity() const
     return m_preset.unfocusedBackgroundOpacity;
 }
 
+QString TerminalSession::presetPadding() const
+{
+    return m_preset.padding;
+}
+
+QString TerminalSession::presetScrollbarState() const
+{
+    return m_preset.scrollbarState;
+}
+
 bool TerminalSession::backgroundTransparencySuppressed() const
 {
     return m_backgroundTransparencySuppressed;
@@ -899,7 +909,8 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.fontWeight != preset.fontWeight || m_preset.fontFeatures != preset.fontFeatures || m_preset.fontAxes != preset.fontAxes
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
-                       || !qFuzzyCompare(m_preset.unfocusedBackgroundOpacity + 2, preset.unfocusedBackgroundOpacity + 2)};
+                       || !qFuzzyCompare(m_preset.unfocusedBackgroundOpacity + 2, preset.unfocusedBackgroundOpacity + 2)
+                       || m_preset.padding != preset.padding || m_preset.scrollbarState != preset.scrollbarState};
     m_preset = std::move(preset);
 
     if (changed) {

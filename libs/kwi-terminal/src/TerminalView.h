@@ -7,6 +7,7 @@
 #include "kwiterminal_export.h"
 #include <QColor>
 #include <QFont>
+#include <QMarginsF>
 #include <QInputMethodEvent>
 #include <QList>
 #include <QPoint>
@@ -22,6 +23,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
+#include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <optional>
 
@@ -176,6 +178,12 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * are ignored.
      */
     Q_PROPERTY(qreal padding READ padding WRITE setPadding NOTIFY paddingChanged)
+    /*!
+     * \qmlproperty var TerminalView::paddingMargins
+     * Optional per-edge margin override in left, top, right, bottom order.
+     * An empty list follows the uniform \l padding value.
+     */
+    Q_PROPERTY(QVariantList paddingMargins READ paddingMargins WRITE setPaddingMargins NOTIFY paddingChanged)
     /*!
      * \qmlproperty string TerminalView::cursorStyle
      * The default cursor shape: \c block, \c beam or \c underline.
@@ -355,6 +363,8 @@ public:
     void setBackgroundOpacity(qreal opacity);
     [[nodiscard]] qreal padding() const;
     void setPadding(qreal padding);
+    [[nodiscard]] QVariantList paddingMargins() const;
+    void setPaddingMargins(const QVariantList &padding);
     [[nodiscard]] QString cursorStyle() const;
     void setCursorStyle(const QString &style);
     [[nodiscard]] bool cursorBlinking() const;
@@ -641,6 +651,10 @@ private:
     void showContextMenu();
     bool handleSelectionKey(QKeyEvent *event);
     [[nodiscard]] QPoint cellAt(QPointF position) const;
+    [[nodiscard]] qreal leftPadding() const;
+    [[nodiscard]] qreal topPadding() const;
+    [[nodiscard]] qreal rightPadding() const;
+    [[nodiscard]] qreal bottomPadding() const;
     [[nodiscard]] QPointF terminalPosition(QPointF position) const;
     enum class LinkPurpose {
         Activation,
@@ -695,6 +709,8 @@ private:
     qreal m_pointSize{0};
     qreal m_backgroundOpacity{1};
     qreal m_padding{DefaultPadding};
+    QMarginsF m_customPadding{};
+    bool m_hasCustomPadding{false};
 
     QPointF m_wheelAngleRemainder;
     QPointF m_wheelPixelRemainder;

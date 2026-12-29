@@ -1178,6 +1178,17 @@ void TerminalInputTest::paddingUpdatesLayoutAndClamps()
     fixture.view.setPadding(std::numeric_limits<qreal>::infinity());
     QCOMPARE(fixture.view.padding(), 64.0);
     QCOMPARE(spy.count(), 3);
+
+    const QSizeF uniformSize{fixture.view.sizeForGrid(20, 10)};
+    fixture.view.setPaddingMargins({2.0, 3.0, 5.0, 7.0});
+    QCOMPARE(fixture.view.paddingMargins(), QVariantList({2.0, 3.0, 5.0, 7.0}));
+    QCOMPARE(fixture.view.sizeForGrid(20, 10), uniformSize + QSizeF(-121, -118));
+    QCOMPARE(fixture.view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().topLeft(), defaultOrigin + QPointF(1, 2));
+    fixture.view.setPaddingMargins({1.0, 2.0, 3.0});
+    QCOMPARE(fixture.view.paddingMargins(), QVariantList({2.0, 3.0, 5.0, 7.0}));
+    fixture.view.setPaddingMargins({});
+    QVERIFY(fixture.view.paddingMargins().isEmpty());
+    QCOMPARE(fixture.view.inputMethodQuery(Qt::ImCursorRectangle).toRectF().topLeft(), defaultOrigin + QPointF(63, 63));
 }
 
 int main(int argc, char **argv)
