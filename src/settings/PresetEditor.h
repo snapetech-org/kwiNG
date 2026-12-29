@@ -53,6 +53,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString unfocusedCursorShape READ unfocusedCursorShape WRITE setUnfocusedCursorShape NOTIFY changed)
     Q_PROPERTY(int unfocusedCursorHeight READ unfocusedCursorHeight WRITE setUnfocusedCursorHeight NOTIFY changed)
     Q_PROPERTY(QString tabColor READ tabColor WRITE setTabColor NOTIFY changed)
+    Q_PROPERTY(QString tabTitle READ tabTitle WRITE setTabTitle NOTIFY changed)
+    Q_PROPERTY(bool suppressApplicationTitle READ suppressApplicationTitle WRITE setSuppressApplicationTitle NOTIFY changed)
     Q_PROPERTY(bool unfocusedBackgroundImageOverride READ unfocusedBackgroundImageOverride WRITE setUnfocusedBackgroundImageOverride NOTIFY changed)
     Q_PROPERTY(QString unfocusedBackgroundImageSource READ unfocusedBackgroundImageSource WRITE setUnfocusedBackgroundImageSource NOTIFY changed)
     Q_PROPERTY(qreal unfocusedBackgroundImageOpacity READ unfocusedBackgroundImageOpacity WRITE setUnfocusedBackgroundImageOpacity NOTIFY changed)
@@ -98,6 +100,8 @@ public:
     [[nodiscard]] QString unfocusedCursorShape() const;
     [[nodiscard]] int unfocusedCursorHeight() const;
     [[nodiscard]] QString tabColor() const;
+    [[nodiscard]] QString tabTitle() const;
+    [[nodiscard]] bool suppressApplicationTitle() const;
     [[nodiscard]] bool unfocusedBackgroundImageOverride() const;
     [[nodiscard]] QString unfocusedBackgroundImageSource() const;
     [[nodiscard]] qreal unfocusedBackgroundImageOpacity() const;
@@ -139,6 +143,8 @@ public:
     void setUnfocusedCursorShape(const QString &shape);
     void setUnfocusedCursorHeight(int height);
     void setTabColor(const QString &color);
+    void setTabTitle(const QString &title);
+    void setSuppressApplicationTitle(bool suppress);
     void setUnfocusedBackgroundImageOverride(bool enabled);
     void setUnfocusedBackgroundImageSource(const QString &source);
     void setUnfocusedBackgroundImageOpacity(qreal opacity);
@@ -227,6 +233,10 @@ private:
     int m_savedUnfocusedCursorHeight{};
     QString m_tabColor{};
     QString m_savedTabColor{};
+    QString m_tabTitle{};
+    QString m_savedTabTitle{};
+    bool m_suppressApplicationTitle{false};
+    bool m_savedSuppressApplicationTitle{false};
     bool m_unfocusedBackgroundImageOverride{false};
     bool m_savedUnfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage m_unfocusedBackgroundImage{};

@@ -600,6 +600,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("cursorShape"), QStringLiteral("vintage")},
         {QStringLiteral("cursorHeight"), 73},
         {QStringLiteral("tabColor"), QStringLiteral("#1a2b3c")},
+        {QStringLiteral("tabTitle"), QStringLiteral("Reviewed shell title")},
+        {QStringLiteral("suppressApplicationTitle"), true},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -660,6 +662,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedCursorShape")).toString(), QStringLiteral("emptyBox"));
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedCursorHeight")).toInt(), 42);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabColor")).toString(), QStringLiteral("#1a2b3c"));
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabTitle")).toString(), QStringLiteral("Reviewed shell title"));
+    QVERIFY(review->property("review").toMap().value(QStringLiteral("suppressApplicationTitle")).toBool());
     QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
@@ -704,6 +708,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->unfocusedCursorShape, QStringLiteral("emptyBox"));
     QCOMPARE(imported->unfocusedCursorHeight, 42);
     QCOMPARE(imported->tabColor, QStringLiteral("#1a2b3c"));
+    QCOMPARE(imported->tabTitle, QStringLiteral("Reviewed shell title"));
+    QVERIFY(imported->suppressApplicationTitle);
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
@@ -725,6 +731,12 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *tabColor = page->findChild<QObject *>(QStringLiteral("presetTabColor"));
     QVERIFY(tabColor);
     QCOMPARE(tabColor->property("text").toString(), QStringLiteral("#1a2b3c"));
+    auto *tabTitle = page->findChild<QObject *>(QStringLiteral("presetTabTitle"));
+    QVERIFY(tabTitle);
+    QCOMPARE(tabTitle->property("text").toString(), QStringLiteral("Reviewed shell title"));
+    auto *suppressApplicationTitle = page->findChild<QObject *>(QStringLiteral("presetSuppressApplicationTitle"));
+    QVERIFY(suppressApplicationTitle);
+    QVERIFY(suppressApplicationTitle->property("checked").toBool());
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));
@@ -933,7 +945,7 @@ void ApplicationTest::windowsTerminalDesktopWallpaperSource()
                                        shellPreset->launch,
                                        false,
                                        {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, desktopWallpaper, true, desktopWallpaper,
-                                       {}, {}, 0, {}, 0, QStringLiteral("#abc")));
+                                       {}, {}, 0, {}, 0, QStringLiteral("#abc"), QStringLiteral("Wallpaper terminal"), true));
     fixture.settings.setAutoHideTabBar(false);
     auto options = fixture.shell();
     options.presetName = QStringLiteral("Desktop wallpaper");
@@ -946,6 +958,10 @@ void ApplicationTest::windowsTerminalDesktopWallpaperSource()
     QVERIFY(window->property("profileDesktopWallpaperSource").isValid());
     QTRY_VERIFY(sessions->currentSession());
     QCOMPARE(sessions->currentSession()->presetTabColor(), QStringLiteral("#abc"));
+    QCOMPARE(sessions->currentSession()->presetTabTitle(), QStringLiteral("Wallpaper terminal"));
+    QVERIFY(sessions->currentSession()->presetSuppressApplicationTitle());
+    QCOMPARE(sessions->currentSession()->title(), QStringLiteral("Wallpaper terminal"));
+    QTRY_COMPARE(window->title(), QStringLiteral("Wallpaper terminal"));
 }
 
 void ApplicationTest::windowsTerminalIntenseTextStyle()

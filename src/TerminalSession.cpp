@@ -19,6 +19,8 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
 {
     Q_ASSERT(settings && presets);
     refreshPreset();
+    if (!m_preset.tabTitle.isEmpty() && !m_preset.suppressApplicationTitle)
+        m_pendingTitle = m_preset.tabTitle;
     setScrollbackLines(settings->scrollbackLines());
     setSilenceSeconds(settings->silenceSeconds());
     Session::setSixelScrollsRight(settings->sixelScrollsRight());
@@ -875,6 +877,16 @@ QString TerminalSession::presetTabColor() const
     return m_preset.tabColor;
 }
 
+QString TerminalSession::presetTabTitle() const
+{
+    return m_preset.tabTitle;
+}
+
+bool TerminalSession::presetSuppressApplicationTitle() const
+{
+    return m_preset.suppressApplicationTitle;
+}
+
 QUrl TerminalSession::presetBackgroundImageSource() const
 {
     const QString source{m_preset.backgroundImage.source};
@@ -995,6 +1007,8 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
+    const bool titleChanged{m_preset.name != preset.name || m_preset.tabTitle != preset.tabTitle
+                            || m_preset.suppressApplicationTitle != preset.suppressApplicationTitle};
     const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme || m_preset.lightColorScheme != preset.lightColorScheme
                        || m_preset.darkColorScheme != preset.darkColorScheme || m_preset.unfocusedColorScheme != preset.unfocusedColorScheme
                        || m_preset.unfocusedLightColorScheme != preset.unfocusedLightColorScheme
@@ -1009,6 +1023,8 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.unfocusedCursorShape != preset.unfocusedCursorShape
                        || m_preset.unfocusedCursorHeight != preset.unfocusedCursorHeight
                        || m_preset.tabColor != preset.tabColor
+                       || m_preset.tabTitle != preset.tabTitle
+                       || m_preset.suppressApplicationTitle != preset.suppressApplicationTitle
                        || m_preset.backgroundImage != preset.backgroundImage
                        || m_preset.unfocusedBackgroundImageOverride != preset.unfocusedBackgroundImageOverride
                        || m_preset.unfocusedBackgroundImage != preset.unfocusedBackgroundImage};
@@ -1017,11 +1033,17 @@ void TerminalSession::updatePreset(TerminalPreset preset)
     if (changed) {
         Q_EMIT currentPresetChanged();
     }
+    if (titleChanged)
+        Q_EMIT this->titleChanged();
 }
 
 QString TerminalSession::title() const
 {
-    return m_customTitle.isEmpty() ? m_pendingTitle.value_or(m_titleFormatter.text()) : m_customTitle;
+    if (!m_customTitle.isEmpty())
+        return m_customTitle;
+    if (m_preset.suppressApplicationTitle)
+        return m_preset.tabTitle.isEmpty() ? m_preset.name : m_preset.tabTitle;
+    return m_pendingTitle.value_or(m_titleFormatter.text());
 }
 
 void TerminalSession::setInitialTitle(const QString &initialTitle)

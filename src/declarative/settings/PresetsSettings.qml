@@ -541,6 +541,27 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Initial tab title:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetTabTitle"
+                    Layout.fillWidth: true
+                    text: root.editor.tabTitle
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Follow the terminal title")
+                    onTextEdited: root.editor.tabTitle = text
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "presetSuppressApplicationTitle"
+                    text: KI18n.i18nc("@option:check", "Keep the profile title when the terminal program changes it")
+                    checked: root.editor.suppressApplicationTitle
+                    onToggled: root.editor.suppressApplicationTitle = checked
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Intense text:")
 
                 contentItem: Controls.ComboBox {
@@ -1533,6 +1554,8 @@ SettingsPage {
                            transferReview.review.unfocusedCursorShape ? KI18n.i18nc("@info", "Unfocused cursor: %1", transferReview.review.unfocusedCursorShape) : KI18n.i18nc("@info", "Unfocused cursor shape follows focused"),
                            transferReview.review.unfocusedCursorHeight > 0 ? KI18n.i18nc("@info", "%1% unfocused cursor height", transferReview.review.unfocusedCursorHeight) : KI18n.i18nc("@info", "Unfocused cursor height follows focused"),
                            transferReview.review.tabColor ? KI18n.i18nc("@info", "Tab color: %1", transferReview.review.tabColor) : KI18n.i18nc("@info", "Application tab color"),
+                           transferReview.review.tabTitle ? KI18n.i18nc("@info", "Initial tab title: %1", transferReview.review.tabTitle) : KI18n.i18nc("@info", "Initial tab title follows the terminal"),
+                           transferReview.review.suppressApplicationTitle ? KI18n.i18nc("@info", "Profile title stays fixed") : KI18n.i18nc("@info", "Terminal title changes are allowed"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1562,6 +1585,8 @@ SettingsPage {
                            transferReview.review.unfocusedCursorShape ? KI18n.i18nc("@info", "Unfocused cursor: %1", transferReview.review.unfocusedCursorShape) : KI18n.i18nc("@info", "Unfocused cursor shape follows focused"),
                            transferReview.review.unfocusedCursorHeight > 0 ? KI18n.i18nc("@info", "%1% unfocused cursor height", transferReview.review.unfocusedCursorHeight) : KI18n.i18nc("@info", "Unfocused cursor height follows focused"),
                            transferReview.review.tabColor ? KI18n.i18nc("@info", "Tab color: %1", transferReview.review.tabColor) : KI18n.i18nc("@info", "Application tab color"),
+                           transferReview.review.tabTitle ? KI18n.i18nc("@info", "Initial tab title: %1", transferReview.review.tabTitle) : KI18n.i18nc("@info", "Initial tab title follows the terminal"),
+                           transferReview.review.suppressApplicationTitle ? KI18n.i18nc("@info", "Profile title stays fixed") : KI18n.i18nc("@info", "Terminal title changes are allowed"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),

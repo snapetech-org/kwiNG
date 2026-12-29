@@ -63,7 +63,10 @@ Kirigami.ApplicationWindow {
     // Kwi provides its own configurable Quit action.
     quitAction.enabled: false
 
-    title: root.currentTab && root.currentSession ? (root.appSettings.windowTitleFromApplication ? root.currentSession.applicationTitle : root.currentTab.title) : ""
+    title: root.currentTab && root.currentSession
+        ? (!root.currentSession.presetSuppressApplicationTitle && root.appSettings.windowTitleFromApplication
+            ? (root.currentSession.applicationTitle || root.currentTab.title) : root.currentTab.title)
+        : ""
 
     required property WindowManager windowManager
     readonly property bool findVisible: workspace.activeContent && workspace.activeContent.searchVisible

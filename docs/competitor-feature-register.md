@@ -28,9 +28,13 @@ cursor mapping supports bar, vintage, underscore, filled box, empty box and
 double underscore, plus the 1–100% vintage cursor height. Focused and unfocused
 cursor shape and height are stored in presets and portable sync, then applied
 per pane. Imports without explicit values use Windows Terminal's bar shape and
-25% vintage height defaults. `tabColor` is now reviewed during profile import,
+25% vintage height defaults. `tabColor` is reviewed during profile import,
 stored in local and portable presets and sync schema v12, editable in preset
-settings, and displayed as a slim color marker on the tab. The `desktopWallpaper` source resolves through
+settings, and displayed as a slim color marker on the tab. `tabTitle` and
+`suppressApplicationTitle` are reviewed and preserved through local presets,
+portable files, and ProfileSync schema v13; they set a profile's initial tab
+title and optionally keep the profile title when the program changes its own
+title. The `desktopWallpaper` source resolves through
 KDE Plasma's per-screen wallpaper catalog for focused and unfocused profiles.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
@@ -431,3 +435,18 @@ value directly; each tab renders it as a narrow color marker while keeping the
 desktop's native tab surface. Profile sync validates the supported color forms
 and migrates older appearance documents with an empty tab color.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance)
+
+## Implementation slice: Windows Terminal profile title policy
+
+`tabTitle` supplies a profile's initial title. `suppressApplicationTitle`
+keeps that profile title when the terminal program sends title changes. kwiNG
+reviews both settings during profile import and carries them through local
+preset storage, portable export/import, and ProfileSync schema v13. Preset
+settings expose both values; the tab and window title paths honor the profile
+policy while still allowing an explicit user custom title. Profiles imported
+from older preset versions receive an empty title and the default unsuppressed
+behavior. Windows Terminal also allows a `newTab` or `splitPane` action to
+override `suppressApplicationTitle`; kwiNG's action-level override remains a
+tracked gap.
+[Windows Terminal general profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-settings)
+[Windows Terminal advanced profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-advanced)
