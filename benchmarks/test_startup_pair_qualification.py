@@ -34,6 +34,17 @@ class StartupPairQualificationTest(unittest.TestCase):
                 "kwing-startup phase=first-frame elapsed_ms=321.456\n"
         self.assertEqual(pair._qualification.startup_trace_elapsed_ms(trace, "first-frame"), 321.456)
 
+    def test_first_input_receipt_measures_positive_elapsed_time_for_z(self):
+        self.assertAlmostEqual(pair.first_input_elapsed_ms("123456789 7a", 123446789), 0.01)
+
+    def test_first_input_receipt_rejects_wrong_bytes_and_nonpositive_times(self):
+        with self.assertRaises(ValueError):
+            pair.first_input_elapsed_ms("123456789 78", 123446789)
+        with self.assertRaises(ValueError):
+            pair.first_input_elapsed_ms("123456789 7a", 123456789)
+        with self.assertRaises(ValueError):
+            pair.first_input_elapsed_ms("not-a-timestamp 7a", 123446789)
+
     def test_missing_or_duplicate_startup_trace_is_rejected(self):
         with self.assertRaises(ValueError):
             pair._qualification.startup_trace_elapsed_ms("", "first-frame")

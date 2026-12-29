@@ -1610,3 +1610,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   workload has no compositor frame fence or matched competitor, and the writer
   spread is too large for a throughput conclusion. Retain it as a local
   process/RSS baseline only; K01 remains open.
+
+### December 28 headless first-input measurement
+
+- The paired startup benchmark now also waits for the terminal's raw PTY child
+  and first `frameSwapped` trace, sends one XTest `z` key under Xvfb, and records
+  the monotonic interval until the child reads that byte. It collects 30
+  randomized adjacent pairs alongside the plain-text workload. This measures
+  X11 event-to-PTY delivery; it does not measure a physical keyboard, IME,
+  compositor presentation or time to a usable prompt.
+- Benchmark analysis tests pass **17/17**. The full harness completed a
+  same-build one-pair smoke run; first-input samples were 19.55 ms and
+  21.17 ms, which is a harness check rather than a performance result. Its
+  retained JSON is
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/first-input-paired-smoke-20261228.json`.
+- The hosted paired comparison of `613f1ac` and `0a9fae2` is pending. K01
+  remains open until a sufficiently sampled Release result and the compositor,
+  first-prompt, multi-pane and native hardware measures are available.

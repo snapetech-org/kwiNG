@@ -42,7 +42,7 @@ jobs:
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
             qqc2-desktop-style appstream desktop-file-utils openssh kio-extras openssl \
-            xorg-server-xvfb xorg-xauth mesa ttf-dejavu kitty alacritty konsole xterm
+            xorg-server-xvfb xorg-xauth xdotool mesa ttf-dejavu kitty alacritty konsole xterm
       - uses: actions/checkout@v4
       - name: Build real kwiNG desktop
         run: |
@@ -97,7 +97,7 @@ jobs:
             kguiaddons ki18n kio kirigami kirigami-addons kirigami-app-components \
             kitemmodels knotifications kpty kwindowsystem libghostty-vt libx11 ncurses \
             qqc2-desktop-style appstream desktop-file-utils openssh kio-extras openssl \
-            xorg-server-xvfb xorg-xauth mesa ttf-dejavu kitty alacritty konsole xterm
+            xorg-server-xvfb xorg-xauth xdotool mesa ttf-dejavu kitty alacritty konsole xterm
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
