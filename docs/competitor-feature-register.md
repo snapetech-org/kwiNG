@@ -211,13 +211,19 @@ scrolling at the active bottom margin. Scrolling-mode images retain their
 natural raster height and advance with IND through libghostty-vt's active
 scrolling region; DECSDM fixed-screen images leave the cursor unchanged. The
 XTerm/RLogin `?8452` cursor-to-right mode is tracked, queryable and applied
-after the image's last row. Cross-engine DEC/xterm fixtures for palette,
-margin, wrap, resize and image-height interactions remain open. XTerm's
-`sixelScrollsRight` behavior remains unsupported. tmux copy-mode can
+after the image's last row. Its persisted `sixelScrollsRight` preference and
+`?8452` override wrap at the active right margin, resume at the active left
+margin, and scroll only the active horizontal and vertical region. Regression
+coverage checks all 16 documented VT340 default RGB registers and black
+extended registers. Cross-engine DEC/xterm fixtures for palette, margin, wrap,
+resize and image-height interactions remain open. tmux copy-mode can
 reconstruct recent images only from output observed since control attach:
 documented `capture-pane` output contains cell text and optional text
 attributes, not historical image payloads, so older graphics need provider
-support or a durable stream captured before attachment.
+support or a durable stream captured before attachment. See [XTerm's
+`sixelScrollsRight` behavior](https://invisible-island.net/xterm/manpage/xterm.html),
+the [XTerm control-sequence reference](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html),
+and DEC's [VT340 default color map](https://bitsavers.org/pdf/dec/terminal/vt340/EK-VT3XX-GP-001_VT330_VT340_Graphics_Programming_Mar87.pdf#page=49).
 
 ## Implementation slice: shell command timeline
 

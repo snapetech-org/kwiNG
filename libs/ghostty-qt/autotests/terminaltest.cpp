@@ -27,6 +27,8 @@
 #include <QTest>
 #include <QVector>
 
+#include <array>
+
 using namespace GhosttyQt;
 
 namespace
@@ -885,6 +887,36 @@ private Q_SLOTS:
         QVERIFY(replies.isEmpty());
     }
 
+    void legacySixelMatchesAllVT340DefaultRegisters()
+    {
+        Terminal terminal{2,20};
+        QVERIFY(terminal.resize(2,20,{1,1}));
+        constexpr std::array<std::array<int,3>,17> expectedPercent{{
+            {0,0,0},{20,20,80},{80,13,13},{20,80,20},
+            {80,20,80},{20,80,80},{80,80,20},{53,53,53},
+            {26,26,26},{33,33,60},{60,26,26},{33,60,33},
+            {60,33,60},{33,60,60},{60,60,33},{80,80,80},
+            {0,0,0} // Extended registers start black.
+        }};
+
+        QVERIFY(terminal.feed("\x1b[?80h")); // Fixed-screen mode keeps all probes at one position.
+        for(int index=0;index<int(expectedPercent.size());++index){
+            QByteArray image="\x1bP7;0;0q\"1;1;1;1#";
+            image+=QByteArray::number(index);
+            image+="~\x1b\\";
+            QVERIFY(terminal.feed(image));
+        }
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),int(expectedPercent.size()));
+        for(int index=0;index<int(expectedPercent.size());++index){
+            const auto &percent=expectedPercent[size_t(index)];
+            const QColor expected(percent[0]*255/100,percent[1]*255/100,percent[2]*255/100);
+            QCOMPARE(frame.images.at(index).image.pixelColor(0,0),expected);
+        }
+    }
+
     void iTermApplicationMarks()
     {
         Terminal terminal{20,5};
@@ -969,6 +1001,29 @@ private Q_SLOTS:
         terminal.reset();
         QVERIFY(terminal.feed("\x1b[?8452$p"));
         QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[?8452;1$y"));
+    }
+
+    void sixelScrollsRightWrapsWithinActiveMargins()
+    {
+        Terminal terminal{8,5};
+        QVERIFY(terminal.resize(8,5,{1,1}));
+        QVERIFY(terminal.feed("0AAAAAAA\r\n1BBBBBBB\r\n2CCCCCCC\r\n3DDDDDDD\r\n4EEEEEEE"));
+
+        // Keep the right-scroll behavior inside both the horizontal margins
+        // and the vertical scrolling region when the image crosses the edge.
+        QVERIFY(terminal.feed("\x1b[?69h\x1b[2;5s\x1b[2;4r\x1b[?6h\x1b[?8452h\x1b[3;4H"));
+        const QByteArray image="\x1bP7;0;0q\"1;1;2;1#1;2;100;0;0@\x1b\\";
+        QVERIFY(terminal.feed(image));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),1);
+        QCOMPARE(frame.cursor,QPoint(1,3)); // Wrapped to the left margin at the region's bottom.
+        QCOMPARE(frame.rows.at(0).at(1).text,QStringLiteral("A"));
+        QCOMPARE(frame.rows.at(1).at(0).text,QStringLiteral("1")); // Outside DECLRMM remains fixed.
+        QCOMPARE(frame.rows.at(1).at(1).text,QStringLiteral("C"));
+        QCOMPARE(frame.rows.at(2).at(1).text,QStringLiteral("D"));
+        QCOMPARE(frame.rows.at(4).at(1).text,QStringLiteral("E"));
     }
 
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.

@@ -281,6 +281,7 @@ std::array<QRgb,256> sixelPalette()
     std::array<QRgb,256> palette{};
     // VT340's documented 16-register default map, in percent RGB. Extended
     // registers start black until a Sixel color-definition command sets them.
+    palette.fill(qRgb(0,0,0));
     constexpr std::array<std::array<int,3>,16> base{{
         {0,0,0},{20,20,80},{80,13,13},{20,80,20},
         {80,20,80},{20,80,80},{80,80,20},{53,53,53},
