@@ -141,8 +141,15 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalProfile(const QUrl &url, const QString &profileId) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url, const QVariantMap &profileMappings) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url,
+                                                                    const QVariantMap &profileMappings,
+                                                                    const QVariantMap &actionMappings) const;
     Q_INVOKABLE bool importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision);
     Q_INVOKABLE bool importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision, const QVariantMap &profileMappings);
+    Q_INVOKABLE bool importReviewedWindowsTerminalMenu(const QUrl &url,
+                                                       const QString &revision,
+                                                       const QVariantMap &profileMappings,
+                                                       const QVariantMap &actionMappings);
     Q_INVOKABLE bool clearImportedWindowsTerminalMenu();
     Q_INVOKABLE bool importReviewedPreset(const QUrl &url, const QString &revision, const QString &name,
                                          bool command, bool directory, bool container, bool appearance);

@@ -3265,9 +3265,15 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
 }
 QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
 {
-    return reviewWindowsTerminalMenu(url, {});
+    return reviewWindowsTerminalMenu(url, {}, {});
 }
 QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QVariantMap &profileMappings) const
+{
+    return reviewWindowsTerminalMenu(url, profileMappings, {});
+}
+QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url,
+                                                       const QVariantMap &profileMappings,
+                                                       const QVariantMap &actionMappings) const
 {
     const auto bytes = readImport(url);
     const auto document = parseJsonc(bytes);
@@ -3342,9 +3348,78 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QV
             {QStringLiteral("openSettings"), QStringLiteral("settingsAction")},
             {QStringLiteral("toggleBackgroundOpacity"), QStringLiteral("toggleBackgroundOpacityAction")},
             {QStringLiteral("toggleRetroTerminalEffect"), QStringLiteral("toggleRetroEffectAction")},
+            {QStringLiteral("toggleFullscreen"), QStringLiteral("fullscreenAction")},
+            {QStringLiteral("quit"), QStringLiteral("applicationQuitAction")},
         };
         return targets.value(name);
     };
+    const QList<QPair<QString, QString>> actionChoices{
+        {QStringLiteral("newTabAction"), i18n("New Tab")},
+        {QStringLiteral("newWindowAction"), i18n("New Window")},
+        {QStringLiteral("duplicateTabAction"), i18n("Duplicate Tab")},
+        {QStringLiteral("closeTabAction"), i18n("Close Tab")},
+        {QStringLiteral("quickTerminalAction"), i18n("Quick Terminal")},
+        {QStringLiteral("organizeTabsAction"), i18n("Organize Tabs")},
+        {QStringLiteral("renameTabAction"), i18n("Rename Tab")},
+        {QStringLiteral("nextTabAction"), i18n("Next Tab")},
+        {QStringLiteral("previousTabAction"), i18n("Previous Tab")},
+        {QStringLiteral("lastUsedTabAction"), i18n("Last Used Tab")},
+        {QStringLiteral("moveTabLeftAction"), i18n("Move Tab Left")},
+        {QStringLiteral("moveTabRightAction"), i18n("Move Tab Right")},
+        {QStringLiteral("detachTabAction"), i18n("Detach Tab")},
+        {QStringLiteral("searchTabsAction"), i18n("Search Tabs")},
+        {QStringLiteral("actionPickerAction"), i18n("Action Picker")},
+        {QStringLiteral("searchPanesAction"), i18n("Search Panes")},
+        {QStringLiteral("copyAction"), i18n("Copy")},
+        {QStringLiteral("pasteAction"), i18n("Paste")},
+        {QStringLiteral("pasteSelectionAction"), i18n("Paste Selection")},
+        {QStringLiteral("pasteHistoryAction"), i18n("Paste History")},
+        {QStringLiteral("selectAllAction"), i18n("Select All")},
+        {QStringLiteral("selectionModeAction"), i18n("Selection Mode")},
+        {QStringLiteral("saveOutputAction"), i18n("Save Output")},
+        {QStringLiteral("saveSelectedOutputAction"), i18n("Save Selected Output")},
+        {QStringLiteral("saveRedactedOutputAction"), i18n("Save Redacted Output")},
+        {QStringLiteral("printSelectionAction"), i18n("Print Selection")},
+        {QStringLiteral("clearHistoryAction"), i18n("Clear History")},
+        {QStringLiteral("resetTerminalAction"), i18n("Reset Terminal")},
+        {QStringLiteral("findAction"), i18n("Find")},
+        {QStringLiteral("findNextAction"), i18n("Find Next")},
+        {QStringLiteral("findPreviousAction"), i18n("Find Previous")},
+        {QStringLiteral("scrollLineUpAction"), i18n("Scroll Line Up")},
+        {QStringLiteral("scrollLineDownAction"), i18n("Scroll Line Down")},
+        {QStringLiteral("scrollPageUpAction"), i18n("Scroll Page Up")},
+        {QStringLiteral("scrollPageDownAction"), i18n("Scroll Page Down")},
+        {QStringLiteral("previousPromptAction"), i18n("Previous Prompt")},
+        {QStringLiteral("nextPromptAction"), i18n("Next Prompt")},
+        {QStringLiteral("copyCommandOutputAction"), i18n("Copy Command Output")},
+        {QStringLiteral("openDirectoryAction"), i18n("Open Directory")},
+        {QStringLiteral("openLinkChooserAction"), i18n("Open Link Chooser")},
+        {QStringLiteral("quickSelectAction"), i18n("Quick Select")},
+        {QStringLiteral("quickSelectWordsAction"), i18n("Quick Select Words")},
+        {QStringLiteral("readOnlyAction"), i18n("Toggle Read Only")},
+        {QStringLiteral("toggleBackgroundOpacityAction"), i18n("Toggle Background Opacity")},
+        {QStringLiteral("toggleRetroEffectAction"), i18n("Toggle Retro Effect")},
+        {QStringLiteral("monitorActivityAction"), i18n("Monitor Activity")},
+        {QStringLiteral("monitorSilenceAction"), i18n("Monitor Silence")},
+        {QStringLiteral("fullscreenAction"), i18n("Toggle Full Screen")},
+        {QStringLiteral("focusModeAction"), i18n("Toggle Focus Mode")},
+        {QStringLiteral("alwaysOnTopAction"), i18n("Toggle Always on Top")},
+        {QStringLiteral("zoomInAction"), i18n("Zoom In")},
+        {QStringLiteral("zoomOutAction"), i18n("Zoom Out")},
+        {QStringLiteral("resetZoomAction"), i18n("Reset Zoom")},
+        {QStringLiteral("autoHideTabBarAction"), i18n("Toggle Automatic Tab Bar Hiding")},
+        {QStringLiteral("settingsAction"), i18n("Open Settings")},
+        {QStringLiteral("notificationsAction"), i18n("Notifications")},
+        {QStringLiteral("applicationQuitAction"), i18n("Quit kwiNG")},
+    };
+    QVariantList availableActions;
+    QHash<QString, QString> availableActionNames;
+    availableActions.append(QVariantMap{{QStringLiteral("id"), QString{}},
+                                        {QStringLiteral("name"), i18n("Choose an action…")}});
+    for (const auto &[id, name] : actionChoices) {
+        availableActions.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}});
+        availableActionNames.insert(id, name);
+    }
     const auto findSourceProfile = [&](const QString &reference) -> std::optional<QPair<QString, QJsonObject>> {
         QList<QPair<QString, QJsonObject>> matches;
         for (qsizetype index = 0; index < profilesArray.size(); ++index) {
@@ -3359,6 +3434,9 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QV
     QVariantList profileReferences;
     QVariantMap selectedProfileMappings;
     QSet<QString> seenProfileReferences;
+    QVariantList actionReferences;
+    QVariantMap selectedActionMappings;
+    QSet<QString> seenActionReferences;
     const auto targetPresetFor = [&](const QString &sourceId, const QString &sourceName) -> std::optional<TerminalPreset> {
         const auto requestedId = profileMappings.value(sourceId).toString();
         auto target = requestedId.isEmpty() ? preset(sourceName) : presetById(requestedId);
@@ -3381,6 +3459,32 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QV
             issues.append(requestedId.isEmpty()
                 ? i18n("Map the Windows Terminal profile “%1” to an available kwiNG preset before importing this menu.", sourceName)
                 : i18n("The selected kwiNG preset for “%1” is no longer available.", sourceName));
+        }
+        return target;
+    };
+    const auto targetActionFor = [&](const QString &sourceId, const QString &sourceName, const QJsonValue &command) {
+        const auto hasRequestedMapping = actionMappings.contains(sourceId);
+        const auto requestedTarget = actionMappings.value(sourceId).toString();
+        const auto automaticTarget = actionTarget(command);
+        const auto target = hasRequestedMapping ? requestedTarget : automaticTarget;
+        const auto isFirstReference = !seenActionReferences.contains(sourceId);
+        seenActionReferences.insert(sourceId);
+        if (isFirstReference) {
+            selectedActionMappings.insert(sourceId, target);
+            actionReferences.append(QVariantMap{{QStringLiteral("id"), sourceId},
+                                                {QStringLiteral("sourceName"), sourceName},
+                                                {QStringLiteral("appAction"), target},
+                                                {QStringLiteral("automatic"), !hasRequestedMapping && !automaticTarget.isEmpty()}});
+        } else {
+            selectedActionMappings.insert(sourceId, target);
+        }
+        if (target.isEmpty()) {
+            issues.append(i18n("Map the Windows Terminal action “%1” to a kwiNG action before importing this menu.", sourceName));
+            return QString{};
+        }
+        if (!availableActionNames.contains(target)) {
+            issues.append(i18n("The selected kwiNG action for “%1” is no longer available.", sourceName));
+            return QString{};
         }
         return target;
     };
@@ -3494,9 +3598,10 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QV
                     issues.append(i18n("The Windows Terminal action “%1” is not defined.", actionId.toString()));
                     continue;
                 }
-                const auto target = actionTarget(action.value(QStringLiteral("command")));
+                const auto actionName = action.value(QStringLiteral("name")).toString().trimmed();
+                const auto sourceName = actionName.isEmpty() ? actionId.toString() : actionName;
+                const auto target = targetActionFor(actionId.toString(), sourceName, action.value(QStringLiteral("command")));
                 if (target.isEmpty()) {
-                    issues.append(i18n("The Windows Terminal action “%1” has no equivalent kwiNG action with the same behavior.", actionId.toString()));
                     continue;
                 }
                 auto icon = normalizeIcon(entry.value(QStringLiteral("icon")), i18n("Action “%1”", actionId.toString()));
@@ -3525,20 +3630,30 @@ QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url, const QV
             {QStringLiteral("entries"), menu},
             {QStringLiteral("profileReferences"), profileReferences},
             {QStringLiteral("profileMappings"), selectedProfileMappings},
+            {QStringLiteral("actionReferences"), actionReferences},
+            {QStringLiteral("actionMappings"), selectedActionMappings},
+            {QStringLiteral("availableActions"), availableActions},
             {QStringLiteral("availablePresets"), visibleEntries()},
             {QStringLiteral("issues"), issues},
             {QStringLiteral("sourceFormat"), QStringLiteral("Windows Terminal")}};
 }
 bool TerminalPresets::importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision)
 {
-    return importReviewedWindowsTerminalMenu(url, revision, {});
+    return importReviewedWindowsTerminalMenu(url, revision, {}, {});
 }
 bool TerminalPresets::importReviewedWindowsTerminalMenu(const QUrl &url, const QString &revision, const QVariantMap &profileMappings)
+{
+    return importReviewedWindowsTerminalMenu(url, revision, profileMappings, {});
+}
+bool TerminalPresets::importReviewedWindowsTerminalMenu(const QUrl &url,
+                                                        const QString &revision,
+                                                        const QVariantMap &profileMappings,
+                                                        const QVariantMap &actionMappings)
 {
     const auto bytes = readImport(url);
     if (revision.isEmpty() || hash(bytes) != revision)
         return setError(i18n("The Windows Terminal settings changed or cannot be read. Review the menu again."));
-    const auto review = reviewWindowsTerminalMenu(url, profileMappings);
+    const auto review = reviewWindowsTerminalMenu(url, profileMappings, actionMappings);
     if (!review.value(QStringLiteral("valid")).toBool() || !review.value(QStringLiteral("importable")).toBool())
         return setError(review.value(QStringLiteral("issues")).toStringList().join(QLatin1Char('\n')));
 

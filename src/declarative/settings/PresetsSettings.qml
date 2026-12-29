@@ -1598,6 +1598,7 @@ SettingsPage {
             windowsTerminalMenuReview.sourceFile = selectedFile;
             windowsTerminalMenuReview.review = root.terminalPresets.reviewWindowsTerminalMenu(selectedFile);
             windowsTerminalMenuReview.profileMappings = windowsTerminalMenuReview.review.profileMappings ?? ({});
+            windowsTerminalMenuReview.actionMappings = windowsTerminalMenuReview.review.actionMappings ?? ({});
             windowsTerminalMenuReview.message = "";
             windowsTerminalMenuReview.open();
         }
@@ -1615,6 +1616,7 @@ SettingsPage {
         property url sourceFile
         property var review: ({valid: false, importable: false, entries: [], issues: []})
         property var profileMappings: ({})
+        property var actionMappings: ({})
         property string message: ""
         focus: true
         closePolicy: Controls.Popup.CloseOnEscape
@@ -1676,7 +1678,49 @@ SettingsPage {
                                 mappings[modelData.id] = model[index].id;
                                 windowsTerminalMenuReview.profileMappings = mappings;
                                 windowsTerminalMenuReview.review = root.terminalPresets.reviewWindowsTerminalMenu(
-                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.profileMappings);
+                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.profileMappings,
+                                    windowsTerminalMenuReview.actionMappings);
+                                windowsTerminalMenuReview.message = "";
+                            }
+                        }
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: (windowsTerminalMenuReview.review.actionReferences?.length ?? 0) > 0
+                    text: KI18n.i18nc("@info", "Map each Windows Terminal action to a kwiNG action. Imported command text stays inert; only the selected kwiNG action runs from the menu.")
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: windowsTerminalMenuReview.review.actionReferences ?? []
+
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: modelData.sourceName
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+                        Controls.ComboBox {
+                            objectName: "windowsTerminalMenuActionMapping"
+                            Layout.fillWidth: true
+                            model: windowsTerminalMenuReview.review.availableActions ?? []
+                            textRole: "name"
+                            valueRole: "id"
+                            currentIndex: {
+                                const selectedId = windowsTerminalMenuReview.actionMappings[modelData.id] ?? modelData.appAction;
+                                return model.findIndex(item => item.id === selectedId);
+                            }
+                            Accessible.name: KI18n.i18nc("@label", "kwiNG action for %1", modelData.sourceName)
+                            onActivated: index => {
+                                const mappings = Object.assign({}, windowsTerminalMenuReview.actionMappings);
+                                mappings[modelData.id] = model[index].id;
+                                windowsTerminalMenuReview.actionMappings = mappings;
+                                windowsTerminalMenuReview.review = root.terminalPresets.reviewWindowsTerminalMenu(
+                                    windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.profileMappings,
+                                    windowsTerminalMenuReview.actionMappings);
                                 windowsTerminalMenuReview.message = "";
                             }
                         }
@@ -1713,7 +1757,7 @@ SettingsPage {
                         onClicked: {
                             if (root.terminalPresets.importReviewedWindowsTerminalMenu(
                                     windowsTerminalMenuReview.sourceFile, windowsTerminalMenuReview.review.revision,
-                                    windowsTerminalMenuReview.profileMappings)) {
+                                    windowsTerminalMenuReview.profileMappings, windowsTerminalMenuReview.actionMappings)) {
                                 windowsTerminalMenuReview.close();
                             } else {
                                 windowsTerminalMenuReview.message = root.terminalPresets.errorString;
