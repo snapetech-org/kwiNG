@@ -17,6 +17,8 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QSet>
@@ -68,6 +70,129 @@ public:
 
 constexpr size_t ImageLimit = 64 * 1024 * 1024;
 constexpr uint32_t WordSeparators[]{0, ' ', '\t', '!', '"', '$', '\'', '(', ')', '*', ',', ';', '<', '>', '[', '\\', ']', '^', '`', '{', '|', '}', U'\u2502'};
+
+struct CellBitField {
+    int lsb{0};
+    int width{0};
+    quint64 mask{0};
+
+    CellBitField() = default;
+    CellBitField(int fieldLsb, int fieldWidth)
+        : lsb{fieldLsb}
+        , width{fieldWidth}
+        , mask{fieldWidth <= 0        ? 0
+                   : fieldWidth >= 64 ? std::numeric_limits<quint64>::max()
+                                      : (quint64{1} << fieldWidth) - 1}
+    {
+    }
+
+    quint64 value(GhosttyCell cell) const
+    {
+        return (cell >> lsb) & mask;
+    }
+};
+
+struct CellLayout {
+    CellBitField contentTag;
+    CellBitField codepoint;
+    CellBitField wide;
+    CellBitField semanticContent;
+    quint64 codepointTag{0};
+    quint64 codepointGraphemeTag{0};
+    quint64 backgroundPaletteTag{0};
+    quint64 backgroundRgbTag{0};
+    quint64 narrowWidth{0};
+    quint64 wideWidth{0};
+    quint64 promptContent{0};
+    bool valid{false};
+};
+
+const CellLayout &cellLayout()
+{
+    static const CellLayout layout{[] {
+        CellLayout result;
+        const char *manifest{ghostty_type_json()};
+
+        if (!manifest)
+            return result;
+
+        const QJsonDocument document{QJsonDocument::fromJson(QByteArray{manifest})};
+
+        if (!document.isObject())
+            return result;
+
+        const auto types = document.object().value(QStringLiteral("types")).toObject();
+        const auto cellBits = types.value(QStringLiteral("GhosttyCell")).toObject().value(QStringLiteral("bits")).toObject();
+        const auto contentField = cellBits.value(QStringLiteral("content")).toObject();
+        const auto contentArms = contentField.value(QStringLiteral("arms")).toObject();
+        const auto codepointField =
+            contentArms.value(QStringLiteral("CODEPOINT")).toObject().value(QStringLiteral("bits")).toObject().value(QStringLiteral("codepoint")).toObject();
+        const auto codepointGraphemeField = contentArms.value(QStringLiteral("CODEPOINT_GRAPHEME"))
+                                                .toObject()
+                                                .value(QStringLiteral("bits"))
+                                                .toObject()
+                                                .value(QStringLiteral("codepoint"))
+                                                .toObject();
+        const auto tagValues = types.value(QStringLiteral("GhosttyCellContentTag")).toObject().value(QStringLiteral("values")).toObject();
+        const auto widthValues = types.value(QStringLiteral("GhosttyCellWide")).toObject().value(QStringLiteral("values")).toObject();
+        const auto semanticValues = types.value(QStringLiteral("GhosttyCellSemanticContent")).toObject().value(QStringLiteral("values")).toObject();
+        const auto field = [](const QJsonObject &object) {
+            return CellBitField{object.value(QStringLiteral("lsb")).toInt(-1), object.value(QStringLiteral("width")).toInt(-1)};
+        };
+
+        const int contentLsb{contentField.value(QStringLiteral("lsb")).toInt(-1)};
+        const auto codepointBits = field(codepointField);
+        const auto codepointGraphemeBits = field(codepointGraphemeField);
+
+        if (contentLsb < 0 || contentLsb >= 64 || codepointBits.lsb < 0 || codepointBits.lsb >= 64 || codepointBits.width <= 0
+            || codepointBits.width > 64 - codepointBits.lsb || codepointGraphemeBits.lsb != codepointBits.lsb
+            || codepointGraphemeBits.width != codepointBits.width)
+            return result;
+
+        const int codepointLsb{contentLsb + codepointBits.lsb};
+        if (codepointLsb >= 64 || codepointBits.width > 64 - codepointLsb)
+            return result;
+
+        result.contentTag = field(cellBits.value(QStringLiteral("content_tag")).toObject());
+        result.codepoint = {codepointLsb, codepointBits.width};
+        result.wide = field(cellBits.value(QStringLiteral("wide")).toObject());
+        result.semanticContent = field(cellBits.value(QStringLiteral("semantic_content")).toObject());
+        const int codepointTag{tagValues.value(QStringLiteral("CODEPOINT")).toInt(-1)};
+        const int codepointGraphemeTag{tagValues.value(QStringLiteral("CODEPOINT_GRAPHEME")).toInt(-1)};
+        const int backgroundPaletteTag{tagValues.value(QStringLiteral("BG_COLOR_PALETTE")).toInt(-1)};
+        const int backgroundRgbTag{tagValues.value(QStringLiteral("BG_COLOR_RGB")).toInt(-1)};
+        const int narrowWidth{widthValues.value(QStringLiteral("NARROW")).toInt(-1)};
+        const int wideWidth{widthValues.value(QStringLiteral("WIDE")).toInt(-1)};
+        const int promptContent{semanticValues.value(QStringLiteral("PROMPT")).toInt(-1)};
+
+        if (codepointTag < 0 || codepointGraphemeTag < 0 || backgroundPaletteTag < 0 || backgroundRgbTag < 0 || narrowWidth < 0 || wideWidth < 0
+            || promptContent < 0)
+            return result;
+
+        result.codepointTag = quint64(codepointTag);
+        result.codepointGraphemeTag = quint64(codepointGraphemeTag);
+        result.backgroundPaletteTag = quint64(backgroundPaletteTag);
+        result.backgroundRgbTag = quint64(backgroundRgbTag);
+        result.narrowWidth = quint64(narrowWidth);
+        result.wideWidth = quint64(wideWidth);
+        result.promptContent = quint64(promptContent);
+        const auto validField = [](CellBitField bitField) {
+            return bitField.lsb >= 0 && bitField.lsb < 64 && bitField.width > 0 && bitField.width <= 64 - bitField.lsb;
+        };
+        const auto fits = [](quint64 value, const CellBitField &bitField) {
+            return value <= bitField.mask;
+        };
+        result.valid = validField(result.contentTag) && validField(result.codepoint) && validField(result.wide) && validField(result.semanticContent)
+            && result.contentTag.width < 64 && result.codepoint.width <= 32 && fits(result.codepointTag, result.contentTag)
+            && fits(result.codepointGraphemeTag, result.contentTag) && fits(result.backgroundPaletteTag, result.contentTag)
+            && fits(result.backgroundRgbTag, result.contentTag) && fits(result.narrowWidth, result.wide) && fits(result.wideWidth, result.wide)
+            && fits(result.promptContent, result.semanticContent);
+
+        return result;
+    }()};
+
+    return layout;
+}
 
 QString string(GhosttyString value)
 {
@@ -828,29 +953,61 @@ public:
 
             auto cellsHandle = rowCells.value;
             ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cellsHandle);
+            const auto &layout = cellLayout();
 
             while (ghostty_render_state_row_cells_next(rowCells)) {
                 Cell cell;
                 GhosttyCell raw{0};
                 GhosttyStyle style{};
-                const GhosttyRenderStateRowCellsData cellKeys[] = {GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE};
-                void *cellValues[] = {&raw, &style};
-                ghostty_render_state_row_cells_get_multi(rowCells, std::size(cellKeys), cellKeys, cellValues, nullptr);
-                GhosttyCellWide wide{GHOSTTY_CELL_WIDE_NARROW};
-                ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+                const GhosttyRenderStateRowCellsData cellKeys[] = {GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING};
+                bool hasStyling{true};
+                void *cellValues[] = {&raw, &hasStyling};
+                if (ghostty_render_state_row_cells_get_multi(rowCells, std::size(cellKeys), cellKeys, cellValues, nullptr) != GHOSTTY_SUCCESS) {
+                    GhosttyCellData stylingKey{GHOSTTY_CELL_DATA_HAS_STYLING};
+                    void *stylingValue{&hasStyling};
 
-                if (prompt != GHOSTTY_ROW_SEMANTIC_NONE) {
-                    GhosttyCellSemanticContent content{};
-                    ghostty_cell_get(raw, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
-                    cell.prompt = content == GHOSTTY_CELL_SEMANTIC_PROMPT;
+                    if (ghostty_cell_get_multi(raw, 1, &stylingKey, &stylingValue, nullptr) != GHOSTTY_SUCCESS)
+                        hasStyling = true;
                 }
 
-                cell.width = wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : wide == GHOSTTY_CELL_WIDE_NARROW ? 1 : 0;
-                cell.text = cellText(rowCells, previous, cells.size());
+                if (hasStyling)
+                    ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
+
+                bool hasText{false};
+                bool hasBackgroundColorTag{false};
+                if (layout.valid) {
+                    const quint64 tag{layout.contentTag.value(raw)};
+                    const quint64 codepoint{layout.codepoint.value(raw)};
+                    const quint64 wide{layout.wide.value(raw)};
+                    hasText = (tag == layout.codepointTag || tag == layout.codepointGraphemeTag) && codepoint != 0;
+                    hasBackgroundColorTag = tag == layout.backgroundPaletteTag || tag == layout.backgroundRgbTag;
+                    cell.width = wide == layout.wideWidth ? 2 : wide == layout.narrowWidth ? 1 : 0;
+
+                    if (prompt != GHOSTTY_ROW_SEMANTIC_NONE)
+                        cell.prompt = layout.semanticContent.value(raw) == layout.promptContent;
+                } else {
+                    GhosttyCellWide wide{GHOSTTY_CELL_WIDE_NARROW};
+                    GhosttyCellSemanticContent content{};
+                    const GhosttyCellData rawKeys[] = {GHOSTTY_CELL_DATA_WIDE, GHOSTTY_CELL_DATA_HAS_TEXT, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT};
+                    void *rawValues[] = {&wide, &hasText, &content};
+                    const size_t rawCount{prompt != GHOSTTY_ROW_SEMANTIC_NONE ? std::size(rawKeys) : std::size(rawKeys) - 1};
+                    ghostty_cell_get_multi(raw, rawCount, rawKeys, rawValues, nullptr);
+                    GhosttyCellContentTag tag{GHOSTTY_CELL_CONTENT_CODEPOINT};
+                    ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CONTENT_TAG, &tag);
+                    hasBackgroundColorTag = tag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE || tag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB;
+                    cell.width = wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : wide == GHOSTTY_CELL_WIDE_NARROW ? 1 : 0;
+
+                    if (prompt != GHOSTTY_ROW_SEMANTIC_NONE)
+                        cell.prompt = content == GHOSTTY_CELL_SEMANTIC_PROMPT;
+                }
+
+                if (hasText)
+                    cell.text = cellText(rowCells, previous, cells.size());
 
                 GhosttyColorRgb fg{colors.foreground};
                 GhosttyColorRgb bg{colors.background};
-                ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg);
+                if (hasStyling && style.fg_color.tag != GHOSTTY_STYLE_COLOR_NONE)
+                    ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg);
 
                 const bool boldAttribute{bool(style.flags & GHOSTTY_STYLE_FLAG_BOLD)};
                 const bool faintAttribute{bool(style.flags & GHOSTTY_STYLE_FLAG_FAINT)};
@@ -864,15 +1021,16 @@ public:
                     }
                 }
 
+                const bool hasExplicitBackground = hasBackgroundColorTag || (hasStyling && style.bg_color.tag != GHOSTTY_STYLE_COLOR_NONE);
                 const bool explicitBackground =
-                    ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &bg) == GHOSTTY_SUCCESS;
+                    hasExplicitBackground && ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &bg) == GHOSTTY_SUCCESS;
                 cell.flags = ((boldAttribute && useBoldFont) ? BoldFont : 0) | ((style.flags & GHOSTTY_STYLE_FLAG_ITALIC) ? Italic : 0)
                     | ((faintAttribute && !faintColors) ? Faint : 0) | ((style.flags & GHOSTTY_STYLE_FLAG_BLINK) ? Blink : 0)
                     | ((style.flags & GHOSTTY_STYLE_FLAG_INVERSE) ? Inverse : 0) | ((style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE) ? Invisible : 0)
                     | ((style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) ? Strike : 0) | ((style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) ? Overline : 0)
                     | (GHOSTTY_STYLE_UNDERLINE(style) ? Underline : 0);
 
-                if (cell.text.startsWith(QStringView(u"\U0010eeee")))
+                if (hasText && cell.text.startsWith(QStringView(u"\U0010eeee")))
                     cell.flags |= ImagePlaceholder;
 
                 const bool isSelected{hasRowSelection && cells.size() >= selected.start_x && cells.size() <= selected.end_x};

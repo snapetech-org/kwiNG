@@ -286,6 +286,37 @@ private Q_SLOTS:
         }
     }
 
+    // Selection and blink metadata follow a clean row when scrolling moves it to another viewport position.
+    void snapshotTracksSelectionAndBlinkingOnMovedRows()
+    {
+        Terminal terminal{12, 3};
+        QVERIFY(terminal.feed("first\r\n\x1b[5mblink\x1b[0m\r\nlast"));
+        QVERIFY(terminal.select({0, 1}, {3, 1}));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.rows[1][0].flags & Selected);
+        QVERIFY(frame.rows[1][0].flags & Blink);
+
+        const auto previousIdentities = frame.rowIdentities;
+        QVERIFY(terminal.feed("\r\nnew"));
+        QVERIFY(terminal.snapshot(frame));
+
+        const auto rowText = [](const QVector<Cell> &row) {
+            QString text;
+            for (const auto &cell : row)
+                text += cell.text;
+            return text.trimmed();
+        };
+        QCOMPARE(rowText(frame.rows[0]), QStringLiteral("blink"));
+        QVERIFY(frame.rows[0][0].flags & Selected);
+        QVERIFY(frame.rows[0][0].flags & Blink);
+        QVERIFY(!(frame.rows[1][0].flags & Selected));
+        QVERIFY(frame.hasBlinkingText);
+        QVERIFY(frame.rowIdentities[0] != previousIdentities[0]);
+        QVERIFY(frame.rowVersions[0] == frame.generation);
+    }
+
     // Render snapshots stay aligned with the terminal grid through line edits near scrollback page boundaries.
     void snapshotTracksLineEditsInLargeScrollback()
     {

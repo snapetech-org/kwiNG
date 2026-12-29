@@ -19,11 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       before_ref:
-        description: Optional baseline commit or branch for a paired kwiNG startup comparison
+        description: Optional baseline commit or branch for paired kwiNG startup and terminal snapshot comparisons
         required: false
         type: string
       after_ref:
-        description: Optional candidate commit or branch for a paired kwiNG startup comparison
+        description: Optional candidate commit or branch for paired kwiNG startup and terminal snapshot comparisons
         required: false
         type: string
 permissions:
@@ -123,10 +123,11 @@ jobs:
         run: |
           git worktree add --detach "$RUNNER_TEMP/kwing-before-src" "$BEFORE_SHA"
           cp autotests/applicationtest.cpp "$RUNNER_TEMP/kwing-before-src/autotests/applicationtest.cpp"
+          cp libs/ghostty-qt/autotests/performancequalificationtest.cpp "$RUNNER_TEMP/kwing-before-src/libs/ghostty-qt/autotests/performancequalificationtest.cpp"
           cmake -S "$RUNNER_TEMP/kwing-before-src" -B "$RUNNER_TEMP/kwing-before-build" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kwing-before"
-          cmake --build "$RUNNER_TEMP/kwing-before-build" --target kwi applicationtest kwi-terminalplugin --parallel 4
+          cmake --build "$RUNNER_TEMP/kwing-before-build" --target kwi applicationtest performancequalificationtest kwi-terminalplugin --parallel 4
           cmake --install "$RUNNER_TEMP/kwing-before-build"
       - name: Build and install the candidate in an isolated prefix
         run: |
@@ -135,7 +136,7 @@ jobs:
           cmake -S "$RUNNER_TEMP/kwing-after-src" -B "$RUNNER_TEMP/kwing-after-build" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DBUILD_KPART=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kwing-after"
-          cmake --build "$RUNNER_TEMP/kwing-after-build" --target kwi applicationtest kwi-terminalplugin --parallel 4
+          cmake --build "$RUNNER_TEMP/kwing-after-build" --target kwi applicationtest performancequalificationtest kwi-terminalplugin --parallel 4
           cmake --install "$RUNNER_TEMP/kwing-after-build"
       - name: Test paired-analysis calculations
         run: python -m unittest discover -s benchmarks -v
@@ -152,6 +153,14 @@ jobs:
               --before-revision "$BEFORE_SHA" --after-revision "$AFTER_SHA" \
               --test-harness-revision "$GITHUB_SHA" \
               --repeats 30 --out evidence/paired-startup.json
+      - name: Run 30 randomized clean moved-row snapshot pairs
+        run: |
+          python benchmarks/terminal-snapshot-pair-qualification.py \
+            --before-test "$RUNNER_TEMP/kwing-before-build/bin/performancequalificationtest" \
+            --after-test "$RUNNER_TEMP/kwing-after-build/bin/performancequalificationtest" \
+            --before-revision "$BEFORE_SHA" --after-revision "$AFTER_SHA" \
+            --test-harness-revision "$GITHUB_SHA" \
+            --repeats 30 --out evidence/paired-row-snapshot.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
