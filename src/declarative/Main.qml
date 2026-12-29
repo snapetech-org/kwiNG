@@ -2644,68 +2644,96 @@ Kirigami.AbstractApplicationWindow {
                     }
                 }
 
-                Kirigami.InlineMessage {
+                Loader {
+                    id: recordingStatusLoader
+                    objectName: "recordingStatusLoader"
                     Layout.fillWidth: true
                     visible: root.currentSession?.recording ?? false
-                    type: Kirigami.MessageType.Warning
-                    text: root.currentSession?.recordingPaused
-                        ? KI18n.i18nc("@info", "Recording paused")
-                        : KI18n.i18nc("@info", "Recording incoming output")
-                    actions: [
-                        Kirigami.Action {
-                            text: root.currentSession?.recordingPaused ? KI18n.i18nc("@action", "Resume") : KI18n.i18nc("@action", "Pause")
-                            onTriggered: if (root.currentSession) root.currentSession.pauseRecording(!root.currentSession.recordingPaused)
-                        },
-                        Kirigami.Action {
-                            text: KI18n.i18nc("@action", "Stop and Save")
-                            onTriggered: if (root.currentSession) root.currentSession.stopRecording()
-                        }
-                    ]
+                    active: (root.currentSession?.recording ?? false) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "recordingStatusMessage"
+                        visible: root.currentSession?.recording ?? false
+                        type: Kirigami.MessageType.Warning
+                        text: root.currentSession?.recordingPaused
+                            ? KI18n.i18nc("@info", "Recording paused")
+                            : KI18n.i18nc("@info", "Recording incoming output")
+                        actions: [
+                            Kirigami.Action {
+                                text: root.currentSession?.recordingPaused ? KI18n.i18nc("@action", "Resume") : KI18n.i18nc("@action", "Pause")
+                                onTriggered: if (root.currentSession) root.currentSession.pauseRecording(!root.currentSession.recordingPaused)
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Stop and Save")
+                                onTriggered: if (root.currentSession) root.currentSession.stopRecording()
+                            }
+                        ]
+                    }
                 }
 
-                Kirigami.InlineMessage {
+                Loader {
+                    id: sessionSharingStatusLoader
+                    objectName: "sessionSharingStatusLoader"
                     Layout.fillWidth: true
                     visible: (root.sessionSharing?.hosting ?? false) || (root.sessionSharing?.joining ?? false)
-                    type: Kirigami.MessageType.Warning
-                    text: root.sessionSharing?.paused ? KI18n.i18nc("@info","Session sharing paused — no new screen or text is being sent") : root.sessionSharing?.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
-                    actions: [
-                        Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.load().open() },
-                        Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: root.sessionSharing?.stop() }
-                    ]
+                    active: ((root.sessionSharing?.hosting ?? false) || (root.sessionSharing?.joining ?? false)) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "sessionSharingStatusMessage"
+                        visible: (root.sessionSharing?.hosting ?? false) || (root.sessionSharing?.joining ?? false)
+                        type: Kirigami.MessageType.Warning
+                        text: root.sessionSharing?.paused ? KI18n.i18nc("@info","Session sharing paused — no new screen or text is being sent") : root.sessionSharing?.hosting ? KI18n.i18nc("@info", "Session sharing active — terminal graphics and text may be visible to guests") : KI18n.i18nc("@info", "Connected to a shared terminal")
+                        actions: [
+                            Kirigami.Action { text: KI18n.i18nc("@action", "Review"); onTriggered: sessionShareDialog.load().open() },
+                            Kirigami.Action { text: KI18n.i18nc("@action", "Stop"); onTriggered: root.sessionSharing?.stop() }
+                        ]
+                    }
                 }
 
-                Kirigami.InlineMessage {
+                Loader {
+                    id: recoveryStatusLoader
+                    objectName: "recoveryStatusLoader"
                     Layout.fillWidth: true
                     visible: root.pendingRecovery.length > 0
-                    text: KI18n.i18nc("@info", "A workspace from an interrupted session is available.")
-                    actions: [
-                        Kirigami.Action {
-                            text: KI18n.i18nc("@action", "Review recovery")
-                            onTriggered: {
-                                (workspacesDialog.load()).openRecovery(root.pendingRecovery);
-                                root.pendingRecovery = "";
+                    active: root.pendingRecovery.length > 0 || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "recoveryStatusMessage"
+                        visible: root.pendingRecovery.length > 0
+                        text: KI18n.i18nc("@info", "A workspace from an interrupted session is available.")
+                        actions: [
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Review recovery")
+                                onTriggered: {
+                                    (workspacesDialog.load()).openRecovery(root.pendingRecovery);
+                                    root.pendingRecovery = "";
+                                }
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Later")
+                                onTriggered: root.pendingRecovery = ""
                             }
-                        },
-                        Kirigami.Action {
-                            text: KI18n.i18nc("@action", "Later")
-                            onTriggered: root.pendingRecovery = ""
-                        }
-                    ]
+                        ]
+                    }
                 }
 
-                Kirigami.InlineMessage {
+                Loader {
+                    id: reconnectStatusLoader
+                    objectName: "reconnectStatusLoader"
                     Layout.fillWidth: true
                     visible: (root.currentSession?.reconnectStatus.length ?? 0) > 0
-                    type: root.currentSession?.canRetryReconnect ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
-                    text: root.currentSession?.reconnectStatus ?? ""
-                    actions: [Kirigami.Action {
-                        text: KI18n.i18nc("@action", "Retry now")
-                        visible: root.currentSession?.canRetryReconnect ?? false
-                        onTriggered: root.currentSession?.retryReconnect()
-                    }, Kirigami.Action {
-                        text: KI18n.i18nc("@action", "Disable reconnect")
-                        onTriggered: root.currentSession?.cancelReconnect()
-                    }]
+                    active: ((root.currentSession?.reconnectStatus.length ?? 0) > 0) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "reconnectStatusMessage"
+                        visible: (root.currentSession?.reconnectStatus.length ?? 0) > 0
+                        type: root.currentSession?.canRetryReconnect ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                        text: root.currentSession?.reconnectStatus ?? ""
+                        actions: [Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Retry now")
+                            visible: root.currentSession?.canRetryReconnect ?? false
+                            onTriggered: root.currentSession?.retryReconnect()
+                        }, Kirigami.Action {
+                            text: KI18n.i18nc("@action", "Disable reconnect")
+                            onTriggered: root.currentSession?.cancelReconnect()
+                        }]
+                    }
                 }
 
                 Loader {

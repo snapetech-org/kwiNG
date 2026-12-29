@@ -1968,3 +1968,34 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   separated picker-open/action-loader-ready measurements. A fresh immutable
   hosted comparison is required to establish paired second-window results and
   isolate the first-shortcut delay. K01 remains open.
+
+### December 29 lazy default-hidden session status messages
+
+- `Main.qml` now defers the recording, session-sharing, workspace-recovery,
+  and SSH-reconnect status messages until their state first needs them. The
+  Loader itself follows status visibility so a retained item does not reserve
+  space after the message clears. The window-manager lifecycle test checks
+  startup absence and show/clear behavior for all four states; the action
+  route inventory was regenerated after the QML move.
+- On `912eefc` plus this candidate, the headless Release suite passed
+  **62/62** and benchmark analysis passed **45/45** with Qt's offscreen
+  platform and software renderer. Logs:
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/LastTest-lazy-status-final-main-20261229.log`
+  and
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/python-bench-tests-final-main-20261229.log`.
+- Separate 30-trial headless Weston samples on `kspld0` measured first-prompt
+  p50/p95 of **215.62/269.24 ms** before this change and **183.09/248.76 ms**
+  after it. Prompt-to-`frameSwapped` p50/p95 changed from **14.41/22.59 ms**
+  to **10.51/23.83 ms**; the Wayland callback changed from **22.13/32.31 ms**
+  to **20.62/30.62 ms**. These are separate local samples, not randomized
+  adjacent pairs or a demonstrated 10% K01 win. The prompt timestamp ends at
+  app receipt of prompt bytes; `frameSwapped` is app-internal; and the Weston
+  frame callback is compositor pacing acknowledgment, not physical scanout.
+  Candidate records are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/prompt-startup-wayland-30-after-lazy-status-20261229/prompt-startup-wayland.json`;
+  the earlier sample is at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/prompt-startup-wayland-30-local-20261229/prompt-startup-wayland.json`.
+- The immutable hosted paired comparison against the current `main` head is
+  still required. K01 remains open for a statistically supported result,
+  named-reference cold/warm launch, first usable prompt and presentation,
+  multi-pane/idle behavior, and native hardware qualification.

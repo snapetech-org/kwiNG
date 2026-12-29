@@ -5,6 +5,7 @@
 #include "WorkspaceHistorySearch.h"
 #include "DesktopIntegration.h"
 #include "PaneNode.h"
+#include "SessionShare.h"
 #include "SettingsTestSupport.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
@@ -3000,6 +3001,61 @@ void WindowManagerTest::deferredPaneChromeAndStatusMessages()
     auto *model = fixture.manager.sessions(window);
     auto *target = model->currentSession();
     QVERIFY(target);
+
+    const QStringList lazyStatusLoaders{
+        QStringLiteral("recordingStatusLoader"),
+        QStringLiteral("sessionSharingStatusLoader"),
+        QStringLiteral("recoveryStatusLoader"),
+        QStringLiteral("reconnectStatusLoader"),
+    };
+    for (const auto &name : lazyStatusLoaders) {
+        auto *loader = window->findChild<QObject *>(name);
+        QVERIFY2(loader, qPrintable(name));
+        QVERIFY(!loader->property("active").toBool());
+        QVERIFY(!loader->property("visible").toBool());
+        QVERIFY(!loader->property("item").value<QObject *>());
+    }
+
+    auto *recordingLoader = window->findChild<QObject *>(QStringLiteral("recordingStatusLoader"));
+    QVERIFY(target->startRecording());
+    QTRY_VERIFY(recordingLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(recordingLoader->property("visible").toBool());
+    auto *recordingMessage = window->findChild<QObject *>(QStringLiteral("recordingStatusMessage"));
+    QVERIFY(recordingMessage);
+    QTRY_VERIFY(recordingMessage->property("visible").toBool());
+    target->pauseRecording(true);
+    QTRY_VERIFY(recordingMessage->property("text").toString().contains(QStringLiteral("paused")));
+    target->stopRecording();
+    QTRY_VERIFY(!recordingMessage->property("visible").toBool());
+    QTRY_VERIFY(!recordingLoader->property("visible").toBool());
+
+    QVERIFY(window->setProperty("pendingRecovery", QStringLiteral("recovery-fixture")));
+    auto *recoveryLoader = window->findChild<QObject *>(QStringLiteral("recoveryStatusLoader"));
+    QTRY_VERIFY(recoveryLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(recoveryLoader->property("visible").toBool());
+    auto *recoveryMessage = window->findChild<QObject *>(QStringLiteral("recoveryStatusMessage"));
+    QVERIFY(recoveryMessage);
+    QTRY_VERIFY(recoveryMessage->property("visible").toBool());
+    QVERIFY(window->setProperty("pendingRecovery", QString{}));
+    QTRY_VERIFY(!recoveryMessage->property("visible").toBool());
+    QTRY_VERIFY(!recoveryLoader->property("visible").toBool());
+
+    auto *sharingAction = window->findChild<QObject *>(QStringLiteral("sessionShareAction"));
+    QTRY_VERIFY(sharingAction);
+    QVERIFY(QMetaObject::invokeMethod(sharingAction, "trigger"));
+    auto *sharing = window->findChild<SessionShare *>(QStringLiteral("sessionSharingService"));
+    QVERIFY(sharing);
+    QVERIFY(sharing->host(model, false, true));
+    auto *sharingLoader = window->findChild<QObject *>(QStringLiteral("sessionSharingStatusLoader"));
+    QTRY_VERIFY(sharingLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(sharingLoader->property("visible").toBool());
+    auto *sharingMessage = window->findChild<QObject *>(QStringLiteral("sessionSharingStatusMessage"));
+    QVERIFY(sharingMessage);
+    QTRY_VERIFY(sharingMessage->property("visible").toBool());
+    sharing->stop();
+    QTRY_VERIFY(!sharingMessage->property("visible").toBool());
+    QTRY_VERIFY(!sharingLoader->property("visible").toBool());
+
     auto *targetContent = fixture.manager.paneContent(model->currentTab()->paneForSession(target));
     QVERIFY(targetContent);
     auto *headerLoader = targetContent->findChild<QObject *>(QStringLiteral("paneHeaderLoader"));
@@ -3011,11 +3067,10 @@ void WindowManagerTest::deferredPaneChromeAndStatusMessages()
     QVERIFY(!statusLoader->property("active").toBool());
     QVERIFY(!statusLoader->property("item").value<QObject *>());
 
-    const LaunchOptions options{
-        .launch = {.command = QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exit 9")}},
-        .splitEdge = Qt::RightEdge,
-        .targetId = target->id(),
-        .hold = true};
+    const LaunchOptions options{.launch = {.command = QStringList{QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("exit 9")}},
+                                .splitEdge = Qt::RightEdge,
+                                .targetId = target->id(),
+                                .hold = true};
     QCOMPARE(fixture.manager.launch(options), window);
     auto *exited = model->currentSession();
     QVERIFY(exited && exited != target);
@@ -3033,6 +3088,32 @@ void WindowManagerTest::deferredPaneChromeAndStatusMessages()
     QVERIFY(exitMessage);
     QTRY_VERIFY(exitMessage->property("visible").toBool());
     QVERIFY(exitMessage->property("text").toString().contains(QStringLiteral("9")));
+
+    const TerminalLaunch reconnectLaunch{
+        .program = QStringLiteral("/bin/sh"),
+        .arguments = {QStringLiteral("-c"), QStringLiteral("exit 255")},
+    };
+    const LaunchOptions reconnectOptions{
+        .launch = {.command = QStringList{reconnectLaunch.program, reconnectLaunch.arguments.at(0), reconnectLaunch.arguments.at(1)}},
+        .splitEdge = Qt::RightEdge,
+        .targetId = target->id(),
+        .hold = true};
+    QCOMPARE(fixture.manager.launch(reconnectOptions), window);
+    auto *reconnecting = model->currentSession();
+    QVERIFY(reconnecting && reconnecting != target);
+    QTRY_COMPARE(reconnecting->state(), Session::State::Exited);
+    QCOMPARE(reconnecting->exitCode(), 255);
+    reconnecting->setSshReconnect(reconnectLaunch);
+    auto *reconnectLoader = window->findChild<QObject *>(QStringLiteral("reconnectStatusLoader"));
+    QTRY_VERIFY(reconnectLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(reconnectLoader->property("visible").toBool());
+    auto *reconnectMessage = window->findChild<QObject *>(QStringLiteral("reconnectStatusMessage"));
+    QVERIFY(reconnectMessage);
+    QTRY_VERIFY(reconnectMessage->property("visible").toBool());
+    QVERIFY(reconnectMessage->property("text").toString().contains(QStringLiteral("reconnect"), Qt::CaseInsensitive));
+    reconnecting->cancelReconnect();
+    QTRY_VERIFY(!reconnectMessage->property("visible").toBool());
+    QTRY_VERIFY(!reconnectLoader->property("visible").toBool());
 }
 
 // Missing or closed split targets leave existing tabs and processes unchanged.
