@@ -17,6 +17,8 @@ Controls.Dialog {
     property var records: []
     property var selectedIds: []
     property string message: ""
+    property bool remoteBroadcastOptIn: false
+    readonly property bool hasSelectedRemote: records.some(record => selectedIds.includes(record.id) && record.remote)
     readonly property bool validInput: inputField.text.length > 0 && inputField.text.length <= 1024 && sessionModel.validDraft(inputField.text)
         && !/[\n\r\t]/.test(inputField.text)
 
@@ -35,6 +37,7 @@ Controls.Dialog {
     onAboutToShow: {
         inputField.clear();
         message = "";
+        remoteBroadcastOptIn = false;
         refresh();
     }
     onClosed: {
@@ -44,6 +47,7 @@ Controls.Dialog {
         inputField.clear();
         records = [];
         selectedIds = [];
+        remoteBroadcastOptIn = false;
         message = "";
     }
 
@@ -52,7 +56,20 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. Paste queues text without Enter; Submit opens a second review before sending a command and Enter. Live broadcast is a separate, explicit mode that sends each key immediately to the reviewed recipients. Private, remote, read-only, busy and full-screen panes cannot receive group input.")
+            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. Paste queues text without Enter; Submit opens a second review before sending a command and Enter. Live broadcast is a separate, explicit mode that sends each key immediately to the reviewed recipients. SSH sessions stay unavailable until you opt in and review their exact destinations.")
+        }
+        Controls.CheckBox {
+            objectName: "enableRemoteKeyboardBroadcast"
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@option:check", "Allow reviewed SSH sessions in live broadcast")
+            checked: dialog.remoteBroadcastOptIn
+            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.records.some(record => record.remoteEligible)
+            Accessible.description: KI18n.i18nc("@info:accessibility", "Lets you select SSH destinations for live keyboard broadcast only. Each destination receives a second review before any keys are sent.")
+            onToggled: {
+                dialog.remoteBroadcastOptIn = checked;
+                if (!checked)
+                    dialog.selectedIds = dialog.selectedIds.filter(id => !dialog.records.some(record => record.id === id && record.remote));
+            }
         }
 
         RowLayout {
@@ -137,11 +154,13 @@ Controls.Dialog {
                     required property var modelData
                     width: ListView.view.width
                     checked: dialog.selectedIds.includes(modelData.id)
-                    enabled: modelData.eligible && (!dialog.sessionModel.keyboardBroadcastActive
+                    enabled: (modelData.eligible || (dialog.remoteBroadcastOptIn && modelData.remoteEligible)) && (!dialog.sessionModel.keyboardBroadcastActive
                              ? (checked || dialog.selectedIds.length < 16)
                              : (dialog.sessionModel.keyboardBroadcastPaused && checked))
                     text: TextFormatting.escapeBidiControls(modelData.label)
-                    Accessible.description: modelData.eligible ? modelData.context : KI18n.i18nc("@info", "Not an eligible local idle shell")
+                    Accessible.description: modelData.eligible ? modelData.context
+                        : modelData.remoteEligible ? KI18n.i18nc("@info:accessibility", "Configured SSH destination. Select only after enabling remote broadcast review.")
+                        : KI18n.i18nc("@info", "Not an eligible local idle shell or configured SSH destination")
                     contentItem: ColumnLayout {
                         Controls.Label {
                             Layout.fillWidth: true
@@ -151,7 +170,9 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: recipient.modelData.eligible ? TextFormatting.escapeBidiControls(recipient.modelData.context) : KI18n.i18nc("@info", "Not an eligible local idle shell")
+                            text: recipient.modelData.eligible || recipient.modelData.remoteEligible
+                                ? TextFormatting.escapeBidiControls(recipient.modelData.context)
+                                : KI18n.i18nc("@info", "Not an eligible local idle shell or configured SSH destination")
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                         }
@@ -319,7 +340,7 @@ Controls.Dialog {
             objectName: "groupPasteButton"
             text: KI18n.i18ncp("@action:button", "Paste to %1 Pane", "Paste to %1 Panes", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.validInput && dialog.selectedIds.length > 0
+            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.validInput && dialog.selectedIds.length > 0 && !dialog.hasSelectedRemote
             onClicked: {
                 const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
                 const result = dialog.sessionModel.pasteToPanes(selected, inputField.text);
@@ -336,7 +357,7 @@ Controls.Dialog {
             objectName: "groupSubmitButton"
             text: KI18n.i18ncp("@action:button", "Review and Submit to %1 Pane…", "Review and Submit to %1 Panes…", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.validInput && dialog.selectedIds.length > 0
+            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.validInput && dialog.selectedIds.length > 0 && !dialog.hasSelectedRemote
             onClicked: submitReview.open()
         }
     }
@@ -354,7 +375,9 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "Every key, including Enter and control shortcuts, will be sent immediately to each listed local idle shell. A command may run on all recipients. Pause before changing the recipient set; any target drift stops the next key. Never broadcast passwords or secrets.")
+                text: dialog.hasSelectedRemote
+                    ? KI18n.i18nc("@info", "Every key will be sent to the configured SSH destinations listed below. This preview does not verify the remote server identity, and remote foreground commands cannot be inspected; a key may answer a password prompt or control a remote program. Enter and control/alt/meta shortcuts are sent once to every listed destination, then stop broadcast. Confirm only destinations you trust, and never broadcast secrets.")
+                    : KI18n.i18nc("@info", "Every key, including Enter and control shortcuts, will be sent immediately to each listed local idle shell. A command may run on all recipients. Pause before changing the recipient set; any target drift stops the next key. Never broadcast passwords or secrets.")
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -383,7 +406,7 @@ Controls.Dialog {
                 enabled: dialog.selectedIds.length > 0
                 onClicked: {
                     const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
-                    const result = dialog.sessionModel.beginKeyboardBroadcast(selected);
+                    const result = dialog.sessionModel.beginKeyboardBroadcast(selected, dialog.hasSelectedRemote);
                     if (result.ok) {
                         dialog.message = KI18n.i18nc("@info", "Live keyboard broadcast started. Press Escape or Stop Broadcast Now to stop.");
                         inputField.clear();

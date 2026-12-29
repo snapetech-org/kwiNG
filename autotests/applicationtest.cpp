@@ -276,18 +276,50 @@ void ApplicationTest::groupInputKeyboardBroadcastReview()
     auto *dialog = window->findChild<QObject *>(QStringLiteral("groupInputDialog"));
     QVERIFY(dialog);
     QTRY_VERIFY(dialog->property("visible").toBool());
-    QVariantList selected;
-    for (const auto &recipient : recipients)
-        selected.append(recipient.toMap().value(QStringLiteral("id")));
-    dialog->setProperty("selectedIds", selected);
-
+    auto *remoteOptIn = window->findChild<QObject *>(QStringLiteral("enableRemoteKeyboardBroadcast"));
+    QVERIFY(remoteOptIn);
+    QVERIFY(!remoteOptIn->property("enabled").toBool());
+    auto fakeRemote = recipients.constFirst().toMap();
+    fakeRemote.insert(QStringLiteral("eligible"), false);
+    fakeRemote.insert(QStringLiteral("remote"), true);
+    fakeRemote.insert(QStringLiteral("remoteEligible"), true);
+    fakeRemote.insert(QStringLiteral("revision"), QStringLiteral("stale-remote-review"));
+    fakeRemote.insert(QStringLiteral("context"), QStringLiteral("review-user@remote.example:2222 → 192.0.2.10"));
+    dialog->setProperty("records", QVariantList{fakeRemote});
+    QVERIFY(remoteOptIn->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(remoteOptIn, "click"));
+    QVERIFY(dialog->property("remoteBroadcastOptIn").toBool());
+    dialog->setProperty("selectedIds", QVariantList{fakeRemote.value(QStringLiteral("id"))});
+    auto *pasteButton = window->findChild<QObject *>(QStringLiteral("groupPasteButton"));
+    QVERIFY(pasteButton);
+    QVERIFY(!pasteButton->property("enabled").toBool());
     auto *reviewButton = window->findChild<QObject *>(QStringLiteral("startKeyboardBroadcastReviewButton"));
     QVERIFY(reviewButton);
     QVERIFY(QMetaObject::invokeMethod(reviewButton, "clicked"));
     auto *review = window->findChild<QObject *>(QStringLiteral("keyboardBroadcastReview"));
     QVERIFY(review);
     QTRY_VERIFY(review->property("visible").toBool());
+    auto *preview = window->findChild<QObject *>(QStringLiteral("keyboardBroadcastRecipientsPreview"));
+    QVERIFY(preview);
+    QVERIFY(preview->property("text").toString().contains(QStringLiteral("review-user@remote.example:2222")));
     auto *confirmButton = window->findChild<QObject *>(QStringLiteral("confirmKeyboardBroadcastButton"));
+    QVERIFY(confirmButton);
+    QVERIFY(QMetaObject::invokeMethod(confirmButton, "clicked"));
+    QVERIFY(!sessions->keyboardBroadcastActive());
+    QVERIFY(dialog->property("message").toString().contains(QStringLiteral("changed or is no longer eligible")));
+    QVERIFY(QMetaObject::invokeMethod(review, "close"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "refresh"));
+
+    QVariantList selected;
+    for (const auto &recipient : recipients)
+        selected.append(recipient.toMap().value(QStringLiteral("id")));
+    dialog->setProperty("selectedIds", selected);
+
+    reviewButton = window->findChild<QObject *>(QStringLiteral("startKeyboardBroadcastReviewButton"));
+    QVERIFY(reviewButton);
+    QVERIFY(QMetaObject::invokeMethod(reviewButton, "clicked"));
+    QTRY_VERIFY(review->property("visible").toBool());
+    confirmButton = window->findChild<QObject *>(QStringLiteral("confirmKeyboardBroadcastButton"));
     QVERIFY(confirmButton);
     QVERIFY(QMetaObject::invokeMethod(confirmButton, "clicked"));
     QTRY_VERIFY(sessions->keyboardBroadcastActive());

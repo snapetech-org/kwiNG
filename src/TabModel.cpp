@@ -233,6 +233,30 @@ QString inputRevision(const TerminalSession &session)
     return revisionOf(bytes);
 }
 
+bool acceptsRemoteKeyboardBroadcastInput(const TerminalSession &session)
+{
+    return !session.privatePane() && session.hasSshInfo() && session.state() == Session::State::Running && !session.isReadOnly()
+        && session.processId() > 0 && !session.sshUserName().isEmpty() && !session.sshHostName().isEmpty() && session.sshPort() > 0
+        && session.sshPort() <= 65535 && session.sshRemoteCommand().isEmpty() && !session.reconnectPending()
+        && session.launchContainerId().isEmpty();
+}
+
+QString remoteInputRevision(const TerminalSession &session)
+{
+    const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()),
+                                                session.sshUserName(), session.sshHostName(), session.sshOriginalHostName(),
+                                                session.sshPort(), session.executable(), session.currentPresetName(), session.alternateScreen()})
+                            .toJson(QJsonDocument::Compact);
+    return revisionOf(bytes);
+}
+
+QString remoteRecipientContext(const TerminalSession &session)
+{
+    const auto destination = session.sshOriginalHostName().isEmpty() ? session.sshHostName() : session.sshOriginalHostName();
+    const auto resolved = destination == session.sshHostName() ? QString{} : QStringLiteral(" → %1").arg(session.sshHostName());
+    return QStringLiteral("%1@%2:%3%4").arg(session.sshUserName(), destination).arg(session.sshPort()).arg(resolved);
+}
+
 QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalPresets *presets)
 {
     const auto failure = [] {
@@ -1151,11 +1175,15 @@ QVariantList TabModel::inputRecipients() const
             continue;
         }
         const bool eligible = acceptsGroupInput(*session);
+        const bool remoteEligible = acceptsRemoteKeyboardBroadcastInput(*session);
+        const QString revision = eligible ? inputRevision(*session) : remoteEligible ? remoteInputRevision(*session) : QString{};
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
-                                  {QStringLiteral("context"), session->workingDirectory()},
+                                  {QStringLiteral("context"), remoteEligible ? remoteRecipientContext(*session) : session->workingDirectory()},
                                   {QStringLiteral("eligible"), eligible},
-                                  {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}}});
+                                  {QStringLiteral("remote"), remoteEligible},
+                                  {QStringLiteral("remoteEligible"), remoteEligible},
+                                  {QStringLiteral("revision"), revision}});
     }
     return result;
 }
@@ -1264,7 +1292,7 @@ bool TabModel::keyboardBroadcastPaused() const
     return m_keyboardBroadcastPaused;
 }
 
-QVariantMap TabModel::beginKeyboardBroadcast(const QVariantList &recipients)
+QVariantMap TabModel::beginKeyboardBroadcast(const QVariantList &recipients, bool remoteConfirmed)
 {
     const auto failure = [](const QString &message) {
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("error"), message}};
@@ -1276,16 +1304,25 @@ QVariantMap TabModel::beginKeyboardBroadcast(const QVariantList &recipients)
     const auto sessions = sessionSnapshot();
     QList<KeyboardBroadcastTarget> targets;
     QSet<TerminalSession *> unique;
+    bool containsRemote = false;
     for (const auto &recipient : recipients) {
         const auto request = recipient.toMap();
         const QUuid id{request.value(QStringLiteral("id")).toString()};
         const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
-        if (id.isNull() || it == sessions.cend() || !*it || unique.contains(*it) || !acceptsGroupInput(**it)
-            || inputRevision(**it) != request.value(QStringLiteral("revision")).toString()) {
+        const bool remote = request.value(QStringLiteral("remote")).toBool();
+        const bool eligible = it != sessions.cend() && *it
+            && (remote ? acceptsRemoteKeyboardBroadcastInput(**it) : acceptsGroupInput(**it));
+        const QString currentRevision = eligible ? (remote ? remoteInputRevision(**it) : inputRevision(**it)) : QString{};
+        if (id.isNull() || it == sessions.cend() || !*it || unique.contains(*it) || !eligible
+            || currentRevision != request.value(QStringLiteral("revision")).toString()) {
             return failure(i18nc("@info", "A target changed or is no longer eligible. Review the recipients again."));
         }
         unique.insert(*it);
-        targets.append({*it, request.value(QStringLiteral("revision")).toString()});
+        targets.append({*it, currentRevision, remote});
+        containsRemote = containsRemote || remote;
+    }
+    if (containsRemote && !remoteConfirmed) {
+        return failure(i18nc("@info", "SSH recipients need a separate explicit review before broadcast can start."));
     }
 
     stopKeyboardBroadcast();
@@ -1315,7 +1352,10 @@ QVariantMap TabModel::sendKeyboardBroadcastKey(int key, int modifiers, const QSt
     }
 
     for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
-        if (!target.session || !acceptsKeyboardBroadcastInput(*target.session) || inputRevision(*target.session) != target.revision) {
+        const bool eligible = target.session && (target.remote ? acceptsRemoteKeyboardBroadcastInput(*target.session)
+                                                               : acceptsKeyboardBroadcastInput(*target.session));
+        const QString currentRevision = eligible ? (target.remote ? remoteInputRevision(*target.session) : inputRevision(*target.session)) : QString{};
+        if (!eligible || currentRevision != target.revision) {
             stopKeyboardBroadcast();
             return failure(i18nc("@info", "A recipient changed or became ineligible. Broadcast stopped before sending this key."));
         }
@@ -1323,7 +1363,10 @@ QVariantMap TabModel::sendKeyboardBroadcastKey(int key, int modifiers, const QSt
 
     int delivered = 0;
     for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
-        if (!target.session || !acceptsKeyboardBroadcastInput(*target.session) || inputRevision(*target.session) != target.revision) {
+        const bool eligible = target.session && (target.remote ? acceptsRemoteKeyboardBroadcastInput(*target.session)
+                                                               : acceptsKeyboardBroadcastInput(*target.session));
+        const QString currentRevision = eligible ? (target.remote ? remoteInputRevision(*target.session) : inputRevision(*target.session)) : QString{};
+        if (!eligible || currentRevision != target.revision) {
             stopKeyboardBroadcast();
             return failure(i18nc("@info", "A recipient changed during delivery. Broadcast stopped; inspect every selected shell."), delivered);
         }
@@ -1363,7 +1406,10 @@ bool TabModel::resumeKeyboardBroadcast()
         return false;
     }
     for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
-        if (!target.session || !acceptsKeyboardBroadcastInput(*target.session) || inputRevision(*target.session) != target.revision) {
+        const bool eligible = target.session && (target.remote ? acceptsRemoteKeyboardBroadcastInput(*target.session)
+                                                               : acceptsKeyboardBroadcastInput(*target.session));
+        const QString currentRevision = eligible ? (target.remote ? remoteInputRevision(*target.session) : inputRevision(*target.session)) : QString{};
+        if (!eligible || currentRevision != target.revision) {
             stopKeyboardBroadcast();
             return false;
         }

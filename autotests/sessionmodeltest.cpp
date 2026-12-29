@@ -61,6 +61,7 @@
 #include <QStringLiteral>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QTcpServer>
 #include <QTest>
 #include <QTimer>
 #include <cstdlib>
@@ -113,6 +114,7 @@ private Q_SLOTS:
     void groupInputPreflight();
     void groupInputSubmit();
     void groupInputKeyboardBroadcast();
+    void groupInputRemoteKeyboardBroadcast();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
@@ -1199,6 +1201,9 @@ void TabModelTest::groupInputKeyboardBroadcast()
 
     const auto recipients = model.inputRecipients();
     QCOMPARE(recipients.size(), 2);
+    auto spoofedRemote = recipients.constFirst().toMap();
+    spoofedRemote.insert(QStringLiteral("remote"), true);
+    QVERIFY(!model.beginKeyboardBroadcast({spoofedRemote}, true).value(QStringLiteral("ok")).toBool());
     const auto started = model.beginKeyboardBroadcast(recipients);
     QVERIFY(started.value(QStringLiteral("ok")).toBool());
     QVERIFY(model.keyboardBroadcastActive());
@@ -1249,6 +1254,126 @@ void TabModelTest::groupInputKeyboardBroadcast()
     QCOMPARE(stopped.value(QStringLiteral("delivered")).toInt(), 0);
     QVERIFY(!model.keyboardBroadcastActive());
     QVERIFY(!first->historyText().contains(QStringLiteral("z")));
+}
+
+void TabModelTest::groupInputRemoteKeyboardBroadcast()
+{
+    const QString sshPath{QStandardPaths::findExecutable(QStringLiteral("ssh"))};
+    const QString sshdPath{QStandardPaths::findExecutable(QStringLiteral("sshd"))};
+    const QString sshKeygenPath{QStandardPaths::findExecutable(QStringLiteral("ssh-keygen"))};
+    const QString user{qEnvironmentVariable("USER")};
+    if (sshPath.isEmpty() || sshdPath.isEmpty() || sshKeygenPath.isEmpty() || user.isEmpty()) {
+        QSKIP("A local OpenSSH client, server, key generator, and user account are required.");
+    }
+
+    QTemporaryDir directory{QDir::tempPath() + QStringLiteral("/sessionmodeltest-ssh-broadcast-XXXXXX")};
+    QVERIFY(directory.isValid());
+    const auto runKeygen = [&sshKeygenPath](const QString &path) {
+        QProcess process;
+        process.start(sshKeygenPath, {QStringLiteral("-q"), QStringLiteral("-t"), QStringLiteral("ed25519"), QStringLiteral("-N"),
+                                      QString{}, QStringLiteral("-f"), path});
+        return process.waitForStarted(5000) && process.waitForFinished(10000) && process.exitStatus() == QProcess::NormalExit
+            && process.exitCode() == 0;
+    };
+    const QString hostKey{directory.filePath(QStringLiteral("host-key"))};
+    const QString clientKey{directory.filePath(QStringLiteral("client-key"))};
+    QVERIFY(runKeygen(hostKey));
+    QVERIFY(runKeygen(clientKey));
+    QFile clientPublicKey{clientKey + QStringLiteral(".pub")};
+    QVERIFY(clientPublicKey.open(QIODevice::ReadOnly));
+    QFile authorizedKeys{directory.filePath(QStringLiteral("authorized_keys"))};
+    QVERIFY(authorizedKeys.open(QIODevice::WriteOnly));
+    QCOMPARE(authorizedKeys.write(clientPublicKey.readAll()), clientPublicKey.size());
+    authorizedKeys.close();
+
+    QTcpServer portReservation;
+    QVERIFY(portReservation.listen(QHostAddress::LocalHost, 0));
+    const quint16 port{portReservation.serverPort()};
+    portReservation.close();
+    const QString configPath{directory.filePath(QStringLiteral("sshd_config"))};
+    QFile config{configPath};
+    QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Text));
+    const QByteArray configText{QStringLiteral("Port %1\nListenAddress 127.0.0.1\nHostKey %2\nPidFile %3\nAuthorizedKeysFile %4\n"
+                                               "StrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+                                               "PubkeyAuthentication yes\nUsePAM no\nPermitTTY yes\nAllowUsers %5\n"
+                                               "ForceCommand /bin/sh -i\nPrintMotd no\nLogLevel ERROR\n")
+                                      .arg(port)
+                                      .arg(hostKey, directory.filePath(QStringLiteral("sshd.pid")),
+                                           directory.filePath(QStringLiteral("authorized_keys")), user)
+                                      .toUtf8()};
+    QCOMPARE(config.write(configText), configText.size());
+    config.close();
+
+    QProcess server;
+    server.start(sshdPath, {QStringLiteral("-D"), QStringLiteral("-e"), QStringLiteral("-f"), configPath});
+    if (!server.waitForStarted(5000)) {
+        QSKIP("The local SSH server could not start in this environment.");
+    }
+    const auto stopServer = qScopeGuard([&server] {
+        if (server.state() == QProcess::NotRunning) {
+            return;
+        }
+        server.terminate();
+        if (!server.waitForFinished(3000)) {
+            server.kill();
+            server.waitForFinished(3000);
+        }
+    });
+    QTest::qWait(100);
+    if (server.state() == QProcess::NotRunning) {
+        QSKIP("The local SSH server exited during startup.");
+    }
+
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    const QString destination{user + QStringLiteral("@127.0.0.1")};
+    const QStringList sshArguments{QStringLiteral("-F"), QStringLiteral("/dev/null"), QStringLiteral("-tt"), QStringLiteral("-p"),
+                                   QString::number(port), QStringLiteral("-i"), clientKey, QStringLiteral("-o"),
+                                   QStringLiteral("StrictHostKeyChecking=no"), QStringLiteral("-o"),
+                                   QStringLiteral("UserKnownHostsFile=/dev/null"), QStringLiteral("-o"),
+                                   QStringLiteral("GlobalKnownHostsFile=/dev/null"), QStringLiteral("-o"),
+                                   QStringLiteral("IdentitiesOnly=yes"), QStringLiteral("-o"), QStringLiteral("BatchMode=yes"),
+                                   QStringLiteral("-o"), QStringLiteral("ConnectTimeout=5"), destination};
+    QVERIFY(model.launchTab({.command = QStringList{sshPath} + sshArguments, .directory = directory.path()}));
+    auto *session = model.currentSession();
+    QVERIFY(session);
+    QTRY_VERIFY_WITH_TIMEOUT(session->state() == Session::State::Running, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(session->hasSshInfo(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(model.inputRecipients().constFirst().toMap().value(QStringLiteral("remoteEligible")).toBool(), 10000);
+
+    const auto recipient = model.inputRecipients().constFirst().toMap();
+    QVERIFY(recipient.value(QStringLiteral("remote")).toBool());
+    QVERIFY(recipient.value(QStringLiteral("context")).toString().contains(QStringLiteral("127.0.0.1:%1").arg(port)));
+    const QVariantList remoteRecipients{recipient};
+    QVERIFY(!model.beginKeyboardBroadcast(remoteRecipients).value(QStringLiteral("ok")).toBool());
+    QVERIFY(model.beginKeyboardBroadcast(remoteRecipients, true).value(QStringLiteral("ok")).toBool());
+
+    const QString command{QStringLiteral("echo KWIREMOTE")};
+    for (const QChar character : command) {
+        const QChar lower{character.toLower()};
+        const int key = lower.isLetter() ? Qt::Key_A + lower.unicode() - QChar(u'a').unicode()
+            : character == QLatin1Char(' ') ? Qt::Key_Space : -1;
+        QVERIFY(key > 0);
+        const auto result = model.sendKeyboardBroadcastKey(key, Qt::NoModifier, QString{character});
+        QVERIFY2(result.value(QStringLiteral("ok")).toBool(), qPrintable(result.value(QStringLiteral("error")).toString()));
+        QCOMPARE(result.value(QStringLiteral("delivered")).toInt(), 1);
+    }
+    const auto enter = model.sendKeyboardBroadcastKey(Qt::Key_Return, Qt::NoModifier, {});
+    QVERIFY(enter.value(QStringLiteral("ok")).toBool());
+    QVERIFY(enter.value(QStringLiteral("stoppedAfterKey")).toBool());
+    QVERIFY(!model.keyboardBroadcastActive());
+    QTRY_VERIFY_WITH_TIMEOUT(session->historyText().contains(QStringLiteral("KWIREMOTE")), 5000);
+
+    QTRY_VERIFY_WITH_TIMEOUT(model.inputRecipients().constFirst().toMap().value(QStringLiteral("remoteEligible")).toBool(), 5000);
+    QVERIFY(model.beginKeyboardBroadcast(remoteRecipients, true).value(QStringLiteral("ok")).toBool());
+    session->setReadOnly(true);
+    const auto drift = model.sendKeyboardBroadcastKey(Qt::Key_Z, Qt::NoModifier, QStringLiteral("z"));
+    QVERIFY(!drift.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(drift.value(QStringLiteral("delivered")).toInt(), 0);
+    QVERIFY(!model.keyboardBroadcastActive());
+    model.closeAll(true);
 }
 
 void TabModelTest::crossPaneSearchAndOneShotWatch()

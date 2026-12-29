@@ -140,7 +140,7 @@ public:
     Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text);
     [[nodiscard]] bool keyboardBroadcastActive() const;
     [[nodiscard]] bool keyboardBroadcastPaused() const;
-    Q_INVOKABLE QVariantMap beginKeyboardBroadcast(const QVariantList &recipients);
+    Q_INVOKABLE QVariantMap beginKeyboardBroadcast(const QVariantList &recipients, bool remoteConfirmed = false);
     Q_INVOKABLE QVariantMap sendKeyboardBroadcastKey(int key, int modifiers, const QString &text);
     Q_INVOKABLE bool pauseKeyboardBroadcast();
     Q_INVOKABLE bool resumeKeyboardBroadcast();
@@ -238,6 +238,7 @@ private:
     struct KeyboardBroadcastTarget {
         QPointer<TerminalSession> session;
         QString revision;
+        bool remote{false};
     };
 
     bool launchProvider(QStringList command, const QString &title);

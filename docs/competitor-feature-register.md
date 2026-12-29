@@ -310,11 +310,19 @@ local idle shells. Starting shows the exact pane IDs and directories. Each key
 is encoded using each recipient terminal's current keyboard mode; every event
 rechecks the entire recipient set and stops on privacy, process, foreground,
 or revision drift. Pause freezes delivery, checked panes can be excluded while
-paused, and Escape or the visible stop control ends the mode. Remote panes,
-private panes, alternate screens, read-only panes and busy sessions remain
-ineligible. Enter and control/alt/meta shortcuts are delivered to the reviewed
-set, then end broadcast before another key can reach a command or foreground
-program. [iTerm2 broadcast domains](https://iterm2.com/python-api/broadcast.html),
+paused, and Escape or the visible stop control ends the mode. Local broadcast
+is limited to idle shells; Enter and control/alt/meta shortcuts reach the
+reviewed set, then end broadcast before another key can reach a command or
+foreground program. SSH targets are a separate opt-in allowlist and second
+review. The preview shows the SSH account, original and resolved host, and
+port from local SSH configuration; it does not verify the connected server's
+identity. The current terminal API does not expose a verified remote working
+directory. Each key rechecks the current SSH process and configured destination
+fields. Private and read-only panes stay excluded. Remote foreground commands
+cannot be inspected, so the review warns that a key may control a remote program
+or answer a password prompt. A headless localhost SSH test verifies delivery,
+required confirmation and read-only drift; transport loss and platform-specific
+keyboard input remain qualification work. [iTerm2 broadcast domains](https://iterm2.com/python-api/broadcast.html),
 [Terminator's grouping behavior](https://gnome-terminator.readthedocs.io/en/latest/grouping.html),
 and [SecureCRT's command window](https://www.vandyke.com/support/tips/chatsendcom.html)
 document the comparison.
