@@ -3,12 +3,11 @@
 
 use crate::session::{SessionTransport, TransportState};
 use crate::{
-    MainWindow, WorkspaceTab, host_keys, input, private_key_import, terminal_accessible_text,
-    terminal_grid, terminal_rows, terminal_search, update_history, update_review,
+    MainWindow, WorkspaceTab, host_keys, input, private_key_import, terminal_core::TerminalCore,
+    terminal_grid, update_history, update_review, update_terminal_view,
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
-use std::num::NonZeroU16;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,11 +18,10 @@ pub struct NativeTab {
     pub id: i32,
     pub title: String,
     pub transport: Option<Box<dyn SessionTransport>>,
-    pub parser: vt100::Parser,
+    pub terminal: TerminalCore,
     pub previous_state: Option<TransportState>,
     pub previous_size: (u16, u16),
     pub search_query: String,
-    pub selected_search_row: Option<usize>,
 }
 
 impl NativeTab {
@@ -37,11 +35,10 @@ impl NativeTab {
             id,
             title,
             transport,
-            parser: parser(size),
+            terminal: TerminalCore::new(size.0, size.1),
             previous_state: None,
             previous_size: size,
             search_query: String::new(),
-            selected_search_row: None,
         }
     }
 
@@ -64,11 +61,10 @@ impl NativeTab {
         }
         self.title = title;
         self.transport = transport;
-        self.parser = parser(size);
+        self.terminal = TerminalCore::new(size.0, size.1);
         self.previous_state = None;
         self.previous_size = size;
         self.search_query.clear();
-        self.selected_search_row = None;
     }
 }
 
@@ -162,14 +158,6 @@ impl NativeWorkspace {
         }
         true
     }
-}
-
-fn parser(size: (u16, u16)) -> vt100::Parser {
-    vt100::Parser::new(
-        NonZeroU16::new(size.0).expect("terminal rows are clamped above zero"),
-        NonZeroU16::new(size.1).expect("terminal columns are clamped above zero"),
-        10_000,
-    )
 }
 
 type PendingSession = (
@@ -318,7 +306,7 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         let tab = workspace.active();
         window.set_session_title(tab.title.clone().into());
         window.set_session_active(tab.connected());
-        window.set_history_offset(tab.parser.screen().scrollback() as i32);
+        window.set_history_offset(tab.terminal.history_state().0.min(i32::MAX as usize) as i32);
         window.set_search_query(tab.search_query.clone().into());
         window.set_search_status("".into());
         window.invoke_dismiss_review();
@@ -359,7 +347,14 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         let workspace = request_close_workspace.borrow();
         window.set_session_title(workspace.active().title.clone().into());
         window.set_session_active(workspace.active().connected());
-        window.set_history_offset(workspace.active().parser.screen().scrollback() as i32);
+        window.set_history_offset(
+            workspace
+                .active()
+                .terminal
+                .history_state()
+                .0
+                .min(i32::MAX as usize) as i32,
+        );
         refresh_tabs(&window, &workspace);
     });
 
@@ -377,7 +372,14 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         let workspace = confirm_workspace.borrow();
         window.set_session_title(workspace.active().title.clone().into());
         window.set_session_active(workspace.active().connected());
-        window.set_history_offset(workspace.active().parser.screen().scrollback() as i32);
+        window.set_history_offset(
+            workspace
+                .active()
+                .terminal
+                .history_state()
+                .0
+                .min(i32::MAX as usize) as i32,
+        );
         window.set_input_error("".into());
         refresh_tabs(&window, &workspace);
     });
@@ -709,7 +711,9 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 let active = workspace.active();
                 window.set_session_title(active.title.clone().into());
                 window.set_session_active(active.connected());
-                window.set_history_offset(active.parser.screen().scrollback() as i32);
+                window.set_history_offset(
+                    active.terminal.history_state().0.min(i32::MAX as usize) as i32
+                );
                 window.set_search_query(active.search_query.clone().into());
                 window.set_search_status("".into());
                 window.invoke_dismiss_review();
@@ -728,10 +732,9 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         .as_mut()
                         .is_none_or(|transport| transport.resize(rows, cols).is_ok());
                     if resized {
-                        active.parser.set_size(
-                            NonZeroU16::new(rows).expect("clamped rows"),
-                            NonZeroU16::new(cols).expect("clamped columns"),
-                        );
+                        if let Err(error) = active.terminal.resize(rows, cols, 0, 0) {
+                            window.set_status(format!("Terminal resize failed: {error}").into());
+                        }
                         active.previous_size = (rows, cols);
                         changed = true;
                     }
@@ -742,7 +745,31 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     let mut state = None;
                     if let Some(transport) = tab.transport.as_mut() {
                         for chunk in transport.drain_output(256 * 1024) {
-                            tab.parser.process(&chunk);
+                            for event in tab.terminal.process(&chunk) {
+                                match event {
+                                    ghostty_vt::Event::PtyWrite(bytes) => {
+                                        if let Err(error) = transport.write_input(&bytes)
+                                            && tab.id == active_id
+                                        {
+                                            window.set_input_error(
+                                                format!("Terminal response failed: {error}").into(),
+                                            );
+                                        }
+                                    }
+                                    ghostty_vt::Event::TitleChanged(title) => {
+                                        let title = title
+                                            .chars()
+                                            .filter(|ch| !ch.is_control())
+                                            .take(256)
+                                            .collect::<String>();
+                                        if !title.is_empty() && title != tab.title {
+                                            tab.title = title;
+                                            tabs_changed = true;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
                             if tab.id == active_id {
                                 changed = true;
                             }
@@ -772,26 +799,20 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     let active = workspace.active_mut();
                     if query.is_empty() {
                         active.search_query.clear();
-                        active.selected_search_row = None;
                         window.set_search_status("".into());
                     } else {
                         if query != active.search_query {
                             active.search_query = query;
-                            active.selected_search_row = None;
                         }
-                        if let Some(found) = terminal_search::navigate(
-                            active.parser.screen_mut(),
-                            &active.search_query,
-                            active.selected_search_row,
-                            backwards,
-                        ) {
-                            active.selected_search_row = Some(found.absolute_row);
+                        if let Some(found) = active
+                            .terminal
+                            .navigate_search(&active.search_query, backwards)
+                        {
                             window.set_history_offset(found.scrollback_offset as i32);
                             window.set_search_status(
                                 format!("Match {} of {}", found.index, found.total).into(),
                             );
                         } else {
-                            active.selected_search_row = None;
                             window.set_search_status("No matches".into());
                         }
                     }
@@ -800,24 +821,14 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
 
                 let active = workspace.active_mut();
                 let (actual_scrollback, history_limit, scrolled) =
-                    update_history(&window, &mut active.parser);
+                    update_history(&window, &mut active.terminal);
                 changed |= scrolled;
-                update_review(&window, &mut active.parser);
-                timer_cursor.store(
-                    active.parser.screen().application_cursor(),
-                    Ordering::Relaxed,
-                );
+                update_review(&window, &active.terminal);
+                timer_cursor.store(active.terminal.application_cursor(), Ordering::Relaxed);
                 if changed {
-                    window.set_terminal_accessible_text(
-                        terminal_accessible_text(active.parser.screen()).into(),
-                    );
-                    window.set_terminal_rows(
-                        Rc::new(slint::VecModel::from(terminal_rows(
-                            active.parser.screen(),
-                            active.selected_search_row,
-                        )))
-                        .into(),
-                    );
+                    if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
+                        window.set_status(format!("Terminal render failed: {error}").into());
+                    }
                     window.set_session_title(active.title.clone().into());
                     let status = match &active_state {
                         Some(TransportState::Connecting) => {

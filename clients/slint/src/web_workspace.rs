@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    MainWindow, WorkspaceTab, host_keys, input, terminal_accessible_text, terminal_grid,
-    terminal_rows, terminal_search, update_history, update_review, web_accessibility,
+    MainWindow, WorkspaceTab, host_keys, input, terminal_core::TerminalCore, terminal_grid,
+    update_history, update_review, update_terminal_view, web_accessibility,
 };
 use js_sys::ArrayBuffer;
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::num::NonZeroU16;
 use std::rc::Rc;
 use std::time::Duration;
 use wasm_bindgen::JsCast;
@@ -54,9 +53,8 @@ struct BrowserTab {
     handlers: Option<WebSocketHandlers>,
     output: VecDeque<Vec<u8>>,
     queued_bytes: usize,
-    parser: vt100::Parser,
+    terminal: TerminalCore,
     search_query: String,
-    selected_search_row: Option<usize>,
     previous_state: BrowserState,
     reported_size: Option<(u16, u16)>,
     abort: Option<AbortController>,
@@ -72,9 +70,8 @@ impl BrowserTab {
             handlers: None,
             output: VecDeque::new(),
             queued_bytes: 0,
-            parser: parser(size),
+            terminal: TerminalCore::new(size.0, size.1),
             search_query: String::new(),
-            selected_search_row: None,
             previous_state: BrowserState::Idle,
             reported_size: None,
             abort: None,
@@ -98,9 +95,8 @@ impl BrowserTab {
         self.previous_state = state;
         self.output.clear();
         self.queued_bytes = 0;
-        self.parser = parser(size);
+        self.terminal = TerminalCore::new(size.0, size.1);
         self.search_query.clear();
-        self.selected_search_row = None;
         self.reported_size = None;
     }
 }
@@ -176,14 +172,6 @@ impl BrowserWorkspace {
     }
 }
 
-fn parser(size: (u16, u16)) -> vt100::Parser {
-    vt100::Parser::new(
-        NonZeroU16::new(size.0).expect("terminal rows are clamped above zero"),
-        NonZeroU16::new(size.1).expect("terminal columns are clamped above zero"),
-        10_000,
-    )
-}
-
 fn detach(socket: WebSocket) {
     socket.set_onopen(None);
     socket.set_onmessage(None);
@@ -214,19 +202,14 @@ fn show_active_tab(window: &MainWindow, tab: &BrowserTab) {
     window.set_session_title(tab.title.clone().into());
     window.set_connecting(tab.state == BrowserState::Connecting);
     window.set_session_active(tab.state == BrowserState::Running);
-    window.set_history_offset(tab.parser.screen().scrollback() as i32);
+    window.set_history_offset(tab.terminal.history_state().0.min(i32::MAX as usize) as i32);
     window.set_search_query(tab.search_query.clone().into());
     window.set_search_status("".into());
-    window.set_terminal_accessible_text(terminal_accessible_text(tab.parser.screen()).into());
-    window.set_terminal_rows(
-        Rc::new(slint::VecModel::from(terminal_rows(
-            tab.parser.screen(),
-            tab.selected_search_row,
-        )))
-        .into(),
-    );
+    if let Err(error) = update_terminal_view(window, &mut tab.terminal) {
+        window.set_status(format!("Terminal render failed: {error}").into());
+    }
     window.invoke_dismiss_review();
-    web_accessibility::update(terminal_accessible_text(tab.parser.screen()).as_str());
+    web_accessibility::update(window.get_terminal_accessible_text().as_str());
 }
 
 pub fn run(window: &MainWindow) -> slint::Timer {
@@ -668,12 +651,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 let mut tab = tab_ref.borrow_mut();
                 let is_active = tab.id == active_id;
                 if is_active {
-                    let (old_rows, old_columns) = tab.parser.screen().size();
-                    if (old_rows.get(), old_columns.get()) != (rows, columns) {
-                        tab.parser.set_size(
-                            NonZeroU16::new(rows).expect("clamped rows"),
-                            NonZeroU16::new(columns).expect("clamped columns"),
-                        );
+                    if tab.terminal.size() != (rows, columns) {
+                        if let Err(error) = tab.terminal.resize(rows, columns, 0, 0) {
+                            window.set_status(format!("Terminal resize failed: {error}").into());
+                        }
                         changed = true;
                     }
                     if tab.state == BrowserState::Running
@@ -696,7 +677,34 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                     };
                     drained += chunk.len();
                     tab.queued_bytes = tab.queued_bytes.saturating_sub(chunk.len());
-                    tab.parser.process(&chunk);
+                    for event in tab.terminal.process(&chunk) {
+                        match event {
+                            ghostty_vt::Event::PtyWrite(bytes) => {
+                                let sent = tab.socket.as_ref().is_some_and(|socket| {
+                                    socket.ready_state() == WebSocket::OPEN
+                                        && socket.send_with_u8_array(&bytes).is_ok()
+                                });
+                                if !sent {
+                                    tab.state = BrowserState::Failed(
+                                        "terminal response could not reach the secure gateway"
+                                            .to_owned(),
+                                    );
+                                }
+                            }
+                            ghostty_vt::Event::TitleChanged(title) => {
+                                let title = title
+                                    .chars()
+                                    .filter(|ch| !ch.is_control())
+                                    .take(256)
+                                    .collect::<String>();
+                                if !title.is_empty() && title != tab.title {
+                                    tab.title = title;
+                                    tabs_changed = true;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     if is_active {
                         changed = true;
                     }
@@ -719,7 +727,9 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             window.set_session_active(active.state == BrowserState::Running);
             if active_changed {
                 window.set_session_title(active.title.clone().into());
-                window.set_history_offset(active.parser.screen().scrollback() as i32);
+                window.set_history_offset(
+                    active.terminal.history_state().0.min(i32::MAX as usize) as i32
+                );
                 window.set_search_query(active.search_query.clone().into());
                 window.set_search_status("".into());
                 window.invoke_dismiss_review();
@@ -727,37 +737,27 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             if let Some((query, backwards)) = timer_search.borrow_mut().take() {
                 if query.is_empty() {
                     active.search_query.clear();
-                    active.selected_search_row = None;
                     window.set_search_status("".into());
                 } else {
                     if query != active.search_query {
                         active.search_query = query;
-                        active.selected_search_row = None;
                     }
                     let search_query = active.search_query.clone();
-                    let selected_search_row = active.selected_search_row;
-                    if let Some(found) = terminal_search::navigate(
-                        active.parser.screen_mut(),
-                        &search_query,
-                        selected_search_row,
-                        backwards,
-                    ) {
-                        active.selected_search_row = Some(found.absolute_row);
+                    if let Some(found) = active.terminal.navigate_search(&search_query, backwards) {
                         window.set_history_offset(found.scrollback_offset as i32);
                         window.set_search_status(
                             format!("Match {} of {}", found.index, found.total).into(),
                         );
                     } else {
-                        active.selected_search_row = None;
                         window.set_search_status("No matches".into());
                     }
                 }
                 changed = true;
             }
             let (actual_scrollback, history_limit, scrolled) =
-                update_history(&window, &mut active.parser);
+                update_history(&window, &mut active.terminal);
             changed |= scrolled;
-            update_review(&window, &mut active.parser);
+            update_review(&window, &active.terminal);
             let review_visible = window.get_review_visible();
             if previous_review_visible && !review_visible {
                 web_accessibility::hide_review();
@@ -765,16 +765,10 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             previous_review_visible = review_visible;
 
             if changed {
-                let accessible_text = terminal_accessible_text(active.parser.screen());
-                window.set_terminal_accessible_text(accessible_text.clone().into());
-                web_accessibility::update(&accessible_text);
-                window.set_terminal_rows(
-                    Rc::new(slint::VecModel::from(terminal_rows(
-                        active.parser.screen(),
-                        active.selected_search_row,
-                    )))
-                    .into(),
-                );
+                if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
+                    window.set_status(format!("Terminal render failed: {error}").into());
+                }
+                web_accessibility::update(window.get_terminal_accessible_text().as_str());
                 window.set_session_title(active.title.clone().into());
                 let status = match &active_state {
                     BrowserState::Connecting => {

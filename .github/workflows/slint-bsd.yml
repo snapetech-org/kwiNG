@@ -43,7 +43,12 @@ jobs:
           arch: x86_64
           copyback: false
           prepare: |
+            set -eu
             pkg install -y rust pkgconf fontconfig freetype2 libX11 libXcursor libxkbcommon wayland
+            fetch -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-freebsd-0.17.1.tar.xz
+            test "$(sha256 -q /tmp/zig.tar.xz)" = 'fd8b9728f05db2a9942fc1f18087c0e0d6dfccb7a51557b06cf026d3e4c78542'
+            tar -xJf /tmp/zig.tar.xz -C /tmp
+            install -m 0755 /tmp/zig-x86_64-freebsd-0.17.1/zig /usr/local/bin/zig
           run: |
             set -eu
             rustc --version
@@ -66,12 +71,17 @@ jobs:
           arch: x86_64
           copyback: false
           prepare: |
+            set -eu
             ftp -o /tmp/xbase.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xbase.tar.xz
             ftp -o /tmp/xcomp.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xcomp.tar.xz
             tar -xJpf /tmp/xbase.tar.xz -C /
             tar -xJpf /tmp/xcomp.tar.xz -C /
             # The NetBSD X11 base/development sets above provide libX11 and its headers.
             /usr/sbin/pkg_add -u rust-bin pkgconf fontconfig freetype2 libXcursor libxkbcommon wayland
+            ftp -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-netbsd-0.17.1.tar.xz
+            test "$(sha256 -q /tmp/zig.tar.xz)" = 'ab96eafda31fab8525f37d5ec66ffab53b40ce542388ac0aaa8924a7df2acb47'
+            tar -xJf /tmp/zig.tar.xz -C /tmp
+            install -m 0755 /tmp/zig-x86_64-netbsd-0.17.1/zig /usr/pkg/bin/zig
           run: |
             set -eu
             rustc --version
@@ -94,7 +104,12 @@ jobs:
           arch: x86_64
           copyback: false
           prepare: |
+            set -eu
             pkg_add rust pkgconf fontconfig freetype libX11 libXcursor libxkbcommon wayland
+            ftp -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-openbsd-0.17.1.tar.xz
+            test "$(sha256 -q /tmp/zig.tar.xz)" = '282bd7041d25c4280d66626461c7e946d5553b5b31719de68aa1b27ddb39ed9f'
+            tar -xJf /tmp/zig.tar.xz -C /tmp
+            install -m 0755 /tmp/zig-x86_64-openbsd-0.17.1/zig /usr/local/bin/zig
           run: |
             set -eu
             rustc --version

@@ -6,15 +6,16 @@ mod appearance;
 mod host_keys;
 mod input;
 #[cfg(not(target_arch = "wasm32"))]
-mod private_key_import;
-#[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
-#[cfg(target_arch = "wasm32")]
-mod web_workspace;
+#[cfg(not(target_arch = "wasm32"))]
+mod private_key_import;
 mod profiles;
+mod terminal_core;
 mod terminal_search;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
+#[cfg(target_arch = "wasm32")]
+mod web_workspace;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;
@@ -34,11 +35,18 @@ pub fn run() {
     });
     let review = window.as_weak();
     window.on_review_search(move |query, backwards| {
-        let Some(window) = review.upgrade() else { return };
-        if !window.get_review_visible() || window.get_review_pending() { return; }
+        let Some(window) = review.upgrade() else {
+            return;
+        };
+        if !window.get_review_visible() || window.get_review_pending() {
+            return;
+        }
         let text = window.get_review_text();
         if let Some((start, index, total)) = terminal_search::occurrence(
-            text.as_str(), query.as_str(), window.get_review_index(), backwards,
+            text.as_str(),
+            query.as_str(),
+            window.get_review_index(),
+            backwards,
         ) {
             window.set_review_index(index as i32);
             window.set_review_count(format!("{}/{total}", index + 1).into());
@@ -104,7 +112,9 @@ fn refresh_saved_profiles(window: &MainWindow) {
 fn install_profile_callbacks(window: &MainWindow) {
     let load_window = window.as_weak();
     window.on_load_profile(move |name| {
-        let Some(window) = load_window.upgrade() else { return };
+        let Some(window) = load_window.upgrade() else {
+            return;
+        };
         let Some(profile) = profiles::find(name.as_str()) else {
             window.set_status("Saved connection profile was not found.".into());
             return;
@@ -120,30 +130,37 @@ fn install_profile_callbacks(window: &MainWindow) {
     });
 
     let save_window = window.as_weak();
-    window.on_save_profile(move |name, host, port, username, fingerprint, gateway_url| {
-        let Some(window) = save_window.upgrade() else { return };
-        let Ok(port) = port.as_str().trim().parse::<u16>() else {
-            window.set_status("Enter a valid SSH port before saving the profile.".into());
-            return;
-        };
-        let profile = profiles::Profile {
-            name: name.to_string(),
-            host: host.to_string(),
-            port,
-            username: username.to_string(),
-            fingerprint: fingerprint.to_string(),
-            gateway_url: gateway_url.to_string(),
-        };
-        match profiles::save(profile.clone()) {
-            Ok(()) => {
-                refresh_saved_profiles(&window);
-                window.set_selected_profile(profile.name.clone().into());
-                window.set_profile_name(profile.name.into());
-                window.set_status("Saved connection profile. Passwords and gateway tokens are never stored.".into());
+    window.on_save_profile(
+        move |name, host, port, username, fingerprint, gateway_url| {
+            let Some(window) = save_window.upgrade() else {
+                return;
+            };
+            let Ok(port) = port.as_str().trim().parse::<u16>() else {
+                window.set_status("Enter a valid SSH port before saving the profile.".into());
+                return;
+            };
+            let profile = profiles::Profile {
+                name: name.to_string(),
+                host: host.to_string(),
+                port,
+                username: username.to_string(),
+                fingerprint: fingerprint.to_string(),
+                gateway_url: gateway_url.to_string(),
+            };
+            match profiles::save(profile.clone()) {
+                Ok(()) => {
+                    refresh_saved_profiles(&window);
+                    window.set_selected_profile(profile.name.clone().into());
+                    window.set_profile_name(profile.name.into());
+                    window.set_status(
+                        "Saved connection profile. Passwords and gateway tokens are never stored."
+                            .into(),
+                    );
+                }
+                Err(error) => window.set_status(error.into()),
             }
-            Err(error) => window.set_status(error.into()),
-        }
-    });
+        },
+    );
 
     let export_window = window.as_weak();
     window.on_export_profiles(move || {
@@ -153,7 +170,10 @@ fn install_profile_callbacks(window: &MainWindow) {
         match profiles::export_json() {
             Ok(json) => {
                 window.set_profile_transfer_json(json.clone().into());
-                window.set_status("Exported versioned profile JSON. Passwords and gateway tokens are excluded.".into());
+                window.set_status(
+                    "Exported versioned profile JSON. Passwords and gateway tokens are excluded."
+                        .into(),
+                );
                 json.into()
             }
             Err(error) => {
@@ -165,13 +185,18 @@ fn install_profile_callbacks(window: &MainWindow) {
 
     let import_window = window.as_weak();
     window.on_import_profiles(move |json, replace_matching| {
-        let Some(window) = import_window.upgrade() else { return };
+        let Some(window) = import_window.upgrade() else {
+            return;
+        };
         let json = json.to_string();
         window.set_profile_transfer_json(json.clone().into());
         match profiles::import_json(&json, replace_matching) {
             Ok(count) => {
                 refresh_saved_profiles(&window);
-                window.set_status(format!("Imported {count} connection profiles. Credentials were not imported.").into());
+                window.set_status(
+                    format!("Imported {count} connection profiles. Credentials were not imported.")
+                        .into(),
+                );
             }
             Err(error) => window.set_status(error.into()),
         }
@@ -179,7 +204,9 @@ fn install_profile_callbacks(window: &MainWindow) {
 
     let remove_window = window.as_weak();
     window.on_remove_profile(move |name| {
-        let Some(window) = remove_window.upgrade() else { return };
+        let Some(window) = remove_window.upgrade() else {
+            return;
+        };
         match profiles::remove(name.as_str()) {
             Ok(true) => {
                 refresh_saved_profiles(&window);
@@ -195,13 +222,18 @@ fn install_profile_callbacks(window: &MainWindow) {
     });
 }
 
-fn update_review(window: &MainWindow, parser: &mut vt100::Parser) {
-    if !window.get_review_pending() { return; }
-    let (text, start, end) = terminal_search::snapshot(
-        parser.screen_mut(),
+fn update_review(window: &MainWindow, terminal: &terminal_core::TerminalCore) {
+    if !window.get_review_pending() {
+        return;
+    }
+    let Ok((text, start, end)) = terminal.review_snapshot(
         (window.get_start_row(), window.get_start_column()),
         (window.get_end_row(), window.get_end_column()),
-    );
+    ) else {
+        window.set_review_pending(false);
+        window.set_status("Could not read terminal history for review.".into());
+        return;
+    };
     window.set_review_text(text.into());
     window.set_review_pending(false);
     window.invoke_mark_range(start as i32, end as i32);
@@ -224,189 +256,48 @@ fn terminal_grid(window: &MainWindow) -> (u16, u16) {
     )
 }
 
+pub(crate) fn update_history(
+    window: &MainWindow,
+    terminal: &mut terminal_core::TerminalCore,
+) -> (usize, usize, bool) {
+    let offset = window.get_history_offset().max(0) as usize;
+    let (actual, limit, changed) = terminal.set_history_offset(offset);
+    window.set_alternate_screen(terminal.is_alternate_screen());
+    window.set_history_lines(limit.min(i32::MAX as usize) as i32);
+    window.set_history_offset(actual.min(i32::MAX as usize) as i32);
+    (actual, limit, changed)
+}
+
+pub(crate) fn update_terminal_view(
+    window: &MainWindow,
+    terminal: &mut terminal_core::TerminalCore,
+) -> anyhow::Result<()> {
+    let (text, rows) = terminal.render()?;
+    window.set_terminal_accessible_text(text.into());
+    window.set_terminal_rows(std::rc::Rc::new(slint::VecModel::from(rows)).into());
+    Ok(())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     native_workspace::run(window)
 }
 
-fn terminal_rows(screen: &vt100::Screen, search_row: Option<usize>) -> Vec<TerminalRow> {
-    use slint::Color;
-
-    #[derive(Clone, Copy, PartialEq)]
-    struct Style {
-        foreground: Color,
-        background: Color,
-        bold: bool,
-        italic: bool,
-        underline: bool,
-        dim: bool,
-    }
-
-    let (row_count, column_count) = screen.size();
-    let first_absolute_row = screen.scrollback_len().saturating_sub(screen.scrollback());
-    let (cursor_row, cursor_column) = screen.cursor_position();
-    let cursor_visible = screen.scrollback() == 0 && !screen.hide_cursor();
-    let default_foreground = Color::from_rgb_u8(216, 222, 232);
-    let default_background = Color::from_rgb_u8(13, 17, 23);
-    let mut rows = Vec::with_capacity(usize::from(row_count.get()));
-    for row_index in 0..row_count.get() {
-        let mut segments = Vec::<TerminalSegment>::new();
-        let mut styles = Vec::<Style>::new();
-        for column in 0..column_count.get() {
-            let Some(cell) = screen.cell(row_index, column) else {
-                continue;
-            };
-            if cell.is_wide_continuation() {
-                continue;
-            }
-
-            let (mut foreground, mut background) = (
-                terminal_color(cell.fgcolor(), default_foreground),
-                terminal_color(cell.bgcolor(), default_background),
-            );
-            if cell.inverse() {
-                std::mem::swap(&mut foreground, &mut background);
-            }
-            let style = Style {
-                foreground,
-                background,
-                bold: cell.bold(),
-                italic: cell.italic(),
-                underline: cell.underline(),
-                dim: cell.dim(),
-            };
-            let text = if cell.has_contents() {
-                cell.contents()
-            } else {
-                " "
-            };
-            let width = if cell.is_wide() { 2 } else { 1 };
-            if styles.last() == Some(&style) {
-                if let Some(segment) = segments.last_mut() {
-                    segment.text.push_str(text);
-                    segment.columns += width;
-                }
-            } else {
-                segments.push(TerminalSegment {
-                    text: text.into(),
-                    columns: width,
-                    foreground: style.foreground,
-                    background: style.background,
-                    bold: style.bold,
-                    italic: style.italic,
-                    underline: style.underline,
-                    dim: style.dim,
-                });
-                styles.push(style);
-            }
-        }
-        rows.push(TerminalRow {
-            columns: i32::from(column_count.get()),
-            cursor_column: if cursor_visible && row_index == cursor_row {
-                i32::from(cursor_column.min(column_count.get().saturating_sub(1)))
-            } else {
-                -1
-            },
-            cursor_visible: cursor_visible && row_index == cursor_row,
-            search_highlight: search_row == Some(first_absolute_row + usize::from(row_index)),
-            segments: std::rc::Rc::new(slint::VecModel::from(segments)).into(),
-        });
-    }
-    rows
-}
-
-fn terminal_accessible_text(screen: &vt100::Screen) -> String {
-    let (row_count, column_count) = screen.size();
-    let mut text = String::with_capacity(usize::from(row_count.get()) * 80);
-    for row in 0..row_count.get() {
-        let mut line = String::new();
-        for column in 0..column_count.get() {
-            let Some(cell) = screen.cell(row, column) else {
-                continue;
-            };
-            if cell.is_wide_continuation() {
-                continue;
-            }
-            line.push_str(if cell.has_contents() { cell.contents() } else { " " });
-        }
-        text.push_str(line.trim_end());
-        if row + 1 < row_count.get() {
-            text.push('\n');
-        }
-    }
-    text
-}
-
-fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
-    use slint::Color;
-
-    const ANSI: [(u8, u8, u8); 16] = [
-        (0, 0, 0),
-        (205, 49, 49),
-        (13, 188, 121),
-        (229, 229, 16),
-        (36, 114, 200),
-        (188, 63, 188),
-        (17, 168, 205),
-        (229, 229, 229),
-        (102, 102, 102),
-        (241, 76, 76),
-        (35, 209, 139),
-        (245, 245, 67),
-        (59, 142, 234),
-        (214, 112, 214),
-        (41, 184, 219),
-        (255, 255, 255),
-    ];
-
-    match color {
-        vt100::Color::Default => default,
-        vt100::Color::Rgb(red, green, blue) => Color::from_rgb_u8(red, green, blue),
-        vt100::Color::Idx(index @ 0..=15) => {
-            let (red, green, blue) = ANSI[usize::from(index)];
-            Color::from_rgb_u8(red, green, blue)
-        }
-        vt100::Color::Idx(index @ 16..=231) => {
-            let index = index - 16;
-            let component = |value: u8| if value == 0 { 0 } else { 55 + value * 40 };
-            Color::from_rgb_u8(
-                component(index / 36),
-                component((index / 6) % 6),
-                component(index % 6),
-            )
-        }
-        vt100::Color::Idx(index) => {
-            let gray = 8 + (index - 232) * 10;
-            Color::from_rgb_u8(gray, gray, gray)
-        }
-    }
-}
-
-// Use one offset for the keyboard, wheel and on-screen controls. Never
-// hold on to primary-screen history while a full-screen program is active.
-fn update_history(window: &MainWindow, parser: &mut vt100::Parser) -> (usize, usize, bool) {
-    let alternate = parser.screen().alternate_screen();
-    let limit = if alternate { 0 } else { parser.screen().scrollback_len() };
-    let offset = (window.get_history_offset().max(0) as usize).min(limit);
-    let previous = parser.screen().scrollback();
-    if offset != previous {
-        parser.screen_mut().set_scrollback(offset);
-    }
-    let actual = parser.screen().scrollback();
-    window.set_alternate_screen(alternate);
-    window.set_history_lines(limit as i32);
-    window.set_history_offset(actual as i32);
-    (actual, limit, actual != previous)
-}
-
 #[cfg(test)]
 mod input_tests {
-    use super::{input::encode, terminal_accessible_text};
-    use std::num::NonZeroU16;
+    use super::{input::encode, terminal_core::TerminalCore};
 
     #[test]
     fn control_and_alt_reach_the_foreground_process() {
-        for (text, byte) in [("c", 3), ("C", 3), (" ", 0), ("@", 0), ("?", 127), ("[", 27), ("7", 31)] {
+        for (text, byte) in [
+            ("c", 3),
+            ("C", 3),
+            (" ", 0),
+            ("@", 0),
+            ("?", 127),
+            ("[", 27),
+            ("7", 31),
+        ] {
             assert_eq!(encode(text, "", true, false, false, false), vec![byte]);
             assert_eq!(encode(text, "", true, true, false, false), vec![27, byte]);
         }
@@ -416,13 +307,9 @@ mod input_tests {
 
     #[test]
     fn accessible_terminal_text_keeps_lines_and_wide_glyphs_without_padding() {
-        let mut parser = vt100::Parser::new(
-            NonZeroU16::new(2).unwrap(),
-            NonZeroU16::new(8).unwrap(),
-            100,
-        );
-        parser.process("hello\r\n界".as_bytes());
-        assert_eq!(terminal_accessible_text(parser.screen()), "hello\n界");
+        let mut terminal = TerminalCore::new(2, 8);
+        let _ = terminal.process("hello\r\n界".as_bytes());
+        assert_eq!(terminal.render().unwrap().0, "hello\n界");
     }
 }
 

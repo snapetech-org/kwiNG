@@ -4,8 +4,9 @@
 
 This is the portable client foundation for kwiNG. The UI is written in Slint.
 Desktop builds start a local PTY; native desktop, Android and iOS builds can
-connect to SSH. `portable-pty` provides the desktop process transport and
-`vt100` maintains the current terminal screen.
+connect to SSH. `portable-pty` provides the desktop process transport, and the
+shared `libghostty-vt` engine parses and renders terminal state on native and
+WebAssembly targets.
 
 ## Terminal text size
 
@@ -208,15 +209,14 @@ supports the browser's normal copy shortcut.
 This client is an initial transport and UI slice, not feature parity with the
 existing Qt/KDE application. Native SSH supports password, keyboard-interactive
 and imported private-key authentication, plus desktop SSH-agent authentication,
-after an exact host-key fingerprint match. It saves verified host pins but
-still lacks settings, tabs and panes.
-Toolbar Find searches the bounded scrollback one
-terminal row at a time; Ctrl+F opens it while App shortcuts are active. The
-review dialog's **Find exact text** searches its full snapshot across wrapped
-rows. The browser path uses the separately hosted SSH gateway described
-above. The client also does not include the existing libghostty-vt engine.
-These areas need to move behind portable session and UI interfaces before this
-client can replace the Linux application.
+after an exact host-key fingerprint match. It saves verified host pins and
+supports independent native and browser session tabs. Toolbar Find uses the
+terminal engine's bounded scrollback search; Ctrl+F opens it while App
+shortcuts are active. The review dialog's **Find exact text** searches its
+full snapshot across wrapped rows. The browser path uses the separately hosted
+SSH gateway described above. Terminal graphics, links, marks, mouse protocols,
+IME and complete keyboard behavior still need implementation and platform
+qualification before this client can replace the Linux application.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect
