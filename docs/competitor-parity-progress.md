@@ -1754,3 +1754,50 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   state before the workflow-dialog test. The workflow-dialog fixture now persists its explicit
   initial state. The full headless CTest suite passed **54/54**, and benchmark
   analysis passed **17/17**.
+
+### December 29 lightweight terminal shell and Wayland qualification (`6805d65`)
+
+- `Main.qml` now uses `Kirigami.AbstractApplicationWindow` and places its single
+  permanent terminal page directly in the window. The settings modules remain
+  shared, while the desktop settings dialog is created directly because
+  Kirigami Addons `ConfigurationView.window` requires the `ApplicationWindow`
+  `pageStack` type. Initial terminal focus is explicit. The application test
+  covers the settings dialog lifecycle and terminal focus. Release CTest passed
+  **58/58**, benchmark unit tests passed **24/24**, and `git diff --check` passed.
+- Hosted Linux, Fedora RPM, Flatpak and normal comparative benchmark passed in
+  runs `52494534755`, `52494534924`, `52494534747` and `52494534839`. The normal
+  comparative artifact retained all 100 records and first-frame samples for
+  all 20 KwiNG workload trials.
+- Hosted paired run `52494707040` compared immutable revisions `cb7a77e` and
+  `6805d65`: **120 startup pairs** and **240 complete startup records**. Median
+  launch-to-child changed from **442.632 ms** to **429.237 ms**, a paired
+  estimate of **-2.85%** (95% bootstrap interval **[-3.74%, -2.04%]**). The
+  app-internal `QQuickWindow::frameSwapped` measure changed from **381.165 ms**
+  to **367.529 ms**, **-3.51%** (**[-3.97%, -2.50%]**). Both improvements are
+  statistically supported but below the 10% K01 bar. Peak sampled RSS was
+  effectively unchanged (**+0.18%**, **[-0.04%, +0.43%]**).
+- The same run measured 30 first-input pairs: **-0.55%**
+  (**[-1.07%, +0.52%]**), and 30 first-shortcut pairs: **+0.79%**
+  (**[-3.48%, +3.67%]**). A separate 30-pair terminal snapshot comparison was
+  **+0.30%** (**[-0.06%, +0.70%]**). These probes are neutral and show no
+  measured shift to first input or shortcut. `frameSwapped` is not compositor
+  presentation; first-input is QTest event to PTY echo, and first-shortcut is
+  QTest shortcut to action-picker open. The full records are retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-cb7-to-6805-20261229/`.
+- Headless Weston 16 with `--fake-seat` passed **24/24** selected tests across
+  the full application set and Wayland-compatible window-manager targets. This
+  included settings open/close, terminal focus, IME composition, action picker,
+  first input, workspace sets and dialogs. The monolithic `windowmanagertest`
+  still has five cases that fail only while waiting for compositor activation
+  of newly created top-level windows; the same tests pass in the full offscreen
+  suite. This is a headless compositor limitation, not a physical Wayland or
+  screen-reader sign-off.
+- A separate single-run ten-tab Wayland smoke used the candidate build with
+  nine 100,000-line writers: first shell **350 ms**, additional tab launches
+  **137–197 ms**, all-idle RSS **148 MiB**, writing peak **501 MiB**, settled
+  RSS **161 MiB**. It is a process/RSS baseline without a frame fence, not a
+  paired performance claim. The artifact is
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/wayland-headless-20261229/background-tabs-candidate-6805.json`.
+- K01 remains open. Continue profiling QML and action construction; first
+  usable prompt, ten-pane startup and idle cost, native compositor presentation,
+  physical IME and human screen-reader qualification remain outstanding.
