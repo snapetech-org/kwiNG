@@ -149,8 +149,8 @@ and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/
 
 Native terminal surfaces expose the visible text viewport to screen readers as
 a single accessible text value. In the browser, the HTML controls provide
-keyboard-accessible Connect SSH, cancel, disconnect confirmation, and terminal
-transcript actions. Scrollback Find has exact search, previous/next navigation,
+keyboard-accessible Connect SSH, cancel, disconnect confirmation, transcript,
+and select/copy actions. Scrollback Find has exact search, previous/next navigation,
 status, and Escape handling. The connection form has labeled gateway and SSH
 fields, saved-host-key lookup, validation status, Escape handling, and a focus trap.
 The terminal transcript and review dialog use DOM text and controls so browser

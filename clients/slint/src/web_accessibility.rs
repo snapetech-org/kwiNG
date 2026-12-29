@@ -69,6 +69,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         button("kwing-keep-session", () => dispatch("keep"));
         button("kwing-confirm-disconnect", () => dispatch("confirm-disconnect"));
         button("kwing-open-search", () => dispatch("search-open"));
+        button("kwing-open-review", () => dispatch("review-open"));
         button("kwing-search-close", () => dispatch("search-close"));
         button("kwing-search-previous", () => dispatch("search-next", { backwards: true }));
 
@@ -114,7 +115,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "search-open", "search-close", "search-query", "search-next"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "review-open", "search-open", "search-close", "search-query", "search-next"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -415,6 +416,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
             "kwing-connection-cancel" => window.invoke_cancel_panel(),
             "kwing-connection-search-open" => window.invoke_open_search(),
             "kwing-connection-search-close" => window.invoke_close_search(),
+            "kwing-connection-review-open" => window.invoke_open_review(0, 0, 0, 0),
             "kwing-connection-search-query" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
                     return;

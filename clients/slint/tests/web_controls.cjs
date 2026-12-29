@@ -53,6 +53,7 @@ const ids = [
     "kwing-modal-backdrop", "kwing-browser-controls",
     "kwing-open-search", "kwing-terminal-search", "kwing-search-query",
     "kwing-search-previous", "kwing-search-next", "kwing-search-status", "kwing-search-close",
+    "kwing-open-review",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -88,7 +89,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "search-open", "search-close", "search-query", "search-next"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "review-open", "search-open", "search-close", "search-query", "search-next"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -163,6 +164,8 @@ elements["kwing-cancel-connection"].click();
 assert.equal(actions.has("disconnect-request"), true);
 elements["kwing-show-terminal-output"].click();
 assert.equal(document.activeElement, elements["kwing-terminal-transcript"]);
+elements["kwing-open-review"].click();
+assert.equal(actions.has("review-open"), true);
 
 elements["kwing-open-search"].click();
 assert.equal(actions.has("search-open"), true);
