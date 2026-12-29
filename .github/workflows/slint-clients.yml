@@ -81,6 +81,13 @@ jobs:
       - name: Build browser client
         working-directory: clients/slint
         run: wasm-pack build --target web --release --out-dir web/pkg
+      - name: Install headless Slint input test packages
+        run: npm install --prefix "$RUNNER_TEMP/kwing-slint-test" --no-save --no-package-lock --no-audit --no-fund slint-ui@1.19.1 slint-ui-dev@1.19.1
+      - name: Test native terminal input routing
+        working-directory: clients/slint
+        env:
+          NODE_PATH: ${{ runner.temp }}/kwing-slint-test/node_modules
+        run: node tests/input.cjs
       - name: Test browser review, search and clipboard behavior
         working-directory: clients/slint
         run: node tests/web_review.cjs

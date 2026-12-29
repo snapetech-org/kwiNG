@@ -411,10 +411,11 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pressed_workspace = Rc::clone(&encode_workspace);
     let pressed_send = send.clone();
     window.on_send_key(move |text, name, control, alt, shift| {
         let bytes = {
-            let mut workspace = encode_workspace.borrow_mut();
+            let mut workspace = pressed_workspace.borrow_mut();
             workspace.active_mut().terminal.encode_key(
                 text.as_str(),
                 name.as_str(),

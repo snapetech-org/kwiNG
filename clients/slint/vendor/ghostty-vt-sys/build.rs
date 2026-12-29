@@ -930,11 +930,16 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         archive.display()
     );
     let include_dir = prefix.join("include");
-    assert!(
-        include_dir.join("ghostty").join("vt.h").exists(),
-        "zig build did not install headers in {}",
-        include_dir.display()
-    );
+    // The freestanding Zig target produces the static archive but doesn't
+    // install C headers; this crate uses its checked-in Rust FFI bindings.
+    if target != "wasm32-unknown-unknown" {
+        assert!(
+            include_dir.join("ghostty").join("vt.h").exists(),
+            "zig build did not install headers in {}",
+            include_dir.display()
+        );
+        println!("cargo:include={}", include_dir.display());
+    }
 
     if windows {
         link_windows_static(target, &lib_dir);
@@ -942,7 +947,6 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         println!("cargo:rustc-link-search=native={}", lib_dir.display());
         println!("cargo:rustc-link-lib=static=ghostty-vt");
     }
-    println!("cargo:include={}", include_dir.display());
 }
 
 /// Link `ghostty-vt-static.lib` from `lib_dir`. The static library imports

@@ -11,9 +11,11 @@ slint.private_api.initTesting();
 const ui = slint.loadFile(path.resolve(__dirname, "../ui/app.slint"));
 const window = new ui.MainWindow();
 const events = [];
+const releaseEvents = [];
 window.ssh_supported = true;
 window.send_text = text => events.push(["literal", text]);
 window.send_key = (...args) => events.push(args);
+window.send_key_release = (...args) => releaseEvents.push(args);
 window.disconnect_session = () => events.push("disconnect");
 
 // Use the same key constants as the client, including non-printable keys.
@@ -61,8 +63,11 @@ try {
     window.session_active = true;
     assert.equal(window.input_ready, true);
     key("a");
-    assert.deepEqual(events, [["literal", "a"]]);
+    assert.deepEqual(events, [["a", "", false, false, false]]);
     events.length = 0;
+    releaseEvents.length = 0;
+    window.window.dispatchEvent({ type: "key-released", text: "a" });
+    assert.deepEqual(releaseEvents.splice(0), [["a", "", false, false, false]]);
     for (const [type, x] of [["pointer-pressed", 440], ["pointer-moved", 520], ["pointer-released", 520]]) {
         window.window.dispatchEvent({ type, position: { x, y: 260 }, button: "left" });
     }
