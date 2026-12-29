@@ -148,6 +148,7 @@ private Q_SLOTS:
     void tabWidthModesAndCompactGeometry();
     void newTabPositionBehavior();
     void tabVisibilityInFullscreen();
+    void multiTabCloseConfirmationDialog();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -275,6 +276,41 @@ void WindowManagerTest::tabVisibilityInFullscreen()
     QTRY_VERIFY(!window->property("tabBarVisible").toBool());
     fixture.settings.setAutoHideTabBar(false);
     QTRY_VERIFY(window->property("tabBarVisible").toBool());
+}
+
+void WindowManagerTest::multiTabCloseConfirmationDialog()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model);
+    fixture.settings.setConfirmCloseAllTabs(true);
+    fixture.settings.setConfirmCloseRunning(false);
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false));
+    QCOMPARE(model->count(), 2);
+
+    model->closeAll();
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("closeConfirmation")));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("closeConfirmation"));
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(dialog->property("confirmsMultipleTabs").toBool());
+    auto *message = dialog->findChild<QObject *>(QStringLiteral("closeConfirmationMessage"));
+    QVERIFY(message);
+    QVERIFY(message->property("text").toString().contains(QStringLiteral("all its tabs")));
+    auto *doNotAskAgain = dialog->findChild<QObject *>(QStringLiteral("closeDoNotAskAgain"));
+    QVERIFY(doNotAskAgain && doNotAskAgain->property("enabled").toBool());
+
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(model->count(), 2);
+
+    model->closeAll();
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    dialog->setProperty("doNotAskAgain", true);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+    QTRY_VERIFY(!fixture.settings.confirmCloseAllTabs());
+    QTRY_COMPARE(model->count(), 0);
 }
 
 void WindowManagerTest::workflowDialogs()

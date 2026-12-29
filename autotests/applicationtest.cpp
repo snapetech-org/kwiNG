@@ -642,6 +642,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("tabWidthMode"), QStringLiteral("titleLength")},
         {QStringLiteral("newTabPosition"), QStringLiteral("afterLastTab")},
         {QStringLiteral("showTabsFullscreen"), true},
+        {QStringLiteral("confirmCloseAllTabs"), false},
         {QStringLiteral("profiles"),
          QJsonObject{{QStringLiteral("defaults"), QJsonObject{{QStringLiteral("experimental"),
                                            QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}},
@@ -690,6 +691,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabWidthMode")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("newTabPosition")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("showTabsFullscreen")).toInt(), 1);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("confirmCloseAllTabs")).toInt(), 0);
     QVERIFY(review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList()
                 .contains(QStringLiteral("experimental.unmappedWindowEffect")));
     const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
@@ -717,18 +719,23 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *showTabsFullscreenSetting = page->findChild<QObject *>(QStringLiteral("presetImportShowTabsFullscreen"));
     QVERIFY(showTabsFullscreenSetting && showTabsFullscreenSetting->property("visible").toBool());
     QVERIFY(!showTabsFullscreenSetting->property("checked").toBool());
+    auto *confirmCloseAllTabsSetting = page->findChild<QObject *>(QStringLiteral("presetImportConfirmCloseAllTabs"));
+    QVERIFY(confirmCloseAllTabsSetting && confirmCloseAllTabsSetting->property("visible").toBool());
+    QVERIFY(!confirmCloseAllTabsSetting->property("checked").toBool());
     const auto originalPalette = fixture.settings.colorScheme();
     appearance->setProperty("checked", true);
     windowImageSetting->setProperty("checked", true);
     tabWidthModeSetting->setProperty("checked", true);
     newTabPositionSetting->setProperty("checked", true);
     showTabsFullscreenSetting->setProperty("checked", true);
+    confirmCloseAllTabsSetting->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset")));
     QVERIFY(fixture.settings.profileBackgroundImageAcrossWindow());
     QCOMPARE(fixture.settings.tabWidthMode(), TerminalSettings::TitleLength);
     QCOMPARE(fixture.settings.newTabPosition(), TerminalSettings::AtEnd);
     QVERIFY(fixture.settings.showTabsFullscreen());
+    QVERIFY(!fixture.settings.confirmCloseAllTabs());
     const auto imported = fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"));
     QVERIFY(imported->launch.command.isEmpty());
     QVERIFY(imported->colorScheme.isEmpty());

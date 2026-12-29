@@ -883,7 +883,7 @@ Kirigami.ApplicationWindow {
             }
         }
 
-        function onCloseConfirmationRequested(requestId: double, scope: int, title: string): void {
+        function onCloseConfirmationRequested(requestId: double, scope: int, title: string, confirmsMultipleTabs: bool): void {
             pasteLoader.reject();
             renameLoader.reject();
             chooserLoader.reject();
@@ -893,6 +893,7 @@ Kirigami.ApplicationWindow {
             closeDialog.requestId = requestId;
             closeDialog.scope = scope;
             closeDialog.sessionTitle = title;
+            closeDialog.confirmsMultipleTabs = confirmsMultipleTabs;
             closeDialog.open();
         }
 
@@ -3515,6 +3516,7 @@ Kirigami.ApplicationWindow {
         property double requestId: 0
         property int scope: TabModel.Session
         property string sessionTitle
+        property bool confirmsMultipleTabs: false
         property bool doNotAskAgain: false
 
         parent: Controls.Overlay.overlay
@@ -3539,7 +3541,9 @@ Kirigami.ApplicationWindow {
             leadingComponent: Controls.CheckBox {
                 objectName: "closeDoNotAskAgain"
                 text: KI18n.i18nc("@option:check", "Do not ask again")
-                enabled: !root.appSettings.isConfirmCloseRunningImmutable
+                enabled: closeDialog.confirmsMultipleTabs
+                    ? !root.appSettings.isConfirmCloseAllTabsImmutable
+                    : !root.appSettings.isConfirmCloseRunningImmutable
                 checked: closeDialog.doNotAskAgain
 
                 onToggled: closeDialog.doNotAskAgain = checked
@@ -3551,7 +3555,7 @@ Kirigami.ApplicationWindow {
 
             objectName: "closeConfirmationMessage"
             Layout.fillWidth: true
-            text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will stop its running commands.") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
+            text: closeDialog.scope === TabModel.Application ? KI18n.i18nc("@info", "Quitting will stop commands in all windows.") : closeDialog.scope === TabModel.Window ? KI18n.i18nc("@info", "Closing this window will close all its tabs and stop any running commands.") : closeDialog.scope === TabModel.Tab ? KI18n.i18nc("@info", "Closing “%1” will stop its running commands.", closeTitleMetrics.elidedText) : KI18n.i18nc("@info", "Closing “%1” will stop its running command.", closeTitleMetrics.elidedText)
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
 

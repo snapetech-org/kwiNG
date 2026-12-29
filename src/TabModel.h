@@ -216,7 +216,7 @@ public:
     Q_INVOKABLE void cancelClose(quint64 requestId = 0);
     Q_INVOKABLE void closeTab(int index);
     Q_INVOKABLE void closeAll(bool force = false);
-    void requestCloseConfirmation(CloseScope scope, TerminalSession *session = nullptr);
+    void requestCloseConfirmation(CloseScope scope, TerminalSession *session = nullptr, bool confirmsMultipleTabs = false);
 
 Q_SIGNALS:
     void countChanged();
@@ -224,7 +224,7 @@ Q_SIGNALS:
     void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();
-    void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title);
+    void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title, bool confirmsMultipleTabs);
     void closeConfirmationCancelled(quint64 requestId);
     void closeRequestCancelled();
     void allClosed();
@@ -247,6 +247,7 @@ private:
         CloseScope scope{CloseScope::Session};
         QPointer<TerminalSession> session{};
         QPointer<TerminalTab> tab{};
+        bool confirmsMultipleTabs{false};
     };
     struct KeyboardBroadcastTarget {
         QPointer<TerminalSession> session;

@@ -1338,6 +1338,7 @@ SettingsPage {
             includeTabWidthMode.checked = false;
             includeNewTabPosition.checked = false;
             includeShowTabsFullscreen.checked = false;
+            includeConfirmCloseAllTabs.checked = false;
             message = "";
         }
         function openImport(file: url, profileId: string): void {
@@ -1491,7 +1492,7 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked) {
+                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeConfirmCloseAllTabs.checked) {
                         if (includeWindowImage.checked)
                             root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
                         if (includeTabWidthMode.checked)
@@ -1500,6 +1501,8 @@ SettingsPage {
                             root.appSettings.newTabPosition = review.newTabPosition;
                         if (includeShowTabsFullscreen.checked)
                             root.appSettings.showTabsFullscreen = review.showTabsFullscreen === 1;
+                        if (includeConfirmCloseAllTabs.checked)
+                            root.appSettings.confirmCloseAllTabs = review.confirmCloseAllTabs === 1;
                         root.appSettings.save();
                     }
                     root.editor.load(nameField.text.trim());
@@ -1737,6 +1740,24 @@ SettingsPage {
                     text: transferReview.review.showTabsFullscreen === 1
                         ? KI18n.i18nc("@info", "Windows Terminal tabs remain visible in full screen")
                         : KI18n.i18nc("@info", "Windows Terminal tabs hide in full screen")
+                }
+                Controls.CheckBox {
+                    id: includeConfirmCloseAllTabs
+                    objectName: "presetImportConfirmCloseAllTabs"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.confirmCloseAllTabs >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide multi-tab close confirmation")
+                    Accessible.description: transferReview.review.confirmCloseAllTabs === 1
+                        ? KI18n.i18nc("@info:accessibility", "The source confirms before closing a window with multiple tabs. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source does not confirm before closing a window with multiple tabs. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.confirmCloseAllTabs >= 0
+                    text: transferReview.review.confirmCloseAllTabs === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal confirms when closing a window with multiple tabs")
+                        : KI18n.i18nc("@info", "Windows Terminal does not confirm when closing a window with multiple tabs")
                 }
                 Controls.Label {
                     Layout.fillWidth: true

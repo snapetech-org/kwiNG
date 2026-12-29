@@ -707,6 +707,7 @@ struct Import {
     int tabWidthMode{0};
     int newTabPosition{1};
     int showTabsFullscreen{0};
+    int confirmCloseAllTabs{1};
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -989,6 +990,13 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         else if (!showTabsFullscreenValue.isUndefined()) {
             result.showTabsFullscreen = -1;
             result.omittedFields.append(QStringLiteral("showTabsFullscreen (expected true or false)"));
+        }
+        const auto confirmCloseAllTabsValue = document->object().value(QStringLiteral("confirmCloseAllTabs"));
+        if (confirmCloseAllTabsValue.isBool())
+            result.confirmCloseAllTabs = confirmCloseAllTabsValue.toBool() ? 1 : 0;
+        else if (!confirmCloseAllTabsValue.isUndefined()) {
+            result.confirmCloseAllTabs = -1;
+            result.omittedFields.append(QStringLiteral("confirmCloseAllTabs (expected true or false)"));
         }
         const auto name = raw.value(QStringLiteral("name"));
         if (!name.isString())
@@ -2740,6 +2748,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("tabWidthMode"), imported->tabWidthMode);
     review.insert(QStringLiteral("newTabPosition"), imported->newTabPosition);
     review.insert(QStringLiteral("showTabsFullscreen"), imported->showTabsFullscreen);
+    review.insert(QStringLiteral("confirmCloseAllTabs"), imported->confirmCloseAllTabs);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
     if (!imported->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);

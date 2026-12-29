@@ -128,6 +128,7 @@ private Q_SLOTS:
     void keepsActiveTabWhenRemovingAnother();
 
     void confirmsForegroundWork();
+    void confirmsMultipleTabsBeforeClosingWindow();
     void confirmsDirectCommandAndClosesIdleShell();
 
     void preservesLaunchErrors();
@@ -4043,6 +4044,38 @@ void TabModelTest::confirmsForegroundWork()
     QCOMPARE(model.count(), 1);
     model.closeAll(true);
     QTRY_COMPARE_WITH_TIMEOUT(closed.size(), 1, 5000);
+}
+
+// Closing a window with several tabs requests one explicit confirmation and can disable that prompt.
+void TabModelTest::confirmsMultipleTabsBeforeClosingWindow()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    settings.setConfirmCloseRunning(false);
+    settings.setConfirmCloseAllTabs(true);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    model.newTab();
+    model.newTab();
+
+    QSignalSpy confirmation{&model, &TabModel::closeConfirmationRequested};
+    QSignalSpy closed{&model, &TabModel::allClosed};
+    model.closeAll();
+    QCOMPARE(confirmation.size(), 1);
+    QCOMPARE(confirmation.constLast().at(1).value<TabModel::CloseScope>(), TabModel::CloseScope::Window);
+    QVERIFY(confirmation.constLast().at(3).toBool());
+    QCOMPARE(model.count(), 2);
+    const auto cancelledRequest = confirmation.constLast().constFirst().toULongLong();
+    model.cancelClose(cancelledRequest);
+    QCOMPARE(model.count(), 2);
+
+    model.closeAll();
+    QTRY_COMPARE(confirmation.size(), 2);
+    QVERIFY(confirmation.constLast().at(3).toBool());
+    model.confirmClose(confirmation.constLast().constFirst().toULongLong(), true);
+    QVERIFY(!settings.confirmCloseAllTabs());
+    QTRY_COMPARE_WITH_TIMEOUT(closed.size(), 1, 5000);
+    QCOMPARE(model.count(), 0);
 }
 
 // Direct commands require close confirmation and idle shells close immediately.

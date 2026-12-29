@@ -51,6 +51,8 @@ review shows Windows Terminal's documented defaults: equal tab widths and new
 tabs at the end of the row.
 The root `showTabsFullscreen` boolean is preserved as an explicitly reviewed
 app-wide visibility choice.
+The root `confirmCloseAllTabs` boolean is preserved as an explicitly reviewed
+app-wide close-confirmation choice.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files, custom pixel shaders, and the remaining appearance
@@ -544,6 +546,18 @@ Appearance checkbox; when enabled it keeps the tab row available even when the
 single-tab auto-hide preference is active. Reviewed import presents the root
 boolean separately and applies it only after the selected profile has imported
 successfully against the reviewed file revision.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
+
+## Implementation slice: Windows Terminal multi-tab close confirmation
+
+Windows Terminal's root `confirmCloseAllTabs` setting asks before closing a
+window with more than one tab and defaults to true. kwiNG has an independent
+Behavior preference for this guard; closing a multi-tab window prompts once,
+and choosing **Do not ask again** disables this specific guard. The existing
+running-command confirmation remains independently configurable. Reviewed
+Windows Terminal import validates the root boolean, offers the documented true
+default when it is absent, and applies the selected value only after the
+profile import succeeds against the reviewed file revision.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
 
 ## Implementation slice: Windows Terminal profile icons

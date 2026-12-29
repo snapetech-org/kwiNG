@@ -1370,3 +1370,16 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - Windows Terminal documents the option as hidden by default and configurable
   through `showTabsFullscreen`; this qualifies the setting and import behavior
   in the Linux test environment, not global feature parity.
+
+## December 29 continuation: Windows Terminal multi-tab close confirmation
+
+- Added an independent Behavior preference that prompts before closing a
+  window with multiple tabs. The running-command confirmation stays separate;
+  **Do not ask again** disables the guard that opened the dialog.
+- Windows Terminal reviewed import validates `confirmCloseAllTabs`, shows its
+  documented true default when absent, and applies it only after the selected
+  profile imports successfully against the reviewed source revision.
+- The full headless build passed. `terminalpresetstest`, `terminalsettingstest`,
+  `application-windowsTerminalPresetImportReview`,
+  `sessionmodel-confirmMultipleTabsBeforeClose`, and
+  `windowmanager-multiTabCloseConfirmationDialog` passed with Qt offscreen.

@@ -253,6 +253,22 @@ SettingsPage {
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     Layout.fillWidth: true
+                    objectName: "confirmCloseAllTabsSetting"
+                    text: KI18n.i18nc("@option:check", "Confirm closing a window with multiple tabs")
+                    enabled: !root.appSettings.isConfirmCloseAllTabsImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isConfirmCloseAllTabsImmutable)
+                    checked: root.appSettings.confirmCloseAllTabs
+
+                    onToggled: {
+                        root.appSettings.confirmCloseAllTabs = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    Layout.fillWidth: true
                     objectName: "confirmMultilinePasteSetting"
                     text: KI18n.i18nc("@option:check", "Confirm pasting multiple lines")
                     enabled: !root.appSettings.isConfirmMultilinePasteImmutable

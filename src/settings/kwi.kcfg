@@ -182,6 +182,9 @@
         <entry name="confirmCloseRunning" key="ConfirmCloseRunning" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="confirmCloseAllTabs" key="ConfirmCloseAllTabs" type="Bool">
+            <default>true</default>
+        </entry>
         <entry name="confirmMultilinePaste" key="ConfirmMultilinePaste" type="Bool">
             <default>true</default>
         </entry>

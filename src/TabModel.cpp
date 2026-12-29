@@ -2432,7 +2432,10 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
     }
 
     if (doNotAskAgain) {
-        m_settings->setConfirmCloseRunning(false);
+        if (request.confirmsMultipleTabs)
+            m_settings->setConfirmCloseAllTabs(false);
+        else
+            m_settings->setConfirmCloseRunning(false);
         m_settings->save();
     }
 
@@ -2468,15 +2471,15 @@ void TabModel::cancelClose(quint64 requestId)
     }
 }
 
-void TabModel::requestCloseConfirmation(CloseScope scope, TerminalSession *session)
+void TabModel::requestCloseConfirmation(CloseScope scope, TerminalSession *session, bool confirmsMultipleTabs)
 {
     auto *tab = tabForSession(session);
-    m_pendingClose = CloseRequest{m_closeRequestSerial, scope, session, tab};
+    m_pendingClose = CloseRequest{m_closeRequestSerial, scope, session, tab, confirmsMultipleTabs};
 
     if (tab && (scope == CloseScope::Tab || tab->paneCount() == 1)) {
-        Q_EMIT closeConfirmationRequested(m_pendingClose->id, CloseScope::Tab, tab->title());
+        Q_EMIT closeConfirmationRequested(m_pendingClose->id, CloseScope::Tab, tab->title(), confirmsMultipleTabs);
     } else {
-        Q_EMIT closeConfirmationRequested(m_pendingClose->id, scope, session ? session->title() : QString());
+        Q_EMIT closeConfirmationRequested(m_pendingClose->id, scope, session ? session->title() : QString(), confirmsMultipleTabs);
     }
 }
 
@@ -2562,6 +2565,11 @@ void TabModel::closeTab(TerminalTab *tab, bool force)
 void TabModel::closeAll(bool force)
 {
     cancelClose();
+
+    if (!force && m_settings->confirmCloseAllTabs() && m_tabs.size() > 1) {
+        requestCloseConfirmation(CloseScope::Window, nullptr, true);
+        return;
+    }
 
     if (!force && m_settings->confirmCloseRunning()) {
         const auto serial = m_closeRequestSerial;

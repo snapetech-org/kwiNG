@@ -36,6 +36,7 @@ private Q_SLOTS:
     void tabWidthModePersistsAndTracksDefaults();
     void newTabPositionPersistsAndTracksDefaults();
     void showTabsFullscreenPersistsAndTracksDefaults();
+    void confirmCloseAllTabsPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -236,6 +237,28 @@ void TerminalSettingsTest::showTabsFullscreenPersistsAndTracksDefaults()
     reopened.resetAppearanceDefaults();
     QVERIFY(!reopened.showTabsFullscreen());
     QVERIFY(!reopened.canResetAppearance());
+}
+
+void TerminalSettingsTest::confirmCloseAllTabsPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(settings.confirmCloseAllTabs());
+        QSignalSpy changed{&settings, &TerminalPreferences::confirmCloseAllTabsChanged};
+        settings.setConfirmCloseAllTabs(false);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Behavior")).readEntry("ConfirmCloseAllTabs", true), false);
+
+    TerminalSettings reopened;
+    QVERIFY(!reopened.confirmCloseAllTabs());
+    QVERIFY(reopened.canResetBehavior());
+    reopened.resetBehaviorDefaults();
+    QVERIFY(reopened.confirmCloseAllTabs());
+    QVERIFY(!reopened.canResetBehavior());
 }
 
 void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()
