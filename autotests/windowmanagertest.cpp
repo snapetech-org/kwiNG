@@ -145,6 +145,7 @@ private Q_SLOTS:
     void compactTabGeometry();
     void workflowDialogs();
     void workspaceSetRoundTrip();
+    void workspaceSetPortableTemplate();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
     void privatePaneAutomation();
@@ -318,6 +319,11 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(setDialog && manageSets);
             QVERIFY(QMetaObject::invokeMethod(setDialog, "open"));
             QTRY_VERIFY(setDialog->property("visible").toBool());
+            auto *exportTemplate = setDialog->findChild<QObject *>(QStringLiteral("exportWorkspaceSet"));
+            auto *importTemplate = setDialog->findChild<QObject *>(QStringLiteral("importWorkspaceSet"));
+            QVERIFY(exportTemplate && importTemplate);
+            QVERIFY(!exportTemplate->property("visible").toBool());
+            QVERIFY(importTemplate->property("visible").toBool());
             QVERIFY(QMetaObject::invokeMethod(setDialog, "close"));
             QTRY_VERIFY(!setDialog->property("visible").toBool());
         }
@@ -512,6 +518,111 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
     QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
     QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
+}
+
+void WindowManagerTest::workspaceSetPortableTemplate()
+{
+    Windows fixture;
+    auto *first = fixture.open();
+    auto *second = fixture.open();
+    QVERIFY(first && second);
+    const auto originalName = QStringLiteral("Portable source set");
+    QVERIFY(fixture.manager.saveWorkspaceSet(originalName, {}));
+    const auto originalReview = fixture.manager.reviewWorkspaceSet(originalName);
+    QVERIFY(originalReview.value(QStringLiteral("valid")).toBool());
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto file = QUrl::fromLocalFile(directory.filePath(QStringLiteral("portable-set.json")));
+    const auto malformedFile = QUrl::fromLocalFile(directory.filePath(QStringLiteral("malformed-set.json")));
+    QFile malformed(malformedFile.toLocalFile());
+    QVERIFY(malformed.open(QIODevice::WriteOnly));
+    const QByteArray malformedBytes = QByteArrayLiteral("{\"format\":\"unknown\",\"version\":1,\"windows\":[{}]}");
+    QCOMPARE(malformed.write(malformedBytes), malformedBytes.size());
+    malformed.close();
+    QVERIFY(!fixture.manager.reviewWorkspaceSetImport(QStringLiteral("Malformed import"), malformedFile)
+                 .value(QStringLiteral("valid")).toBool());
+    const auto oversizedFile = QUrl::fromLocalFile(directory.filePath(QStringLiteral("oversized-set.json")));
+    QFile oversized(oversizedFile.toLocalFile());
+    QVERIFY(oversized.open(QIODevice::WriteOnly));
+    const QByteArray oversizedBytes(5 * 1024 * 1024, ' ');
+    QCOMPARE(oversized.write(oversizedBytes), oversizedBytes.size());
+    oversized.close();
+    QVERIFY(!fixture.manager.reviewWorkspaceSetImport(QStringLiteral("Oversized import"), oversizedFile)
+                 .value(QStringLiteral("valid")).toBool());
+
+    QVERIFY(fixture.manager.exportWorkspaceSet(originalName, originalReview.value(QStringLiteral("revision")).toString(), file));
+    QFile exported(file.toLocalFile());
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    auto portable = QJsonDocument::fromJson(exported.readAll()).object();
+    exported.close();
+    QCOMPARE(portable.value(QStringLiteral("format")).toString(), QStringLiteral("kwing-workspace-set"));
+    QCOMPARE(portable.value(QStringLiteral("version")).toInt(), 1);
+    auto windows = portable.value(QStringLiteral("windows")).toArray();
+    QCOMPARE(windows.size(), 2);
+    const auto symlinkPath = directory.filePath(QStringLiteral("linked-set.json"));
+    if (QFile::link(file.toLocalFile(), symlinkPath)) {
+        QVERIFY(!fixture.manager.reviewWorkspaceSetImport(QStringLiteral("Linked import"), QUrl::fromLocalFile(symlinkPath))
+                     .value(QStringLiteral("valid")).toBool());
+    }
+    auto firstPortableWindow = windows.first().toObject();
+    auto firstLayout = firstPortableWindow.value(QStringLiteral("layout")).toObject();
+    QVERIFY(!firstPortableWindow.contains(QStringLiteral("geometry")));
+    QVERIFY(!firstPortableWindow.contains(QStringLiteral("screen")));
+    QVERIFY(!firstPortableWindow.contains(QStringLiteral("state")));
+    firstLayout.insert(QStringLiteral("command"), QStringLiteral("must be discarded"));
+    firstPortableWindow.insert(QStringLiteral("layout"), firstLayout);
+    windows[0] = firstPortableWindow;
+    portable.insert(QStringLiteral("windows"), windows);
+    portable.insert(QStringLiteral("command"), QStringLiteral("must also be discarded"));
+    const auto portableBytes = QJsonDocument(portable).toJson(QJsonDocument::Compact);
+    QVERIFY(exported.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(exported.write(portableBytes), portableBytes.size());
+    exported.close();
+
+    const auto importedName = QStringLiteral("Portable imported set");
+    const int windowsBeforeImport = fixture.manager.count();
+    auto importReview = fixture.manager.reviewWorkspaceSetImport(importedName, file);
+    QVERIFY(importReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(!importReview.value(QStringLiteral("exists")).toBool());
+    QCOMPARE(importReview.value(QStringLiteral("windows")).toList().size(), 2);
+    QVERIFY(fixture.manager.importWorkspaceSet(importedName, file, importReview.value(QStringLiteral("revision")).toString(), false));
+    QCOMPARE(fixture.manager.count(), windowsBeforeImport);
+
+    auto importedReview = fixture.manager.reviewWorkspaceSet(importedName);
+    QVERIFY(importedReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(importedReview.value(QStringLiteral("windows")).toList().size(), 2);
+    const auto sanitizedFile = QUrl::fromLocalFile(directory.filePath(QStringLiteral("sanitized-set.json")));
+    QVERIFY(fixture.manager.exportWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString(), sanitizedFile));
+    QFile sanitized(sanitizedFile.toLocalFile());
+    QVERIFY(sanitized.open(QIODevice::ReadOnly));
+    const auto sanitizedWindows = QJsonDocument::fromJson(sanitized.readAll()).object().value(QStringLiteral("windows")).toArray();
+    QVERIFY(!sanitizedWindows.first().toObject().value(QStringLiteral("layout")).toObject().contains(QStringLiteral("command")));
+
+    auto replacementReview = fixture.manager.reviewWorkspaceSetImport(importedName, file);
+    QVERIFY(replacementReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(replacementReview.value(QStringLiteral("exists")).toBool());
+    QVERIFY(!fixture.manager.importWorkspaceSet(importedName, file, replacementReview.value(QStringLiteral("revision")).toString(), false));
+
+    portable.insert(QStringLiteral("changed"), true);
+    const auto changedBytes = QJsonDocument(portable).toJson(QJsonDocument::Compact);
+    QVERIFY(exported.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(exported.write(changedBytes), changedBytes.size());
+    exported.close();
+    QVERIFY(!fixture.manager.importWorkspaceSet(importedName, file, replacementReview.value(QStringLiteral("revision")).toString(), true));
+
+    QVERIFY(exported.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(exported.write(portableBytes), portableBytes.size());
+    exported.close();
+    replacementReview = fixture.manager.reviewWorkspaceSetImport(importedName, file);
+    QVERIFY(fixture.manager.importWorkspaceSet(importedName, file, replacementReview.value(QStringLiteral("revision")).toString(), true));
+    importedReview = fixture.manager.reviewWorkspaceSet(importedName);
+    QVERIFY(fixture.manager.restoreWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString(), false));
+    QCOMPARE(fixture.manager.count(), windowsBeforeImport + 2);
+    importedReview = fixture.manager.reviewWorkspaceSet(importedName);
+    QVERIFY(fixture.manager.removeWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString()));
+    const auto sourceReview = fixture.manager.reviewWorkspaceSet(originalName);
+    QVERIFY(fixture.manager.removeWorkspaceSet(originalName, sourceReview.value(QStringLiteral("revision")).toString()));
 }
 
 void WindowManagerTest::workspaceSetLiveSwitch()

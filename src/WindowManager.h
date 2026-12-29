@@ -12,6 +12,7 @@
 #include <QPair>
 #include <QString>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
 #include <QVariantList>
 #include <QVariantMap>
@@ -87,7 +88,10 @@ public:
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceSetEntries() const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSet(const QString &name) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSetImport(const QString &name, const QUrl &file) const;
     Q_INVOKABLE bool saveWorkspaceSet(const QString &name, const QString &expectedRevision);
+    Q_INVOKABLE bool exportWorkspaceSet(const QString &name, const QString &revision, const QUrl &file) const;
+    Q_INVOKABLE bool importWorkspaceSet(const QString &name, const QUrl &file, const QString &revision, bool replace);
     Q_INVOKABLE bool removeWorkspaceSet(const QString &name, const QString &revision);
     Q_INVOKABLE bool restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
     Q_INVOKABLE bool switchWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);

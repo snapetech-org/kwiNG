@@ -167,6 +167,34 @@ Controls.Dialog {
             ? KI18n.i18nc("@info", "Workspace exported. It contains paths, titles and profile references, not process history.")
             : KI18n.i18nc("@info", "Export failed. Review the saved workspace and choose a writable external destination.")
     }
+    Dialogs.FileDialog {
+        id: workspaceSetImportPicker
+        title: KI18n.i18nc("@title:window", "Review Portable Multi-window Template")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG workspace set JSON files (*.json)")]
+        onAccepted: {
+            workspaceSetDialog.importingSet = true;
+            workspaceSetDialog.importSetSource = selectedFile;
+            workspaceSetDialog.importSetTarget = setName.text.trim();
+            workspaceSetDialog.setReview = dialog.windowManager.reviewWorkspaceSetImport(
+                workspaceSetDialog.importSetTarget, workspaceSetDialog.importSetSource);
+            setReplacement.checked = false;
+            workspaceSetDialog.setMessage = workspaceSetDialog.setReview.valid
+                ? KI18n.i18nc("@info", "Review every window and pane. Import saves the template only; it will not open shells.")
+                : KI18n.i18nc("@info", "The template is invalid or its destination name cannot be used.");
+        }
+    }
+    Dialogs.FileDialog {
+        id: workspaceSetExportPicker
+        title: KI18n.i18nc("@title:window", "Export Portable Multi-window Template")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "kwiNG workspace set JSON files (*.json)")]
+        onAccepted: workspaceSetDialog.setMessage = dialog.windowManager.exportWorkspaceSet(
+            workspaceSetDialog.exportSetName, workspaceSetDialog.exportSetRevision, selectedFile)
+            ? KI18n.i18nc("@info", "Portable template exported without screen positions or window state.")
+            : KI18n.i18nc("@info", "Export failed. Review the saved set and choose a writable destination outside kwiNG data.")
+    }
 
     Controls.Dialog {
         id: workspaceSetDialog
@@ -181,6 +209,11 @@ Controls.Dialog {
         property var setReview: ({})
         property string setMessage: ""
         property bool confirmingRemoval: false
+        property bool importingSet: false
+        property string importSetTarget: ""
+        property url importSetSource: ""
+        property string exportSetName: ""
+        property string exportSetRevision: ""
         readonly property string selectedSetName: setBox.currentIndex >= 0 ? setRecords[setBox.currentIndex]?.name ?? "" : ""
         readonly property bool selectedSetIsRecovery: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "recovery"
         readonly property bool selectedSetIsLive: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "live"
@@ -199,8 +232,15 @@ Controls.Dialog {
             updateSetReview();
         }
         function updateSetReview(): void {
+            cancelSetImport();
             setReview = selectedSetName.length > 0 ? dialog.windowManager.reviewWorkspaceSet(selectedSetName) : ({});
             confirmingRemoval = false;
+            setReplacement.checked = false;
+        }
+        function cancelSetImport(): void {
+            importingSet = false;
+            importSetTarget = "";
+            importSetSource = "";
             setReplacement.checked = false;
         }
         function reviewRows(): var {
@@ -219,6 +259,7 @@ Controls.Dialog {
             refreshSets("");
         }
         onClosed: {
+            cancelSetImport();
             setReview = ({});
             setRecords = [];
             setMessage = "";
@@ -230,7 +271,9 @@ Controls.Dialog {
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
                 Layout.fillWidth: true
-                text: workspaceSetDialog.selectedSetIsLive
+                text: workspaceSetDialog.importingSet
+                    ? KI18n.i18nc("@info", "Portable templates contain window, tab and pane layouts with directory and profile references. Screen placement and running process state are not shared.")
+                    : workspaceSetDialog.selectedSetIsLive
                     ? KI18n.i18nc("@info", "These windows and terminal processes are still running in the background. Switch to them to continue the same sessions. Private pane details stay hidden in this review.")
                     : workspaceSetDialog.selectedSetHasRunningGroup
                     ? KI18n.i18nc("@info", "This saved set has a running workspace group. Switch to it to reveal the same terminal sessions, or open new windows from the saved layout.")
@@ -263,8 +306,39 @@ Controls.Dialog {
             }
             RowLayout {
                 Layout.fillWidth: true
+                Controls.Button {
+                    objectName: "exportWorkspaceSet"
+                    text: KI18n.i18nc("@action:button", "Export Template…")
+                    visible: !workspaceSetDialog.importingSet && workspaceSetDialog.selectedSetIsSaved
+                    enabled: !!workspaceSetDialog.setReview.valid
+                    onClicked: {
+                        workspaceSetDialog.exportSetName = workspaceSetDialog.selectedSetName;
+                        workspaceSetDialog.exportSetRevision = workspaceSetDialog.setReview.revision;
+                        workspaceSetExportPicker.open();
+                    }
+                }
+                Controls.Button {
+                    objectName: "importWorkspaceSet"
+                    text: KI18n.i18nc("@action:button", "Import Template…")
+                    visible: !workspaceSetDialog.importingSet
+                    enabled: setName.text.trim().length > 0
+                    onClicked: workspaceSetImportPicker.open()
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Cancel Import")
+                    visible: workspaceSetDialog.importingSet
+                    onClicked: {
+                        workspaceSetDialog.cancelSetImport();
+                        workspaceSetDialog.updateSetReview();
+                        workspaceSetDialog.setMessage = "";
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
                 Controls.ComboBox {
                     id: setBox
+                    enabled: !workspaceSetDialog.importingSet
                     Layout.fillWidth: true
                     model: workspaceSetDialog.setRecords
                     textRole: "label"
@@ -277,10 +351,11 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Refresh")
+                    enabled: !workspaceSetDialog.importingSet
                     onClicked: workspaceSetDialog.refreshSets(workspaceSetDialog.selectedSetName)
                 }
                 Controls.Button {
-                    visible: !workspaceSetDialog.selectedSetIsLive
+                    visible: !workspaceSetDialog.selectedSetIsLive && !workspaceSetDialog.importingSet
                     text: workspaceSetDialog.confirmingRemoval
                         ? (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@action:button", "Confirm Discard")
                            : KI18n.i18nc("@action:button", "Confirm Removal"))
@@ -336,9 +411,11 @@ Controls.Dialog {
             Controls.CheckBox {
                 id: setReplacement
                 Layout.fillWidth: true
-                visible: !!workspaceSetDialog.setReview.needsReplacement
-                    && !workspaceSetDialog.selectedSetIsLive && !workspaceSetDialog.selectedSetHasRunningGroup
-                text: KI18n.i18nc("@option:check", "Use Home and the default profile for unavailable panes")
+                visible: workspaceSetDialog.importingSet ? !!workspaceSetDialog.setReview.exists
+                    : !!workspaceSetDialog.setReview.needsReplacement
+                        && !workspaceSetDialog.selectedSetIsLive && !workspaceSetDialog.selectedSetHasRunningGroup
+                text: workspaceSetDialog.importingSet ? KI18n.i18nc("@option:check", "Replace the existing saved set")
+                    : KI18n.i18nc("@option:check", "Use Home and the default profile for unavailable panes")
                 Accessible.description: KI18n.i18nc("@info", "Restored windows will start fresh local shells.")
             }
             Controls.Label {
@@ -352,7 +429,8 @@ Controls.Dialog {
         }
         footer: Controls.DialogButtonBox {
             Controls.Button {
-                visible: workspaceSetDialog.selectedSetIsLive || workspaceSetDialog.selectedSetIsSaved
+                visible: !workspaceSetDialog.importingSet
+                    && (workspaceSetDialog.selectedSetIsLive || workspaceSetDialog.selectedSetIsSaved)
                 text: workspaceSetDialog.selectedSetIsLive
                     ? KI18n.i18nc("@action:button", "Switch to Running Workspace")
                     : KI18n.i18nc("@action:button", "Switch Workspace")
@@ -370,14 +448,27 @@ Controls.Dialog {
                 }
             }
             Controls.Button {
-                visible: !workspaceSetDialog.selectedSetIsLive
-                text: workspaceSetDialog.selectedSetIsRecovery
+                visible: workspaceSetDialog.importingSet || !workspaceSetDialog.selectedSetIsLive
+                text: workspaceSetDialog.importingSet ? KI18n.i18nc("@action:button", "Import Template")
+                    : workspaceSetDialog.selectedSetIsRecovery
                     ? KI18n.i18nc("@action:button", "Restore Recovered Windows")
                     : KI18n.i18nc("@action:button", "Open New Windows")
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-                enabled: !!workspaceSetDialog.setReview.valid
-                    && (!workspaceSetDialog.setReview.needsReplacement || setReplacement.checked)
+                enabled: !!workspaceSetDialog.setReview.valid && (workspaceSetDialog.importingSet
+                    ? (!workspaceSetDialog.setReview.exists || setReplacement.checked)
+                    : (!workspaceSetDialog.setReview.needsReplacement || setReplacement.checked))
                 onClicked: {
+                    if (workspaceSetDialog.importingSet) {
+                        const ok = dialog.windowManager.importWorkspaceSet(workspaceSetDialog.importSetTarget,
+                            workspaceSetDialog.importSetSource, workspaceSetDialog.setReview.revision, setReplacement.checked);
+                        const name = workspaceSetDialog.importSetTarget;
+                        workspaceSetDialog.cancelSetImport();
+                        workspaceSetDialog.refreshSets(ok ? name : workspaceSetDialog.selectedSetName);
+                        workspaceSetDialog.setMessage = ok
+                            ? KI18n.i18nc("@info", "Template imported. Review it separately before opening fresh shells.")
+                            : KI18n.i18nc("@info", "Import failed or the source/destination changed. Review it again.");
+                        return;
+                    }
                     const ok = dialog.windowManager.restoreWorkspaceSet(workspaceSetDialog.selectedSetName,
                         workspaceSetDialog.setReview.revision, setReplacement.checked);
                     workspaceSetDialog.setMessage = ok

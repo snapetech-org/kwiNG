@@ -154,6 +154,7 @@ public:
     Q_INVOKABLE bool restoreLayout();
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceEntries() const;
     [[nodiscard]] QByteArray workspaceDocument(const QString &name = {}) const;
+    [[nodiscard]] QByteArray portableWorkspaceDocument(const QByteArray &bytes) const;
     [[nodiscard]] QString refreshRecoverySnapshot();
     static bool removeRecoverySnapshotById(const QString &id);
     [[nodiscard]] QVariantMap reviewWorkspaceDocument(const QByteArray &bytes) const;

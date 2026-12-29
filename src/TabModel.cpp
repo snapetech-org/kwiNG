@@ -1480,6 +1480,12 @@ QVariantMap TabModel::reviewWorkspaceDocument(const QByteArray &bytes) const
     return reviewLayout(bytes, {}, m_presets);
 }
 
+QByteArray TabModel::portableWorkspaceDocument(const QByteArray &bytes) const
+{
+    const auto layout = portableLayout(bytes, {});
+    return layout ? QJsonDocument(*layout).toJson(QJsonDocument::Compact) : QByteArray{};
+}
+
 bool TabModel::restoreWorkspaceDocument(const QByteArray &bytes, const QString &revision, bool allowReplacement)
 {
     const auto review = reviewWorkspaceDocument(bytes);

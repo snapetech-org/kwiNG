@@ -112,6 +112,15 @@ recovery entries. Live workspace switching preserves already-running terminal
 windows and lets you return to hidden groups. Persistent multiplexer
 reattachment remains unavailable.
 
+Use **Export Template…** on a saved set to write a portable multi-window JSON
+file. It carries the window, tab and split layouts, pane directories and
+profile references, but leaves screen positions and window state on the source
+machine. **Import Template…** reviews every window and pane before saving it
+under the name above. Import never opens shells. If that name already exists,
+select **Replace the existing saved set**; missing paths and profiles are
+reviewed again when you later open the imported set. The importer strips
+unknown layout fields and rejects malformed, oversized or symlinked files.
+
 In **Behavior**, enable **Restore last saved workspace when kwiNG starts** to
 open the most recently saved quick layout in the initial window. This starts
 fresh shells from the saved profiles and directories; it does not restore

@@ -281,6 +281,79 @@ bool writeWorkspaceSetBytes(const QString &path, const QByteArray &bytes)
     return true;
 }
 
+QString externalWorkspaceSetPath(const QUrl &url)
+{
+    if (!url.isLocalFile() || !url.host().isEmpty()) return {};
+    const QFileInfo file(url.toLocalFile());
+    if (!file.isAbsolute() || file.isSymLink()) return {};
+    const auto parent = QFileInfo(file.absolutePath()).canonicalFilePath();
+    const auto data = QFileInfo(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).canonicalFilePath();
+    if (parent.isEmpty() || (!data.isEmpty() && (parent == data || parent.startsWith(data + QLatin1Char('/'))))) return {};
+    if (QFileInfo::exists(file.absoluteFilePath()) && !file.isFile()) return {};
+    return QDir(parent).filePath(file.fileName());
+}
+
+QByteArray readExternalWorkspaceSet(const QUrl &url)
+{
+    const auto path = externalWorkspaceSetPath(url);
+    const QFileInfo info(path);
+    QFile file(path);
+    if (path.isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxWorkspaceSetBytes
+        || !file.open(QIODevice::ReadOnly)) return {};
+    const auto bytes = file.read(MaxWorkspaceSetBytes + 1);
+    return bytes.size() <= MaxWorkspaceSetBytes && file.error() == QFileDevice::NoError ? bytes : QByteArray{};
+}
+
+bool writeExternalWorkspaceSet(const QUrl &url, const QByteArray &bytes)
+{
+    const auto path = externalWorkspaceSetPath(url);
+    if (path.isEmpty() || bytes.isEmpty() || bytes.size() > MaxWorkspaceSetBytes) return false;
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    return file.open(QIODevice::WriteOnly)
+        && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
+        && file.write(bytes) == bytes.size() && file.commit();
+}
+
+std::optional<QList<QByteArray>> portableWorkspaceSetLayouts(const QByteArray &bytes, const TabModel &reviewer)
+{
+    if (bytes.isEmpty() || bytes.size() > MaxWorkspaceSetBytes) return std::nullopt;
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) return std::nullopt;
+    const auto object = document.object();
+    const auto values = object.value(QStringLiteral("windows")).toArray();
+    if (object.value(QStringLiteral("format")).toString() != QLatin1String("kwing-workspace-set")
+        || object.value(QStringLiteral("version")).toInt() != 1 || values.isEmpty() || values.size() > MaxWorkspaceSetWindows) {
+        return std::nullopt;
+    }
+
+    QList<QByteArray> layouts;
+    layouts.reserve(values.size());
+    for (const auto &value : values) {
+        if (!value.isObject()) return std::nullopt;
+        const auto layoutValue = value.toObject().value(QStringLiteral("layout"));
+        if (!layoutValue.isObject()) return std::nullopt;
+        const auto raw = QJsonDocument(layoutValue.toObject()).toJson(QJsonDocument::Compact);
+        if (raw.size() > MaxWorkspaceSetLayoutBytes) return std::nullopt;
+        const auto portable = reviewer.portableWorkspaceDocument(raw);
+        if (portable.isEmpty() || portable.size() > MaxWorkspaceSetLayoutBytes
+            || !reviewer.reviewWorkspaceDocument(portable).value(QStringLiteral("valid")).toBool()) return std::nullopt;
+        layouts.append(portable);
+    }
+    return layouts;
+}
+
+QString workspaceSetImportRevision(const QByteArray &source, const QString &name, const QByteArray &existing, bool exists)
+{
+    const auto bytes = QJsonDocument(QJsonArray{QString::fromLatin1(QCryptographicHash::hash(source, QCryptographicHash::Sha256).toHex()),
+                                                name,
+                                                QString::fromLatin1(QCryptographicHash::hash(existing, QCryptographicHash::Sha256).toHex()),
+                                                exists})
+                           .toJson(QJsonDocument::Compact);
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+
 struct ShortcutRow {
     QModelIndex index;
     QString id, label;
@@ -1567,6 +1640,114 @@ bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expecte
     }
     m_workspaceGroupLabels.insert(m_activeWorkspaceGroupId, name);
     m_workspaceGroupSetNames.insert(m_activeWorkspaceGroupId, name);
+    return true;
+}
+
+bool WindowManager::exportWorkspaceSet(const QString &name, const QString &revision, const QUrl &file) const
+{
+    if (!WorkflowStore::validName(name) || name.startsWith(WorkspaceSetRecoveryNamePrefix)
+        || name.startsWith(LiveWorkspaceNamePrefix) || revision.isEmpty()) return false;
+    const auto sourcePath = workspaceSetPath(name);
+    if (sourcePath.isEmpty()) return false;
+    QLockFile lock(sourcePath + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    const auto source = readWorkspaceSetBytes(sourcePath);
+    const auto set = decodeWorkspaceSet(source, name);
+    if (!set || QString::fromLatin1(QCryptographicHash::hash(source, QCryptographicHash::Sha256).toHex()) != revision) return false;
+
+    TabModel reviewer{m_settings, m_presets};
+    QJsonArray windows;
+    for (const auto &saved : set->windows) {
+        const auto layout = reviewer.portableWorkspaceDocument(saved.layout);
+        if (layout.isEmpty() || layout.size() > MaxWorkspaceSetLayoutBytes
+            || !reviewer.reviewWorkspaceDocument(layout).value(QStringLiteral("valid")).toBool()) return false;
+        windows.append(QJsonObject{{QStringLiteral("layout"), QJsonDocument::fromJson(layout).object()}});
+    }
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwing-workspace-set")},
+                                                 {QStringLiteral("version"), 1},
+                                                 {QStringLiteral("windows"), windows}})
+                           .toJson(QJsonDocument::Compact);
+    return bytes.size() <= MaxWorkspaceSetBytes && writeExternalWorkspaceSet(file, bytes);
+}
+
+QVariantMap WindowManager::reviewWorkspaceSetImport(const QString &name, const QUrl &file) const
+{
+    if (!WorkflowStore::validName(name) || name.startsWith(WorkspaceSetRecoveryNamePrefix)
+        || name.startsWith(LiveWorkspaceNamePrefix)) return {{QStringLiteral("valid"), false}};
+    const auto destination = workspaceSetPath(name);
+    if (destination.isEmpty() || QFileInfo(destination).isSymLink()) return {{QStringLiteral("valid"), false}};
+    const bool exists = QFileInfo::exists(destination);
+    const auto existing = exists ? readWorkspaceSetBytes(destination) : QByteArray{};
+    if (exists && !decodeWorkspaceSet(existing, name)) return {{QStringLiteral("valid"), false}};
+
+    const auto source = readExternalWorkspaceSet(file);
+    TabModel reviewer{m_settings, m_presets};
+    const auto layouts = portableWorkspaceSetLayouts(source, reviewer);
+    if (!layouts) return {{QStringLiteral("valid"), false}};
+
+    QVariantList windows;
+    bool needsReplacement{false};
+    int tabs{0};
+    int panes{0};
+    for (qsizetype index = 0; index < layouts->size(); ++index) {
+        const auto &layout = layouts->at(index);
+        const auto review = reviewer.reviewWorkspaceDocument(layout);
+        if (!review.value(QStringLiteral("valid")).toBool()) return {{QStringLiteral("valid"), false}};
+        needsReplacement |= review.value(QStringLiteral("needsReplacement")).toBool();
+        tabs += review.value(QStringLiteral("tabs")).toInt();
+        panes += review.value(QStringLiteral("panes")).toList().size();
+        windows.append(QVariantMap{{QStringLiteral("index"), index + 1},
+                                   {QStringLiteral("state"), QStringLiteral("normal")},
+                                   {QStringLiteral("x"), 80 + static_cast<int>(index) * 32},
+                                   {QStringLiteral("y"), 80 + static_cast<int>(index) * 32},
+                                   {QStringLiteral("width"), 920},
+                                   {QStringLiteral("height"), 640},
+                                   {QStringLiteral("review"), review}});
+    }
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("name"), name},
+            {QStringLiteral("revision"), workspaceSetImportRevision(source, name, existing, exists)},
+            {QStringLiteral("kind"), QStringLiteral("import")},
+            {QStringLiteral("windows"), windows},
+            {QStringLiteral("tabs"), tabs},
+            {QStringLiteral("panes"), panes},
+            {QStringLiteral("needsReplacement"), needsReplacement},
+            {QStringLiteral("exists"), exists}};
+}
+
+bool WindowManager::importWorkspaceSet(const QString &name, const QUrl &file, const QString &revision, bool replace)
+{
+    if (!WorkflowStore::validName(name) || name.startsWith(WorkspaceSetRecoveryNamePrefix)
+        || name.startsWith(LiveWorkspaceNamePrefix) || revision.isEmpty()) return false;
+    const auto destination = workspaceSetPath(name);
+    if (destination.isEmpty() || QFileInfo(destination).isSymLink() || !QDir().mkpath(QFileInfo(destination).absolutePath())) return false;
+    QLockFile lock(destination + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    const bool exists = QFileInfo::exists(destination);
+    const auto existing = exists ? readWorkspaceSetBytes(destination) : QByteArray{};
+    if ((exists && (!replace || !decodeWorkspaceSet(existing, name))) || (!exists && replace)) return false;
+    const auto source = readExternalWorkspaceSet(file);
+    if (workspaceSetImportRevision(source, name, existing, exists) != revision) return false;
+    TabModel reviewer{m_settings, m_presets};
+    const auto layouts = portableWorkspaceSetLayouts(source, reviewer);
+    if (!layouts) return false;
+
+    QJsonArray windows;
+    for (qsizetype index = 0; index < layouts->size(); ++index) {
+        const int offset = static_cast<int>(index) * 32;
+        windows.append(QJsonObject{{QStringLiteral("layout"), QJsonDocument::fromJson(layouts->at(index)).object()},
+                                   {QStringLiteral("geometry"), QJsonObject{{QStringLiteral("x"), 80 + offset},
+                                                                            {QStringLiteral("y"), 80 + offset},
+                                                                            {QStringLiteral("width"), 920},
+                                                                            {QStringLiteral("height"), 640}}},
+                                   {QStringLiteral("state"), QStringLiteral("normal")},
+                                   {QStringLiteral("screen"), QString{}}});
+    }
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1},
+                                                 {QStringLiteral("name"), name},
+                                                 {QStringLiteral("windows"), windows}})
+                           .toJson(QJsonDocument::Compact);
+    if (bytes.size() > MaxWorkspaceSetBytes || !writeWorkspaceSetBytes(destination, bytes)) return false;
     return true;
 }
 
