@@ -632,6 +632,22 @@ SettingsPage {
 
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
+                    objectName: "showTerminalTitleInTitlebarSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Show the terminal title in the window title bar")
+                    enabled: !root.appSettings.isShowTerminalTitleInTitlebarImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowTerminalTitleInTitlebarImmutable)
+                    checked: root.appSettings.showTerminalTitleInTitlebar
+
+                    onToggled: {
+                        root.appSettings.showTerminalTitleInTitlebar = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
                     objectName: "startInFocusModeSetting"
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Start new windows in Focus Mode")

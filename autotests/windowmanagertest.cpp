@@ -150,6 +150,7 @@ private Q_SLOTS:
     void tabVisibilityInFullscreen();
     void multiTabCloseConfirmationDialog();
     void alwaysOnTopPreferenceAppliesToWindows();
+    void activeTerminalWindowTitlePreference();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -331,6 +332,21 @@ void WindowManagerTest::alwaysOnTopPreferenceAppliesToWindows()
     fixture.settings.setAlwaysOnTop(false);
     QTRY_VERIFY(!window->flags().testFlag(Qt::WindowStaysOnTopHint));
     QTRY_VERIFY(!secondWindow->flags().testFlag(Qt::WindowStaysOnTopHint));
+}
+
+void WindowManagerTest::activeTerminalWindowTitlePreference()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    QVERIFY(fixture.settings.showTerminalTitleInTitlebar());
+    QTRY_VERIFY(!window->title().isEmpty());
+
+    fixture.settings.setShowTerminalTitleInTitlebar(false);
+    QTRY_COMPARE(window->title(), QStringLiteral("kwiNG"));
+
+    fixture.settings.setShowTerminalTitleInTitlebar(true);
+    QTRY_VERIFY(window->title() != QStringLiteral("kwiNG"));
 }
 
 void WindowManagerTest::workflowDialogs()

@@ -642,6 +642,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("tabWidthMode"), QStringLiteral("titleLength")},
         {QStringLiteral("newTabPosition"), QStringLiteral("afterLastTab")},
         {QStringLiteral("showTabsFullscreen"), true},
+        {QStringLiteral("showTerminalTitleInTitlebar"), false},
         {QStringLiteral("confirmCloseAllTabs"), false},
         {QStringLiteral("alwaysOnTop"), true},
         {QStringLiteral("profiles"),
@@ -692,6 +693,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabWidthMode")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("newTabPosition")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("showTabsFullscreen")).toInt(), 1);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("showTerminalTitleInTitlebar")).toInt(), 0);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("confirmCloseAllTabs")).toInt(), 0);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("alwaysOnTop")).toInt(), 1);
     QVERIFY(review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList()
@@ -721,6 +723,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *showTabsFullscreenSetting = page->findChild<QObject *>(QStringLiteral("presetImportShowTabsFullscreen"));
     QVERIFY(showTabsFullscreenSetting && showTabsFullscreenSetting->property("visible").toBool());
     QVERIFY(!showTabsFullscreenSetting->property("checked").toBool());
+    auto *showTerminalTitleInTitlebarSetting = page->findChild<QObject *>(QStringLiteral("presetImportShowTerminalTitleInTitlebar"));
+    QVERIFY(showTerminalTitleInTitlebarSetting && showTerminalTitleInTitlebarSetting->property("visible").toBool());
+    QVERIFY(!showTerminalTitleInTitlebarSetting->property("checked").toBool());
     auto *confirmCloseAllTabsSetting = page->findChild<QObject *>(QStringLiteral("presetImportConfirmCloseAllTabs"));
     QVERIFY(confirmCloseAllTabsSetting && confirmCloseAllTabsSetting->property("visible").toBool());
     QVERIFY(!confirmCloseAllTabsSetting->property("checked").toBool());
@@ -733,6 +738,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     tabWidthModeSetting->setProperty("checked", true);
     newTabPositionSetting->setProperty("checked", true);
     showTabsFullscreenSetting->setProperty("checked", true);
+    showTerminalTitleInTitlebarSetting->setProperty("checked", true);
     confirmCloseAllTabsSetting->setProperty("checked", true);
     alwaysOnTopSetting->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
@@ -741,6 +747,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(fixture.settings.tabWidthMode(), TerminalSettings::TitleLength);
     QCOMPARE(fixture.settings.newTabPosition(), TerminalSettings::AtEnd);
     QVERIFY(fixture.settings.showTabsFullscreen());
+    QVERIFY(!fixture.settings.showTerminalTitleInTitlebar());
     QVERIFY(!fixture.settings.confirmCloseAllTabs());
     QVERIFY(fixture.settings.alwaysOnTop());
     const auto imported = fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"));

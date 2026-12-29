@@ -1395,3 +1395,15 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - The full headless build passed. `terminalpresetstest`,
   `terminalsettingstest`, `application-windowsTerminalPresetImportReview`, and
   `windowmanager-alwaysOnTopPreferenceAppliesToWindows` passed with Qt offscreen.
+
+## December 29 continuation: Windows Terminal title-bar terminal title
+
+- Added a persisted Appearance preference to show the active tab's title or a
+  static kwiNG title in the window title bar. The existing application-title
+  preference still applies when terminal titles are enabled.
+- Reviewed Windows Terminal import validates `showTerminalTitleInTitlebar`,
+  shows the documented true default when absent, and applies an explicitly
+  selected value only after profile import succeeds at the reviewed revision.
+- The full headless build passed. `terminalpresetstest`,
+  `terminalsettingstest`, `application-windowsTerminalPresetImportReview`, and
+  `windowmanager-activeTerminalWindowTitlePreference` passed with Qt offscreen.

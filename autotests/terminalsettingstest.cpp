@@ -36,6 +36,7 @@ private Q_SLOTS:
     void tabWidthModePersistsAndTracksDefaults();
     void newTabPositionPersistsAndTracksDefaults();
     void showTabsFullscreenPersistsAndTracksDefaults();
+    void showTerminalTitleInTitlebarPersistsAndTracksDefaults();
     void confirmCloseAllTabsPersistsAndTracksDefaults();
     void alwaysOnTopPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
@@ -237,6 +238,28 @@ void TerminalSettingsTest::showTabsFullscreenPersistsAndTracksDefaults()
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QVERIFY(!reopened.showTabsFullscreen());
+    QVERIFY(!reopened.canResetAppearance());
+}
+
+void TerminalSettingsTest::showTerminalTitleInTitlebarPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(settings.showTerminalTitleInTitlebar());
+        QSignalSpy changed{&settings, &TerminalPreferences::showTerminalTitleInTitlebarChanged};
+        settings.setShowTerminalTitleInTitlebar(false);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("ShowTerminalTitleInTitlebar", true), false);
+
+    TerminalSettings reopened;
+    QVERIFY(!reopened.showTerminalTitleInTitlebar());
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QVERIFY(reopened.showTerminalTitleInTitlebar());
     QVERIFY(!reopened.canResetAppearance());
 }
 

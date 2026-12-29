@@ -98,8 +98,10 @@ Kirigami.ApplicationWindow {
     quitAction.enabled: false
 
     title: root.currentTab && root.currentSession
-        ? (!root.currentSession.suppressApplicationTitle && root.appSettings.windowTitleFromApplication
-            ? (root.currentSession.applicationTitle || root.currentTab.title) : root.currentTab.title)
+        ? (!root.appSettings.showTerminalTitleInTitlebar
+            ? KI18n.i18nc("@title:window", "kwiNG")
+            : (!root.currentSession.suppressApplicationTitle && root.appSettings.windowTitleFromApplication
+                ? (root.currentSession.applicationTitle || root.currentTab.title) : root.currentTab.title))
         : ""
 
     required property WindowManager windowManager

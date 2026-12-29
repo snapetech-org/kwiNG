@@ -1338,6 +1338,7 @@ SettingsPage {
             includeTabWidthMode.checked = false;
             includeNewTabPosition.checked = false;
             includeShowTabsFullscreen.checked = false;
+            includeShowTerminalTitleInTitlebar.checked = false;
             includeConfirmCloseAllTabs.checked = false;
             includeAlwaysOnTop.checked = false;
             message = "";
@@ -1493,7 +1494,7 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
+                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeShowTerminalTitleInTitlebar.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
                         if (includeWindowImage.checked)
                             root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
                         if (includeTabWidthMode.checked)
@@ -1502,6 +1503,8 @@ SettingsPage {
                             root.appSettings.newTabPosition = review.newTabPosition;
                         if (includeShowTabsFullscreen.checked)
                             root.appSettings.showTabsFullscreen = review.showTabsFullscreen === 1;
+                        if (includeShowTerminalTitleInTitlebar.checked)
+                            root.appSettings.showTerminalTitleInTitlebar = review.showTerminalTitleInTitlebar === 1;
                         if (includeConfirmCloseAllTabs.checked)
                             root.appSettings.confirmCloseAllTabs = review.confirmCloseAllTabs === 1;
                         if (includeAlwaysOnTop.checked)
@@ -1743,6 +1746,24 @@ SettingsPage {
                     text: transferReview.review.showTabsFullscreen === 1
                         ? KI18n.i18nc("@info", "Windows Terminal tabs remain visible in full screen")
                         : KI18n.i18nc("@info", "Windows Terminal tabs hide in full screen")
+                }
+                Controls.CheckBox {
+                    id: includeShowTerminalTitleInTitlebar
+                    objectName: "presetImportShowTerminalTitleInTitlebar"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTerminalTitleInTitlebar >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide active terminal title")
+                    Accessible.description: transferReview.review.showTerminalTitleInTitlebar === 1
+                        ? KI18n.i18nc("@info:accessibility", "The source shows the selected terminal title in the window title bar. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source shows the application name in the window title bar. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTerminalTitleInTitlebar >= 0
+                    text: transferReview.review.showTerminalTitleInTitlebar === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal uses the selected terminal title")
+                        : KI18n.i18nc("@info", "Windows Terminal uses its application name")
                 }
                 Controls.CheckBox {
                     id: includeConfirmCloseAllTabs

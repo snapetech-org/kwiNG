@@ -55,6 +55,8 @@ The root `confirmCloseAllTabs` boolean is preserved as an explicitly reviewed
 app-wide close-confirmation choice.
 The root `alwaysOnTop` boolean drives a persistent, shared topmost-window
 preference with a live View action.
+The root `showTerminalTitleInTitlebar` boolean selects between the active
+terminal title and a static kwiNG window title.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files, custom pixel shaders, and the remaining appearance
@@ -572,6 +574,19 @@ all kwiNG windows. Reviewed import validates the root boolean, shows the
 documented false default when absent, and applies an opt-in choice only after
 the selected profile imports successfully against the reviewed file revision.
 Platform window managers may apply their own stacking policy.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
+
+## Implementation slice: Windows Terminal title-bar terminal title
+
+Windows Terminal's root `showTerminalTitleInTitlebar` defaults to true and
+shows the selected tab's title; false shows the application name instead.
+kwiNG adds a persistent Appearance preference that shows its active tab title
+or a static **kwiNG** title. When active terminal titles are enabled, the
+existing application-title preference still chooses whether a pane's
+application title can replace its tab title. Reviewed import validates the
+root boolean, shows the documented true default when absent, and applies it
+only after the selected profile imports successfully against the reviewed
+file revision.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
 
 ## Implementation slice: Windows Terminal profile icons
