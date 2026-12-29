@@ -194,6 +194,14 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             gatewayUrl: value("kwing-gateway-url"),
         }));
         button("kwing-remove-profile", () => dispatch("profile-remove", { name: value("kwing-connection-profile") }));
+        button("kwing-export-profiles", () => dispatch("profile-export"));
+        button("kwing-import-profiles", () => {
+            const replace = document.getElementById("kwing-replace-profiles");
+            dispatch("profile-import", {
+                json: value("kwing-profile-transfer-json"),
+                replace: Boolean(replace && replace.checked),
+            });
+        });
         for (const id of ["kwing-gateway-url", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint"]) {
             const input = document.getElementById(id);
             if (input) input.addEventListener("input", event => dispatch("field-update", {
@@ -221,12 +229,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-import"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "") {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "", profileTransferJson = "") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const wasPanelVisible = panel && panel.dataset.visible === "true";
@@ -248,6 +256,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const sessionStatusElement = document.getElementById("kwing-session-status");
         const profileSelect = document.getElementById("kwing-connection-profile");
         const removeProfile = document.getElementById("kwing-remove-profile");
+        const profileTransfer = document.getElementById("kwing-profile-transfer-json");
         const profileChanged = panel && panel.dataset.profile !== selectedProfile;
         if (profileSelect && profileSelect.dataset.profiles !== profilesJson) {
             let profiles = [];
@@ -268,6 +277,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
         if (profileSelect && profileSelect.value !== selectedProfile) profileSelect.value = selectedProfile;
         if (removeProfile) removeProfile.disabled = !selectedProfile;
+        if (profileTransfer && profileTransfer.value !== profileTransferJson) profileTransfer.value = profileTransferJson;
         if (panel) panel.dataset.profile = selectedProfile;
         if (backdrop) backdrop.hidden = !modalVisible;
         if (controls) controls.inert = modalVisible;
@@ -530,6 +540,7 @@ extern "C" {
         search_status: &str,
         profiles_json: &str,
         selected_profile: &str,
+        profile_transfer_json: &str,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -686,6 +697,25 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     window.invoke_remove_profile(name.into());
                 }
             }
+            "kwing-connection-profile-export" => {
+                let json = window.invoke_export_profiles();
+                window.set_profile_transfer_json(json);
+            }
+            "kwing-connection-profile-import" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let json = js_sys::Reflect::get(&detail, &"json".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                let replace = js_sys::Reflect::get(&detail, &"replace".into())
+                    .ok()
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                window.set_profile_transfer_json(json.clone().into());
+                window.invoke_import_profiles(json.into(), replace);
+            }
             "kwing-connection-field-update" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
                     return;
@@ -804,5 +834,6 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_search_status().as_str(),
         window.get_saved_profile_json().as_str(),
         window.get_selected_profile().as_str(),
+        window.get_profile_transfer_json().as_str(),
     );
 }

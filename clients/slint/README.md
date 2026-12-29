@@ -61,8 +61,11 @@ in the app's private configuration directory or browser local storage. Use
 **Use saved host key** on the next connection. Passwords and gateway tokens are
 never stored. The Connect SSH form can save and load named connection profiles
 with the host, port, user, pin and optional HTTPS gateway URL. Profile files are
-versioned and exclude passwords and gateway tokens. Key-agent, private-key and
-keyboard-interactive authentication are not implemented yet.
+versioned and exclude passwords and gateway tokens. **Export profile JSON**
+fills the JSON field; copy its contents to another client, paste them there,
+and choose whether matching names may be replaced before importing.
+Key-agent, private-key and keyboard-interactive authentication are not
+implemented yet.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both

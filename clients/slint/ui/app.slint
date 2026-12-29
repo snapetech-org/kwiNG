@@ -141,9 +141,13 @@ export component MainWindow inherits Window {
     in-out property <string> saved-profile-json: "[]";
     in-out property <string> selected-profile: "";
     in-out property <string> profile-name: "";
+    in-out property <string> profile-transfer-json: "";
+    in-out property <bool> replace-profiles-on-import: false;
     callback load-profile(string);
     callback save-profile(string, string, string, string, string, string);
     callback remove-profile(string);
+    callback export-profiles() -> string;
+    callback import-profiles(string, bool);
     in-out property <string> gateway-token: "";
     in-out property <float> default-font-pt: 10.5;
     in-out property <float> font-pt: root.default-font-pt;
@@ -1023,6 +1027,27 @@ export component MainWindow inherits Window {
                         font-size: 12px;
                         wrap: word-wrap;
                         max-height: 36px;
+                    }
+                    TextEdit {
+                        text <=> root.profile-transfer-json;
+                        accessible-label: "Connection profile JSON import and export";
+                        height: 120px;
+                    }
+                    CheckBox {
+                        text: "Replace matching profiles during import";
+                        checked <=> root.replace-profiles-on-import;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: "Export profile JSON";
+                            clicked => { root.profile-transfer-json = root.export-profiles(); }
+                        }
+                        Button {
+                            text: "Import profile JSON";
+                            enabled: !root.profile-transfer-json.is-empty;
+                            clicked => { root.import-profiles(root.profile-transfer-json, root.replace-profiles-on-import); }
+                        }
                     }
                     Text {
                         visible: root.gateway-supported;

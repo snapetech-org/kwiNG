@@ -101,6 +101,58 @@ fn encode(profiles: &ProfileMap) -> Option<String> {
     (encoded.len() <= MAX_FILE_BYTES).then_some(encoded)
 }
 
+pub fn export_json() -> Result<String, &'static str> {
+    let profiles = load().map_err(
+        |_| "Could not read the saved connection profiles; the existing file was left untouched.",
+    )?;
+    encode(&profiles).ok_or("The saved profile file would be too large.")
+}
+
+pub fn import_json(contents: &str, replace_matching: bool) -> Result<usize, &'static str> {
+    let incoming =
+        parse(contents).ok_or("The profile file is invalid, unsupported, or too large.")?;
+    let mut profiles = load().map_err(
+        |_| "Could not read the saved connection profiles; the existing file was left untouched.",
+    )?;
+    let imported = merge(&mut profiles, incoming, replace_matching)?;
+    let contents = encode(&profiles).ok_or("The saved profile file would be too large.")?;
+    if storage::write(&contents) {
+        Ok(imported)
+    } else {
+        Err("Could not save the imported connection profiles.")
+    }
+}
+
+fn merge(
+    profiles: &mut ProfileMap,
+    incoming: ProfileMap,
+    replace_matching: bool,
+) -> Result<usize, &'static str> {
+    if incoming.is_empty() {
+        return Err("The import file contains no connection profiles.");
+    }
+    let conflicts = incoming
+        .keys()
+        .filter(|name| profiles.contains_key(*name))
+        .count();
+    if conflicts > 0 && !replace_matching {
+        return Err(
+            "The import contains matching profile names. Select Replace matching profiles to continue.",
+        );
+    }
+    let total = profiles.len()
+        + incoming
+            .keys()
+            .filter(|name| !profiles.contains_key(*name))
+            .count();
+    if total > MAX_PROFILES {
+        return Err("The saved profile limit would be exceeded by this import.");
+    }
+    let count = incoming.len();
+    profiles.extend(incoming);
+    Ok(count)
+}
+
 pub fn list() -> Vec<Profile> {
     storage::read()
         .ok()
@@ -341,5 +393,50 @@ mod tests {
         assert!(!encoded.contains("password"));
         assert!(!encoded.contains("token"));
         assert!(encoded.contains("fingerprint"));
+    }
+
+    #[test]
+    fn imports_merge_without_replacing_profiles_unless_requested() {
+        let original = profile("prod");
+        let mut profiles = ProfileMap::from([("prod".to_owned(), original.clone())]);
+        let mut changed = profile("prod");
+        changed.host = "replacement.example".to_owned();
+        assert!(
+            merge(
+                &mut profiles,
+                ProfileMap::from([("prod".to_owned(), changed.clone())]),
+                false
+            )
+            .is_err()
+        );
+        assert_eq!(profiles.get("prod"), Some(&original));
+        assert_eq!(
+            merge(
+                &mut profiles,
+                ProfileMap::from([("prod".to_owned(), changed.clone())]),
+                true
+            ),
+            Ok(1)
+        );
+        assert_eq!(profiles.get("prod"), Some(&changed));
+    }
+
+    #[test]
+    fn import_merge_enforces_profile_count_and_nonempty_documents() {
+        let mut profiles = ProfileMap::new();
+        assert!(merge(&mut profiles, ProfileMap::new(), false).is_err());
+        for index in 0..MAX_PROFILES {
+            let name = format!("profile-{index}");
+            profiles.insert(name.clone(), profile(&name));
+        }
+        assert!(
+            merge(
+                &mut profiles,
+                ProfileMap::from([("extra".to_owned(), profile("extra"))]),
+                false
+            )
+            .is_err()
+        );
+        assert_eq!(profiles.len(), MAX_PROFILES);
     }
 }

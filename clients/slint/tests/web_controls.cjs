@@ -65,6 +65,7 @@ const ids = [
     "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up",
     "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right",
     "kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile",
+    "kwing-profile-transfer-json", "kwing-replace-profiles", "kwing-export-profiles", "kwing-import-profiles",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -100,6 +101,9 @@ assert.match(html, /id="kwing-terminal-input" type="password"/);
 assert.match(html, /aria-label="Terminal keyboard input"/);
 assert.match(html, /id="kwing-connection-profile"/);
 assert.match(html, /id="kwing-save-profile"/);
+assert.match(html, /id="kwing-export-profiles"/);
+assert.match(html, /id="kwing-import-profiles"/);
+assert.match(html, /id="kwing-profile-transfer-json"[^>]*maxlength="131072"/);
 assert.match(html, /Passwords and gateway tokens are not stored/);
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
 assert.ok(match, "inline browser bridge found");
@@ -108,7 +112,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-import"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -125,8 +129,10 @@ assert.equal(elements.canvas.inert, true);
 assert.equal(document.activeElement, elements["kwing-ssh-host"]);
 assert.equal(elements["kwing-ssh-fingerprint"].value, "SHA256:key");
 const savedProfiles = JSON.stringify([{ name: "production" }]);
-context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "", savedProfiles, "");
+const profileJson = '{"version":1,"profiles":[]}';
+context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "", savedProfiles, "", profileJson);
 assert.deepEqual(elements["kwing-connection-profile"].children.map(option => option.value), ["", "production"]);
+assert.equal(elements["kwing-profile-transfer-json"].value, profileJson);
 elements["kwing-connection-profile"].value = "production";
 elements["kwing-connection-profile"].dispatchEvent(new TestEvent("change"));
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-load"))), { name: "production" });
@@ -147,6 +153,12 @@ assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-save"))), {
 });
 elements["kwing-remove-profile"].click();
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-remove"))), { name: "production" });
+elements["kwing-profile-transfer-json"].value = profileJson;
+elements["kwing-replace-profiles"].checked = true;
+elements["kwing-import-profiles"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-import"))), { json: profileJson, replace: true });
+elements["kwing-export-profiles"].click();
+assert.equal(actions.has("profile-export"), true);
 elements["kwing-gateway-token"].value = "temporary-token";
 elements["kwing-ssh-password"].value = "temporary-password";
 elements["kwing-connection-panel"].dispatchEvent(new TestEvent("submit"));

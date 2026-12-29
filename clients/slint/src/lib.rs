@@ -130,6 +130,38 @@ fn install_profile_callbacks(window: &MainWindow) {
         }
     });
 
+    let export_window = window.as_weak();
+    window.on_export_profiles(move || {
+        let Some(window) = export_window.upgrade() else {
+            return "".into();
+        };
+        match profiles::export_json() {
+            Ok(json) => {
+                window.set_profile_transfer_json(json.clone().into());
+                window.set_status("Exported versioned profile JSON. Passwords and gateway tokens are excluded.".into());
+                json.into()
+            }
+            Err(error) => {
+                window.set_status(error.into());
+                window.get_profile_transfer_json()
+            }
+        }
+    });
+
+    let import_window = window.as_weak();
+    window.on_import_profiles(move |json, replace_matching| {
+        let Some(window) = import_window.upgrade() else { return };
+        let json = json.to_string();
+        window.set_profile_transfer_json(json.clone().into());
+        match profiles::import_json(&json, replace_matching) {
+            Ok(count) => {
+                refresh_saved_profiles(&window);
+                window.set_status(format!("Imported {count} connection profiles. Credentials were not imported.").into());
+            }
+            Err(error) => window.set_status(error.into()),
+        }
+    });
+
     let remove_window = window.as_weak();
     window.on_remove_profile(move |name| {
         let Some(window) = remove_window.upgrade() else { return };
