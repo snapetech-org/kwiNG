@@ -214,6 +214,7 @@ Controls.Dialog {
         property url importSetSource: ""
         property string exportSetName: ""
         property string exportSetRevision: ""
+        property var livePanePreviews: ({})
         readonly property string selectedSetName: setBox.currentIndex >= 0 ? setRecords[setBox.currentIndex]?.name ?? "" : ""
         readonly property bool selectedSetIsRecovery: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "recovery"
         readonly property bool selectedSetIsLive: setBox.currentIndex >= 0 && setRecords[setBox.currentIndex]?.kind === "live"
@@ -234,6 +235,7 @@ Controls.Dialog {
         function updateSetReview(): void {
             cancelSetImport();
             setReview = selectedSetName.length > 0 ? dialog.windowManager.reviewWorkspaceSet(selectedSetName) : ({});
+            livePanePreviews = ({});
             confirmingRemoval = false;
             setReplacement.checked = false;
         }
@@ -247,11 +249,27 @@ Controls.Dialog {
             const rows = [];
             for (const window of setReview.windows ?? []) {
                 rows.push({title: KI18n.i18nc("@item", "Window %1 · %2 · %3 × %4", window.index, window.state,
-                    window.width, window.height), description: KI18n.i18nc("@info", "Saved position: %1, %2", window.x, window.y), issue: ""});
+                    window.width, window.height), description: KI18n.i18nc("@info", "Saved position: %1, %2", window.x, window.y), issue: "", paneId: ""});
                 for (const pane of window.review.panes ?? [])
-                    rows.push({title: pane.title, description: pane.description, issue: pane.issue});
+                    rows.push({title: pane.title, description: pane.description, issue: pane.issue, paneId: pane.paneId ?? ""});
             }
             return rows;
+        }
+        function toggleLivePanePreview(paneId: string): void {
+            const previews = Object.assign({}, livePanePreviews);
+            if (Object.prototype.hasOwnProperty.call(previews, paneId)) {
+                delete previews[paneId];
+                livePanePreviews = previews;
+                return;
+            }
+            const result = dialog.windowManager.previewLiveWorkspacePane(selectedSetName, setReview.revision, paneId, true);
+            if (!result.valid) {
+                setMessage = KI18n.i18nc("@info", "Preview is unavailable because the workspace or pane changed, or the pane is private or in an alternate screen.");
+                return;
+            }
+            const onlyPreview = {};
+            onlyPreview[paneId] = result.text;
+            livePanePreviews = onlyPreview;
         }
         onAboutToShow: {
             setName.clear();
@@ -261,6 +279,7 @@ Controls.Dialog {
         onClosed: {
             cancelSetImport();
             setReview = ({});
+            livePanePreviews = ({});
             setRecords = [];
             setMessage = "";
             confirmingRemoval = false;
@@ -274,7 +293,7 @@ Controls.Dialog {
                 text: workspaceSetDialog.importingSet
                     ? KI18n.i18nc("@info", "Portable templates contain window, tab and pane layouts with directory and profile references. Screen placement and running process state are not shared.")
                     : workspaceSetDialog.selectedSetIsLive
-                    ? KI18n.i18nc("@info", "These windows and terminal processes are still running in the background. Switch to them to continue the same sessions. Private pane details stay hidden in this review.")
+                    ? KI18n.i18nc("@info", "These windows and terminal processes are still running in the background. Switch to them to continue the same sessions. You can preview up to 8,192 characters of recent output from one non-private pane at a time; output may contain sensitive text.")
                     : workspaceSetDialog.selectedSetHasRunningGroup
                     ? KI18n.i18nc("@info", "This saved set has a running workspace group. Switch to it to reveal the same terminal sessions, or open new windows from the saved layout.")
                     : workspaceSetDialog.selectedSetIsRecovery
@@ -403,6 +422,27 @@ Controls.Dialog {
                                 text: modelData.issue
                                 color: Kirigami.Theme.negativeTextColor
                                 wrapMode: Text.WordWrap
+                            }
+                            Controls.Button {
+                                objectName: "previewLiveWorkspacePane"
+                                visible: workspaceSetDialog.selectedSetIsLive && modelData.paneId.length > 0
+                                text: workspaceSetDialog.livePanePreviews[modelData.paneId] !== undefined
+                                    ? KI18n.i18nc("@action:button", "Hide Recent Output")
+                                    : KI18n.i18nc("@action:button", "Preview Recent Output…")
+                                Accessible.description: KI18n.i18nc("@info", "Reads up to 8,192 characters of recent retained text from this pane. The text may contain sensitive information; it is not copied or saved.")
+                                onClicked: workspaceSetDialog.toggleLivePanePreview(modelData.paneId)
+                            }
+                            Controls.TextArea {
+                                objectName: "liveWorkspaceOutputPreview"
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 120
+                                visible: workspaceSetDialog.livePanePreviews[modelData.paneId] !== undefined
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                textFormat: Text.PlainText
+                                text: visible ? workspaceSetDialog.livePanePreviews[modelData.paneId] : ""
+                                Accessible.name: KI18n.i18nc("@info:accessibility", "Recent pane output preview")
                             }
                         }
                     }

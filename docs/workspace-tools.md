@@ -112,6 +112,14 @@ recovery entries. Live workspace switching preserves already-running terminal
 windows and lets you return to hidden groups. Persistent multiplexer
 reattachment remains unavailable.
 
+When reviewing a hidden **running workspace**, select **Preview Recent
+Output…** on a pane to inspect up to 8,192 characters of its recent retained
+text. Only one pane preview is shown at a time. The preview can contain
+sensitive output, so kwiNG requests it only when selected; private panes and
+alternate screens are unavailable. Preview text is cleared when the dialog
+closes, is not copied or saved, and the hidden pane continues running without
+input.
+
 Use **Export Template…** on a saved set to write a portable multi-window JSON
 file. It carries the window, tab and split layouts, pane directories and
 profile references, but leaves screen positions and window state on the source

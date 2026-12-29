@@ -88,6 +88,8 @@ public:
     [[nodiscard]] QVariantList describeSessions() const;
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceSetEntries() const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSet(const QString &name) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap previewLiveWorkspacePane(const QString &name, const QString &revision,
+                                                                   const QString &paneId, bool confirmed) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSetImport(const QString &name, const QUrl &file) const;
     Q_INVOKABLE bool saveWorkspaceSet(const QString &name, const QString &expectedRevision);
     Q_INVOKABLE bool exportWorkspaceSet(const QString &name, const QString &revision, const QUrl &file) const;

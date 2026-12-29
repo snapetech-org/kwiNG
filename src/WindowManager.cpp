@@ -1516,9 +1516,15 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
             displayReview.insert(QStringLiteral("needsReplacement"), false);
             if (!privatePanes) {
                 QVariantList safePanes;
-                for (const auto &paneValue : review.value(QStringLiteral("panes")).toList()) {
+                const auto paneRows = review.value(QStringLiteral("panes")).toList();
+                if (paneRows.size() != sessions.size()) return {{QStringLiteral("valid"), false}};
+                for (qsizetype paneIndex = 0; paneIndex < paneRows.size(); ++paneIndex) {
+                    const auto &paneValue = paneRows[paneIndex];
+                    const auto session = sessions.at(paneIndex);
+                    if (!session || session->privatePane()) return {{QStringLiteral("valid"), false}};
                     auto pane = paneValue.toMap();
                     pane.insert(QStringLiteral("issue"), QString{});
+                    pane.insert(QStringLiteral("paneId"), session->id().toString(QUuid::WithoutBraces));
                     safePanes.append(pane);
                 }
                 displayReview.insert(QStringLiteral("panes"), safePanes);
@@ -1586,6 +1592,35 @@ QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
             {QStringLiteral("tabs"), tabCount},
             {QStringLiteral("panes"), paneCount},
             {QStringLiteral("needsReplacement"), needsReplacement}};
+}
+
+QVariantMap WindowManager::previewLiveWorkspacePane(const QString &name, const QString &revision,
+                                                     const QString &paneId, bool confirmed) const
+{
+    const auto groupId = liveWorkspaceGroupId(name);
+    const QUuid id{paneId};
+    if (!confirmed || groupId.isEmpty() || revision.isEmpty() || id.isNull()
+        || id.toString(QUuid::WithoutBraces) != paneId || !m_hiddenWorkspaceGroups.contains(groupId)) {
+        return {{QStringLiteral("valid"), false}};
+    }
+    const auto review = reviewWorkspaceSet(name);
+    if (!review.value(QStringLiteral("valid")).toBool() || review.value(QStringLiteral("revision")).toString() != revision) {
+        return {{QStringLiteral("valid"), false}};
+    }
+    const auto group = m_hiddenWorkspaceGroups.constFind(groupId);
+    for (const auto &weakContext : *group) {
+        auto *context = weakContext.data();
+        auto *session = context ? context->findSession(id) : nullptr;
+        if (!session) continue;
+        if (session->privatePane() || session->alternateScreen()) return {{QStringLiteral("valid"), false}};
+        bool complete{false};
+        auto text = session->recentHistorySample(complete).right(8192);
+        if (!complete) return {{QStringLiteral("valid"), false}};
+        if (!text.isEmpty() && text.at(0).isLowSurrogate()) text.remove(0, 1);
+        if (!WorkflowStore::validText(text)) return {{QStringLiteral("valid"), false}};
+        return {{QStringLiteral("valid"), true}, {QStringLiteral("text"), text}};
+    }
+    return {{QStringLiteral("valid"), false}};
 }
 
 bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expectedRevision)

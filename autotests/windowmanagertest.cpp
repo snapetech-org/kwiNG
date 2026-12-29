@@ -146,6 +146,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
+    void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
     void privatePaneAutomation();
@@ -623,6 +624,99 @@ void WindowManagerTest::workspaceSetPortableTemplate()
     QVERIFY(fixture.manager.removeWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString()));
     const auto sourceReview = fixture.manager.reviewWorkspaceSet(originalName);
     QVERIFY(fixture.manager.removeWorkspaceSet(originalName, sourceReview.value(QStringLiteral("revision")).toString()));
+}
+
+void WindowManagerTest::workspaceLivePanePreview()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model && model->currentSession());
+    auto *session = model->currentSession();
+    const auto marker = QStringLiteral("KWI_LIVE_WORKSPACE_PREVIEW");
+    QVERIFY(session->pasteApprovedText(marker + QLatin1Char('\n')));
+    const auto hasMarker = [session, marker] {
+        bool complete{false};
+        return session->recentHistorySample(complete).contains(marker) && complete;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasMarker(), 5000);
+
+    const auto sourceName = QStringLiteral("Live preview source");
+    QVERIFY(fixture.manager.saveWorkspaceSet(sourceName, {}));
+    const auto sourceReview = fixture.manager.reviewWorkspaceSet(sourceName);
+    QVERIFY(sourceReview.value(QStringLiteral("valid")).toBool());
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto file = QUrl::fromLocalFile(directory.filePath(QStringLiteral("preview-template.json")));
+    QVERIFY(fixture.manager.exportWorkspaceSet(sourceName, sourceReview.value(QStringLiteral("revision")).toString(), file));
+
+    const auto targetName = QStringLiteral("Live preview target");
+    auto importReview = fixture.manager.reviewWorkspaceSetImport(targetName, file);
+    QVERIFY(fixture.manager.importWorkspaceSet(targetName, file, importReview.value(QStringLiteral("revision")).toString(), false));
+    auto targetReview = fixture.manager.reviewWorkspaceSet(targetName);
+    QVERIFY(fixture.manager.switchWorkspaceSet(targetName, targetReview.value(QStringLiteral("revision")).toString(), false));
+    QTRY_VERIFY(!window->isVisible());
+    QCOMPARE(fixture.manager.sessions(window)->currentSession(), session);
+
+    const auto entries = fixture.manager.workspaceSetEntries();
+    const auto live = std::ranges::find_if(entries, [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("kind")).toString() == QLatin1String("live");
+    });
+    QVERIFY(live != entries.cend());
+    const auto liveName = live->toMap().value(QStringLiteral("name")).toString();
+    auto liveReview = fixture.manager.reviewWorkspaceSet(liveName);
+    QVERIFY(liveReview.value(QStringLiteral("valid")).toBool());
+    const auto windows = liveReview.value(QStringLiteral("windows")).toList();
+    QCOMPARE(windows.size(), 1);
+    const auto panes = windows.constFirst().toMap().value(QStringLiteral("review")).toMap().value(QStringLiteral("panes")).toList();
+    QCOMPARE(panes.size(), 1);
+    const auto paneId = panes.constFirst().toMap().value(QStringLiteral("paneId")).toString();
+    QVERIFY(!paneId.isEmpty());
+    const auto revision = liveReview.value(QStringLiteral("revision")).toString();
+    QVERIFY(!fixture.manager.previewLiveWorkspacePane(liveName, revision, paneId, false).value(QStringLiteral("valid")).toBool());
+    const auto preview = fixture.manager.previewLiveWorkspacePane(liveName, revision, paneId, true);
+    QVERIFY(preview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(preview.value(QStringLiteral("text")).toString().contains(marker));
+    QCOMPARE(fixture.manager.sessions(window)->currentSession(), session);
+    QVERIFY(session->state() == Session::State::Running);
+
+    QQuickWindow *visibleWindow{nullptr};
+    for (auto *topLevel : QGuiApplication::topLevelWindows()) {
+        auto *candidate = qobject_cast<QQuickWindow *>(topLevel);
+        if (candidate && candidate->isVisible() && fixture.manager.sessions(candidate)) visibleWindow = candidate;
+    }
+    QVERIFY(visibleWindow);
+    auto *workspacesAction = visibleWindow->findChild<QObject *>(QStringLiteral("workspacesAction"));
+    QVERIFY(workspacesAction && QMetaObject::invokeMethod(workspacesAction, "trigger"));
+    auto *workspaceDialog = visibleWindow->findChild<QObject *>(QStringLiteral("workspacesDialog"));
+    QVERIFY(workspaceDialog);
+    QTRY_VERIFY(workspaceDialog->property("visible").toBool());
+    auto *setDialog = workspaceDialog->findChild<QObject *>(QStringLiteral("workspaceSetDialog"));
+    QVERIFY(setDialog);
+    QVERIFY(QMetaObject::invokeMethod(setDialog, "open"));
+    QTRY_VERIFY(setDialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(setDialog, "refreshSets", Q_ARG(QString, liveName)));
+    QVERIFY(setDialog->property("selectedSetIsLive").toBool());
+    QVERIFY(QMetaObject::invokeMethod(setDialog, "toggleLivePanePreview", Q_ARG(QString, paneId)));
+    const auto previewMap = setDialog->property("livePanePreviews");
+    const auto shownText = previewMap.metaType() == QMetaType::fromType<QJSValue>()
+        ? previewMap.value<QJSValue>().property(paneId).toString() : previewMap.toMap().value(paneId).toString();
+    QVERIFY(shownText.contains(marker));
+    QVERIFY(QMetaObject::invokeMethod(setDialog, "toggleLivePanePreview", Q_ARG(QString, paneId)));
+    QVERIFY(QMetaObject::invokeMethod(setDialog, "close"));
+    QVERIFY(QMetaObject::invokeMethod(workspaceDialog, "close"));
+
+    session->setPrivatePane(true);
+    liveReview = fixture.manager.reviewWorkspaceSet(liveName);
+    QVERIFY(liveReview.value(QStringLiteral("containsPrivatePanes")).toBool());
+    QVERIFY(!fixture.manager.previewLiveWorkspacePane(liveName, liveReview.value(QStringLiteral("revision")).toString(), paneId, true)
+                 .value(QStringLiteral("valid")).toBool());
+
+    targetReview = fixture.manager.reviewWorkspaceSet(targetName);
+    QVERIFY(fixture.manager.removeWorkspaceSet(targetName, targetReview.value(QStringLiteral("revision")).toString()));
+    const auto finalSourceReview = fixture.manager.reviewWorkspaceSet(sourceName);
+    QVERIFY(fixture.manager.removeWorkspaceSet(sourceName, finalSourceReview.value(QStringLiteral("revision")).toString()));
 }
 
 void WindowManagerTest::workspaceSetLiveSwitch()
