@@ -75,6 +75,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::backgroundOpacityChanged,
                                 &TerminalPreferences::backgroundBlurChanged,
                                 &TerminalPreferences::useDesktopWallpaperChanged,
+                                &TerminalPreferences::profileBackgroundImageAcrossWindowChanged,
                                 &TerminalPreferences::showMenuBarChanged,
                                 &TerminalPreferences::startInFocusModeChanged,
                                 &TerminalPreferences::quickSelectPatternsChanged,

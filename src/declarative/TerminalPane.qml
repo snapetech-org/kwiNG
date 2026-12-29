@@ -12,6 +12,7 @@ TerminalComponents.Terminal {
     property TerminalSession applicationSession: null
     property bool activePane: false
     property url desktopWallpaperSource: ""
+    property bool profileBackgroundImageAcrossWindow: false
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
     retroTerminalEffect: {
@@ -23,13 +24,14 @@ TerminalComponents.Terminal {
         const unfocused = applicationSession.presetUnfocusedRetroTerminalEffect;
         return !activePane && unfocused >= 0 ? unfocused === 1 : focused === 1;
     }
+    backgroundImageAcrossWindow: profileBackgroundImageAcrossWindow
 
     session: applicationSession
     showScrollBar: applicationSession?.presetScrollbarState.length
         ? applicationSession.presetScrollbarState !== "hidden" : settings ? settings.showScrollBar : true
     autoHideScrollBar: applicationSession?.presetScrollbarState === "always" ? false
         : applicationSession?.presetScrollbarState === "hidden" ? true : settings ? settings.autoHideScrollBar : true
-    backgroundImageSource: applicationSession && !applicationSession.backgroundTransparencySuppressed
+    backgroundImageSource: applicationSession && !profileBackgroundImageAcrossWindow && !applicationSession.backgroundTransparencySuppressed
         ? (!activePane && applicationSession.presetUnfocusedBackgroundImageOverride
             ? (applicationSession.presetUnfocusedBackgroundImageUsesDesktopWallpaper
                 ? desktopWallpaperSource : applicationSession.presetUnfocusedBackgroundImageSource)

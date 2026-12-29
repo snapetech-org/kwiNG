@@ -30,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJSValue>
 #include <QLatin1StringView>
 #include <QObject>
@@ -2003,6 +2004,12 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     auto *model = fixture.manager.sessions(window);
     auto *editor = fixture.manager.presetEditorFor(model);
     QVERIFY(editor->load(QStringLiteral("Transfer test")));
+    QTemporaryDir backgroundDirectory;
+    QVERIFY(backgroundDirectory.isValid());
+    QImage backgroundImage(QSize(2, 2), QImage::Format_RGB32);
+    backgroundImage.fill(Qt::red);
+    const QString backgroundPath{backgroundDirectory.filePath(QStringLiteral("profile-background.png"))};
+    QVERIFY(backgroundImage.save(backgroundPath));
     editor->setHidden(true);
     editor->setIcon(QStringLiteral("🧭"));
     editor->setBackgroundOpacity(0.75);
@@ -2010,6 +2017,8 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     editor->setUnfocusedUseAcrylic(-1);
     editor->setRetroTerminalEffect(1);
     editor->setUnfocusedRetroTerminalEffect(0);
+    editor->setBackgroundImageSource(backgroundPath);
+    editor->setBackgroundImageOpacity(0.6);
     QVERIFY(editor->save());
 
     const auto visibleEntries = fixture.presets.visibleEntries();
@@ -2028,6 +2037,22 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     QCOMPARE(model->currentSession()->presetUnfocusedUseAcrylic(), -1);
     QCOMPARE(model->currentSession()->presetRetroTerminalEffect(), 1);
     QCOMPARE(model->currentSession()->presetUnfocusedRetroTerminalEffect(), 0);
+    auto *windowBackground = window->findChild<QObject *>(QStringLiteral("windowProfileBackgroundImage"));
+    QVERIFY(windowBackground);
+    QVERIFY(!windowBackground->property("visible").toBool());
+    auto *terminalPane = fixture.manager.paneContent(model->currentTab()->paneForSession(model->currentSession()))->property("terminalPane").value<QObject *>();
+    QVERIFY(terminalPane);
+    QCOMPARE(terminalPane->property("backgroundImageSource").toUrl().toLocalFile(), backgroundPath);
+    fixture.settings.setProfileBackgroundImageAcrossWindow(true);
+    QTRY_VERIFY_WITH_TIMEOUT(windowBackground->property("visible").toBool(), 5000);
+    QCOMPARE(windowBackground->property("source").toUrl().toLocalFile(), backgroundPath);
+    QCOMPARE(windowBackground->property("opacity").toReal(), 0.6);
+    QVERIFY(terminalPane->property("backgroundImageAcrossWindow").toBool());
+    QVERIFY(terminalPane->property("backgroundImageSource").toUrl().isEmpty());
+    fixture.settings.setProfileBackgroundImageAcrossWindow(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!windowBackground->property("visible").toBool(), 5000);
+    QVERIFY(!terminalPane->property("backgroundImageAcrossWindow").toBool());
+    QCOMPARE(terminalPane->property("backgroundImageSource").toUrl().toLocalFile(), backgroundPath);
     auto *scanlines = findVisualItem(window->contentItem(), QStringLiteral("retroScanlinesOverlay"));
     QVERIFY(scanlines);
     QTRY_VERIFY_WITH_TIMEOUT(scanlines->isVisible(), 5000);
@@ -2044,13 +2069,36 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     QTRY_VERIFY_WITH_TIMEOUT(scanlines->isVisible(), 5000);
     QTRY_VERIFY_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("overrideActive")).toBool(), 5000);
     QTRY_COMPARE_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 1, 5000);
-    LaunchOptions plainSplit;
-    plainSplit.splitEdge = Qt::RightEdge;
-    plainSplit.targetId = model->currentSession()->id();
-    plainSplit.presetName = TerminalPresets::builtinPresetName();
-    QCOMPARE(fixture.manager.launch(plainSplit), window);
+    fixture.settings.setProfileBackgroundImageAcrossWindow(true);
+    LaunchOptions imageSplit;
+    imageSplit.splitEdge = Qt::RightEdge;
+    imageSplit.targetId = model->currentSession()->id();
+    imageSplit.presetName = QStringLiteral("Transfer test");
+    QCOMPARE(fixture.manager.launch(imageSplit), window);
     QTRY_COMPARE_WITH_TIMEOUT(model->currentTab()->paneCount(), 2, 5000);
-    QTRY_COMPARE_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 1, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(windowBackground->property("visible").toBool(), 5000);
+    for (int index = 0; index < model->currentTab()->paneCount(); ++index) {
+        auto *pane = model->currentTab()->paneForSession(model->currentTab()->sessionAt(index));
+        QVERIFY(pane);
+        auto *content = fixture.manager.paneContent(pane);
+        QVERIFY(content);
+        auto *imagePane = content->property("terminalPane").value<QObject *>();
+        QVERIFY(imagePane);
+        QVERIFY(imagePane->property("backgroundImageAcrossWindow").toBool());
+        QVERIFY(imagePane->property("backgroundImageSource").toUrl().isEmpty());
+        auto *paneView = view(fixture.manager, pane);
+        QVERIFY(paneView && paneView->backgroundImageVisible());
+    }
+    fixture.settings.setProfileBackgroundImageAcrossWindow(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!windowBackground->property("visible").toBool(), 5000);
+    for (int index = 0; index < model->currentTab()->paneCount(); ++index) {
+        auto *pane = model->currentTab()->paneForSession(model->currentTab()->sessionAt(index));
+        auto *content = fixture.manager.paneContent(pane);
+        auto *imagePane = content->property("terminalPane").value<QObject *>();
+        QVERIFY(!imagePane->property("backgroundImageAcrossWindow").toBool());
+        QCOMPARE(imagePane->property("backgroundImageSource").toUrl().toLocalFile(), backgroundPath);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 2, 5000);
     const auto hasTabEmoji = [window] {
         for (int index = 0; index < 4; ++index) {
             const auto *label = findVisualItem(window->contentItem(), QStringLiteral("terminalTabProfileEmoji%1").arg(index));

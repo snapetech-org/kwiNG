@@ -105,6 +105,7 @@ FocusScope {
         applicationSession: content.session
         activePane: content.selected
         desktopWallpaperSource: content.workspace?.desktopWallpaperSource ?? ""
+        profileBackgroundImageAcrossWindow: content.workspace?.profileBackgroundImageAcrossWindow ?? false
 
         onActiveFocusChanged: {
             if (activeFocus && content.workspace && content.tab)

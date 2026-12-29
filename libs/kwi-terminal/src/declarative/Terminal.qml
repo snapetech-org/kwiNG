@@ -67,6 +67,8 @@ FocusScope {
     property string backgroundImageStretchMode: "uniformToFill"
     /*! Windows Terminal compatible image alignment. */
     property string backgroundImageAlignment: "center"
+    /*! Show the active profile image beneath all embedded terminal panes. */
+    property bool backgroundImageAcrossWindow: false
     /*! Apply the low-cost CRT scanline and soft-focus treatment. */
     property bool retroTerminalEffect: false
 
@@ -135,7 +137,7 @@ FocusScope {
         objectName: "terminalView"
         anchors.fill: parent
         anchors.rightMargin: scrollbar.width
-        backgroundImageVisible: backgroundImage.status === Image.Ready && root.backgroundImageOpacity > 0
+        backgroundImageVisible: root.backgroundImageAcrossWindow || (backgroundImage.status === Image.Ready && root.backgroundImageOpacity > 0)
         layer.enabled: root.retroTerminalEffect
         layer.effect: MultiEffect {
             blurEnabled: root.retroTerminalEffect

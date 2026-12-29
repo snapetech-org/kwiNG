@@ -447,6 +447,22 @@ SettingsPage {
                     }
                 }
             }
+
+            Forms.FormEntry {
+                visible: root.showWindowSettings
+
+                contentItem: Controls.CheckBox {
+                    objectName: "profileBackgroundImageAcrossWindowSetting"
+                    text: KI18n.i18nc("@option:check", "Expand the focused profile image across all panes")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Uses the focused pane's profile image as the shared window background while this option is enabled.")
+                    checked: root.appSettings.profileBackgroundImageAcrossWindow
+
+                    onToggled: {
+                        root.appSettings.profileBackgroundImageAcrossWindow = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
         }
 
         Forms.FormGroup {

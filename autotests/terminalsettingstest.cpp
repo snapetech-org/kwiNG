@@ -32,6 +32,7 @@ private Q_SLOTS:
     void visualBellTracksBehaviorDefaults();
     void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
+    void profileBackgroundImageAcrossWindowPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -144,6 +145,28 @@ void TerminalSettingsTest::palettePinsPersistAndValidate()
     QCOMPARE(reopened.palettePins().size(),0);
     TerminalSettings after;
     QVERIFY(after.palettePins().isEmpty());
+}
+
+void TerminalSettingsTest::profileBackgroundImageAcrossWindowPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(!settings.profileBackgroundImageAcrossWindow());
+        QSignalSpy changed{&settings, &TerminalPreferences::profileBackgroundImageAcrossWindowChanged};
+        settings.setProfileBackgroundImageAcrossWindow(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("ProfileBackgroundImageAcrossWindow", false), true);
+
+    TerminalSettings reopened;
+    QVERIFY(reopened.profileBackgroundImageAcrossWindow());
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QVERIFY(!reopened.profileBackgroundImageAcrossWindow());
+    QVERIFY(!reopened.canResetAppearance());
 }
 
 void TerminalSettingsTest::sixelScrollsRightPersistsAndTracksDefaults()

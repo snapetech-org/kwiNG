@@ -42,14 +42,39 @@ Kirigami.ApplicationWindow {
     // Keep the surface alpha-capable for runtime opacity changes.
     color: "transparent"
 
-    background: Loader {
-        id: wallpaperLoader
+    background: Item {
+        Loader {
+            id: wallpaperLoader
 
-        active: root.appSettings.useDesktopWallpaper || !!settingsView.configViewItem
-        visible: root.appSettings.useDesktopWallpaper
-        sourceComponent: WallpaperBackground {
-            blur: root.appSettings.backgroundBlur && root.appSettings.backgroundOpacity < 1
-            fallbackColor: root.terminal?.backgroundColor ?? Kirigami.Theme.backgroundColor
+            anchors.fill: parent
+            active: root.appSettings.useDesktopWallpaper || !!settingsView.configViewItem
+            visible: root.appSettings.useDesktopWallpaper
+            sourceComponent: WallpaperBackground {
+                blur: root.appSettings.backgroundBlur && root.appSettings.backgroundOpacity < 1
+                fallbackColor: root.terminal?.backgroundColor ?? Kirigami.Theme.backgroundColor
+            }
+        }
+
+        Image {
+            objectName: "windowProfileBackgroundImage"
+            anchors.fill: parent
+            source: root.profileBackgroundImageSource
+            visible: root.appSettings.profileBackgroundImageAcrossWindow && source.toString().length > 0
+            opacity: root.currentSession ? root.currentSession.presetBackgroundImageOpacity : 1
+            asynchronous: true
+            cache: true
+            fillMode: root.currentSession?.presetBackgroundImageStretchMode === "none" ? Image.Pad
+                : root.currentSession?.presetBackgroundImageStretchMode === "fill" ? Image.Stretch
+                : root.currentSession?.presetBackgroundImageStretchMode === "uniform" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+            horizontalAlignment: root.currentSession?.presetBackgroundImageAlignment.endsWith("Left")
+                || root.currentSession?.presetBackgroundImageAlignment === "left" ? Image.AlignLeft
+                : root.currentSession?.presetBackgroundImageAlignment.endsWith("Right")
+                    || root.currentSession?.presetBackgroundImageAlignment === "right" ? Image.AlignRight : Image.AlignHCenter
+            verticalAlignment: root.currentSession?.presetBackgroundImageAlignment.startsWith("top")
+                || root.currentSession?.presetBackgroundImageAlignment === "top" ? Image.AlignTop
+                : root.currentSession?.presetBackgroundImageAlignment.startsWith("bottom")
+                    || root.currentSession?.presetBackgroundImageAlignment === "bottom" ? Image.AlignBottom : Image.AlignVCenter
+            Accessible.ignored: true
         }
     }
 
@@ -59,6 +84,15 @@ Kirigami.ApplicationWindow {
         const source = WallpaperCatalog.wallpapers[root.screen.name]?.source ?? "";
         return source.length > 0 ? Qt.resolvedUrl(source) : "";
     }
+    readonly property url profileBackgroundImageSource: {
+        const session = root.currentSession;
+        if (!session || session.backgroundTransparencySuppressed)
+            return "";
+        return session.presetBackgroundImageUsesDesktopWallpaper
+            ? root.profileDesktopWallpaperSource : session.presetBackgroundImageSource;
+    }
+    readonly property bool profileBackgroundImageAcrossWindowActive: root.appSettings.profileBackgroundImageAcrossWindow
+        && root.profileBackgroundImageSource.toString().length > 0
 
     // Kwi provides its own configurable Quit action.
     quitAction.enabled: false
@@ -3275,6 +3309,7 @@ Kirigami.ApplicationWindow {
                 windowManager: root.windowManager
                 sessions: root.sessionModel
                 desktopWallpaperSource: root.profileDesktopWallpaperSource
+                profileBackgroundImageAcrossWindow: root.profileBackgroundImageAcrossWindowActive
                 dropEnabled: root.terminalActionsEnabled
 
                 onDragPaneRequested: (session, header, hotSpot) => paneDrag.start(session, header as PaneHeader, hotSpot)

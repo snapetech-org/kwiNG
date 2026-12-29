@@ -15,6 +15,7 @@ FocusScope {
     required property WindowManager windowManager
     required property TabModel sessions
     property url desktopWallpaperSource: ""
+    property bool profileBackgroundImageAcrossWindow: false
     property bool dropEnabled: true
     readonly property PaneContent activeContent: tab ? windowManager.paneContent(tab.paneForSession(tab.currentSession)) as PaneContent : null
     readonly property TerminalPane activePane: activeContent ? activeContent.terminalPane : null
