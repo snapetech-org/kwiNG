@@ -153,6 +153,9 @@ public:
     Q_INVOKABLE bool saveLayout() const;
     Q_INVOKABLE bool restoreLayout();
     [[nodiscard]] Q_INVOKABLE QVariantList workspaceEntries() const;
+    [[nodiscard]] QByteArray workspaceDocument(const QString &name = {}) const;
+    [[nodiscard]] QVariantMap reviewWorkspaceDocument(const QByteArray &bytes) const;
+    bool restoreWorkspaceDocument(const QByteArray &bytes, const QString &revision, bool allowReplacement);
     Q_INVOKABLE bool saveWorkspace(const QString &name) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspace(const QString &name) const;
     Q_INVOKABLE bool restoreWorkspace(const QString &name, const QString &revision, bool allowReplacement);

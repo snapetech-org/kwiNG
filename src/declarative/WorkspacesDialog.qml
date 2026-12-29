@@ -15,6 +15,7 @@ Controls.Dialog {
     id: dialog
 
     required property TabModel sessionModel
+    required property WindowManager windowManager
     property var records: []
     property var review: ({})
     property string preferredName: ""
@@ -167,6 +168,193 @@ Controls.Dialog {
             : KI18n.i18nc("@info", "Export failed. Review the saved workspace and choose a writable external destination.")
     }
 
+    Controls.Dialog {
+        id: workspaceSetDialog
+        objectName: "workspaceSetDialog"
+        parent: Controls.Overlay.overlay
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
+        height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 32)
+        title: KI18n.i18nc("@title:window", "Multi-window Workspace Sets")
+        property var setRecords: []
+        property var setReview: ({})
+        property string setMessage: ""
+        property bool confirmingRemoval: false
+        readonly property string selectedSetName: setBox.currentIndex >= 0 ? setRecords[setBox.currentIndex]?.name ?? "" : ""
+        readonly property string saveRevision: {
+            const targetName = setName.text.trim();
+            const record = setRecords.find(item => item.name === targetName);
+            return record?.revision ?? "";
+        }
+
+        function refreshSets(name: string): void {
+            setRecords = dialog.windowManager.workspaceSetEntries();
+            setBox.currentIndex = setRecords.findIndex(record => record.name === name);
+            if (setBox.currentIndex < 0 && setRecords.length > 0) setBox.currentIndex = 0;
+            updateSetReview();
+        }
+        function updateSetReview(): void {
+            setReview = selectedSetName.length > 0 ? dialog.windowManager.reviewWorkspaceSet(selectedSetName) : ({});
+            confirmingRemoval = false;
+        }
+        function reviewRows(): var {
+            const rows = [];
+            for (const window of setReview.windows ?? []) {
+                rows.push({title: KI18n.i18nc("@item", "Window %1 · %2 · %3 × %4", window.index, window.state,
+                    window.width, window.height), description: KI18n.i18nc("@info", "Saved position: %1, %2", window.x, window.y), issue: ""});
+                for (const pane of window.review.panes ?? [])
+                    rows.push({title: pane.title, description: pane.description, issue: pane.issue});
+            }
+            return rows;
+        }
+        onAboutToShow: {
+            setName.clear();
+            setMessage = "";
+            refreshSets("");
+        }
+        onClosed: {
+            setReview = ({});
+            setRecords = [];
+            setMessage = "";
+            confirmingRemoval = false;
+            setReplacement.checked = false;
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "Save all open regular terminal windows as a named set. Review each tab and pane before restoring; restore opens new windows with fresh local shells and never replays commands, process state, terminal output or remote sessions. The quick terminal is excluded. Window placement depends on desktop compositor support.")
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.TextField {
+                    id: setName
+                    Layout.fillWidth: true
+                    maximumLength: 100
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Name all open windows")
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Multi-window workspace set name")
+                }
+                Controls.Button {
+                    text: workspaceSetDialog.saveRevision.length > 0
+                        ? KI18n.i18nc("@action:button", "Replace All Windows") : KI18n.i18nc("@action:button", "Save All Windows")
+                    enabled: setName.text.trim().length > 0
+                    onClicked: {
+                        const name = setName.text.trim();
+                        const ok = dialog.windowManager.saveWorkspaceSet(name, workspaceSetDialog.saveRevision);
+                        setMessage = ok ? KI18n.i18nc("@info", "Multi-window workspace set saved.")
+                            : KI18n.i18nc("@info", "Save failed. Private panes are excluded; close or unmark them, then retry.");
+                        if (ok) refreshSets(name);
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.ComboBox {
+                    id: setBox
+                    Layout.fillWidth: true
+                    model: workspaceSetDialog.setRecords
+                    textRole: "label"
+                    displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "No multi-window sets") : currentText
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Saved multi-window workspace set")
+                    onActivated: {
+                        setName.text = workspaceSetDialog.selectedSetName;
+                        workspaceSetDialog.updateSetReview();
+                    }
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Refresh")
+                    onClicked: workspaceSetDialog.refreshSets(workspaceSetDialog.selectedSetName)
+                }
+                Controls.Button {
+                    text: workspaceSetDialog.confirmingRemoval ? KI18n.i18nc("@action:button", "Confirm Removal")
+                        : KI18n.i18nc("@action:button", "Remove Set")
+                    enabled: !!workspaceSetDialog.setReview.valid
+                    onClicked: {
+                        if (!workspaceSetDialog.confirmingRemoval) {
+                            workspaceSetDialog.confirmingRemoval = true;
+                            return;
+                        }
+                        const ok = dialog.windowManager.removeWorkspaceSet(workspaceSetDialog.selectedSetName,
+                            workspaceSetDialog.setReview.revision);
+                        workspaceSetDialog.setMessage = ok ? KI18n.i18nc("@info", "Workspace set removed.")
+                            : KI18n.i18nc("@info", "The workspace set changed or could not be removed.");
+                        workspaceSetDialog.refreshSets("");
+                    }
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: !!workspaceSetDialog.setReview.valid
+                text: visible ? KI18n.i18nc("@info", "Review: %1 windows, %2 tabs, %3 panes", workspaceSetDialog.setReview.windows.length,
+                    workspaceSetDialog.setReview.tabs, workspaceSetDialog.setReview.panes) : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                ListView {
+                    clip: true
+                    model: workspaceSetDialog.setReview.valid ? workspaceSetDialog.reviewRows() : []
+                    delegate: Controls.ItemDelegate {
+                        required property var modelData
+                        width: ListView.view.width
+                        text: modelData.title
+                        Accessible.description: modelData.description + (modelData.issue.length ? " " + modelData.issue : "")
+                        contentItem: ColumnLayout {
+                            Controls.Label { Layout.fillWidth: true; text: modelData.title; font.bold: true; wrapMode: Text.WordWrap }
+                            Controls.Label { Layout.fillWidth: true; text: modelData.description; wrapMode: Text.WrapAnywhere }
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                visible: modelData.issue.length > 0
+                                text: modelData.issue
+                                color: Kirigami.Theme.negativeTextColor
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                }
+            }
+            Controls.CheckBox {
+                id: setReplacement
+                Layout.fillWidth: true
+                visible: !!workspaceSetDialog.setReview.needsReplacement
+                text: KI18n.i18nc("@option:check", "Use Home and the default profile for unavailable panes")
+                Accessible.description: KI18n.i18nc("@info", "Restored windows will start fresh local shells.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: workspaceSetDialog.setMessage.length > 0
+                text: workspaceSetDialog.setMessage
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+            }
+        }
+        footer: Controls.DialogButtonBox {
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Open New Windows")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                enabled: !!workspaceSetDialog.setReview.valid
+                    && (!workspaceSetDialog.setReview.needsReplacement || setReplacement.checked)
+                onClicked: {
+                    const ok = dialog.windowManager.restoreWorkspaceSet(workspaceSetDialog.selectedSetName,
+                        workspaceSetDialog.setReview.revision, setReplacement.checked);
+                    workspaceSetDialog.setMessage = ok ? KI18n.i18nc("@info", "Fresh workspace windows opened.")
+                        : KI18n.i18nc("@info", "Restore failed or the saved set changed. Review it again.");
+                    if (ok) workspaceSetDialog.close();
+                }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Close")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+            }
+        }
+    }
+
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
@@ -176,6 +364,14 @@ Controls.Dialog {
                 ? KI18n.i18nc("@info", "This checkpoint came from an uncleanly closed window. Review every pane before opening fresh local shells; running processes, commands, terminal output and remote sessions are never restored.")
                 : KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. Opening a workspace adds fresh local shells; it does not restore running processes, input, output or remote sessions.")
             wrapMode: Text.WordWrap
+        }
+
+        Controls.Button {
+            Layout.fillWidth: true
+            objectName: "manageWorkspaceSets"
+            text: KI18n.i18nc("@action:button", "Manage Multi-window Sets…")
+            Accessible.name: KI18n.i18nc("@action:button", "Manage multi-window workspace sets")
+            onClicked: workspaceSetDialog.open()
         }
 
         RowLayout {

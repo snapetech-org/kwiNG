@@ -69,6 +69,18 @@ skip panes; review the resulting layout before opening. Import and export
 portable saved layouts separately from launching them. A quick saved layout
 remains available. A marked private pane prevents saving the window.
 
+Choose **Manage Multi-window Sets…** to save all open regular terminal windows
+under one name. A set records each window's tab and split layout, selected tab
+and pane, normal size and position, and whether it was maximized or full
+screen. The quick terminal is excluded. Review every saved pane and any missing
+directory or preset before opening the set. **Open New Windows** creates one
+new window per saved window and keeps existing windows open. Restored panes are
+fresh local shells; commands, processes, terminal output and remote connections
+are not resumed. Window placement and screen selection are best effort because
+some desktop compositors restrict application-controlled positioning. Set
+removal requires a second confirmation, and a changed saved revision must be
+reviewed again.
+
 Each open window also keeps a small rolling crash checkpoint. Up to 16 stale
 checkpoints are retained, with the oldest removed when another is needed. If the
 process exits without closing normally, a checkpoint appears as **Recovered
@@ -76,9 +88,11 @@ workspace** in the workspace picker. Review missing paths and presets, then open
 fresh local shells or discard it. Checkpoints store layout, directory, preset and title
 metadata only; they never store commands, terminal output, process state,
 secrets or a private pane. A private pane immediately deletes that window's
-checkpoint. Cleanly closed windows remove their checkpoint. Recovery currently
-reopens one window at a time; it does not reattach to a persistent multiplexer
-or reconstruct the original multi-window geometry.
+checkpoint. Cleanly closed windows remove their checkpoint. Crash recovery
+currently reopens one window at a time; it does not reattach to a persistent
+multiplexer or reconstruct geometry. Named multi-window sets preserve geometry
+for deliberate restores, but do not provide automatic cross-window crash
+recovery or live workspace switching.
 
 In **Behavior**, enable **Restore last saved workspace when kwiNG starts** to
 open the most recently saved quick layout in the initial window. This starts

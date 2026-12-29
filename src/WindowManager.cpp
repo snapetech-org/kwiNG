@@ -12,6 +12,7 @@
 #include "TabModel.h"
 #include "TerminalSession.h"
 #include "TerminalTab.h"
+#include "WorkflowStore.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
@@ -28,7 +29,14 @@
 #include <QCoreApplication>
 #include <QAbstractItemModel>
 #include <QAction>
+#include <QCryptographicHash>
 #include <QCursor>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
 #include <QKeySequence>
 #include <QSet>
 #include <QDBusConnection>
@@ -46,6 +54,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QProcess>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QScreen>
 #include <QSize>
@@ -56,6 +65,7 @@
 #include <QtAlgorithms>
 #include <QtMath>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace Kwi
@@ -104,6 +114,13 @@ public:
         return found == snapshot.cend() ? nullptr : found->data();
     }
 
+    void rememberNormalGeometry()
+    {
+        if (window && window->windowState() == Qt::WindowNoState && window->geometry().isValid()) {
+            normalGeometry = window->geometry();
+        }
+    }
+
     TerminalSettings *const sharedSettings;
     TabModel *sessions;
     DesktopIntegration *desktop;
@@ -112,6 +129,7 @@ public:
     // Keep asynchronous process cleanup alive after the window disappears.
     QEventLoopLocker quitLock{};
     bool disposeAfterDrag{false};
+    QRect normalGeometry{};
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override
@@ -123,11 +141,113 @@ private:
             sessions->finishHistoryTraversal();
         }
 
+        if (object == window && (event->type() == QEvent::Move || event->type() == QEvent::Resize)) {
+            rememberNormalGeometry();
+        }
+
         return QObject::eventFilter(object, event);
     }
 };
 
 namespace {
+constexpr int MaxWorkspaceSetWindows = 16;
+constexpr qsizetype MaxWorkspaceSetLayoutBytes = 256 * 1024;
+constexpr qsizetype MaxWorkspaceSetBytes = MaxWorkspaceSetWindows * MaxWorkspaceSetLayoutBytes + 64 * 1024;
+
+struct SavedWorkspaceWindow {
+    QByteArray layout;
+    QRect geometry;
+    QString state;
+    QString screen;
+};
+
+struct SavedWorkspaceSet {
+    QString name;
+    QList<SavedWorkspaceWindow> windows;
+};
+
+QString workspaceSetDirectory()
+{
+    const auto dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return dataDirectory.isEmpty() ? QString{} : QDir(dataDirectory).filePath(QStringLiteral("workspace-sets"));
+}
+
+QString workspaceSetPath(const QString &name)
+{
+    if (!WorkflowStore::validName(name)) return {};
+    const auto filename = QStringLiteral("set-%1.json").arg(QString::fromLatin1(
+        QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex()));
+    const auto directory = workspaceSetDirectory();
+    return directory.isEmpty() ? QString{} : QDir(directory).filePath(filename);
+}
+
+QByteArray readWorkspaceSetBytes(const QString &path)
+{
+    const QFileInfo info(path);
+    QFile file(path);
+    if (path.isEmpty() || !info.isFile() || info.isSymLink() || info.size() > MaxWorkspaceSetBytes
+        || !file.open(QIODevice::ReadOnly)) return {};
+    const auto bytes = file.read(MaxWorkspaceSetBytes + 1);
+    return bytes.size() <= MaxWorkspaceSetBytes && file.error() == QFileDevice::NoError ? bytes : QByteArray{};
+}
+
+std::optional<SavedWorkspaceSet> decodeWorkspaceSet(const QByteArray &bytes, const QString &expectedName = {})
+{
+    if (bytes.isEmpty() || bytes.size() > MaxWorkspaceSetBytes) return std::nullopt;
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) return std::nullopt;
+    const auto object = document.object();
+    const auto name = object.value(QStringLiteral("name")).toString();
+    const auto values = object.value(QStringLiteral("windows")).toArray();
+    if (object.value(QStringLiteral("version")).toInt() != 1 || !WorkflowStore::validName(name)
+        || (!expectedName.isEmpty() && name != expectedName) || values.isEmpty() || values.size() > MaxWorkspaceSetWindows) {
+        return std::nullopt;
+    }
+
+    SavedWorkspaceSet result{name, {}};
+    result.windows.reserve(values.size());
+    for (const auto &value : values) {
+        if (!value.isObject()) return std::nullopt;
+        const auto entry = value.toObject();
+        const auto layout = entry.value(QStringLiteral("layout")).toObject();
+        const auto geometry = entry.value(QStringLiteral("geometry")).toObject();
+        const auto state = entry.value(QStringLiteral("state")).toString();
+        const auto screen = entry.value(QStringLiteral("screen")).toString();
+        const auto integer = [&geometry](const QString &key, int low, int high) -> std::optional<int> {
+            const auto value = geometry.value(key);
+            if (!value.isDouble()) return std::nullopt;
+            const double number = value.toDouble();
+            if (!std::isfinite(number) || std::floor(number) != number || number < low || number > high) return std::nullopt;
+            return static_cast<int>(number);
+        };
+        const auto x = integer(QStringLiteral("x"), -32768, 32768);
+        const auto y = integer(QStringLiteral("y"), -32768, 32768);
+        const auto width = integer(QStringLiteral("width"), 240, 16384);
+        const auto height = integer(QStringLiteral("height"), 180, 16384);
+        const auto layoutBytes = QJsonDocument(layout).toJson(QJsonDocument::Compact);
+        if (layout.isEmpty() || layoutBytes.size() > MaxWorkspaceSetLayoutBytes || !x || !y || !width || !height
+            || (state != QLatin1String("normal") && state != QLatin1String("maximized") && state != QLatin1String("fullscreen"))
+            || screen.size() > 256 || !WorkflowStore::validText(screen)) {
+            return std::nullopt;
+        }
+        result.windows.append({layoutBytes, QRect(*x, *y, *width, *height), state, screen});
+    }
+    return result;
+}
+
+bool writeWorkspaceSetBytes(const QString &path, const QByteArray &bytes)
+{
+    if (path.isEmpty() || bytes.isEmpty() || bytes.size() > MaxWorkspaceSetBytes || QFileInfo(path).isSymLink()
+        || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+        file.cancelWriting();
+        return false;
+    }
+    return true;
+}
+
 struct ShortcutRow {
     QModelIndex index;
     QString id, label;
@@ -730,6 +850,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     context->window->QObject::setParent(context);
     context->window->installEventFilter(context);
+    context->normalGeometry = context->window->geometry();
 
     // HACK: Union assumes Quick tab bars are immutable (KDE bug 527467).
     // Look up Union's attached object at runtime to avoid a build dependency.
@@ -1042,6 +1163,183 @@ QList<QPair<QPointer<TerminalSession>, QString>> WindowManager::historySearchTar
         for (const auto &session : context->sessions->sessionSnapshot()) result.append(qMakePair(session, label));
     }
     return result;
+}
+
+QVariantList WindowManager::workspaceSetEntries() const
+{
+    QVariantList result;
+    const QDir directory{workspaceSetDirectory()};
+    if (!directory.exists()) return result;
+    const auto files = directory.entryInfoList({QStringLiteral("set-*.json")}, QDir::Files, QDir::Name);
+    for (const auto &file : files) {
+        const auto bytes = readWorkspaceSetBytes(file.absoluteFilePath());
+        const auto set = decodeWorkspaceSet(bytes);
+        if (!set || workspaceSetPath(set->name) != file.absoluteFilePath()) continue;
+        result.append(QVariantMap{{QStringLiteral("name"), set->name},
+                                  {QStringLiteral("label"), i18nc("@item", "%1 · %2 windows", set->name, set->windows.size())},
+                                  {QStringLiteral("windows"), set->windows.size()},
+                                  {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}});
+    }
+    std::ranges::sort(result, {}, [](const QVariant &value) { return value.toMap().value(QStringLiteral("name")).toString(); });
+    return result;
+}
+
+QVariantMap WindowManager::reviewWorkspaceSet(const QString &name) const
+{
+    const auto path = workspaceSetPath(name);
+    const auto bytes = readWorkspaceSetBytes(path);
+    const auto set = decodeWorkspaceSet(bytes, name);
+    if (!set || path.isEmpty() || QFileInfo(path).absoluteFilePath() != path) return {{QStringLiteral("valid"), false}};
+
+    QVariantList windows;
+    bool needsReplacement{false};
+    int tabCount{0};
+    int paneCount{0};
+    TabModel reviewer{m_settings, m_presets};
+    for (qsizetype index = 0; index < set->windows.size(); ++index) {
+        const auto &saved = set->windows[index];
+        const auto review = reviewer.reviewWorkspaceDocument(saved.layout);
+        if (!review.value(QStringLiteral("valid")).toBool()) return {{QStringLiteral("valid"), false}};
+        needsReplacement |= review.value(QStringLiteral("needsReplacement")).toBool();
+        tabCount += review.value(QStringLiteral("tabs")).toInt();
+        paneCount += review.value(QStringLiteral("panes")).toList().size();
+        windows.append(QVariantMap{{QStringLiteral("index"), index + 1},
+                                   {QStringLiteral("state"), saved.state},
+                                   {QStringLiteral("x"), saved.geometry.x()},
+                                   {QStringLiteral("y"), saved.geometry.y()},
+                                   {QStringLiteral("width"), saved.geometry.width()},
+                                   {QStringLiteral("height"), saved.geometry.height()},
+                                   {QStringLiteral("review"), review}});
+    }
+    return {{QStringLiteral("valid"), true},
+            {QStringLiteral("name"), set->name},
+            {QStringLiteral("revision"), QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
+            {QStringLiteral("windows"), windows},
+            {QStringLiteral("tabs"), tabCount},
+            {QStringLiteral("panes"), paneCount},
+            {QStringLiteral("needsReplacement"), needsReplacement}};
+}
+
+bool WindowManager::saveWorkspaceSet(const QString &name, const QString &expectedRevision) const
+{
+    if (!WorkflowStore::validName(name)) return false;
+    QJsonArray windows;
+    int captured{0};
+    for (const auto *context : m_windows) {
+        if (!context->window || !context->window->isVisible() || context->sessions->count() == 0
+            || context->disposeAfterDrag || context->window == m_quickWindow) continue;
+        if (context->sessions->hasPrivatePanes() || captured >= MaxWorkspaceSetWindows) return false;
+        const auto layoutBytes = context->sessions->workspaceDocument();
+        if (layoutBytes.isEmpty() || layoutBytes.size() > MaxWorkspaceSetLayoutBytes) return false;
+        const auto state = context->window->windowState();
+        const QString stateName = state == Qt::WindowFullScreen ? QStringLiteral("fullscreen")
+            : state == Qt::WindowMaximized ? QStringLiteral("maximized") : QStringLiteral("normal");
+        const auto geometry = context->window->windowState() == Qt::WindowNoState || !context->normalGeometry.isValid()
+            ? context->window->geometry() : context->normalGeometry;
+        if (!geometry.isValid() || geometry.width() < 240 || geometry.height() < 180) return false;
+        const auto screen = context->window->screen();
+        const auto layout = QJsonDocument::fromJson(layoutBytes).object();
+        windows.append(QJsonObject{{QStringLiteral("layout"), layout},
+                                   {QStringLiteral("geometry"), QJsonObject{{QStringLiteral("x"), geometry.x()},
+                                                                            {QStringLiteral("y"), geometry.y()},
+                                                                            {QStringLiteral("width"), geometry.width()},
+                                                                            {QStringLiteral("height"), geometry.height()}}},
+                                   {QStringLiteral("state"), stateName},
+                                   {QStringLiteral("screen"), screen ? screen->name() : QString{}}});
+        ++captured;
+    }
+    if (captured == 0) return false;
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+                                                 {QStringLiteral("windows"), windows}}).toJson(QJsonDocument::Compact);
+    if (bytes.size() > MaxWorkspaceSetBytes) return false;
+    const auto path = workspaceSetPath(name);
+    if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath())) return false;
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    const auto existing = readWorkspaceSetBytes(path);
+    if (QFileInfo::exists(path)) {
+        if (existing.isEmpty() || !decodeWorkspaceSet(existing, name)
+            || QString::fromLatin1(QCryptographicHash::hash(existing, QCryptographicHash::Sha256).toHex()) != expectedRevision) return false;
+    } else if (!expectedRevision.isEmpty()) {
+        return false;
+    }
+    return writeWorkspaceSetBytes(path, bytes);
+}
+
+bool WindowManager::removeWorkspaceSet(const QString &name, const QString &revision) const
+{
+    const auto path = workspaceSetPath(name);
+    if (path.isEmpty() || revision.isEmpty() || QFileInfo(path).isSymLink()) return false;
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    const auto bytes = readWorkspaceSetBytes(path);
+    return decodeWorkspaceSet(bytes, name) && QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) == revision
+        && QFile::remove(path);
+}
+
+bool WindowManager::restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement)
+{
+    const auto path = workspaceSetPath(name);
+    if (path.isEmpty() || revision.isEmpty()) return false;
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(0)) return false;
+    const auto bytes = readWorkspaceSetBytes(path);
+    const auto set = decodeWorkspaceSet(bytes, name);
+    if (!set || QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()) != revision) return false;
+
+    TabModel reviewer{m_settings, m_presets};
+    for (const auto &saved : set->windows) {
+        const auto review = reviewer.reviewWorkspaceDocument(saved.layout);
+        if (!review.value(QStringLiteral("valid")).toBool()
+            || (review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) return false;
+    }
+
+    QList<WindowContext *> created;
+    for (const auto &saved : set->windows) {
+        auto *context = createWindow();
+        if (!context || !context->sessions->restoreWorkspaceDocument(
+                saved.layout,
+                QString::fromLatin1(QCryptographicHash::hash(saved.layout, QCryptographicHash::Sha256).toHex()),
+                allowReplacement)) {
+            if (context) created.append(context);
+            for (auto *opened : created) {
+                if (opened->sessions->count() > 0) opened->sessions->closeAll(true);
+                else disposeWindow(opened);
+            }
+            return false;
+        }
+        created.append(context);
+    }
+
+    for (qsizetype index = 0; index < created.size(); ++index) {
+        auto *context = created[index];
+        const auto &saved = set->windows[index];
+        auto *screen = QGuiApplication::primaryScreen();
+        for (auto *candidate : QGuiApplication::screens()) {
+            if (!saved.screen.isEmpty() && candidate->name() == saved.screen) {
+                screen = candidate;
+                break;
+            }
+        }
+        if (screen) context->window->setScreen(screen);
+        initializeWindow(context);
+        QRect geometry = saved.geometry;
+        if (screen) {
+            const auto available = screen->availableGeometry();
+            geometry.setWidth(qBound(240, geometry.width(), qMax(240, available.width())));
+            geometry.setHeight(qBound(180, geometry.height(), qMax(180, available.height())));
+            const int visible = qMin(80, qMin(geometry.width(), geometry.height()));
+            geometry.moveLeft(qBound(available.left() - geometry.width() + visible, geometry.left(), available.right() - visible + 1));
+            geometry.moveTop(qBound(available.top() - geometry.height() + visible, geometry.top(), available.bottom() - visible + 1));
+        }
+        context->window->setGeometry(geometry);
+        context->normalGeometry = geometry;
+        if (saved.state == QLatin1String("maximized")) context->window->setWindowState(Qt::WindowMaximized);
+        else if (saved.state == QLatin1String("fullscreen")) context->window->setWindowState(Qt::WindowFullScreen);
+        context->window->setVisible(true);
+    }
+    activate(created.constLast());
+    return true;
 }
 
 bool WindowManager::historySearchContains(const TerminalSession *session) const

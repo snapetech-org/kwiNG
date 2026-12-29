@@ -140,6 +140,7 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
     void workflowDialogs();
+    void workspaceSetRoundTrip();
     void privatePaneAutomation();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
@@ -305,6 +306,15 @@ void WindowManagerTest::workflowDialogs()
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
+        if (item.first == QLatin1String("workspacesAction")) {
+            auto *setDialog = window->findChild<QObject *>(QStringLiteral("workspaceSetDialog"));
+            auto *manageSets = dialog->findChild<QObject *>(QStringLiteral("manageWorkspaceSets"));
+            QVERIFY(setDialog && manageSets);
+            QVERIFY(QMetaObject::invokeMethod(setDialog, "open"));
+            QTRY_VERIFY(setDialog->property("visible").toBool());
+            QVERIFY(QMetaObject::invokeMethod(setDialog, "close"));
+            QTRY_VERIFY(!setDialog->property("visible").toBool());
+        }
         if (item.first == QLatin1String("draftAction")) {
             auto *execution=window->findChild<QObject *>(QStringLiteral("runbookExecutionDialog"));
             QVERIFY(execution);
@@ -436,6 +446,66 @@ void WindowManagerTest::workflowDialogs()
     QCOMPARE(fixture.manager.launch({.quickTerminal = true}), quick);
     QCOMPARE(fixture.manager.sessions(quick)->currentSession(), quickSession);
     QCOMPARE(fixture.manager.count(), 2);
+}
+
+void WindowManagerTest::workspaceSetRoundTrip()
+{
+    Windows fixture;
+    auto *first = fixture.open();
+    QVERIFY(first);
+    auto *firstModel = fixture.manager.sessions(first);
+    QVERIFY(firstModel);
+    first->setGeometry(80, 70, 920, 620);
+
+    auto *second = fixture.open();
+    QVERIFY(second);
+    auto *secondModel = fixture.manager.sessions(second);
+    QVERIFY(secondModel);
+    second->setGeometry(180, 130, 840, 560);
+
+    const auto name = QStringLiteral("Two window parity set");
+    QVERIFY(fixture.manager.saveWorkspaceSet(name, {}));
+    const auto entries = fixture.manager.workspaceSetEntries();
+    QCOMPARE(entries.size(), 1);
+    const auto review = fixture.manager.reviewWorkspaceSet(name);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("windows")).toList().size(), 2);
+    QCOMPARE(review.value(QStringLiteral("tabs")).toInt(), 2);
+    QCOMPARE(review.value(QStringLiteral("panes")).toInt(), 2);
+    QVERIFY(review.value(QStringLiteral("revision")).toString().size() == 64);
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    const auto savedWindows = review.value(QStringLiteral("windows")).toList();
+    QVERIFY(savedWindows.constFirst().toMap().value(QStringLiteral("width")).toInt() > 0);
+    QVERIFY(savedWindows.constFirst().toMap().value(QStringLiteral("height")).toInt() > 0);
+
+    QVERIFY(!fixture.manager.saveWorkspaceSet(name, {}));
+    QVERIFY(!fixture.manager.saveWorkspaceSet(name, revision + QStringLiteral("stale")));
+    QVERIFY(fixture.manager.saveWorkspaceSet(name, revision));
+    const auto replacedReview = fixture.manager.reviewWorkspaceSet(name);
+    QVERIFY(replacedReview.value(QStringLiteral("valid")).toBool());
+    const auto currentRevision = replacedReview.value(QStringLiteral("revision")).toString();
+
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, currentRevision + QStringLiteral("stale"), false));
+    firstModel->currentSession()->setPrivatePane(true);
+    QVERIFY(!fixture.manager.saveWorkspaceSet(QStringLiteral("Private panes must not be saved"), {}));
+    firstModel->currentSession()->setPrivatePane(false);
+
+    QVERIFY(fixture.manager.restoreWorkspaceSet(name, currentRevision, false));
+    QCOMPARE(fixture.manager.count(), 4);
+    int restoredWindows = 0;
+    for (auto *topLevel : QGuiApplication::topLevelWindows()) {
+        auto *window = qobject_cast<QQuickWindow *>(topLevel);
+        auto *model = fixture.manager.sessions(window);
+        if (!model || window == first || window == second) continue;
+        ++restoredWindows;
+        QCOMPARE(model->count(), 1);
+        QVERIFY(!model->hasPrivatePanes());
+    }
+    QCOMPARE(restoredWindows, 2);
+
+    QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
+    QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
+    QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
 }
 
 void WindowManagerTest::privatePaneAutomation()

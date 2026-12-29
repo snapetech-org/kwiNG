@@ -83,6 +83,11 @@ public:
     [[nodiscard]] bool quickTerminalGlobalShortcutSupported() const;
     Q_INVOKABLE bool configureQuickTerminalGlobalShortcut();
     [[nodiscard]] QVariantList describeSessions() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList workspaceSetEntries() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap reviewWorkspaceSet(const QString &name) const;
+    Q_INVOKABLE bool saveWorkspaceSet(const QString &name, const QString &expectedRevision) const;
+    Q_INVOKABLE bool removeWorkspaceSet(const QString &name, const QString &revision) const;
+    Q_INVOKABLE bool restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
     [[nodiscard]] bool focusSession(const QUuid &id);
     [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
     [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;

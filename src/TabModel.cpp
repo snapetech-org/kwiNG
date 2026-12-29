@@ -1434,25 +1434,52 @@ bool TabModel::removeWorkspace(const QString &name, const QString &revision) con
     return !bytes.isEmpty() && revisionOf(bytes) == revision && QFile::remove(path);
 }
 
-bool TabModel::saveWorkspace(const QString &name) const
+QByteArray TabModel::workspaceDocument(const QString &name) const
 {
-    if (!recoveryId(name).isEmpty() || hasPrivatePanes() || m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
-        return false;
+    if (hasPrivatePanes() || m_tabs.isEmpty() || m_tabs.size() > MaxLayoutTabs) {
+        return {};
     }
     QJsonArray tabs;
     int panes = 0;
     for (const auto *tab : m_tabs) {
         const auto tree = exportPane(tab->root(), m_presets, 0, panes);
         if (tree.isEmpty()) {
-            return false;
+            return {};
         }
         tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
                                 {QStringLiteral("group"), tab->group()}, {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("tree"), tree}});
     }
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name}, {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
-                           .toJson(QJsonDocument::Compact);
+    return QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+                                     {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
+        .toJson(QJsonDocument::Compact);
+}
+
+QVariantMap TabModel::reviewWorkspaceDocument(const QByteArray &bytes) const
+{
+    return reviewLayout(bytes, {}, m_presets);
+}
+
+bool TabModel::restoreWorkspaceDocument(const QByteArray &bytes, const QString &revision, bool allowReplacement)
+{
+    const auto review = reviewWorkspaceDocument(bytes);
+    if (revision.isEmpty() || revisionOf(bytes) != revision || !review.value(QStringLiteral("valid")).toBool()
+        || (review.value(QStringLiteral("needsReplacement")).toBool() && !allowReplacement)) {
+        return false;
+    }
+    return restorePreparedWorkspace(bytes, allowReplacement);
+}
+
+bool TabModel::saveWorkspace(const QString &name) const
+{
+    if (!recoveryId(name).isEmpty()) {
+        return false;
+    }
+    const auto bytes = workspaceDocument(name);
+    if (bytes.isEmpty()) {
+        return false;
+    }
     const auto path = layoutPath(name);
     if (path.isEmpty() || QFileInfo(path).isSymLink() || bytes.size() > MaxLayoutBytes
         || (!name.isEmpty() && !QFileInfo::exists(path) && savedWorkspaceCount(workspaceEntries()) >= MaxLayoutTabs)
