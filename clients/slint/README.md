@@ -150,8 +150,9 @@ and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/
 Native terminal surfaces expose the visible text viewport to screen readers as
 a single accessible text value. In the browser, the HTML controls provide
 keyboard-accessible Connect SSH, cancel, disconnect confirmation, and terminal
-transcript actions. The connection form has labeled gateway and SSH fields,
-saved-host-key lookup, validation status, Escape handling, and a focus trap.
+transcript actions. Scrollback Find has exact search, previous/next navigation,
+status, and Escape handling. The connection form has labeled gateway and SSH
+fields, saved-host-key lookup, validation status, Escape handling, and a focus trap.
 The terminal transcript and review dialog use DOM text and controls so browser
 assistive technology can reach and select output. Screen-reader behavior still
 needs qualification on every browser and TV target.
@@ -182,7 +183,8 @@ client can replace the Linux application.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect
-confirmation, a transcript region, and a review dialog for selection, search
-and copy. The browser SSH form uses the same gateway ticket flow as the Slint
-canvas dialog; its password and gateway token fields are cleared on submission
-or close. Screen-reader and real-browser behavior still need qualification.
+confirmation, scrollback search, a transcript region, and a review dialog for
+selection, search and copy. The browser SSH form uses the same gateway ticket
+flow as the Slint canvas dialog; its password and gateway token fields are
+cleared on submission or close. Screen-reader and real-browser behavior still
+need qualification.

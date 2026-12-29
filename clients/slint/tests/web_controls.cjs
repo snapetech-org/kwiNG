@@ -24,6 +24,8 @@ class Element {
         this.value = "";
         this.textContent = "";
         this.children = [];
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
     }
     addEventListener(type, callback) {
         const list = this.listeners.get(type) ?? [];
@@ -36,6 +38,7 @@ class Element {
     }
     click() { return this.dispatchEvent(new TestEvent("click")); }
     focus() { document.activeElement = this; }
+    select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
     querySelectorAll() { return this.children; }
 }
 
@@ -48,6 +51,8 @@ const ids = [
     "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint",
     "kwing-ssh-password", "kwing-terminal-transcript", "canvas",
     "kwing-modal-backdrop", "kwing-browser-controls",
+    "kwing-open-search", "kwing-terminal-search", "kwing-search-query",
+    "kwing-search-previous", "kwing-search-next", "kwing-search-status", "kwing-search-close",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -83,7 +88,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "search-open", "search-close", "search-query", "search-next"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -93,7 +98,7 @@ assert.equal((elements["kwing-open-connection"].listeners.get("click") ?? []).le
 elements["kwing-open-connection"].click();
 assert.equal(actions.has("open"), true);
 
-context.updateConnectionControls(true, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example");
+context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
 assert.equal(elements["kwing-connection-panel"].hidden, false);
 assert.equal(elements["kwing-modal-backdrop"].hidden, false);
 assert.equal(elements.canvas.inert, true);
@@ -134,7 +139,7 @@ elements["kwing-connection-panel"].dispatchEvent(tab);
 assert.equal(tab.defaultPrevented, true);
 assert.equal(document.activeElement, elements["kwing-gateway-url"]);
 
-context.updateConnectionControls(false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example");
+context.updateConnectionControls(false, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
 assert.equal(elements["kwing-connection-panel"].hidden, true);
 assert.equal(elements["kwing-modal-backdrop"].hidden, true);
 assert.equal(elements.canvas.inert, false);
@@ -142,7 +147,7 @@ assert.equal(document.activeElement, elements.canvas);
 elements["kwing-request-disconnect"].hidden = false;
 elements["kwing-request-disconnect"].click();
 assert.equal(actions.has("disconnect-request"), true);
-context.updateConnectionControls(false, false, true, true, "Connected", false, "SSH · keith@shell.example:2222", "", "22", "", "", "");
+context.updateConnectionControls(false, false, true, true, false, "Connected", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-disconnect-panel"].hidden, false);
 assert.equal(elements["kwing-disconnect-session"].textContent, "SSH · keith@shell.example:2222");
 assert.equal(document.activeElement, elements["kwing-keep-session"]);
@@ -151,7 +156,7 @@ assert.equal(actions.has("keep"), true);
 elements["kwing-confirm-disconnect"].click();
 assert.equal(actions.has("confirm-disconnect"), true);
 
-context.updateConnectionControls(false, true, false, false, "Connecting", false, "SSH · keith@shell.example:2222", "", "22", "", "", "");
+context.updateConnectionControls(false, true, false, false, false, "Connecting", false, "SSH · keith@shell.example:2222", "", "22", "", "", "", false, "", "");
 assert.equal(elements["kwing-open-connection"].hidden, true);
 assert.equal(elements["kwing-cancel-connection"].hidden, false);
 elements["kwing-cancel-connection"].click();
@@ -159,4 +164,28 @@ assert.equal(actions.has("disconnect-request"), true);
 elements["kwing-show-terminal-output"].click();
 assert.equal(document.activeElement, elements["kwing-terminal-transcript"]);
 
-console.log("browser connection accessibility tests passed");
+elements["kwing-open-search"].click();
+assert.equal(actions.has("search-open"), true);
+context.updateConnectionControls(false, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", true, "", "");
+assert.equal(elements["kwing-terminal-search"].hidden, false);
+assert.equal(document.activeElement, elements["kwing-search-query"]);
+elements["kwing-search-query"].value = "needle";
+elements["kwing-search-query"].dispatchEvent(new TestEvent("input"));
+assert.equal(actions.get("search-query").query, "needle");
+elements["kwing-terminal-search"].dispatchEvent(new TestEvent("submit"));
+assert.equal(actions.get("search-next").backwards, false);
+elements["kwing-search-previous"].click();
+assert.equal(actions.get("search-next").backwards, true);
+context.updateConnectionControls(false, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", true, "needle", "Match 1 of 2");
+assert.equal(elements["kwing-search-status"].textContent, "Match 1 of 2");
+const searchEscape = new TestEvent("keydown", { key: "Escape" });
+elements["kwing-terminal-search"].dispatchEvent(searchEscape);
+assert.equal(searchEscape.defaultPrevented, true);
+assert.equal(actions.has("search-close"), true);
+context.updateConnectionControls(false, false, false, false, true, "Ready", false, "No session", "", "22", "", "", "", true, "needle", "Match 1 of 2");
+assert.equal(elements["kwing-modal-backdrop"].hidden, false);
+assert.equal(elements["kwing-browser-controls"].inert, true);
+context.updateConnectionControls(false, false, false, false, false, "Ready", false, "No session", "", "22", "", "", "", false, "", "");
+assert.equal(elements["kwing-terminal-search"].hidden, true);
+
+console.log("browser session and search control tests passed");

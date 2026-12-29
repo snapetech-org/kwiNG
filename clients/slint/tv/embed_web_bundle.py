@@ -37,11 +37,24 @@ def main() -> int:
         f"./{path.relative_to(package).as_posix()}": path for path in snippets
     }
     used_snippets: set[Path] = set()
+    inlined_snippets: set[Path] = set()
     import_pattern = re.compile(
-        r'^import\s*\{[^}]+\}\s*from\s*["\']([^"\']+)["\'];\s*',
+        r'^[ \t]*import\s*\{[^}]+\}\s*from\s*["\']([^"\']+)["\'];\s*',
+        re.MULTILINE,
+    )
+    namespace_import_pattern = re.compile(
+        r'^[ \t]*import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*["\']([^"\']+)["\'];?\s*',
         re.MULTILINE,
     )
     unresolved_imports: list[str] = []
+
+    def inline_snippet(snippet_path: Path) -> str:
+        used_snippets.add(snippet_path)
+        if snippet_path in inlined_snippets:
+            return ""
+        inlined_snippets.add(snippet_path)
+        source = snippet_path.read_text(encoding="utf-8")
+        return source if source.endswith("\n") else source + "\n"
 
     def inline_import(match: re.Match[str]) -> str:
         specifier = match.group(1)
@@ -49,13 +62,30 @@ def main() -> int:
         if snippet_path is None:
             unresolved_imports.append(specifier)
             return match.group(0)
-        used_snippets.add(snippet_path)
-        return snippet_path.read_text(encoding="utf-8")
+        return inline_snippet(snippet_path)
 
-    javascript, snippet_imports = import_pattern.subn(inline_import, javascript)
+    def inline_namespace_import(match: re.Match[str]) -> str:
+        alias, specifier = match.groups()
+        snippet_path = snippet_paths.get(specifier)
+        if snippet_path is None:
+            unresolved_imports.append(specifier)
+            return match.group(0)
+        source = snippet_path.read_text(encoding="utf-8")
+        exports = re.findall(
+            r"\bexport\s+(?:(?:async\s+)?function|class|const|let|var)\s+([A-Za-z_$][\w$]*)",
+            source,
+        )
+        if not exports:
+            unresolved_imports.append(f"{specifier} (namespace has no named exports)")
+            return match.group(0)
+        source = inline_snippet(snippet_path)
+        namespace = ", ".join(exports)
+        return f"{source}\nconst {alias} = Object.freeze({{ {namespace} }});\n"
+
+    javascript, _ = import_pattern.subn(inline_import, javascript)
+    javascript, _ = namespace_import_pattern.subn(inline_namespace_import, javascript)
     if (
-        snippet_imports != len(snippets)
-        or len(used_snippets) != len(snippets)
+        len(used_snippets) != len(snippets)
         or unresolved_imports
         or re.search(r"(?<![\w$])import(?:\s|\{|\()", javascript)
     ):

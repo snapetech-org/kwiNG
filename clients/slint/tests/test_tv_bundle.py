@@ -97,6 +97,25 @@ class TvBundleTest(unittest.TestCase):
         self.assertIn("export function readKnownHostKeys()", html)
         self.assertNotRegex(html, r"(?<![\w$])import(?:\s|\{|\()")
 
+    def test_inlines_repeated_wasm_bindgen_namespace_imports(self) -> None:
+        javascript_path = self.package / "kwing_slint_client.js"
+        javascript_path.write_text(
+            'import {read,write}from"./snippets/fixture/inline0.js";\n'
+            'import * as import1 from "./snippets/fixture/inline0.js"\n'
+            'import * as import2 from "./snippets/fixture/inline0.js"\n'
+            'const result = [import1.read(), import2.write()];\n'
+            "export { result };\n",
+            encoding="utf-8",
+        )
+
+        result = self.run_bundler()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        html = self.output.read_text(encoding="utf-8")
+        self.assertEqual(html.count("export function read()"), 1)
+        self.assertIn("const import1 = Object.freeze({ read, write });", html)
+        self.assertIn("const import2 = Object.freeze({ read, write });", html)
+        self.assertNotRegex(html, r"(?<![\w$])import(?:\s|\{|\()")
+
     def test_rejects_unexpected_wasm_pack_entry_script(self) -> None:
         (self.root / "index.html").write_text(
             '<script type="module">import init from "./pkg/kwing_slint_client.js"; init();</script>',

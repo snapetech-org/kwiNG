@@ -105,6 +105,8 @@
         font: 14px/1.4 system-ui, sans-serif;
       }
       #kwing-browser-controls button,
+      #kwing-terminal-search input,
+      #kwing-terminal-search button,
       #kwing-connection-panel input,
       #kwing-connection-panel button,
       #kwing-disconnect-panel button {
@@ -121,6 +123,25 @@
       #kwing-connection-panel[hidden],
       #kwing-disconnect-panel[hidden] { display: none !important; }
       #kwing-modal-backdrop[hidden] { display: none !important; }
+      #kwing-terminal-search[hidden] { display: none !important; }
+      #kwing-terminal-search {
+        position: fixed;
+        z-index: 1;
+        inset: 56px 8px auto auto;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        max-width: calc(100% - 16px);
+        padding: 8px;
+        color: #e6edf3;
+        background: #11151b;
+        border: 1px solid #394453;
+        border-radius: 6px;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #kwing-terminal-search input { min-width: 8rem; flex: 1; }
+      #kwing-terminal-search output { min-width: 4rem; color: #a9b5c3; }
       #kwing-modal-backdrop {
         position: fixed;
         z-index: 2;
@@ -166,6 +187,7 @@
       #kwing-connection-panel #kwing-ssh-user { flex-basis: 12rem; }
       #kwing-connection-status { min-height: 1.4em; color: #e7bf79; }
       #kwing-connection-panel :focus-visible,
+      #kwing-terminal-search :focus-visible,
       #kwing-disconnect-panel :focus-visible,
       #kwing-browser-controls :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
       @media (max-width: 420px) {
@@ -182,7 +204,16 @@
       <button id="kwing-cancel-connection" type="button" hidden>Cancel connection</button>
       <button id="kwing-request-disconnect" type="button" hidden>Disconnect</button>
       <button id="kwing-show-terminal-output" type="button">Read terminal output</button>
+      <button id="kwing-open-search" type="button">Find</button>
     </nav>
+    <form id="kwing-terminal-search" role="search" aria-label="Find in terminal scrollback" hidden>
+      <label for="kwing-search-query">Find text</label>
+      <input id="kwing-search-query" type="search" autocomplete="off" />
+      <button id="kwing-search-previous" type="button" aria-label="Previous match">↑</button>
+      <button id="kwing-search-next" type="submit" aria-label="Next match">↓</button>
+      <output id="kwing-search-status" aria-live="polite"></output>
+      <button id="kwing-search-close" type="button">Close</button>
+    </form>
     <div id="kwing-modal-backdrop" aria-hidden="true" hidden></div>
     <form id="kwing-connection-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-connection-title" hidden>
       <h1 id="kwing-connection-title">Connect to SSH</h1>

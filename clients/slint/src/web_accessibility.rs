@@ -68,6 +68,25 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }));
         button("kwing-keep-session", () => dispatch("keep"));
         button("kwing-confirm-disconnect", () => dispatch("confirm-disconnect"));
+        button("kwing-open-search", () => dispatch("search-open"));
+        button("kwing-search-close", () => dispatch("search-close"));
+        button("kwing-search-previous", () => dispatch("search-next", { backwards: true }));
+
+        const searchPanel = document.getElementById("kwing-terminal-search");
+        const searchQuery = document.getElementById("kwing-search-query");
+        if (searchPanel && searchQuery) {
+            searchQuery.addEventListener("input", () => dispatch("search-query", { query: searchQuery.value }));
+            searchPanel.addEventListener("submit", event => {
+                event.preventDefault();
+                dispatch("search-next", { backwards: false });
+            });
+            searchPanel.addEventListener("keydown", event => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    dispatch("search-close");
+                }
+            });
+        }
         for (const id of ["kwing-gateway-url", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint"]) {
             const input = document.getElementById(id);
             if (input) input.addEventListener("input", event => dispatch("field-update", {
@@ -95,12 +114,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "search-open", "search-close", "search-query", "search-next"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl) {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible, searchQuery, searchStatus) {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const wasPanelVisible = panel && panel.dataset.visible === "true";
@@ -109,15 +128,32 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const cancel = document.getElementById("kwing-cancel-connection");
         const disconnect = document.getElementById("kwing-request-disconnect");
         const submit = document.getElementById("kwing-submit-connection");
-        const modalVisible = panelVisible || disconnectReview;
+        const modalVisible = panelVisible || disconnectReview || reviewVisible;
         const backdrop = document.getElementById("kwing-modal-backdrop");
         const controls = document.getElementById("kwing-browser-controls");
         const canvas = document.getElementById("canvas");
         const transcript = document.getElementById("kwing-terminal-transcript");
+        const searchPanel = document.getElementById("kwing-terminal-search");
+        const searchInput = document.getElementById("kwing-search-query");
+        const searchStatusElement = document.getElementById("kwing-search-status");
         if (backdrop) backdrop.hidden = !modalVisible;
         if (controls) controls.inert = modalVisible;
         if (canvas) canvas.inert = modalVisible;
         if (transcript) transcript.inert = modalVisible;
+        if (searchPanel) {
+            searchPanel.hidden = !searchVisible;
+            searchPanel.inert = modalVisible;
+            const wasSearchVisible = searchPanel.dataset.visible === "true";
+            searchPanel.dataset.visible = searchVisible ? "true" : "false";
+            if (searchInput && searchInput.value !== searchQuery) searchInput.value = searchQuery;
+            if (searchVisible && !wasSearchVisible) {
+                focus("kwing-search-query");
+                if (searchInput) searchInput.select();
+            } else if (!searchVisible && wasSearchVisible && !modalVisible) {
+                focus("canvas");
+            }
+        }
+        if (searchStatusElement) searchStatusElement.textContent = searchStatus;
         if (open) open.hidden = connecting || sessionActive;
         if (cancel) cancel.hidden = !connecting;
         if (disconnect) disconnect.hidden = !sessionActive;
@@ -324,6 +360,7 @@ extern "C" {
         connecting: bool,
         session_active: bool,
         disconnect_review: bool,
+        review_visible: bool,
         status: &str,
         port_error: bool,
         session_title: &str,
@@ -332,6 +369,9 @@ extern "C" {
         username: &str,
         fingerprint: &str,
         gateway_url: &str,
+        search_visible: bool,
+        search_query: &str,
+        search_status: &str,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -373,6 +413,29 @@ pub fn install_connection_events(window: &super::MainWindow) {
         match event.type_().as_str() {
             "kwing-connection-open" => window.invoke_open_panel(),
             "kwing-connection-cancel" => window.invoke_cancel_panel(),
+            "kwing-connection-search-open" => window.invoke_open_search(),
+            "kwing-connection-search-close" => window.invoke_close_search(),
+            "kwing-connection-search-query" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let query = js_sys::Reflect::get(&detail, &"query".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.set_search_query(query.clone().into());
+                window.invoke_search_terminal(query.into(), false);
+            }
+            "kwing-connection-search-next" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let backwards = js_sys::Reflect::get(&detail, &"backwards".into())
+                    .ok()
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                window.invoke_search_terminal(window.get_search_query(), backwards);
+            }
             "kwing-connection-field-update" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
                     return;
@@ -477,6 +540,7 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_connecting(),
         window.get_session_active(),
         window.get_disconnect_review(),
+        window.get_review_visible(),
         window.get_status().as_str(),
         window.get_port_error(),
         window.get_session_title().as_str(),
@@ -485,5 +549,8 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_ssh_user().as_str(),
         window.get_ssh_fingerprint().as_str(),
         window.get_gateway_url().as_str(),
+        window.get_search_visible(),
+        window.get_search_query().as_str(),
+        window.get_search_status().as_str(),
     );
 }
