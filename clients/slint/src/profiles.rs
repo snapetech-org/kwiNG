@@ -10,6 +10,7 @@ const MAX_FILE_BYTES: usize = 128 * 1024;
 const MAX_PROFILES: usize = 100;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Profile {
     pub name: String,
     pub host: String,
@@ -20,6 +21,7 @@ pub struct Profile {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Document {
     version: u8,
     profiles: Vec<Profile>,
@@ -49,21 +51,19 @@ fn valid_gateway_url(value: &str) -> bool {
     if value.is_empty() {
         return true;
     }
-    if value.len() > 2048
-        || !value.starts_with("https://")
-        || value.contains('?')
-        || value.contains('#')
-        || value.chars().any(char::is_whitespace)
-        || value.chars().any(char::is_control)
-    {
+    if value.len() > 2048 || value.chars().any(char::is_control) {
         return false;
     }
-    let authority = value[8..].split('/').next().unwrap_or_default();
-    let path = &value[8 + authority.len()..];
-    !authority.is_empty()
-        && !authority.contains('@')
-        && !authority.contains('\\')
-        && (path.is_empty() || path == "/")
+    let Ok(url) = url::Url::parse(value) else {
+        return false;
+    };
+    url.scheme() == "https"
+        && !url.host_str().unwrap_or_default().is_empty()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
 }
 
 fn valid_fingerprint(value: &str) -> bool {
@@ -79,18 +79,17 @@ fn parse(contents: &str) -> Option<ProfileMap> {
         return None;
     }
     let document = serde_json::from_str::<Document>(contents).ok()?;
-    if document.version != VERSION {
+    if document.version != VERSION || document.profiles.len() > MAX_PROFILES {
         return None;
     }
-    Some(
-        document
-            .profiles
-            .into_iter()
-            .filter(valid_profile)
-            .take(MAX_PROFILES)
-            .map(|profile| (profile.name.clone(), profile))
-            .collect(),
-    )
+    let mut parsed = ProfileMap::new();
+    for profile in document.profiles {
+        if !valid_profile(&profile) || parsed.contains_key(&profile.name) {
+            return None;
+        }
+        parsed.insert(profile.name.clone(), profile);
+    }
+    Some(parsed)
 }
 
 fn encode(profiles: &ProfileMap) -> Option<String> {
@@ -301,6 +300,18 @@ mod tests {
     fn rejects_unsupported_versions_invalid_endpoints_and_unbounded_files() {
         assert!(parse(r#"{"version":2,"profiles":[]}"#).is_none());
         assert!(parse(&"x".repeat(MAX_FILE_BYTES + 1)).is_none());
+        assert!(parse(r#"{"version":1,"profiles":[{"name":"bad","host":"bad host","port":22,"username":"user","fingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","gateway_url":""}]}"#).is_none());
+        let duplicate = profile("same");
+        assert!(
+            parse(
+                &serde_json::to_string(&Document {
+                    version: VERSION,
+                    profiles: vec![duplicate.clone(), duplicate],
+                })
+                .unwrap()
+            )
+            .is_none()
+        );
         let mut invalid = profile("bad");
         invalid.gateway_url = "http://gateway.example".to_owned();
         assert!(!valid_profile(&invalid));
