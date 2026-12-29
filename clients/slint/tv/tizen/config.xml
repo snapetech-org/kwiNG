@@ -6,7 +6,7 @@
         id="https://snapetech.org/kwing"
         version="0.1.0"
         viewmodes="maximized">
-    <tizen:application id="SNPTECH001.kwiNG" package="SNPTECH001" required_version="5.5" />
+    <tizen:application id="__KWINGPKG__.kwing" package="__KWINGPKG__" required_version="5.5" />
     <content src="index.html" />
     <icon src="icon.png" />
     <name>kwiNG</name>

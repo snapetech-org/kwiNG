@@ -13,8 +13,13 @@ the local Tizen profile; this repository needs only the profile name:
 ```sh
 cd clients/slint
 wasm-pack build --target web --release --out-dir web/pkg
-KWING_TIZEN_CERTIFICATE_PROFILE=my-tv-profile tv/tizen/package.sh
+KWING_TIZEN_CERTIFICATE_PROFILE=my-tv-profile \
+KWING_TIZEN_PACKAGE_ID=AbCdE12345 tv/tizen/package.sh
 ```
+
+Use the 10-character package ID from the distributor certificate associated
+with that local certificate profile. The package script writes it into both
+Tizen application ID fields before invoking the vendor CLI.
 
 Set `TIZEN_CLI` if the `tizen` executable is not on `PATH`. Set
 `KWING_WEB_SOURCE` to use a browser bundle in another directory. The signed
