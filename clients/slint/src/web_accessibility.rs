@@ -217,6 +217,10 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 status.textContent = "Select the profile JSON and use the browser copy command.";
             }
         });
+        const profileTransfer = document.getElementById("kwing-profile-transfer-json");
+        if (profileTransfer) profileTransfer.addEventListener("input", () => dispatch("profile-transfer-update", {
+            json: profileTransfer.value,
+        }));
         button("kwing-import-profiles", () => {
             const replace = document.getElementById("kwing-replace-profiles");
             dispatch("profile-import", {
@@ -251,7 +255,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-import"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -722,6 +726,16 @@ pub fn install_connection_events(window: &super::MainWindow) {
             "kwing-connection-profile-export" => {
                 let json = window.invoke_export_profiles();
                 window.set_profile_transfer_json(json);
+            }
+            "kwing-connection-profile-transfer-update" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let json = js_sys::Reflect::get(&detail, &"json".into())
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                window.set_profile_transfer_json(json.into());
             }
             "kwing-connection-profile-import" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {

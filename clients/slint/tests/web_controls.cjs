@@ -118,7 +118,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-import"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove", "profile-export", "profile-transfer-update", "profile-import"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -160,9 +160,16 @@ assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-save"))), {
 elements["kwing-remove-profile"].click();
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-remove"))), { name: "production" });
 elements["kwing-profile-transfer-json"].value = profileJson;
+elements["kwing-profile-transfer-json"].dispatchEvent(new TestEvent("input"));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-transfer-update"))), { json: profileJson });
+const manuallyEditedProfileJson = '{"version":1,"profiles":[{"name":"work"}]}';
+elements["kwing-profile-transfer-json"].value = manuallyEditedProfileJson;
+elements["kwing-profile-transfer-json"].dispatchEvent(new TestEvent("input"));
+context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "", savedProfiles, "production", manuallyEditedProfileJson);
+assert.equal(elements["kwing-profile-transfer-json"].value, manuallyEditedProfileJson);
 elements["kwing-replace-profiles"].checked = true;
 elements["kwing-import-profiles"].click();
-assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-import"))), { json: profileJson, replace: true });
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-import"))), { json: manuallyEditedProfileJson, replace: true });
 elements["kwing-export-profiles"].click();
 assert.equal(actions.has("profile-export"), true);
 elements["kwing-copy-profiles"].click();
