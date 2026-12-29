@@ -57,10 +57,10 @@ jobs:
           arch: x86_64
           copyback: false
           prepare: |
-            ftp -o /tmp/xbase.tgz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xbase.tgz
-            ftp -o /tmp/xcomp.tgz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xcomp.tgz
-            tar -xzpf /tmp/xbase.tgz -C /
-            tar -xzpf /tmp/xcomp.tgz -C /
+            ftp -o /tmp/xbase.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xbase.tar.xz
+            ftp -o /tmp/xcomp.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xcomp.tar.xz
+            tar -xJpf /tmp/xbase.tar.xz -C /
+            tar -xJpf /tmp/xcomp.tar.xz -C /
             /usr/sbin/pkg_add -u rust-bin pkgconf fontconfig freetype2 libX11 libXcursor libxkbcommon wayland
           run: |
             set -eu
