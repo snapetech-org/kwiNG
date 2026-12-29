@@ -2,31 +2,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
 slint::include_modules!();
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
+#[cfg(not(target_arch = "wasm32"))]
 mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
     window.set_status("Starting local shell…".into());
 
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        not(target_os = "android"),
-        not(target_os = "ios")
-    ))]
-    let _local_shell_timer = match run_local_shell(&window) {
+    #[cfg(not(target_arch = "wasm32"))]
+    window.set_ssh_supported(true);
+
+    #[cfg(target_arch = "wasm32")]
+    window.set_ssh_supported(false);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _native_session_timer = match run_native_terminal(&window) {
         Ok(timer) => Some(timer),
         Err(error) => {
-            window.set_status(format!("Could not start local shell: {error}").into());
+            window.set_status(format!("Could not start terminal: {error}").into());
             None
         }
     };
 
-    #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+    #[cfg(target_arch = "wasm32")]
     window.set_status("Connect through a user-managed secure gateway".into());
 
     if let Err(error) = window.run() {
@@ -34,23 +32,57 @@ pub fn run() {
     }
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
-fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
+#[cfg(not(target_arch = "wasm32"))]
+fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use session::spawn_local_shell;
+    use session::{TransportState, spawn_ssh_session};
     use std::num::NonZeroU16;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    let transport = Arc::new(Mutex::new(spawn_local_shell(28, 96)?));
+    let initial_transport = {
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            match spawn_local_shell(28, 96) {
+                Ok(transport) => Some(transport),
+                Err(error) => {
+                    window.set_status(format!("Could not start local shell: {error}").into());
+                    None
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            None
+        }
+    };
+    let initial_label = if initial_transport.is_some() {
+        "Local shell".to_owned()
+    } else {
+        String::new()
+    };
+    window.set_session_title(if initial_label.is_empty() {
+        "No session".into()
+    } else {
+        initial_label.clone().into()
+    });
+    let transport = Arc::new(Mutex::new(initial_transport));
+    let session_label = Arc::new(Mutex::new(initial_label));
+    if transport
+        .lock()
+        .map(|current| current.is_none())
+        .unwrap_or(true)
+    {
+        window.set_status("No session · connect to a remote SSH host".into());
+    }
     let window_transport = Arc::clone(&transport);
     window.window().on_close_requested(move || {
-        if let Ok(mut transport) = window_transport.lock() {
+        if let Ok(mut transport) = window_transport.lock()
+            && let Some(transport) = transport.as_mut()
+        {
             transport.close();
         }
         slint::CloseRequestResponse::HideWindow
@@ -90,9 +122,81 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             key_application_cursor.load(Ordering::Relaxed),
         );
         if !bytes.is_empty() {
-            if let Ok(mut transport) = key_transport.lock() {
+            if let Ok(mut transport) = key_transport.lock()
+                && let Some(transport) = transport.as_mut()
+            {
                 let _ = transport.write_input(&bytes);
             }
+        }
+    });
+
+    let connect_transport = Arc::clone(&transport);
+    let connect_label = Arc::clone(&session_label);
+    let connect_window = window.as_weak();
+    window.on_connect_ssh(
+        move |host, port, username, expected_fingerprint, password| {
+            let Some(window) = connect_window.upgrade() else {
+                return;
+            };
+            let port = match port.as_str().parse::<u16>() {
+                Ok(port) if port != 0 => port,
+                _ => {
+                    window.set_ssh_password("".into());
+                    window.set_status("Enter an SSH port from 1 to 65535".into());
+                    return;
+                }
+            };
+            let host = host.to_string();
+            let username = username.to_string();
+            let label = format!("SSH · {username}@{host}:{port}");
+            match spawn_ssh_session(
+                host,
+                port,
+                username,
+                expected_fingerprint.to_string(),
+                password.to_string(),
+                28,
+                96,
+            ) {
+                Ok(next_transport) => {
+                    if let Ok(mut current) = connect_transport.lock() {
+                        if let Some(mut old_transport) = current.replace(next_transport) {
+                            old_transport.close();
+                        }
+                    }
+                    if let Ok(mut current_label) = connect_label.lock() {
+                        *current_label = label;
+                    }
+                    if let Ok(current_label) = connect_label.lock() {
+                        window.set_session_title(current_label.clone().into());
+                    }
+                    window.set_ssh_password("".into());
+                    window.set_connection_panel_visible(false);
+                    window.set_status("SSH · Connecting after host-key verification…".into());
+                }
+                Err(error) => {
+                    window.set_ssh_password("".into());
+                    window.set_status(format!("Could not start SSH session: {error}").into());
+                }
+            }
+        },
+    );
+
+    let disconnect_transport = Arc::clone(&transport);
+    let disconnect_label = Arc::clone(&session_label);
+    let disconnect_window = window.as_weak();
+    window.on_disconnect_session(move || {
+        if let Ok(mut current) = disconnect_transport.lock()
+            && let Some(mut old_transport) = current.take()
+        {
+            old_transport.close();
+        }
+        if let Ok(mut label) = disconnect_label.lock() {
+            label.clear();
+        }
+        if let Some(window) = disconnect_window.upgrade() {
+            window.set_session_title("No session".into());
+            window.set_status("Session disconnected".into());
         }
     });
 
@@ -108,7 +212,8 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_scrollback_offset = Arc::clone(&scrollback_offset);
     let timer_scrollback_limit = Arc::clone(&scrollback_limit);
     let timer_page_rows = Arc::clone(&page_rows);
-    let mut previous_running = true;
+    let timer_session_label = Arc::clone(&session_label);
+    let mut previous_state = None;
     let mut previous_size = (28_u16, 96_u16);
     let timer = slint::Timer::default();
     timer.start(
@@ -124,7 +229,11 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 if (rows, cols) != previous_size {
                     let resized = resize_transport
                         .lock()
-                        .map(|mut transport| transport.resize(rows, cols).is_ok())
+                        .map(|mut transport| {
+                            transport
+                                .as_mut()
+                                .is_some_and(|transport| transport.resize(rows, cols).is_ok())
+                        })
                         .unwrap_or(false);
                     if resized {
                         parser.set_size(
@@ -137,16 +246,18 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             }
 
             let mut changed = false;
-            let mut running = false;
+            let mut current_state = None;
             if let Ok(mut transport) = transport.lock() {
-                for chunk in transport.drain_output(128) {
-                    parser.process(&chunk);
-                    changed = true;
+                if let Some(transport) = transport.as_mut() {
+                    for chunk in transport.drain_output(256 * 1024) {
+                        parser.process(&chunk);
+                        changed = true;
+                    }
+                    current_state = Some(transport.state());
                 }
-                running = transport.is_running();
             }
-            changed |= running != previous_running;
-            previous_running = running;
+            changed |= current_state != previous_state;
+            previous_state = current_state.clone();
             timer_application_cursor.store(parser.screen().application_cursor(), Ordering::Relaxed);
             timer_alternate_screen.store(parser.screen().alternate_screen(), Ordering::Relaxed);
             let (screen_rows, _) = parser.screen().size();
@@ -167,14 +278,21 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
                             .into(),
                     );
-                    let status = if !running {
-                        "Local shell exited".to_owned()
-                    } else if actual_scrollback == 0 {
-                        "Local shell · xterm-256color".to_owned()
-                    } else {
-                        format!(
-                            "Local shell · scrollback {actual_scrollback}/{history_limit} lines"
-                        )
+                    let label = timer_session_label
+                        .lock()
+                        .map(|label| label.clone())
+                        .unwrap_or_default();
+                    let status = match &current_state {
+                        Some(TransportState::Connecting) => format!("{label} · Connecting…"),
+                        Some(TransportState::Running) if actual_scrollback == 0 => {
+                            format!("{label} · xterm-256color")
+                        }
+                        Some(TransportState::Running) => format!(
+                            "{label} · scrollback {actual_scrollback}/{history_limit} lines"
+                        ),
+                        Some(TransportState::Closed) => format!("{label} · Session closed"),
+                        Some(TransportState::Failed(error)) => format!("{label} · {error}"),
+                        None => "No session · connect to a remote SSH host".to_owned(),
                     };
                     window.set_status(status.into());
                 }
@@ -185,11 +303,7 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     Ok(timer)
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
+#[cfg(not(target_arch = "wasm32"))]
 fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
     use slint::Color;
 
@@ -274,11 +388,7 @@ fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
     rows
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
+#[cfg(not(target_arch = "wasm32"))]
 fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
     use slint::Color;
 
@@ -324,11 +434,7 @@ fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
     }
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
+#[cfg(not(target_arch = "wasm32"))]
 fn update_atomic_usize(value: &std::sync::atomic::AtomicUsize, update: impl Fn(usize) -> usize) {
     use std::sync::atomic::Ordering;
 
@@ -342,11 +448,7 @@ fn update_atomic_usize(value: &std::sync::atomic::AtomicUsize, update: impl Fn(u
     }
 }
 
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    not(target_os = "android"),
-    not(target_os = "ios")
-))]
+#[cfg(not(target_arch = "wasm32"))]
 fn terminal_key_bytes(text: &str, control: bool, alt: bool, application_cursor: bool) -> Vec<u8> {
     let special = match text {
         "enter" => "\r",

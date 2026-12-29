@@ -1,6 +1,35 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-import { ScrollView } from "std-widgets.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+component PasswordInput inherits Rectangle {
+    in-out property <string> text: "";
+    accessible-role: text-input;
+    accessible-label: "SSH password";
+    accessible-value: "";
+    accessible-placeholder-text: "Password is not saved";
+    accessible-action-set-value(value) => { root.text = value; }
+    height: 42px;
+    background: #10151c;
+    border-color: #394453;
+    border-width: 1px;
+    border-radius: 5px;
+
+    TextInput {
+        x: 10px;
+        y: 0px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        input-type: password;
+        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+        accessible-role: none;
+        color: #e6edf3;
+        font-family: "monospace";
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
 
 export struct TerminalSegment {
     text: string,
@@ -28,9 +57,19 @@ export component MainWindow inherits Window {
 
     in-out property <[TerminalRow]> terminal-rows: [];
     in-out property <string> status: "";
+    in-out property <string> session-title: "Local shell";
+    in-out property <bool> ssh-supported: false;
+    in-out property <bool> connection-panel-visible: false;
+    in-out property <string> ssh-host: "";
+    in-out property <string> ssh-port: "22";
+    in-out property <string> ssh-user: "";
+    in-out property <string> ssh-fingerprint: "";
+    in-out property <string> ssh-password: "";
     out property <length> viewport-width: self.width;
     out property <length> viewport-height: self.height;
     callback send-key(string, bool, bool, bool);
+    callback connect-ssh(string, string, string, string, string);
+    callback disconnect-session();
 
     VerticalLayout {
         x: 0px;
@@ -61,13 +100,23 @@ export component MainWindow inherits Window {
                     visible: root.width >= 720px;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: "LOCAL";
+                    Text {
+                        text: "SESSION";
                     color: #75d39b;
                     font-size: 11px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
+                    Button {
+                        text: "Connect SSH";
+                        visible: root.ssh-supported;
+                        clicked => { root.connection-panel-visible = true; }
+                    }
+                    Button {
+                        text: "Disconnect";
+                        visible: root.ssh-supported;
+                        clicked => { root.disconnect-session(); }
+                    }
             }
         }
 
@@ -96,7 +145,7 @@ export component MainWindow inherits Window {
                             spacing: 9px;
                             Text { text: "●"; color: #76d39b; vertical-alignment: center; }
                             Text {
-                                text: "Local shell";
+                                text: root.session-title;
                                 color: #e6edf3;
                                 font-size: 13px;
                                 vertical-alignment: center;
@@ -110,10 +159,15 @@ export component MainWindow inherits Window {
                         font-size: 12px;
                     }
                     Text {
-                        text: "SSH and browser sessions use a user-managed secure gateway.";
+                        text: "SSH sessions verify a pinned server fingerprint before authentication.";
                         color: #738091;
                         font-size: 11px;
                         wrap: word-wrap;
+                    }
+                    Button {
+                        text: "Connect to SSH host";
+                        visible: root.ssh-supported;
+                        clicked => { root.connection-panel-visible = true; }
                     }
                 }
             }
@@ -256,6 +310,92 @@ export component MainWindow inherits Window {
                     color: #738091;
                     font-size: 11px;
                     vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    if root.connection-panel-visible: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: min(500px, root.width - 24px);
+        height: min(560px, root.height - 24px);
+        background: #202833;
+        border-color: #3b4655;
+        border-width: 1px;
+        border-radius: 9px;
+        accessible-role: region;
+        accessible-label: "Connect to an SSH host";
+
+        ScrollView {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                Text {
+                    text: "Connect to SSH";
+                    color: #e6edf3;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Use a SHA256 fingerprint obtained through a trusted channel. The password is sent only after the host key matches and is not saved.";
+                    color: #a9b5c3;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 48px;
+                }
+                LineEdit {
+                    text <=> root.ssh-host;
+                    placeholder-text: "Host name or IP address";
+                    accessible-label: "SSH host name or IP address";
+                    height: 42px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text <=> root.ssh-port;
+                        placeholder-text: "Port";
+                        accessible-label: "SSH port";
+                        width: 100px;
+                        height: 42px;
+                    }
+                    LineEdit {
+                        text <=> root.ssh-user;
+                        placeholder-text: "User name";
+                        accessible-label: "SSH user name";
+                        horizontal-stretch: 1;
+                        height: 42px;
+                    }
+                }
+                LineEdit {
+                    text <=> root.ssh-fingerprint;
+                    placeholder-text: "SHA256 host-key fingerprint";
+                    accessible-label: "Expected SSH host-key SHA256 fingerprint";
+                    height: 42px;
+                }
+                PasswordInput {
+                    text <=> root.ssh-password;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: "Cancel";
+                        clicked => {
+                            root.ssh-password = "";
+                            root.connection-panel-visible = false;
+                        }
+                    }
+                    Button {
+                        text: "Connect";
+                        clicked => {
+                            root.connect-ssh(root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password);
+                        }
+                    }
                 }
             }
         }

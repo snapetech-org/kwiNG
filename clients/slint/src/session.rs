@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use anyhow::Result;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TransportState {
+    Connecting,
+    Running,
+    Closed,
+    Failed(String),
+}
+
 /// The byte and resize contract shared by local and remote terminal sessions.
 ///
 /// Network transports can feed this interface from their own background task;
@@ -10,8 +18,8 @@ use anyhow::Result;
 pub trait SessionTransport: Send {
     fn write_input(&mut self, bytes: &[u8]) -> Result<()>;
     fn resize(&mut self, rows: u16, columns: u16) -> Result<()>;
-    fn drain_output(&mut self, max_chunks: usize) -> Vec<Vec<u8>>;
-    fn is_running(&self) -> bool;
+    fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>>;
+    fn state(&self) -> TransportState;
     fn close(&mut self);
 }
 
@@ -21,7 +29,7 @@ pub trait SessionTransport: Send {
     not(target_os = "ios")
 ))]
 mod local_pty {
-    use super::SessionTransport;
+    use super::{SessionTransport, TransportState};
     use anyhow::Result;
     use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
     use std::io::{Read, Write};
@@ -29,7 +37,7 @@ mod local_pty {
     use std::sync::{Arc, Mutex, mpsc};
 
     const OUTPUT_CHUNK_SIZE: usize = 8192;
-    const MAX_OUTPUT_CHUNKS_PER_TICK: usize = 128;
+    const MAX_OUTPUT_BYTES_PER_TICK: usize = 256 * 1024;
 
     pub(super) struct LocalPtyTransport {
         pty: Arc<Mutex<Box<dyn MasterPty + Send>>>,
@@ -146,16 +154,31 @@ mod local_pty {
             Ok(())
         }
 
-        fn drain_output(&mut self, max_chunks: usize) -> Vec<Vec<u8>> {
-            let limit = max_chunks.min(MAX_OUTPUT_CHUNKS_PER_TICK);
-            self.output
-                .as_ref()
-                .map(|output| output.try_iter().take(limit).collect())
-                .unwrap_or_default()
+        fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>> {
+            let limit = max_bytes.min(MAX_OUTPUT_BYTES_PER_TICK);
+            let Some(output) = self.output.as_ref() else {
+                return Vec::new();
+            };
+            let mut chunks = Vec::new();
+            let mut total = 0;
+            while total < limit {
+                match output.try_recv() {
+                    Ok(chunk) => {
+                        total += chunk.len();
+                        chunks.push(chunk);
+                    }
+                    Err(_) => break,
+                }
+            }
+            chunks
         }
 
-        fn is_running(&self) -> bool {
-            self.running.load(Ordering::Acquire)
+        fn state(&self) -> TransportState {
+            if self.running.load(Ordering::Acquire) {
+                TransportState::Running
+            } else {
+                TransportState::Closed
+            }
         }
 
         fn close(&mut self) {
@@ -191,4 +214,333 @@ use self::local_pty::LocalPtyTransport;
 ))]
 pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTransport>> {
     Ok(Box::new(LocalPtyTransport::spawn(rows, columns)?))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod ssh {
+    use super::{SessionTransport, TransportState};
+    use anyhow::{Context, Result, bail};
+    use russh::client::{self, Handler};
+    use russh::keys::{PublicKeyOrCertificate, ssh_key::HashAlg};
+    use russh::{ChannelMsg, Disconnect};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+    const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
+    const INPUT_QUEUE_CAPACITY: usize = 128;
+    const OUTPUT_QUEUE_CAPACITY: usize = 256;
+
+    enum Command {
+        Input(Vec<u8>),
+        Resize(u16, u16),
+        Close,
+    }
+
+    struct VerifyPinnedHostKey {
+        expected: String,
+        observed: Arc<Mutex<Option<String>>>,
+    }
+
+    impl Handler for VerifyPinnedHostKey {
+        type Error = russh::Error;
+
+        async fn check_server_key(
+            &mut self,
+            server_public_key: &PublicKeyOrCertificate,
+        ) -> Result<bool, Self::Error> {
+            let fingerprint = server_public_key
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string();
+            if let Ok(mut observed) = self.observed.lock() {
+                *observed = Some(fingerprint.clone());
+            }
+            Ok(fingerprint == self.expected)
+        }
+    }
+
+    pub(super) struct SshSessionTransport {
+        commands: mpsc::Sender<Command>,
+        output: mpsc::Receiver<Vec<u8>>,
+        pending_output: Option<Vec<u8>>,
+        state: Arc<Mutex<TransportState>>,
+        closed: bool,
+    }
+
+    impl SshSessionTransport {
+        pub(super) fn spawn(
+            host: String,
+            port: u16,
+            username: String,
+            expected_fingerprint: String,
+            password: String,
+            rows: u16,
+            columns: u16,
+        ) -> Result<Self> {
+            if host.is_empty()
+                || host.len() > 253
+                || host
+                    .chars()
+                    .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\'))
+            {
+                bail!("enter a valid SSH host name");
+            }
+            if username.is_empty() || username.len() > 128 || username.chars().any(char::is_control)
+            {
+                bail!("enter a valid SSH user name");
+            }
+            if expected_fingerprint.len() != 50
+                || !expected_fingerprint.starts_with("SHA256:")
+                || !expected_fingerprint[7..]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/')
+            {
+                bail!("enter the complete SHA256 SSH host-key fingerprint");
+            }
+            if password.is_empty() || password.len() > 4096 || password.contains('\0') {
+                bail!("enter a valid SSH password");
+            }
+            if rows == 0 || columns == 0 {
+                bail!("terminal size must be nonzero");
+            }
+
+            let (command_tx, command_rx) = mpsc::channel(INPUT_QUEUE_CAPACITY);
+            let (output_tx, output_rx) = mpsc::channel(OUTPUT_QUEUE_CAPACITY);
+            let state = Arc::new(Mutex::new(TransportState::Connecting));
+            let worker_state = Arc::clone(&state);
+            std::thread::Builder::new()
+                .name("kwing-slint-ssh".into())
+                .spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    let result = match runtime {
+                        Ok(runtime) => runtime.block_on(run_session(
+                            host,
+                            port,
+                            username,
+                            expected_fingerprint,
+                            password,
+                            rows,
+                            columns,
+                            command_rx,
+                            output_tx,
+                            Arc::clone(&worker_state),
+                        )),
+                        Err(error) => Err(error.into()),
+                    };
+                    if let Err(error) = result {
+                        set_state(&worker_state, TransportState::Failed(error.to_string()));
+                    } else if matches!(get_state(&worker_state), TransportState::Running) {
+                        set_state(&worker_state, TransportState::Closed);
+                    }
+                })
+                .context("could not start SSH worker")?;
+
+            Ok(Self {
+                commands: command_tx,
+                output: output_rx,
+                pending_output: None,
+                state,
+                closed: false,
+            })
+        }
+    }
+
+    impl SessionTransport for SshSessionTransport {
+        fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
+            self.commands
+                .try_send(Command::Input(bytes.to_vec()))
+                .map_err(|error| anyhow::anyhow!("SSH input queue is unavailable: {error}"))
+        }
+
+        fn resize(&mut self, rows: u16, columns: u16) -> Result<()> {
+            self.commands
+                .try_send(Command::Resize(rows, columns))
+                .map_err(|error| anyhow::anyhow!("SSH resize queue is unavailable: {error}"))
+        }
+
+        fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>> {
+            let limit = max_bytes.min(256 * 1024);
+            if limit == 0 {
+                return Vec::new();
+            }
+            let mut chunks = Vec::new();
+            let mut total = 0;
+            if let Some(pending) = self.pending_output.take() {
+                total += pending.len();
+                chunks.push(pending);
+            }
+            while total < limit {
+                match self.output.try_recv() {
+                    Ok(chunk) if total + chunk.len() <= limit => {
+                        total += chunk.len();
+                        chunks.push(chunk);
+                    }
+                    Ok(chunk) => {
+                        self.pending_output = Some(chunk);
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+            chunks
+        }
+
+        fn state(&self) -> TransportState {
+            get_state(&self.state)
+        }
+
+        fn close(&mut self) {
+            if self.closed {
+                return;
+            }
+            self.closed = true;
+            let _ = self.commands.try_send(Command::Close);
+        }
+    }
+
+    impl Drop for SshSessionTransport {
+        fn drop(&mut self) {
+            self.close();
+        }
+    }
+
+    async fn run_session(
+        host: String,
+        port: u16,
+        username: String,
+        expected_fingerprint: String,
+        password: String,
+        rows: u16,
+        columns: u16,
+        mut commands: mpsc::Receiver<Command>,
+        output: mpsc::Sender<Vec<u8>>,
+        state: Arc<Mutex<TransportState>>,
+    ) -> Result<()> {
+        let observed = Arc::new(Mutex::new(None));
+        let handler = VerifyPinnedHostKey {
+            expected: expected_fingerprint.clone(),
+            observed: Arc::clone(&observed),
+        };
+        let mut config = client::Config::default();
+        config.inactivity_timeout = Some(Duration::from_secs(45));
+        config.keepalive_interval = Some(Duration::from_secs(15));
+        let connection = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            client::connect(Arc::new(config), (host.as_str(), port), handler),
+        )
+        .await
+        .context("SSH connection timed out")?;
+        let mut session = match connection {
+            Ok(session) => session,
+            Err(error) => {
+                let presented = observed.lock().ok().and_then(|key| key.clone());
+                if let Some(presented) = presented
+                    && presented != expected_fingerprint
+                {
+                    bail!("SSH host-key fingerprint mismatch: received {presented}");
+                }
+                return Err(error.into());
+            }
+        };
+
+        let authenticated = tokio::time::timeout(
+            AUTH_TIMEOUT,
+            session.authenticate_password(username, password),
+        )
+        .await
+        .context("SSH authentication timed out")??;
+        if !authenticated.success() {
+            bail!("SSH server rejected password authentication");
+        }
+
+        let mut channel = session.channel_open_session().await?;
+        channel
+            .request_pty(
+                false,
+                "xterm-256color",
+                u32::from(columns),
+                u32::from(rows),
+                0,
+                0,
+                &[],
+            )
+            .await?;
+        channel.request_shell(true).await?;
+        set_state(&state, TransportState::Running);
+
+        loop {
+            tokio::select! {
+                command = commands.recv() => {
+                    match command {
+                        Some(Command::Input(bytes)) => channel.data_bytes(bytes).await?,
+                        Some(Command::Resize(rows, columns)) => {
+                            channel.window_change(u32::from(columns), u32::from(rows), 0, 0).await?;
+                        }
+                        Some(Command::Close) | None => {
+                            let _ = channel.eof().await;
+                            let _ = channel.close().await;
+                            break;
+                        }
+                    }
+                }
+                message = channel.wait() => {
+                    match message {
+                        Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                            if output.send(data.to_vec()).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        let _ = session
+            .disconnect(Disconnect::ByApplication, "Session closed", "en")
+            .await;
+        Ok(())
+    }
+
+    fn set_state(state: &Mutex<TransportState>, value: TransportState) {
+        if let Ok(mut current) = state.lock() {
+            *current = value;
+        }
+    }
+
+    fn get_state(state: &Mutex<TransportState>) -> TransportState {
+        state
+            .lock()
+            .map(|value| value.clone())
+            .unwrap_or_else(|_| TransportState::Failed("SSH state became unavailable".to_owned()))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+use self::ssh::SshSessionTransport;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawn_ssh_session(
+    host: String,
+    port: u16,
+    username: String,
+    expected_fingerprint: String,
+    password: String,
+    rows: u16,
+    columns: u16,
+) -> Result<Box<dyn SessionTransport>> {
+    Ok(Box::new(SshSessionTransport::spawn(
+        host,
+        port,
+        username,
+        expected_fingerprint,
+        password,
+        rows,
+        columns,
+    )?))
 }

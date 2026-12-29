@@ -21,6 +21,7 @@ targets:
         CFBundleDisplayName: kwiNG
         CADisableMinimumFrameDurationOnPhone: true
         LSRequiresIPhoneOS: true
+        NSLocalNetworkUsageDescription: Connect to SSH hosts you choose on your local network.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

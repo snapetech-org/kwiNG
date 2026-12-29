@@ -21,6 +21,14 @@ inverse video and the cursor. Shift+PageUp and Shift+PageDown move through the
 parser's bounded scrollback without sending those keys to the foreground
 program. Click the terminal area to focus keyboard input.
 
+On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
+password connection form. Enter the server's SHA256 host-key fingerprint from
+a trusted channel; the client checks it before sending the password. For an
+OpenSSH server, an administrator can read it on that server with
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
+after each attempt and is not saved. Key-agent, private-key, keyboard-
+interactive and browser gateway connections are not implemented yet.
+
 The other build entry points are:
 
 ```sh
@@ -51,9 +59,9 @@ xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform
 | Windows desktop | Slint Winit | ConPTY through `portable-pty` |
 | macOS desktop | Slint Winit | Local PTY |
 | BSD desktop | Slint Winit target is unqualified | Local PTY depends on the target toolchain |
-| Android | NativeActivity and Gradle project; Slint Android backend | Secure remote gateway still needed |
-| iOS | XcodeGen app project; Slint Winit backend | Secure remote gateway still needed |
-| WebAssembly | Slint Winit canvas backend and HTML host | WebSocket gateway still needed |
+| Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin |
+| iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin |
+| WebAssembly | Slint Winit canvas backend and HTML host | Authenticated gateway transport is not implemented |
 | Samsung/LG TVs and Amazon Vega | Vendor packaging and input support unqualified | Not implemented |
 
 Slint supports desktop, mobile, and WebAssembly applications, but that does not
@@ -64,11 +72,13 @@ qualification. Amazon Vega’s documented app frameworks are React Native and
 web apps, so Slint does not currently provide a direct Vega target.
 
 This client is an initial transport and UI slice, not feature parity with the
-existing Qt/KDE application. It does not include the existing libghostty-vt
-engine, SSH/key management, gateway, settings, tabs, panes, terminal selection,
-search or complete terminal accessibility features. Those need to move behind
-portable session and UI interfaces before this client can replace the Linux
-application.
+existing Qt/KDE application. Its native SSH path currently supports password
+authentication after an exact host-key fingerprint match; it has no key or
+agent flow, stored known-host database, keyboard-interactive/MFA, gateway,
+settings, tabs, panes, terminal selection, search or complete terminal
+accessibility features. It also does not include the existing libghostty-vt
+engine. These areas need to move behind portable session and UI interfaces
+before this client can replace the Linux application.
 
 Slint’s current WebAssembly backend renders into a canvas and does not expose
 its UI to browser screen readers, so the web canvas build needs an accessibility
