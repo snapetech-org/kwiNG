@@ -649,6 +649,7 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         "case \"$1\" in\n"
         "  has-session) [ \"$3\" = \"=parity-session\" ] ;;\n"
         "  list-sessions) printf 'parity-session|1|0\\n' ;;\n"
+        "  capture-pane) [ \"$2\" = \"-p\" ] && [ \"$3\" = \"-t\" ] && [ \"$4\" = \"=parity-session\" ] && printf 'KWI_TMUX_SESSION_PREVIEW\\n' ;;\n"
         "  attach-session) printf 'KWI_TMUX_ATTACH_REVIEWED\\r\\n'; exec /bin/cat ;;\n"
         "  *) exit 2 ;;\n"
         "esac\n");
@@ -662,6 +663,7 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         "#!/bin/sh\n"
         "case \"$1\" in\n"
         "  list-sessions) printf 'parity-zellij [Created 2m ago]\\nresurrect-zellij [Created 1h ago] (EXITED - attach to resurrect)\\n' ;;\n"
+        "  --session) [ \"$3\" = \"action\" ] && [ \"$4\" = \"dump-screen\" ] && [ \"$2\" = \"parity-zellij\" ] && printf 'KWI_ZELLIJ_SESSION_PREVIEW\\n' ;;\n"
         "  attach) case \"$2\" in parity-zellij|resurrect-zellij) printf 'KWI_ZELLIJ_RESURRECT_REVIEWED\\r\\n'; exec /bin/cat ;; esac; exit 1 ;;\n"
         "  *) exit 2 ;;\n"
         "esac\n");
@@ -709,6 +711,9 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
     auto *providerChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxProvider"));
     auto *sessionChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxSession"));
     QVERIFY(probe && attachChoice && providerChoice && sessionChoice);
+    const auto paneRows = source.value(QStringLiteral("panes")).toList();
+    QCOMPARE(paneRows.size(), 1);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "selectPane", Q_ARG(QVariant, paneRows.constFirst())));
     const auto hasDiscoveredSession = [probe] {
         const auto sessions = probe->property("sessions").toList();
         return std::any_of(sessions.cbegin(), sessions.cend(), [](const QVariant &entry) {
@@ -716,6 +721,25 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         });
     };
     QTRY_VERIFY_WITH_TIMEOUT(hasDiscoveredSession(), 3000);
+    auto *previewButton = dialog->findChild<QObject *>(QStringLiteral("previewWorkspaceMuxSession"));
+    auto *previewText = dialog->findChild<QObject *>(QStringLiteral("workspaceMultiplexerSessionPreview"));
+    QVERIFY(previewButton && previewText);
+    const auto tmuxRows = probe->property("sessions").toList();
+    int liveTmuxIndex = -1;
+    for (qsizetype i = 0; i < tmuxRows.size(); ++i) {
+        if (tmuxRows.at(i).toMap().value(QStringLiteral("name")).toString() == QLatin1String("parity-session")) liveTmuxIndex = static_cast<int>(i);
+    }
+    QVERIFY(liveTmuxIndex >= 0);
+    QVERIFY(sessionChoice->setProperty("currentIndex", liveTmuxIndex));
+    QVERIFY(attachChoice->setProperty("checked", true));
+    QTRY_VERIFY(previewButton->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
+    QVERIFY(probe->property("previewText").toString().contains(QStringLiteral("KWI_TMUX_SESSION_PREVIEW")));
+    QCOMPARE(previewText->property("text").toString(), probe->property("previewText").toString());
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QVERIFY(probe->property("previewText").toString().isEmpty());
+
     QVERIFY(providerChoice->setProperty("currentIndex", 1));
     QVERIFY(QMetaObject::invokeMethod(dialog, "discoverMux"));
     const auto hasExitedZellijSession = [probe] {
@@ -727,6 +751,24 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         });
     };
     QTRY_VERIFY_WITH_TIMEOUT(hasExitedZellijSession(), 3000);
+    const auto zellijRows = probe->property("zellijSessions").toList();
+    int liveZellijIndex = -1;
+    for (qsizetype i = 0; i < zellijRows.size(); ++i) {
+        if (zellijRows.at(i).toMap().value(QStringLiteral("name")).toString() == QLatin1String("parity-zellij")) liveZellijIndex = static_cast<int>(i);
+    }
+    QVERIFY(liveZellijIndex >= 0);
+    QVERIFY(providerChoice->setProperty("currentIndex", 1));
+    QVERIFY(sessionChoice->setProperty("currentIndex", liveZellijIndex));
+    QVERIFY(attachChoice->setProperty("checked", true));
+    QTRY_VERIFY(previewButton->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
+    QVERIFY(probe->property("previewText").toString().contains(QStringLiteral("KWI_ZELLIJ_SESSION_PREVIEW")));
+    QVERIFY(previewText->property("visible").toBool());
+    QCOMPARE(previewText->property("text").toString(), probe->property("previewText").toString());
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QVERIFY(!probe->property("previewReady").toBool());
+    QVERIFY(probe->property("previewText").toString().isEmpty());
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     QTRY_VERIFY(!dialog->property("visible").toBool());
 

@@ -44,6 +44,7 @@ Controls.Dialog {
             || (attachMux.checked ? muxProviderBox.currentValue : "") !== ((currentChoice?.muxSession ?? "").length > 0 ? currentChoice.context : "")
             || (attachMux.checked ? (muxSessionBox.currentValue ?? "") : "") !== (currentChoice?.muxSession ?? ""))
     readonly property var selectedMuxSessions: muxProviderBox.currentValue === "zellij" ? muxProbe.zellijSessions : muxProbe.sessions
+    readonly property var selectedMuxRecord: selectedMuxSessions.find(session => session.name === muxSessionBox.currentValue) ?? null
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
     readonly property bool selectedIsRecovery: workspaceBox.currentIndex >= 0 && records[workspaceBox.currentIndex]?.kind === "recovery"
 
@@ -92,6 +93,7 @@ Controls.Dialog {
     }
 
     function resetPlan(): void {
+        muxProbe.clearPreview();
         editingChoices = false;
         choices = [];
         selectedPane = null;
@@ -118,6 +120,7 @@ Controls.Dialog {
             return;
         }
         selectedPane = row;
+        muxProbe.clearPreview();
         const choice = choices.find(item => item.key === row.key);
         skipPane.checked = choice?.skip ?? false;
         locateField.text = choice?.directory ?? "";
@@ -126,7 +129,7 @@ Controls.Dialog {
         const provider = attachMux.checked ? choice.context : "tmux";
         muxProviderBox.currentIndex = Math.max(0, muxProviderRecords.findIndex(item => item.id === provider));
         requestedMuxSession = choice?.muxSession ?? "";
-        tmuxSessionBox.currentIndex = requestedMuxSession.length > 0
+        muxSessionBox.currentIndex = requestedMuxSession.length > 0
             ? selectedMuxSessions.findIndex(session => session.name === requestedMuxSession) : -1;
         discoverMux();
         message = "";
@@ -147,6 +150,7 @@ Controls.Dialog {
         choices = next;
         selectedPane = null;
         requestedMuxSession = "";
+        muxProbe.clearPreview();
         message = "";
     }
 
@@ -846,7 +850,7 @@ Controls.Dialog {
                     textRole: "label"
                     valueRole: "id"
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Local multiplexer")
-                    onActivated: dialog.discoverMux()
+                    onActivated: { muxProbe.clearPreview(); dialog.discoverMux(); }
                 }
                 Controls.ComboBox {
                     id: muxSessionBox
@@ -857,7 +861,7 @@ Controls.Dialog {
                     textRole: "label"
                     valueRole: "name"
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Discovered local multiplexer session")
-                    onActivated: dialog.requestedMuxSession = currentValue ?? ""
+                    onActivated: { muxProbe.clearPreview(); dialog.requestedMuxSession = currentValue ?? ""; }
                 }
                 Controls.Button {
                     objectName: "discoverWorkspaceMux"
@@ -875,6 +879,42 @@ Controls.Dialog {
                     : KI18n.i18nc("@info", "The tmux session keeps its existing panes and processes. kwiNG checks that it still exists before opening any workspace panes.")
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: attachMux.checked
+                Controls.Button {
+                    objectName: "previewWorkspaceMuxSession"
+                    visible: !!dialog.selectedMuxRecord && (muxProviderBox.currentValue !== "zellij" || !dialog.selectedMuxRecord.exited)
+                    enabled: !muxProbe.busy
+                    text: muxProbe.previewReady ? KI18n.i18nc("@action:button", "Hide Session Preview")
+                        : muxProbe.busy ? KI18n.i18nc("@action:button", "Reading Session…")
+                        : KI18n.i18nc("@action:button", "Preview Session Output…")
+                    Accessible.description: KI18n.i18nc("@info", "Reads up to 16 KiB from the selected live multiplexer pane. It may contain sensitive text and is kept in memory only.")
+                    onClicked: {
+                        if (muxProbe.previewReady) muxProbe.clearPreview();
+                        else if (muxProviderBox.currentValue === "zellij") muxProbe.previewZellijSession(muxSessionBox.currentValue);
+                        else muxProbe.previewTmuxSession(muxSessionBox.currentValue);
+                    }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: muxProviderBox.currentValue === "zellij" && !!(dialog.selectedMuxRecord && dialog.selectedMuxRecord.exited)
+                    text: KI18n.i18nc("@info", "Exited sessions can be resurrected; their saved screen output is not previewed. Commands remain behind Zellij's Enter confirmation.")
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Controls.TextArea {
+                objectName: "workspaceMultiplexerSessionPreview"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 150
+                visible: muxProbe.previewReady
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
+                textFormat: Text.PlainText
+                text: muxProbe.previewText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Selected multiplexer session output preview")
             }
             RowLayout {
                 Layout.fillWidth: true
