@@ -1,0 +1,6 @@
+# Cargo build outputs
+/target/
+
+# Generated platform build files
+/ios/kwiNG.xcodeproj/
+/web/pkg/

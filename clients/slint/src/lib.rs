@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 slint::include_modules!();
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+mod session;
+
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
     window.set_status("Starting local shell…".into());
@@ -33,72 +40,49 @@ pub fn run() {
     not(target_os = "ios")
 ))]
 fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
-    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-    use std::io::{Read, Write};
+    use session::spawn_local_shell;
     use std::num::NonZeroU16;
+    use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex, mpsc};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    let system = native_pty_system();
-    let pair = system.openpty(PtySize {
-        rows: 28,
-        cols: 96,
-        pixel_width: 0,
-        pixel_height: 0,
-    })?;
-
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| {
-        if cfg!(windows) {
-            std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_owned())
-        } else {
-            "sh".to_owned()
-        }
-    });
-    let mut command = CommandBuilder::new(shell);
-    command.env("TERM", "xterm-256color");
-    command.env("COLORTERM", "truecolor");
-    let mut child = pair.slave.spawn_command(command)?;
-    let close_killer = Arc::new(Mutex::new(child.clone_killer()));
-    let window_killer = Arc::clone(&close_killer);
+    let transport = Arc::new(Mutex::new(spawn_local_shell(28, 96)?));
+    let window_transport = Arc::clone(&transport);
     window.window().on_close_requested(move || {
-        if let Ok(mut killer) = window_killer.lock() {
-            let _ = killer.kill();
+        if let Ok(mut transport) = window_transport.lock() {
+            transport.close();
         }
         slint::CloseRequestResponse::HideWindow
     });
-    std::thread::Builder::new()
-        .name("kwing-slint-pty-child".into())
-        .spawn(move || {
-            let _ = child.wait();
-        })?;
 
-    let pty = Arc::new(Mutex::new(pair.master));
-    let writer = Arc::new(Mutex::new(
-        pty.lock().expect("PTY lock poisoned").take_writer()?,
-    ));
-    let mut reader = pty.lock().expect("PTY lock poisoned").try_clone_reader()?;
-    let (output_sender, output_receiver) = mpsc::channel::<Vec<u8>>();
-    std::thread::Builder::new()
-        .name("kwing-slint-pty-reader".into())
-        .spawn(move || {
-            let mut buffer = [0_u8; 8192];
-            loop {
-                match reader.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(length) => {
-                        if output_sender.send(buffer[..length].to_vec()).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        })?;
-
-    let key_writer = Arc::clone(&writer);
     let application_cursor = Arc::new(AtomicBool::new(false));
     let key_application_cursor = Arc::clone(&application_cursor);
-    window.on_send_key(move |text, control, alt| {
+    let alternate_screen = Arc::new(AtomicBool::new(false));
+    let key_alternate_screen = Arc::clone(&alternate_screen);
+    let scrollback_offset = Arc::new(AtomicUsize::new(0));
+    let key_scrollback_offset = Arc::clone(&scrollback_offset);
+    let scrollback_limit = Arc::new(AtomicUsize::new(0));
+    let key_scrollback_limit = Arc::clone(&scrollback_limit);
+    let page_rows = Arc::new(AtomicUsize::new(28));
+    let key_page_rows = Arc::clone(&page_rows);
+    let key_transport = Arc::clone(&transport);
+    window.on_send_key(move |text, control, alt, shift| {
+        if shift
+            && !key_alternate_screen.load(Ordering::Relaxed)
+            && (text.as_str() == "page-up" || text.as_str() == "page-down")
+        {
+            let page = key_page_rows.load(Ordering::Relaxed).max(1);
+            if text.as_str() == "page-up" {
+                let limit = key_scrollback_limit.load(Ordering::Relaxed);
+                update_atomic_usize(&key_scrollback_offset, |offset| {
+                    offset.saturating_add(page).min(limit)
+                });
+            } else {
+                update_atomic_usize(&key_scrollback_offset, |offset| offset.saturating_sub(page));
+            }
+            return;
+        }
         let bytes = terminal_key_bytes(
             text.as_str(),
             control,
@@ -106,9 +90,8 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             key_application_cursor.load(Ordering::Relaxed),
         );
         if !bytes.is_empty() {
-            if let Ok(mut writer) = key_writer.lock() {
-                let _ = writer.write_all(&bytes);
-                let _ = writer.flush();
+            if let Ok(mut transport) = key_transport.lock() {
+                let _ = transport.write_input(&bytes);
             }
         }
     });
@@ -119,8 +102,13 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         NonZeroU16::new(96).expect("nonzero terminal columns"),
         10_000,
     );
-    let resize_pty = Arc::clone(&pty);
+    let resize_transport = Arc::clone(&transport);
     let timer_application_cursor = Arc::clone(&application_cursor);
+    let timer_alternate_screen = Arc::clone(&alternate_screen);
+    let timer_scrollback_offset = Arc::clone(&scrollback_offset);
+    let timer_scrollback_limit = Arc::clone(&scrollback_limit);
+    let timer_page_rows = Arc::clone(&page_rows);
+    let mut previous_running = true;
     let mut previous_size = (28_u16, 96_u16);
     let timer = slint::Timer::default();
     timer.start(
@@ -134,17 +122,9 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 let cols = ((window_width - sidebar - 56.0) / 8.4).clamp(20.0, 240.0) as u16;
                 let rows = ((window_height - 96.0) / 18.0).clamp(8.0, 100.0) as u16;
                 if (rows, cols) != previous_size {
-                    let resized = resize_pty
+                    let resized = resize_transport
                         .lock()
-                        .map(|pty| {
-                            pty.resize(PtySize {
-                                rows,
-                                cols,
-                                pixel_width: 0,
-                                pixel_height: 0,
-                            })
-                            .is_ok()
-                        })
+                        .map(|mut transport| transport.resize(rows, cols).is_ok())
                         .unwrap_or(false);
                     if resized {
                         parser.set_size(
@@ -157,21 +137,209 @@ fn run_local_shell(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             }
 
             let mut changed = false;
-            for chunk in output_receiver.try_iter() {
-                parser.process(&chunk);
-                changed = true;
+            let mut running = false;
+            if let Ok(mut transport) = transport.lock() {
+                for chunk in transport.drain_output(128) {
+                    parser.process(&chunk);
+                    changed = true;
+                }
+                running = transport.is_running();
             }
+            changed |= running != previous_running;
+            previous_running = running;
             timer_application_cursor.store(parser.screen().application_cursor(), Ordering::Relaxed);
+            timer_alternate_screen.store(parser.screen().alternate_screen(), Ordering::Relaxed);
+            let (screen_rows, _) = parser.screen().size();
+            timer_page_rows.store(usize::from(screen_rows.get()), Ordering::Relaxed);
+            let history_limit = parser.screen().scrollback_len();
+            timer_scrollback_limit.store(history_limit, Ordering::Relaxed);
+            let requested_scrollback = timer_scrollback_offset.load(Ordering::Relaxed);
+            let old_scrollback = parser.screen().scrollback();
+            parser
+                .screen_mut()
+                .set_scrollback(requested_scrollback.min(history_limit));
+            let actual_scrollback = parser.screen().scrollback();
+            timer_scrollback_offset.store(actual_scrollback, Ordering::Relaxed);
+            changed |= actual_scrollback != old_scrollback;
             if changed {
                 if let Some(window) = weak_window.upgrade() {
-                    window.set_terminal_output(parser.screen().contents().into());
-                    window.set_status("Local shell · xterm-256color".into());
+                    window.set_terminal_rows(
+                        std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
+                            .into(),
+                    );
+                    let status = if !running {
+                        "Local shell exited".to_owned()
+                    } else if actual_scrollback == 0 {
+                        "Local shell · xterm-256color".to_owned()
+                    } else {
+                        format!(
+                            "Local shell · scrollback {actual_scrollback}/{history_limit} lines"
+                        )
+                    };
+                    window.set_status(status.into());
                 }
             }
         },
     );
 
     Ok(timer)
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
+    use slint::Color;
+
+    #[derive(Clone, Copy, PartialEq)]
+    struct Style {
+        foreground: Color,
+        background: Color,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+        dim: bool,
+    }
+
+    let (row_count, column_count) = screen.size();
+    let (cursor_row, cursor_column) = screen.cursor_position();
+    let cursor_visible = screen.scrollback() == 0 && !screen.hide_cursor();
+    let default_foreground = Color::from_rgb_u8(216, 222, 232);
+    let default_background = Color::from_rgb_u8(13, 17, 23);
+    let mut rows = Vec::with_capacity(usize::from(row_count.get()));
+    for row_index in 0..row_count.get() {
+        let mut segments = Vec::<TerminalSegment>::new();
+        let mut styles = Vec::<Style>::new();
+        for column in 0..column_count.get() {
+            let Some(cell) = screen.cell(row_index, column) else {
+                continue;
+            };
+            if cell.is_wide_continuation() {
+                continue;
+            }
+
+            let (mut foreground, mut background) = (
+                terminal_color(cell.fgcolor(), default_foreground),
+                terminal_color(cell.bgcolor(), default_background),
+            );
+            if cell.inverse() {
+                std::mem::swap(&mut foreground, &mut background);
+            }
+            let style = Style {
+                foreground,
+                background,
+                bold: cell.bold(),
+                italic: cell.italic(),
+                underline: cell.underline(),
+                dim: cell.dim(),
+            };
+            let text = if cell.has_contents() {
+                cell.contents()
+            } else {
+                " "
+            };
+            let width = if cell.is_wide() { 2 } else { 1 };
+            if styles.last() == Some(&style) {
+                if let Some(segment) = segments.last_mut() {
+                    segment.text.push_str(text);
+                    segment.columns += width;
+                }
+            } else {
+                segments.push(TerminalSegment {
+                    text: text.into(),
+                    columns: width,
+                    foreground: style.foreground,
+                    background: style.background,
+                    bold: style.bold,
+                    italic: style.italic,
+                    underline: style.underline,
+                    dim: style.dim,
+                });
+                styles.push(style);
+            }
+        }
+        rows.push(TerminalRow {
+            columns: i32::from(column_count.get()),
+            cursor_column: if cursor_visible && row_index == cursor_row {
+                i32::from(cursor_column.min(column_count.get().saturating_sub(1)))
+            } else {
+                -1
+            },
+            cursor_visible: cursor_visible && row_index == cursor_row,
+            segments: std::rc::Rc::new(slint::VecModel::from(segments)).into(),
+        });
+    }
+    rows
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
+    use slint::Color;
+
+    const ANSI: [(u8, u8, u8); 16] = [
+        (0, 0, 0),
+        (205, 49, 49),
+        (13, 188, 121),
+        (229, 229, 16),
+        (36, 114, 200),
+        (188, 63, 188),
+        (17, 168, 205),
+        (229, 229, 229),
+        (102, 102, 102),
+        (241, 76, 76),
+        (35, 209, 139),
+        (245, 245, 67),
+        (59, 142, 234),
+        (214, 112, 214),
+        (41, 184, 219),
+        (255, 255, 255),
+    ];
+
+    match color {
+        vt100::Color::Default => default,
+        vt100::Color::Rgb(red, green, blue) => Color::from_rgb_u8(red, green, blue),
+        vt100::Color::Idx(index @ 0..=15) => {
+            let (red, green, blue) = ANSI[usize::from(index)];
+            Color::from_rgb_u8(red, green, blue)
+        }
+        vt100::Color::Idx(index @ 16..=231) => {
+            let index = index - 16;
+            let component = |value: u8| if value == 0 { 0 } else { 55 + value * 40 };
+            Color::from_rgb_u8(
+                component(index / 36),
+                component((index / 6) % 6),
+                component(index % 6),
+            )
+        }
+        vt100::Color::Idx(index) => {
+            let gray = 8 + (index - 232) * 10;
+            Color::from_rgb_u8(gray, gray, gray)
+        }
+    }
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(target_os = "android"),
+    not(target_os = "ios")
+))]
+fn update_atomic_usize(value: &std::sync::atomic::AtomicUsize, update: impl Fn(usize) -> usize) {
+    use std::sync::atomic::Ordering;
+
+    let mut current = value.load(Ordering::Relaxed);
+    loop {
+        let next = update(current);
+        match value.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return,
+            Err(observed) => current = observed,
+        }
+    }
 }
 
 #[cfg(all(

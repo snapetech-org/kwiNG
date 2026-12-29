@@ -16,9 +16,10 @@ cargo run --manifest-path clients/slint/Cargo.toml
 ```
 
 The client uses the shell from `SHELL` (or `cmd.exe` on Windows) and
-`TERM=xterm-256color`. The VT parser retains up to 10,000 lines of scrollback,
-but scrollback navigation is not connected to the UI yet. Click the terminal
-area to focus keyboard input.
+`TERM=xterm-256color`. The terminal view draws ANSI colors, common text styles,
+inverse video and the cursor. Shift+PageUp and Shift+PageDown move through the
+parser's bounded scrollback without sending those keys to the foreground
+program. Click the terminal area to focus keyboard input.
 
 The other build entry points are:
 
@@ -63,11 +64,11 @@ qualification. Amazon Vega’s documented app frameworks are React Native and
 web apps, so Slint does not currently provide a direct Vega target.
 
 This client is an initial transport and UI slice, not feature parity with the
-existing Qt/KDE application. It currently renders plain terminal text and does
-not include the existing libghostty-vt rendering, SSH/key management, gateway,
-settings, tabs, panes, or terminal selection and accessibility features. Those
-need to move behind portable session and UI interfaces before this client can
-replace the Linux application.
+existing Qt/KDE application. It does not include the existing libghostty-vt
+engine, SSH/key management, gateway, settings, tabs, panes, terminal selection,
+search or complete terminal accessibility features. Those need to move behind
+portable session and UI interfaces before this client can replace the Linux
+application.
 
 Slint’s current WebAssembly backend renders into a canvas and does not expose
 its UI to browser screen readers, so the web canvas build needs an accessibility

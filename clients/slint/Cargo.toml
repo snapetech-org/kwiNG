@@ -15,15 +15,13 @@ crate-type = ["cdylib", "rlib"]
 name = "kwing-slint"
 path = "src/main.rs"
 
-[dependencies]
-anyhow = "=1.0.102"
-vt100 = "=0.18.1"
-
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2"] }
 
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))'.dependencies]
+anyhow = "=1.0.102"
 portable-pty = "=0.9.0"
+vt100 = "=0.18.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

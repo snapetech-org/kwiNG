@@ -97,24 +97,27 @@ covers installation channels.
   technology as they change. Search completion, cancellation, and validation
   feedback also request a polite announcement.
 
-## Embedded terminal and Flutter clients
+## Embedded terminal and Slint client
 
 In the KDE terminal part, press Shift+F10 in the terminal to reach **Terminal
 Help** and **Keyboard Selection Mode**. The default shortcuts are Ctrl+Shift+F1
 and Ctrl+Shift+D respectively. The guide lists the current host bindings.
 A focused tab has its own Shift+F10 menu.
 
-The [Flutter client guide](../clients/flutter/README.md) covers the controls
-shared by Linux, macOS, Windows, Android, iOS and web. Run `flutter test` in
-`clients/flutter` for keyboard, focus, semantics, interrupted connection,
-clipboard and large text checks. The tests use simulated sessions.
+The [Slint client status](../clients/slint/PORTING.md) records the current
+cross-platform implementation and its accessibility gaps. The current Slint
+client has one styled local terminal on desktop and gateway placeholders on
+mobile and web. Its native accessibility feature is enabled, but terminal
+range semantics, platform screen-reader behavior and device workflows have not
+been ported or qualified. The WebAssembly canvas does not currently provide the
+accessible terminal surface required for browser screen readers.
 
 | Environment | Manual check |
 | --- | --- |
-| Orca on Linux, NVDA on Windows, VoiceOver on macOS | Open and dismiss help, inspect focus return, review retained output, and verify that plain terminal keys reach the shell. |
-| TalkBack on Android and VoiceOver on iOS | Reach Input line, verify the hidden value stays private, check large text with the soft keyboard open and cancel a replacement session. |
-| Android TV and Android-based Fire TV | With only a remote, open actions, navigate with the directional pad, review text, acknowledge a bell and return to input. |
-| Browser with a screen reader | Check initial SSH prompts, gateway validation, restricted clipboard feedback and snapshot search at 200% zoom. |
+| Orca on Linux, NVDA on Windows, VoiceOver on macOS | Reach the terminal, inspect cell text and selection, open and dismiss actions, verify focus restoration, and confirm output and status announcements. |
+| TalkBack on Android and VoiceOver on iOS | Complete connection setup and terminal input with a soft or hardware keyboard; verify screen rotation, large text, authentication prompts and session-close behavior. |
+| Samsung, LG and Amazon TV remotes | Reach every applicable action with directional input, read status and terminal output, recover from disconnects, and return focus to the active session. |
+| Browser with a screen reader | Use a semantic terminal surface for connection prompts, status, clipboard restrictions and search at 200% zoom. |
 
 Platform simulation does not establish device or assistive technology results.
 

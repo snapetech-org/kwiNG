@@ -2,17 +2,35 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ScrollView } from "std-widgets.slint";
 
+export struct TerminalSegment {
+    text: string,
+    columns: int,
+    foreground: color,
+    background: color,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    dim: bool,
+}
+
+export struct TerminalRow {
+    columns: int,
+    cursor-column: int,
+    cursor-visible: bool,
+    segments: [TerminalSegment],
+}
+
 export component MainWindow inherits Window {
     title: "kwiNG";
     preferred-width: 1120px;
     preferred-height: 740px;
     background: #11151b;
 
-    in-out property <string> terminal-output: "";
+    in-out property <[TerminalRow]> terminal-rows: [];
     in-out property <string> status: "";
     out property <length> viewport-width: self.width;
     out property <length> viewport-height: self.height;
-    callback send-key(string, bool, bool);
+    callback send-key(string, bool, bool, bool);
 
     VerticalLayout {
         x: 0px;
@@ -121,7 +139,7 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { horizontal-stretch: 1; }
                             Text {
-                                text: "Ctrl+C cancels the foreground process";
+                                text: "Shift+PageUp/PageDown scrolls history · Ctrl+C cancels the foreground process";
                                 color: #738091;
                                 font-size: 11px;
                                 vertical-alignment: center;
@@ -132,45 +150,87 @@ export component MainWindow inherits Window {
                         focus-on-click: true;
                         key-pressed(event) => {
                             if (event.text == Key.Return) {
-                                root.send-key("enter", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("enter", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Backspace) {
-                                root.send-key("backspace", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("backspace", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Tab) {
-                                root.send-key("tab", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("tab", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Escape) {
-                                root.send-key("escape", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("escape", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.UpArrow) {
-                                root.send-key("up", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("up", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.DownArrow) {
-                                root.send-key("down", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("down", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.LeftArrow) {
-                                root.send-key("left", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("left", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.RightArrow) {
-                                root.send-key("right", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("right", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Home) {
-                                root.send-key("home", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("home", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.End) {
-                                root.send-key("end", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("end", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.PageUp) {
-                                root.send-key("page-up", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("page-up", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.PageDown) {
-                                root.send-key("page-down", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("page-down", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Delete) {
-                                root.send-key("delete", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("delete", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Insert) {
-                                root.send-key("insert", event.modifiers.control, event.modifiers.alt);
+                                root.send-key("insert", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else {
-                                root.send-key(event.text, event.modifiers.control, event.modifiers.alt);
+                                root.send-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             }
                             accept
                         }
                         ScrollView {
-                            Text {
-                                text: root.terminal-output;
-                                color: #d8dee8;
-                                font-family: "monospace";
-                                font-size: 14px;
-                                wrap: no-wrap;
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row in root.terminal-rows: Rectangle {
+                                    width: row.columns * 8.4px;
+                                    height: 18px;
+                                    background: transparent;
+                                    HorizontalLayout {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        spacing: 0px;
+                                        for segment in row.segments: Rectangle {
+                                            width: segment.columns * 8.4px;
+                                            height: 18px;
+                                            background: segment.background;
+                                            Text {
+                                                x: 0px;
+                                                y: 0px;
+                                                width: parent.width;
+                                                height: parent.height;
+                                                text: segment.text;
+                                                color: segment.foreground;
+                                                font-family: "monospace";
+                                                font-size: 14px;
+                                                font-weight: segment.bold ? 700 : 400;
+                                                font-italic: segment.italic;
+                                                opacity: segment.dim ? 0.7 : 1;
+                                                vertical-alignment: center;
+                                                wrap: no-wrap;
+                                            }
+                                            if segment.underline: Rectangle {
+                                                x: 0px;
+                                                y: parent.height - 2px;
+                                                width: parent.width;
+                                                height: 1px;
+                                                background: segment.foreground;
+                                            }
+                                        }
+                                    }
+                                    if row.cursor-visible: Rectangle {
+                                        x: row.cursor-column * 8.4px;
+                                        y: 1px;
+                                        width: 2px;
+                                        height: parent.height - 2px;
+                                        background: #e6edf3;
+                                    }
+                                }
                             }
                         }
                     }
