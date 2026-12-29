@@ -45,6 +45,10 @@ The built-in `experimental.retroTerminalEffect` maps to a focused/unfocused CRT
 scanline and soft-focus overlay through schema v17.
 The root `tabWidthMode` choice is imported as an explicitly reviewed,
 app-wide setting and drives equal, title-length, or compact horizontal tabs.
+The root `newTabPosition` choice controls insertion after the current tab or at
+the end of the row and is available in reviewed import. When omitted, kwiNG's
+review shows Windows Terminal's documented defaults: equal tab widths and new
+tabs at the end of the row.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files, custom pixel shaders, and the remaining appearance
@@ -514,6 +518,20 @@ icon while leaving the active tab expanded. The left sidebar keeps its uniform
 row width. Overflow continues to use the existing scroll controls. Reviewed
 Windows Terminal profile import presents the root-level mode as a separate
 app-wide choice and applies it only after a successful, revision-checked import.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
+
+## Implementation slice: Windows Terminal new tab position
+
+Windows Terminal documents root `newTabPosition` values `afterCurrentTab` and
+`afterLastTab`, with new tabs inserted beside the selected tab or at the end
+of the row. kwiNG exposes the policy in Appearance and applies it to default
+tab creation; explicit-position restores and reordering keep their requested
+index. The current kwiNG default remains after the selected tab. Reviewed
+Windows Terminal import shows the root policy as a separate app-wide choice
+and only applies it after a successful source-revision check. Windows Terminal
+defaults to `afterLastTab`; kwiNG keeps its existing after-current default for
+new installations and presents the imported source default for review when the
+field is omitted.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
 
 ## Implementation slice: Windows Terminal profile icons

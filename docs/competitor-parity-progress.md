@@ -1335,3 +1335,18 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `windowmanager-tabWidthModesAndCompactGeometry` passed. This qualifies the
   settings, import flow, and layout behavior in the Linux test environment;
   it does not establish parity for other outstanding competitor capabilities.
+
+## December 29 continuation: Windows Terminal new tab position
+
+- Added an Appearance policy for inserting tabs after the active tab or at the
+  end of the row. `TabModel` uses it for normal tab creation; restore and move
+  operations with explicit indices keep their requested positions. The
+  existing after-current default remains for new kwiNG installations.
+- Reviewed Windows Terminal import recognizes `afterCurrentTab` and
+  `afterLastTab`, shows the documented `afterLastTab` default when the key is
+  absent, reports unsupported values, and applies the source choice only after
+  the selected profile imports successfully at the reviewed revision.
+- The full headless build passed. `terminalpresetstest`,
+  `terminalsettingstest`, `application-windowsTerminalPresetImportReview`,
+  `windowmanager-tabWidthModesAndCompactGeometry`, and
+  `windowmanager-newTabPositionBehavior` passed.

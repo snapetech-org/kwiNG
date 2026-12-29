@@ -2035,7 +2035,8 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
     finishHistoryTraversal();
     tab->setParent(this);
     const auto *current = currentTab();
-    const int requested = index < 0 ? m_currentIndex + 1 : qBound(0, index, count());
+    const int defaultIndex = m_settings->newTabPosition() == TerminalSettings::AtEnd ? count() : m_currentIndex + 1;
+    const int requested = index < 0 ? defaultIndex : qBound(0, index, count());
     const int boundary = pinnedCount();
     const int row = tab->pinned() ? qMin(requested, boundary) : qMax(requested, boundary);
     beginInsertRows({}, row, row);

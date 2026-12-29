@@ -704,7 +704,8 @@ struct Import {
     int retroTerminalEffect{-1};
     int unfocusedRetroTerminalEffect{-1};
     int profileBackgroundImageAcrossWindow{-1};
-    int tabWidthMode{-1};
+    int tabWidthMode{0};
+    int newTabPosition{1};
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -958,10 +959,28 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                 result.tabWidthMode = 1;
             else if (mode == QLatin1String("compact"))
                 result.tabWidthMode = 2;
-            else
+            else {
+                result.tabWidthMode = -1;
                 result.omittedFields.append(QStringLiteral("tabWidthMode (expected equal, titleLength, or compact)"));
+            }
         } else if (!tabWidthModeValue.isUndefined()) {
+            result.tabWidthMode = -1;
             result.omittedFields.append(QStringLiteral("tabWidthMode (expected equal, titleLength, or compact)"));
+        }
+        const auto newTabPositionValue = document->object().value(QStringLiteral("newTabPosition"));
+        if (newTabPositionValue.isString()) {
+            const auto position = newTabPositionValue.toString();
+            if (position == QLatin1String("afterCurrentTab"))
+                result.newTabPosition = 0;
+            else if (position == QLatin1String("afterLastTab"))
+                result.newTabPosition = 1;
+            else {
+                result.newTabPosition = -1;
+                result.omittedFields.append(QStringLiteral("newTabPosition (expected afterCurrentTab or afterLastTab)"));
+            }
+        } else if (!newTabPositionValue.isUndefined()) {
+            result.newTabPosition = -1;
+            result.omittedFields.append(QStringLiteral("newTabPosition (expected afterCurrentTab or afterLastTab)"));
         }
         const auto name = raw.value(QStringLiteral("name"));
         if (!name.isString())
@@ -2711,6 +2730,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("unfocusedRetroTerminalEffect"), imported->unfocusedRetroTerminalEffect);
     review.insert(QStringLiteral("profileBackgroundImageAcrossWindow"), imported->profileBackgroundImageAcrossWindow);
     review.insert(QStringLiteral("tabWidthMode"), imported->tabWidthMode);
+    review.insert(QStringLiteral("newTabPosition"), imported->newTabPosition);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
     if (!imported->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);

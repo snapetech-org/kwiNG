@@ -146,6 +146,7 @@ public:
 private Q_SLOTS:
     void movesPaneWithinTab();
     void tabWidthModesAndCompactGeometry();
+    void newTabPositionBehavior();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -226,6 +227,30 @@ void WindowManagerTest::tabWidthModesAndCompactGeometry()
     QTRY_VERIFY(tab(0)->width() < sidebarWidth && tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->height() > 0);
     QCOMPARE(tab(0)->height(), tab(1)->height());
+}
+
+void WindowManagerTest::newTabPositionBehavior()
+{
+    Windows fixture;
+    QCOMPARE(fixture.settings.newTabPosition(), TerminalSettings::AfterCurrent);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model);
+    QVERIFY(model->launchTab({}, QString{}, false, QStringLiteral("first")));
+    QVERIFY(model->launchTab({}, QString{}, false, QStringLiteral("second")));
+    QCOMPARE(model->count(), 3);
+
+    model->setCurrentIndex(0);
+    QVERIFY(model->launchTab({}, QString{}, false, QStringLiteral("after current")));
+    QCOMPARE(model->currentIndex(), 1);
+    QCOMPARE(model->tabAt(1)->title(), QStringLiteral("after current"));
+
+    fixture.settings.setNewTabPosition(TerminalSettings::AtEnd);
+    model->setCurrentIndex(0);
+    QVERIFY(model->launchTab({}, QString{}, false, QStringLiteral("at end")));
+    QCOMPARE(model->currentIndex(), model->count() - 1);
+    QCOMPARE(model->currentTab()->title(), QStringLiteral("at end"));
 }
 
 void WindowManagerTest::workflowDialogs()

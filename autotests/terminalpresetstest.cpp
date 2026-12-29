@@ -323,6 +323,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto jsonc = QStringLiteral(R"JSON({
   // Windows Terminal settings support comments and trailing commas.
   "tabWidthMode": "titleLength",
+  "newTabPosition": "afterCurrentTab",
   "profiles": {
     "defaults": {
       "environment": { "DEFAULT_TOKEN": "default-secret", },
@@ -392,6 +393,33 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto review = presets.reviewWindowsTerminalProfile(file, shellId);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("tabWidthMode")).toInt(), 1);
+    QCOMPARE(review.value(QStringLiteral("newTabPosition")).toInt(), 0);
+    auto unsupportedSettings = jsonc;
+    unsupportedSettings.replace(QStringLiteral("\"tabWidthMode\": \"titleLength\""), QStringLiteral("\"tabWidthMode\": \"widest\""));
+    unsupportedSettings.replace(QStringLiteral("\"newTabPosition\": \"afterCurrentTab\""), QStringLiteral("\"newTabPosition\": \"afterFocusedTab\""));
+    const auto unsupportedPath = source.filePath(QStringLiteral("unsupported-root-settings.json"));
+    QFile unsupportedFile{unsupportedPath};
+    QVERIFY(unsupportedFile.open(QIODevice::WriteOnly));
+    QCOMPARE(unsupportedFile.write(unsupportedSettings.toUtf8()), unsupportedSettings.toUtf8().size());
+    unsupportedFile.close();
+    const auto unsupportedReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(unsupportedPath), shellId);
+    QCOMPARE(unsupportedReview.value(QStringLiteral("tabWidthMode")).toInt(), -1);
+    QCOMPARE(unsupportedReview.value(QStringLiteral("newTabPosition")).toInt(), -1);
+    QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("tabWidthMode (expected equal, titleLength, or compact)")));
+    QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("newTabPosition (expected afterCurrentTab or afterLastTab)")));
+    auto defaultSettings = jsonc;
+    defaultSettings.replace(QStringLiteral("  \"tabWidthMode\": \"titleLength\",\n"), QString{});
+    defaultSettings.replace(QStringLiteral("  \"newTabPosition\": \"afterCurrentTab\",\n"), QString{});
+    const auto defaultPath = source.filePath(QStringLiteral("default-root-settings.json"));
+    QFile defaultFile{defaultPath};
+    QVERIFY(defaultFile.open(QIODevice::WriteOnly));
+    QCOMPARE(defaultFile.write(defaultSettings.toUtf8()), defaultSettings.toUtf8().size());
+    defaultFile.close();
+    const auto defaultRootReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(defaultPath), shellId);
+    QCOMPARE(defaultRootReview.value(QStringLiteral("tabWidthMode")).toInt(), TerminalSettings::Equal);
+    QCOMPARE(defaultRootReview.value(QStringLiteral("newTabPosition")).toInt(), TerminalSettings::AtEnd);
     QCOMPARE(review.value(QStringLiteral("command")).toStringList(),
              QStringList({QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("touch %1").arg(marker)}));
     QCOMPARE(review.value(QStringLiteral("directoryMode")).toInt(), static_cast<int>(LaunchSettings::DirectoryMode::Custom));

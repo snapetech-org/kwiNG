@@ -582,6 +582,23 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "New tab position:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "newTabPositionSetting"
+                    enabled: !root.appSettings.isNewTabPositionImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNewTabPositionImmutable)
+                    model: [KI18n.i18nc("@item:inlistbox new tab position", "After current tab"), KI18n.i18nc("@item:inlistbox new tab position", "At end of tab row")]
+                    currentIndex: root.appSettings.newTabPosition
+
+                    onActivated: index => {
+                        root.appSettings.newTabPosition = index;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "autoHideTabBarSetting"
                     Layout.fillWidth: true

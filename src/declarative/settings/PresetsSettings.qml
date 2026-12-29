@@ -1336,6 +1336,7 @@ SettingsPage {
             includeAppearance.checked = false;
             includeWindowImage.checked = false;
             includeTabWidthMode.checked = false;
+            includeNewTabPosition.checked = false;
             message = "";
         }
         function openImport(file: url, profileId: string): void {
@@ -1489,11 +1490,13 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked || includeTabWidthMode.checked) {
+                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked) {
                         if (includeWindowImage.checked)
                             root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
                         if (includeTabWidthMode.checked)
                             root.appSettings.tabWidthMode = review.tabWidthMode;
+                        if (includeNewTabPosition.checked)
+                            root.appSettings.newTabPosition = review.newTabPosition;
                         root.appSettings.save();
                     }
                     root.editor.load(nameField.text.trim());
@@ -1695,6 +1698,24 @@ SettingsPage {
                         : transferReview.review.tabWidthMode === 1
                             ? KI18n.i18nc("@info", "Windows Terminal tab width mode: title length")
                             : KI18n.i18nc("@info", "Windows Terminal tab width mode: compact")
+                }
+                Controls.CheckBox {
+                    id: includeNewTabPosition
+                    objectName: "presetImportNewTabPosition"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.newTabPosition >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide new tab position")
+                    Accessible.description: transferReview.review.newTabPosition === 0
+                        ? KI18n.i18nc("@info:accessibility", "The source places new tabs after the current tab. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source places new tabs at the end of the tab row. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.newTabPosition >= 0
+                    text: transferReview.review.newTabPosition === 0
+                        ? KI18n.i18nc("@info", "Windows Terminal new tab position: after current tab")
+                        : KI18n.i18nc("@info", "Windows Terminal new tab position: after last tab")
                 }
                 Controls.Label {
                     Layout.fillWidth: true
