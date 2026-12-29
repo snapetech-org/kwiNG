@@ -95,7 +95,7 @@ Kirigami.Page {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "Identical bindings and chord prefixes may compete. The inspector checks registered KDE desktop shortcuts when available and flags common terminal, shell and multiplexer routes. Other compositor and operating-system shortcuts may not be exposed, and remote programs can differ. These are route clues, not proof of what received a key. Inspection never changes a binding.")
+                text: KI18n.i18nc("@info", "Identical bindings and chord prefixes may compete. The inspector checks registered KDE desktop shortcuts when available and flags known operating-system, terminal, shell and multiplexer routes. Other compositor shortcuts may not be exposed, and remote programs can differ. These are route clues, not proof of what received a key. Inspection never changes a binding.")
             }
             Controls.ScrollView {
                 Layout.fillWidth: true
@@ -115,6 +115,7 @@ Kirigami.Page {
                             : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
                             : modelData.kind === "global" ? KI18n.i18nc("@info", "Registered desktop shortcut")
                             : modelData.kind === "multiplexer" ? KI18n.i18nc("@info", "Possible multiplexer route")
+                            : modelData.kind === "system" ? KI18n.i18nc("@info", "Possible operating-system or window-manager route")
                             : modelData.kind === "shell" ? KI18n.i18nc("@info", "Possible shell route")
                             : KI18n.i18nc("@info", "Check the sequence"))
                         contentItem: Controls.Label {
@@ -124,6 +125,7 @@ Kirigami.Page {
                                 : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
                                 : modelData.kind === "global" ? KI18n.i18nc("@info", "Registered desktop shortcut")
                                 : modelData.kind === "multiplexer" ? KI18n.i18nc("@info", "Possible multiplexer route")
+                                : modelData.kind === "system" ? KI18n.i18nc("@info", "Possible operating-system or window-manager route")
                                 : modelData.kind === "shell" ? KI18n.i18nc("@info", "Possible shell route")
                                 : KI18n.i18nc("@info", "Check the sequence"))
                             textFormat: Text.PlainText

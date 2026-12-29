@@ -442,6 +442,22 @@ QList<QPair<QString, QString>> commonExternalRoutes(const QKeySequence &key)
     }
     if (modifiers == Qt::ControlModifier && (code == Qt::Key_P || code == Qt::Key_G))
         routes.append({QStringLiteral("multiplexer"), i18n("Possible Zellij mode shortcut (default bindings can be customized)")});
+    if (modifiers == Qt::AltModifier && code == Qt::Key_Tab)
+        routes.append({QStringLiteral("system"), i18n("Possible operating-system or window-manager task switch")});
+#ifdef Q_OS_WIN
+    if (modifiers == Qt::MetaModifier && (code == Qt::Key_L || code == Qt::Key_R || code == Qt::Key_E || code == Qt::Key_S))
+        routes.append({QStringLiteral("system"), i18n("Possible Windows system shortcut; verify in Windows keyboard settings")});
+#elif defined(Q_OS_MACOS)
+    if (modifiers == Qt::MetaModifier && (code == Qt::Key_Space || code == Qt::Key_Tab || code == Qt::Key_Q
+            || code == Qt::Key_H || code == Qt::Key_M))
+        routes.append({QStringLiteral("system"), i18n("Possible macOS system shortcut; verify in Keyboard Shortcuts settings")});
+#elif defined(Q_OS_LINUX)
+    if (modifiers == Qt::MetaModifier && code == Qt::Key_L)
+        routes.append({QStringLiteral("system"), i18n("Possible desktop lock-screen shortcut; verify in compositor settings")});
+    if (modifiers == (Qt::ControlModifier | Qt::AltModifier)
+        && ((code >= Qt::Key_F1 && code <= Qt::Key_F12) || code == Qt::Key_Delete))
+        routes.append({QStringLiteral("system"), i18n("Possible Linux virtual-terminal or system shortcut; verify in compositor settings")});
+#endif
     if (modifiers == Qt::ControlModifier && (code == Qt::Key_C || code == Qt::Key_D || code == Qt::Key_Z || code == Qt::Key_R
             || code == Qt::Key_S || code == Qt::Key_Q || code == Qt::Key_E || code == Qt::Key_U || code == Qt::Key_K
             || code == Qt::Key_W || code == Qt::Key_F || code == Qt::Key_N))

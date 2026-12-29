@@ -1195,6 +1195,8 @@ void WindowManagerTest::shortcutRouteDiagnostics()
     QVERIFY(kinds(screenRoutes).contains(QStringLiteral("shell")));
     const auto zellijRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+P, N"));
     QVERIFY(kinds(zellijRoutes).contains(QStringLiteral("multiplexer")));
+    const auto systemRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Alt+Tab"));
+    QVERIFY(kinds(systemRoutes).contains(QStringLiteral("system")));
     model.setData(model.index(1,0),QVariant::fromValue(QKeySequence(QStringLiteral("Ctrl+Shift+B"))),shortcut);
     const auto edits=fixture.manager.pendingShortcutEdits(&model);
     QCOMPARE(edits.size(),1);
