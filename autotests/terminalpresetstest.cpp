@@ -105,7 +105,9 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                QStringLiteral("Build shell"),
                                true,
                                true,
-                               QStringLiteral("🧭")));
+                               QStringLiteral("🧭"),
+                               1,
+                               0));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -133,20 +135,26 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(loaded->suppressApplicationTitle);
     QVERIFY(loaded->hidden);
     QCOMPARE(loaded->icon, QStringLiteral("🧭"));
+    QCOMPARE(loaded->useAcrylic, 1);
+    QCOMPARE(loaded->unfocusedUseAcrylic, 0);
     QCOMPARE(QJsonDocument::fromJson(presets.portablePreset(QStringLiteral("Shell"), true, true, true, true)).object()
                  .value(QStringLiteral("appearance")).toObject().value(QStringLiteral("hidden")).toBool(), true);
     QVERIFY(loaded->unfocusedBackgroundImageOverride);
     QCOMPARE(loaded->unfocusedBackgroundImage, unfocusedBackgroundImage);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 15);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 16);
     auto version14 = QJsonDocument::fromJson(portable).object();
     auto version14Appearance = version14.value(QStringLiteral("appearance")).toObject();
     version14Appearance.remove(QStringLiteral("icon"));
+    version14Appearance.remove(QStringLiteral("useAcrylic"));
+    version14Appearance.remove(QStringLiteral("unfocusedUseAcrylic"));
     version14.insert(QStringLiteral("appearance"), version14Appearance);
     version14.insert(QStringLiteral("version"), 14);
     const auto oldPortableReview = presets.reviewPortablePreset(QJsonDocument(version14).toJson());
     QVERIFY(oldPortableReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(oldPortableReview.value(QStringLiteral("icon")).toString().isEmpty());
+    QCOMPARE(oldPortableReview.value(QStringLiteral("useAcrylic")).toInt(), -1);
+    QCOMPARE(oldPortableReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), -1);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
@@ -173,6 +181,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(portableReview.value(QStringLiteral("suppressApplicationTitle")).toBool());
     QVERIFY(portableReview.value(QStringLiteral("hidden")).toBool());
     QCOMPARE(portableReview.value(QStringLiteral("icon")).toString(), QStringLiteral("🧭"));
+    QCOMPARE(portableReview.value(QStringLiteral("useAcrylic")).toInt(), 1);
+    QCOMPARE(portableReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
     const auto visibleEntries = presets.visibleEntries();
     QVERIFY(std::none_of(visibleEntries.cbegin(), visibleEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Shell");
@@ -190,6 +200,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(presets.preset(QStringLiteral("Image copy"))->suppressApplicationTitle);
     QVERIFY(presets.preset(QStringLiteral("Image copy"))->hidden);
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->icon, QStringLiteral("🧭"));
+    QCOMPARE(presets.preset(QStringLiteral("Image copy"))->useAcrylic, 1);
+    QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedUseAcrylic, 0);
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));
@@ -307,7 +319,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
       "padding": 8,
       "scrollbarState": "always",
       "colorScheme": "Campbell",
-      "unfocusedAppearance": { "background": "#222222", },
+      "unfocusedAppearance": { "background": "#222222", "useAcrylic": true, },
     },
     "list": [
       {
@@ -325,7 +337,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
         "background": "#234567",
         "selectionBackground": "#345678",
         "cursorColor": "#456789",
-        "unfocusedAppearance": { "foreground": "#654321", "cursorColor": "#fedcba", "opacity": 50, },
+        "unfocusedAppearance": { "foreground": "#654321", "cursorColor": "#fedcba", "opacity": 50, "useAcrylic": false, },
         "useAcrylic": true,
         "experimental": { "useAtlasEngine": true, },
       },
@@ -374,11 +386,14 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(review.value(QStringLiteral("fontAxes")).toMap().value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(review.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.78);
     QCOMPARE(review.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.5);
+    QCOMPARE(review.value(QStringLiteral("useAcrylic")).toInt(), 1);
+    QCOMPARE(review.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("padding")).toString(), QStringLiteral("1, 2, 3, 4"));
     QCOMPARE(review.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("hidden"));
     QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
     const auto omitted = review.value(QStringLiteral("omittedFields")).toStringList();
-    QVERIFY(omitted.contains(QStringLiteral("useAcrylic")));
+    QVERIFY(!omitted.contains(QStringLiteral("useAcrylic")));
+    QVERIFY(!omitted.contains(QStringLiteral("unfocusedAppearance.useAcrylic")));
     QVERIFY(omitted.contains(QStringLiteral("experimental")));
     const auto palettes = review.value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(palettes.contains(QStringLiteral("default")));
@@ -418,6 +433,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(imported->fontAxes.value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(imported->backgroundOpacity, 0.78);
     QCOMPARE(imported->unfocusedBackgroundOpacity, 0.5);
+    QCOMPARE(imported->useAcrylic, 1);
+    QCOMPARE(imported->unfocusedUseAcrylic, 0);
     QCOMPARE(imported->padding, QStringLiteral("1, 2, 3, 4"));
     QCOMPARE(imported->scrollbarState, QStringLiteral("hidden"));
     QVERIFY(imported->colorScheme.isEmpty());
@@ -429,6 +446,8 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(defaultReview.value(QStringLiteral("command")).toStringList(), QStringList{QStringLiteral("cmd.exe")});
     QVERIFY(defaultReview.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("startingDirectory (launch-context default)")));
     QCOMPARE(defaultReview.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.65);
+    QCOMPARE(defaultReview.value(QStringLiteral("useAcrylic")).toInt(), 1);
+    QCOMPARE(defaultReview.value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 1);
     QCOMPARE(defaultReview.value(QStringLiteral("padding")).toString(), QStringLiteral("8, 8, 8, 8"));
     QCOMPARE(defaultReview.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("always"));
     const auto pairedPalettes = defaultReview.value(QStringLiteral("windowsTerminalPalettes")).toMap();

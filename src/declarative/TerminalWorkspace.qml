@@ -28,6 +28,7 @@ FocusScope {
     signal closePaneRequested(TerminalSession session)
     signal paneMenuRequested(point position)
     signal dragPaneRequested(TerminalSession session, Item headerItem, point hotSpot)
+    signal profileBlurRegionChanged()
 
     function holderFor(pane: PaneNode): Item {
         return pane && tab && tab.maximized && pane.session === tab.currentSession ? maximizedHolder : tree.holderFor(pane);
@@ -63,6 +64,24 @@ FocusScope {
         delegate: QtObject {
             required property PaneNode pane
             readonly property PaneContent content: root.windowManager.paneContent(pane) as PaneContent
+
+            property Connections contentGeometryConnections: Connections {
+                target: content
+                function onXChanged(): void { root.profileBlurRegionChanged(); }
+                function onYChanged(): void { root.profileBlurRegionChanged(); }
+                function onWidthChanged(): void { root.profileBlurRegionChanged(); }
+                function onHeightChanged(): void { root.profileBlurRegionChanged(); }
+                function onParentChanged(): void { root.profileBlurRegionChanged(); }
+            }
+
+            property Connections terminalGeometryConnections: Connections {
+                target: content.terminalPane
+                function onXChanged(): void { root.profileBlurRegionChanged(); }
+                function onYChanged(): void { root.profileBlurRegionChanged(); }
+                function onWidthChanged(): void { root.profileBlurRegionChanged(); }
+                function onHeightChanged(): void { root.profileBlurRegionChanged(); }
+                function onVisibleChanged(): void { root.profileBlurRegionChanged(); }
+            }
 
             Component.onCompleted: {
                 if (content)

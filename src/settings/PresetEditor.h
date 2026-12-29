@@ -57,6 +57,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(bool suppressApplicationTitle READ suppressApplicationTitle WRITE setSuppressApplicationTitle NOTIFY changed)
     Q_PROPERTY(bool hidden READ hidden WRITE setHidden NOTIFY changed)
     Q_PROPERTY(QString icon READ icon WRITE setIcon NOTIFY changed)
+    Q_PROPERTY(int useAcrylic READ useAcrylic WRITE setUseAcrylic NOTIFY changed)
+    Q_PROPERTY(int unfocusedUseAcrylic READ unfocusedUseAcrylic WRITE setUnfocusedUseAcrylic NOTIFY changed)
     Q_PROPERTY(bool unfocusedBackgroundImageOverride READ unfocusedBackgroundImageOverride WRITE setUnfocusedBackgroundImageOverride NOTIFY changed)
     Q_PROPERTY(QString unfocusedBackgroundImageSource READ unfocusedBackgroundImageSource WRITE setUnfocusedBackgroundImageSource NOTIFY changed)
     Q_PROPERTY(qreal unfocusedBackgroundImageOpacity READ unfocusedBackgroundImageOpacity WRITE setUnfocusedBackgroundImageOpacity NOTIFY changed)
@@ -106,6 +108,8 @@ public:
     [[nodiscard]] bool suppressApplicationTitle() const;
     [[nodiscard]] bool hidden() const;
     [[nodiscard]] QString icon() const;
+    [[nodiscard]] int useAcrylic() const;
+    [[nodiscard]] int unfocusedUseAcrylic() const;
     [[nodiscard]] bool unfocusedBackgroundImageOverride() const;
     [[nodiscard]] QString unfocusedBackgroundImageSource() const;
     [[nodiscard]] qreal unfocusedBackgroundImageOpacity() const;
@@ -151,6 +155,8 @@ public:
     void setSuppressApplicationTitle(bool suppress);
     void setHidden(bool hidden);
     void setIcon(const QString &icon);
+    void setUseAcrylic(int value);
+    void setUnfocusedUseAcrylic(int value);
     void setUnfocusedBackgroundImageOverride(bool enabled);
     void setUnfocusedBackgroundImageSource(const QString &source);
     void setUnfocusedBackgroundImageOpacity(qreal opacity);
@@ -247,6 +253,10 @@ private:
     bool m_savedHidden{false};
     QString m_icon{};
     QString m_savedIcon{};
+    int m_useAcrylic{-1};
+    int m_savedUseAcrylic{-1};
+    int m_unfocusedUseAcrylic{-1};
+    int m_savedUnfocusedUseAcrylic{-1};
     bool m_unfocusedBackgroundImageOverride{false};
     bool m_savedUnfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage m_unfocusedBackgroundImage{};

@@ -26,6 +26,14 @@ SettingsPage {
         const entry = root.presetColorSchemes.find(item => item.id === id);
         return entry ? entry.name : id;
     }
+
+    function acrylicMaterialLabel(value: int, inheritedLabel: string): string {
+        if (value === 1)
+            return KI18n.i18nc("@info", "Acrylic blur");
+        if (value === 0)
+            return KI18n.i18nc("@info", "Plain transparency");
+        return inheritedLabel;
+    }
     readonly property var presetFontFamilies: [{family: "", label: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(
         root.appSettings.fixedWidthFonts.map(family => ({family: family, label: family})))
 
@@ -710,6 +718,24 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:combo", "Background material:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAcrylicMaterial"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item:inlistbox", "Follow application"), value: -1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "Acrylic blur"), value: 1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "Plain transparency"), value: 0 }
+                    ]
+                    currentIndex: indexOfValue(root.editor.useAcrylic)
+                    onActivated: index => root.editor.useAcrylic = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:slider", "Unfocused opacity:")
 
                 contentItem: ColumnLayout {
@@ -740,6 +766,24 @@ SettingsPage {
                             text: KI18n.i18nc("@label", "%1%", Math.round(presetUnfocusedOpacity.value))
                         }
                     }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:combo", "Unfocused background material:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedAcrylicMaterial"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item:inlistbox", "Follow focused pane"), value: -1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "Acrylic blur"), value: 1 },
+                        { label: KI18n.i18nc("@item:inlistbox", "Plain transparency"), value: 0 }
+                    ]
+                    currentIndex: indexOfValue(root.editor.unfocusedUseAcrylic)
+                    onActivated: index => root.editor.unfocusedUseAcrylic = model[index].value
                 }
             }
 
@@ -1579,6 +1623,8 @@ SettingsPage {
                            transferReview.review.suppressApplicationTitle ? KI18n.i18nc("@info", "Profile title stays fixed") : KI18n.i18nc("@info", "Terminal title changes are allowed"),
                            transferReview.review.hidden ? KI18n.i18nc("@info", "Hidden from new session menus") : KI18n.i18nc("@info", "Shown in new session menus"),
                            transferReview.review.icon ? KI18n.i18nc("@info", "Profile icon: %1", transferReview.review.icon) : KI18n.i18nc("@info", "No profile icon"),
+                           root.acrylicMaterialLabel(transferReview.review.useAcrylic, KI18n.i18nc("@info", "Application background material")),
+                           root.acrylicMaterialLabel(transferReview.review.unfocusedUseAcrylic, KI18n.i18nc("@info", "Unfocused material follows focused")),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1612,6 +1658,8 @@ SettingsPage {
                            transferReview.review.suppressApplicationTitle ? KI18n.i18nc("@info", "Profile title stays fixed") : KI18n.i18nc("@info", "Terminal title changes are allowed"),
                            transferReview.review.hidden ? KI18n.i18nc("@info", "Hidden from new session menus") : KI18n.i18nc("@info", "Shown in new session menus"),
                            transferReview.review.icon ? KI18n.i18nc("@info", "Profile icon: %1", transferReview.review.icon) : KI18n.i18nc("@info", "No profile icon"),
+                           root.acrylicMaterialLabel(transferReview.review.useAcrylic, KI18n.i18nc("@info", "Application background material")),
+                           root.acrylicMaterialLabel(transferReview.review.unfocusedUseAcrylic, KI18n.i18nc("@info", "Unfocused material follows focused")),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),

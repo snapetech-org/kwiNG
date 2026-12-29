@@ -72,6 +72,54 @@ Kirigami.ApplicationWindow {
     readonly property bool findVisible: workspace.activeContent && workspace.activeContent.searchVisible
     readonly property TerminalComponents.TerminalView terminal: workspace.terminal
 
+    readonly property var profileBlurState: {
+        const state = { overrideActive: false, rectangles: [] };
+        const tab = root.sessionModel.currentTab;
+        if (!tab)
+            return state;
+        const windowBlur = root.appSettings.backgroundBlur;
+        for (let index = 0; index < tab.paneCount; ++index) {
+            const session = tab.sessionAt(index);
+            if (!session)
+                continue;
+            const focused = session === tab.currentSession;
+            const focusedChoice = session.presetUseAcrylic;
+            const unfocusedChoice = session.presetUnfocusedUseAcrylic;
+            state.overrideActive = state.overrideActive || focusedChoice >= 0 || unfocusedChoice >= 0;
+            let choice = focusedChoice;
+            if (!focused && unfocusedChoice >= 0)
+                choice = unfocusedChoice;
+            const opacity = session.backgroundTransparencySuppressed ? 1
+                : !focused && session.presetUnfocusedBackgroundOpacity >= 0 ? session.presetUnfocusedBackgroundOpacity
+                : session.presetBackgroundOpacity >= 0 ? session.presetBackgroundOpacity : root.appSettings.backgroundOpacity;
+            const usesAcrylic = choice < 0 ? windowBlur : choice === 1;
+            if (!usesAcrylic || opacity >= 1 || (tab.maximized && !focused) || session.backgroundTransparencySuppressed)
+                continue;
+            const pane = tab.paneForSession(session);
+            const content = pane ? root.windowManager.paneContent(pane) : null;
+            const terminalPane = content ? content.terminalPane : null;
+            if (!terminalPane || !terminalPane.visible)
+                continue;
+            const origin = terminalPane.mapToItem(null, 0, 0);
+            state.rectangles.push({ x: origin.x, y: origin.y, width: terminalPane.width, height: terminalPane.height });
+        }
+        return state;
+    }
+
+    function applyProfileBlurState(): void {
+        root.windowManager.setProfileBlurRegions(root, profileBlurState.rectangles, profileBlurState.overrideActive);
+    }
+
+    onProfileBlurStateChanged: applyProfileBlurState()
+
+    Connections {
+        target: workspace
+
+        function onProfileBlurRegionChanged(): void {
+            root.applyProfileBlurState();
+        }
+    }
+
     // Qt 6.11 Action shortcuts in unopened MenuItems can trigger through modal dialogs.
     // Remove when Qt blocks these shortcuts while a modal dialog is open.
     property bool quickTerminalWindow: false
@@ -85,7 +133,10 @@ Kirigami.ApplicationWindow {
     property bool menuBarRevealed: false
     property Item menuReturnFocus: null
 
-    Component.onCompleted: root.focusMode = root.appSettings.startInFocusMode
+    Component.onCompleted: {
+        root.focusMode = root.appSettings.startInFocusMode;
+        root.applyProfileBlurState();
+    }
 
     onActiveChanged: {
         if (!active && menuBarRevealed)

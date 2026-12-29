@@ -61,6 +61,8 @@ class TerminalSession final : public Session
     Q_PROPERTY(bool presetSuppressApplicationTitle READ presetSuppressApplicationTitle NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetIcon READ presetIcon NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetIconIsImage READ presetIconIsImage NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetUseAcrylic READ presetUseAcrylic NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetUnfocusedUseAcrylic READ presetUnfocusedUseAcrylic NOTIFY currentPresetChanged)
     Q_PROPERTY(bool suppressApplicationTitle READ suppressApplicationTitle NOTIFY titleChanged)
     Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetBackgroundImageUsesDesktopWallpaper READ presetBackgroundImageUsesDesktopWallpaper NOTIFY currentPresetChanged)
@@ -176,6 +178,8 @@ public:
     [[nodiscard]] bool presetSuppressApplicationTitle() const;
     [[nodiscard]] QString presetIcon() const;
     [[nodiscard]] bool presetIconIsImage() const;
+    [[nodiscard]] int presetUseAcrylic() const;
+    [[nodiscard]] int presetUnfocusedUseAcrylic() const;
     [[nodiscard]] bool suppressApplicationTitle() const;
     void setSuppressApplicationTitleOverride(std::optional<bool> suppress);
     [[nodiscard]] QUrl presetBackgroundImageSource() const;

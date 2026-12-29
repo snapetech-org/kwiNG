@@ -65,7 +65,7 @@ public:
     [[nodiscard]] bool hasUnreadOutput() const;
 
     [[nodiscard]] QList<TerminalSession *> sessions() const;
-    [[nodiscard]] TerminalSession *sessionAt(int index) const;
+    [[nodiscard]] Q_INVOKABLE TerminalSession *sessionAt(int index) const;
     [[nodiscard]] Q_INVOKABLE Kwi::PaneNode *paneForSession(Kwi::TerminalSession *session) const;
     [[nodiscard]] int indexOf(TerminalSession *session) const;
     [[nodiscard]] QRectF normalizedGeometry(const PaneNode *pane) const;

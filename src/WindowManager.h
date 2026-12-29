@@ -16,13 +16,13 @@
 #include <QUuid>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QQuickWindow>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
 #include <optional>
 
 class QAbstractItemModel;
 class QAction;
-class QQuickWindow;
 class QQuickItem;
 class QQmlApplicationEngine;
 class QLockFile;
@@ -118,6 +118,7 @@ public:
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
     [[nodiscard]] Q_INVOKABLE QQuickItem *paneContent(Kwi::PaneNode *pane);
+    Q_INVOKABLE void setProfileBlurRegions(QQuickWindow *window, const QVariantList &rectangles, bool overrideApplicationSetting);
     Q_INVOKABLE void detachPane(Kwi::TabModel *source, Kwi::TerminalSession *session);
 
     [[nodiscard]] TerminalTab *draggedTab() const;

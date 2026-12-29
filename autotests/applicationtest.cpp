@@ -590,6 +590,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                                              {QStringLiteral("features"), QJsonObject{{QStringLiteral("liga"), 0}, {QStringLiteral("ss01"), 1}}},
                                              {QStringLiteral("axes"), QJsonObject{{QStringLiteral("wght"), 650}, {QStringLiteral("wdth"), 95}}}}},
         {QStringLiteral("opacity"), 78},
+        {QStringLiteral("useAcrylic"), true},
         {QStringLiteral("backgroundImage"), QStringLiteral("background.png")},
         {QStringLiteral("backgroundImageOpacity"), 0.35},
         {QStringLiteral("backgroundImageAlignment"), QStringLiteral("bottomRight")},
@@ -613,6 +614,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("unfocusedAppearance"),
          QJsonObject{{QStringLiteral("foreground"), QStringLiteral("#aabbcc")}, {QStringLiteral("background"), QStringLiteral("#0a0b0c")},
                      {QStringLiteral("opacity"), 50},
+                     {QStringLiteral("useAcrylic"), false},
                      {QStringLiteral("backgroundImage"), QStringLiteral("unfocused-background.png")},
                      {QStringLiteral("backgroundImageOpacity"), 0.65},
                      {QStringLiteral("backgroundImageAlignment"), QStringLiteral("topLeft")},
@@ -669,6 +671,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(review->property("review").toMap().value(QStringLiteral("suppressApplicationTitle")).toBool());
     QVERIFY(review->property("review").toMap().value(QStringLiteral("hidden")).toBool());
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("🧭"));
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("useAcrylic")).toInt(), 1);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
     const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
         fileUrl, QStringLiteral("{33333333-3333-3333-3333-333333333333}"));
     QCOMPARE(imageIconReview.value(QStringLiteral("icon")).toString(), source.filePath(QStringLiteral("icons/shell.png")));
@@ -721,6 +725,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(imported->suppressApplicationTitle);
     QVERIFY(imported->hidden);
     QCOMPARE(imported->icon, QStringLiteral("🧭"));
+    QCOMPARE(imported->useAcrylic, 1);
+    QCOMPARE(imported->unfocusedUseAcrylic, 0);
     const auto visiblePresetEntries = fixture.presets.visibleEntries();
     QVERIFY(std::none_of(visiblePresetEntries.cbegin(), visiblePresetEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Reviewed Windows Preset");
@@ -759,6 +765,12 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *profileIcon = page->findChild<QObject *>(QStringLiteral("presetProfileIcon"));
     QVERIFY(profileIcon);
     QCOMPARE(profileIcon->property("text").toString(), QStringLiteral("🧭"));
+    auto *acrylicMaterial = page->findChild<QObject *>(QStringLiteral("presetAcrylicMaterial"));
+    QVERIFY(acrylicMaterial);
+    QCOMPARE(acrylicMaterial->property("currentIndex").toInt(), 1);
+    auto *unfocusedAcrylicMaterial = page->findChild<QObject *>(QStringLiteral("presetUnfocusedAcrylicMaterial"));
+    QVERIFY(unfocusedAcrylicMaterial);
+    QCOMPARE(unfocusedAcrylicMaterial->property("currentIndex").toInt(), 2);
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));

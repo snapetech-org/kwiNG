@@ -55,6 +55,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QProcess>
+#include <QRegion>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QScreen>
@@ -97,10 +98,18 @@ public:
             return;
         }
 
-        KWindowEffects::enableBlurBehind(window,
-                                         sharedSettings->backgroundBlur() && sharedSettings->backgroundOpacity() < 1 && !sharedSettings->useDesktopWallpaper());
+        if (profileBlurOverrideActive) {
+            KWindowEffects::enableBlurBehind(window, !profileBlurRegion.isEmpty() && !sharedSettings->useDesktopWallpaper(), profileBlurRegion);
+        } else {
+            KWindowEffects::enableBlurBehind(window,
+                                             sharedSettings->backgroundBlur() && sharedSettings->backgroundOpacity() < 1
+                                                 && !sharedSettings->useDesktopWallpaper());
+        }
         window->update();
     }
+
+    QRegion profileBlurRegion;
+    bool profileBlurOverrideActive{false};
 
     [[nodiscard]] TerminalSession *findSession(const QUuid &id) const
     {
@@ -725,6 +734,32 @@ QQuickItem *WindowManager::paneContent(PaneNode *pane)
     });
 
     return content;
+}
+
+void WindowManager::setProfileBlurRegions(QQuickWindow *window, const QVariantList &rectangles, bool overrideApplicationSetting)
+{
+    const auto found = std::ranges::find_if(m_windows, [window](const WindowContext *context) {
+        return context && context->window == window;
+    });
+    if (found == m_windows.end())
+        return;
+
+    QRegion region;
+    const QRect bounds{0, 0, window->width(), window->height()};
+    for (const auto &value : rectangles) {
+        const auto rectangle = value.toMap();
+        const QRect rect = QRectF{rectangle.value(QStringLiteral("x")).toDouble(),
+                                  rectangle.value(QStringLiteral("y")).toDouble(),
+                                  rectangle.value(QStringLiteral("width")).toDouble(),
+                                  rectangle.value(QStringLiteral("height")).toDouble()}
+                               .toAlignedRect()
+                               .intersected(bounds);
+        if (!rect.isEmpty())
+            region += rect;
+    }
+    (*found)->profileBlurRegion = std::move(region);
+    (*found)->profileBlurOverrideActive = overrideApplicationSetting;
+    (*found)->updateBlur();
 }
 
 TabModel *WindowManager::sessions(const QQuickWindow *window) const

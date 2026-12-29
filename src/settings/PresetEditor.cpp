@@ -146,6 +146,10 @@ bool PresetEditor::hidden() const { return m_hidden; }
 
 QString PresetEditor::icon() const { return m_icon; }
 
+int PresetEditor::useAcrylic() const { return m_useAcrylic; }
+
+int PresetEditor::unfocusedUseAcrylic() const { return m_unfocusedUseAcrylic; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -202,7 +206,7 @@ bool PresetEditor::isDirty() const
         || m_unfocusedCursorShape != m_savedUnfocusedCursorShape || m_unfocusedCursorHeight != m_savedUnfocusedCursorHeight
         || m_tabColor != m_savedTabColor
         || m_tabTitle != m_savedTabTitle || m_suppressApplicationTitle != m_savedSuppressApplicationTitle || m_hidden != m_savedHidden
-        || m_icon != m_savedIcon
+        || m_icon != m_savedIcon || m_useAcrylic != m_savedUseAcrylic || m_unfocusedUseAcrylic != m_savedUnfocusedUseAcrylic
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -575,6 +579,22 @@ void PresetEditor::setIcon(const QString &icon)
     Q_EMIT changed();
 }
 
+void PresetEditor::setUseAcrylic(int value)
+{
+    if (value < -1 || value > 1 || m_useAcrylic == value)
+        return;
+    m_useAcrylic = value;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedUseAcrylic(int value)
+{
+    if (value < -1 || value > 1 || m_unfocusedUseAcrylic == value)
+        return;
+    m_unfocusedUseAcrylic = value;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -731,6 +751,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedHidden = m_hidden;
     m_icon = preset->icon;
     m_savedIcon = m_icon;
+    m_useAcrylic = preset->useAcrylic;
+    m_savedUseAcrylic = m_useAcrylic;
+    m_unfocusedUseAcrylic = preset->unfocusedUseAcrylic;
+    m_savedUnfocusedUseAcrylic = m_unfocusedUseAcrylic;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -858,7 +882,9 @@ bool PresetEditor::save()
                                                                    m_tabTitle,
                                                                    m_suppressApplicationTitle,
                                                                    m_hidden,
-                                                                   m_icon)
+                                                                   m_icon,
+                                                                   m_useAcrylic,
+                                                                   m_unfocusedUseAcrylic)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -889,7 +915,9 @@ bool PresetEditor::save()
                                                                  m_tabTitle,
                                                                  m_suppressApplicationTitle,
                                                                  m_hidden,
-                                                                 m_icon)};
+                                                                 m_icon,
+                                                                 m_useAcrylic,
+                                                                 m_unfocusedUseAcrylic)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

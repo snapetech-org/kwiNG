@@ -898,6 +898,16 @@ bool TerminalSession::presetIconIsImage() const
         || icon.endsWith(QLatin1String(".jpeg")) || icon.endsWith(QLatin1String(".svg"));
 }
 
+int TerminalSession::presetUseAcrylic() const
+{
+    return m_preset.useAcrylic;
+}
+
+int TerminalSession::presetUnfocusedUseAcrylic() const
+{
+    return m_preset.unfocusedUseAcrylic;
+}
+
 bool TerminalSession::suppressApplicationTitle() const
 {
     return m_suppressApplicationTitleOverride.value_or(m_preset.suppressApplicationTitle);
@@ -1052,7 +1062,8 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.suppressApplicationTitle != preset.suppressApplicationTitle
                        || m_preset.backgroundImage != preset.backgroundImage
                        || m_preset.unfocusedBackgroundImageOverride != preset.unfocusedBackgroundImageOverride
-                       || m_preset.unfocusedBackgroundImage != preset.unfocusedBackgroundImage};
+                       || m_preset.unfocusedBackgroundImage != preset.unfocusedBackgroundImage
+                       || m_preset.useAcrylic != preset.useAcrylic || m_preset.unfocusedUseAcrylic != preset.unfocusedUseAcrylic};
     m_preset = std::move(preset);
 
     if (changed) {

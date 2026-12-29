@@ -2005,6 +2005,9 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     QVERIFY(editor->load(QStringLiteral("Transfer test")));
     editor->setHidden(true);
     editor->setIcon(QStringLiteral("🧭"));
+    editor->setBackgroundOpacity(0.75);
+    editor->setUseAcrylic(1);
+    editor->setUnfocusedUseAcrylic(-1);
     QVERIFY(editor->save());
 
     const auto visibleEntries = fixture.presets.visibleEntries();
@@ -2019,6 +2022,17 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     QCOMPARE(model->currentSession()->currentPresetName(), QStringLiteral("Transfer test"));
     QCOMPARE(model->currentSession()->presetIcon(), QStringLiteral("🧭"));
     QVERIFY(!model->currentSession()->presetIconIsImage());
+    QCOMPARE(model->currentSession()->presetUseAcrylic(), 1);
+    QCOMPARE(model->currentSession()->presetUnfocusedUseAcrylic(), -1);
+    QTRY_VERIFY_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("overrideActive")).toBool(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 1, 5000);
+    LaunchOptions plainSplit;
+    plainSplit.splitEdge = Qt::RightEdge;
+    plainSplit.targetId = model->currentSession()->id();
+    plainSplit.presetName = TerminalPresets::builtinPresetName();
+    QCOMPARE(fixture.manager.launch(plainSplit), window);
+    QTRY_COMPARE_WITH_TIMEOUT(model->currentTab()->paneCount(), 2, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(window->property("profileBlurState").toMap().value(QStringLiteral("rectangles")).toList().size(), 1, 5000);
     const auto hasTabEmoji = [window] {
         for (int index = 0; index < 4; ++index) {
             const auto *label = findVisualItem(window->contentItem(), QStringLiteral("terminalTabProfileEmoji%1").arg(index));

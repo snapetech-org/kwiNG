@@ -58,6 +58,8 @@ struct TerminalPreset {
     bool suppressApplicationTitle{false};
     bool hidden{false};
     QString icon{};
+    int useAcrylic{-1};
+    int unfocusedUseAcrylic{-1};
     TerminalBackgroundImage backgroundImage{};
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage{};
@@ -99,7 +101,8 @@ public:
                     bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
                     const QString &intenseTextStyle = {}, const QString &cursorShape = {}, int cursorHeight = 0,
                     const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0, const QString &tabColor = {},
-                    const QString &tabTitle = {}, bool suppressApplicationTitle = false, bool hidden = false, const QString &icon = {});
+                    const QString &tabTitle = {}, bool suppressApplicationTitle = false, bool hidden = false, const QString &icon = {},
+                    int useAcrylic = -1, int unfocusedUseAcrylic = -1);
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
@@ -110,7 +113,8 @@ public:
                       bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
                       const QString &intenseTextStyle = {}, const QString &cursorShape = {}, int cursorHeight = 0,
                       const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0, const QString &tabColor = {},
-                      const QString &tabTitle = {}, bool suppressApplicationTitle = false, bool hidden = false, const QString &icon = {});
+                      const QString &tabTitle = {}, bool suppressApplicationTitle = false, bool hidden = false, const QString &icon = {},
+                      int useAcrylic = -1, int unfocusedUseAcrylic = -1);
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
