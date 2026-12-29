@@ -125,6 +125,8 @@ jobs:
             https://sdk-installer.vega.labcollab.net/get_vvm.sh \
             --output "$RUNNER_TEMP/install-vega.sh"
           bash "$RUNNER_TEMP/install-vega.sh"
+          mkdir -p "$HOME/vega/telemetry"
+          printf '{"optIn":false}\n' > "$HOME/vega/telemetry/config.json"
           source "$HOME/vega/env"
           vega --version
           bash clients/slint/tv/vega/package.sh
