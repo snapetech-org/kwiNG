@@ -106,8 +106,9 @@ xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform
 cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 ```
 
-Successful **Slint clients** workflow runs upload the Linux, Windows and macOS
-desktop executable, WebAssembly site, Android debug APK, unsigned iOS
+Successful **Slint clients** workflow runs upload the Linux and Windows
+desktop executable, macOS native executable plus an x86_64 build on Apple
+Silicon runners, WebAssembly site, Android debug APK, unsigned iOS
 simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
 14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
 configured Samsung TV certificate profile.

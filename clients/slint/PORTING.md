@@ -27,7 +27,7 @@ what the Slint tree actually implements.
 | --- | --- | --- |
 | Linux desktop | Hosted Ubuntu build lane; Slint Winit uses X11/Wayland | KDE, GNOME, other Wayland compositors, X11, Flatpak, accessibility, IME, packaging and install/upgrade checks. |
 | Windows | Hosted desktop build lane | Native input, fonts, credential store, screen readers, installer/portable packaging, upgrade and rollback. |
-| macOS | Hosted desktop build lane | arm64 and supported Intel builds, keychain, VoiceOver, native input/menu behavior, signed and notarized package. |
+| macOS | Hosted native desktop build lane; Apple Silicon runners also cross-build x86_64 | arm64 and Intel runtime qualification, keychain, VoiceOver, native input/menu behavior, signed and notarized package. |
 | FreeBSD and other BSDs | FreeBSD 15.2 passed; the NetBSD X11 release set URLs were corrected and the current NetBSD/OpenBSD run is pending | Get NetBSD and OpenBSD builds passing, then qualify input, accessibility and packages. |
 | Android | Native SSH UI/transport and masked touch keyboard input; hosted unsigned arm64 APK build lane; Android API 26+ | Physical device, Android network behavior, secure credential storage, TalkBack, split-screen, rotation, offline behavior and Play package. |
 | iOS | Native SSH UI/transport and masked touch keyboard input; iOS 15+; hosted simulator and unsigned arm64 device build lanes | Physical-device run, Keychain, VoiceOver, touch/keyboard/rotation behavior, signing, archive and App Store package. |

@@ -36,11 +36,24 @@ jobs:
           sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
       - name: Build native desktop client
         run: cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+      - name: Build Intel macOS client
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin --manifest-path clients/slint/Cargo.toml
       - name: Upload native desktop executable
         uses: actions/upload-artifact@v4
         with:
           name: slint-desktop-${{ runner.os }}
           path: ${{ runner.os == 'Windows' && 'clients/slint/target/release/kwing-slint.exe' || 'clients/slint/target/release/kwing-slint' }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Intel macOS executable
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-desktop-macos-x86_64
+          path: clients/slint/target/x86_64-apple-darwin/release/kwing-slint
           if-no-files-found: error
           retention-days: 14
 
