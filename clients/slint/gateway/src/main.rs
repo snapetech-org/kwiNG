@@ -248,7 +248,7 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
         request.username,
         request.expected_fingerprint,
         request.password,
-        AuthenticationMethod::Password,
+        AuthenticationMethod::PasswordOnly,
         request.rows.clamp(1, 100),
         request.columns.clamp(2, 240),
     ) {
@@ -314,6 +314,10 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                         }
                         TransportState::Failed(_) => {
                             let _ = send_status(&mut socket, "failed", "SSH connection or authentication failed").await;
+                            break 'session;
+                        }
+                        TransportState::AwaitingAuthentication(_) => {
+                            let _ = send_status(&mut socket, "failed", "keyboard-interactive authentication is not supported by the browser gateway").await;
                             break 'session;
                         }
                         TransportState::Connecting => {}

@@ -11,13 +11,14 @@ component PasswordInput inherits Rectangle {
     accessible-value: "";
     accessible-placeholder-text: root.input-placeholder;
     accessible-action-set-value(value) => { root.text = value; }
+    public function focus-input() { password-input.focus(); }
     height: 42px;
     background: #10151c;
     border-color: #394453;
     border-width: 1px;
     border-radius: 5px;
 
-    TextInput {
+    password-input := TextInput {
         x: 10px;
         y: 0px;
         width: parent.width - 20px;
@@ -138,7 +139,26 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-password: "";
     in property <bool> ssh-agent-supported: false;
     in-out property <bool> use-ssh-agent: false;
-    changed use-ssh-agent => { if (root.use-ssh-agent) { root.ssh-password = ""; } }
+    changed use-ssh-agent => {
+        if (root.use-ssh-agent) {
+            root.use-ssh-keyboard-interactive = false;
+            root.ssh-password = "";
+        }
+    }
+    in property <bool> ssh-keyboard-interactive-supported: false;
+    in-out property <bool> use-ssh-keyboard-interactive: false;
+    changed use-ssh-keyboard-interactive => {
+        if (root.use-ssh-keyboard-interactive) {
+            root.use-ssh-agent = false;
+            root.ssh-password = "";
+        }
+    }
+    in-out property <bool> authentication-prompt-visible: false;
+    in-out property <string> authentication-name: "";
+    in-out property <string> authentication-instructions: "";
+    in-out property <string> authentication-prompt: "";
+    in-out property <bool> authentication-echo: false;
+    in-out property <string> authentication-response: "";
     in-out property <string> gateway-url: "";
     in-out property <[string]> saved-profiles: [];
     in-out property <string> saved-profile-json: "[]";
@@ -332,10 +352,12 @@ export component MainWindow inherits Window {
             root.send-key(value, root.key-name(value), control, alt, shift);
         }
     }
-    callback connect-ssh(string, string, string, string, string, string, string, bool);
+    callback connect-ssh(string, string, string, string, string, string, string, bool, bool);
+    callback submit-ssh-authentication(string);
+    callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.review-visible;
+    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.review-visible || root.authentication-prompt-visible;
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -353,6 +375,7 @@ export component MainWindow inherits Window {
     public function open-panel() {
         root.port-error = false;
         root.use-ssh-agent = false;
+        root.use-ssh-keyboard-interactive = false;
         root.ssh-password = "";
         replace-session.checked = false;
         root.connection-panel-visible = true;
@@ -953,6 +976,89 @@ export component MainWindow inherits Window {
     }
 
     FocusScope {
+        visible: root.authentication-prompt-visible;
+        enabled: root.authentication-prompt-visible;
+        width: root.width;
+        height: root.height;
+        changed visible => {
+            if (self.visible) {
+                if (root.authentication-echo) { authentication-visible-response.focus(); }
+                else { authentication-secret-response.focus-input(); }
+            }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-ssh-authentication(); accept }
+            else { reject }
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        Rectangle {
+            width: min(460px, root.width - 24px);
+            height: min(340px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: #202833;
+            border-color: #3b4655;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "SSH authentication challenge";
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text {
+                    text: root.authentication-name.is-empty ? "Additional SSH authentication" : root.authentication-name;
+                    color: #e6edf3;
+                    font-size: 18px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                Text {
+                    visible: !root.authentication-instructions.is-empty;
+                    text: root.authentication-instructions;
+                    color: #a9b5c3;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    max-height: 110px;
+                }
+                Text {
+                    text: root.authentication-prompt;
+                    color: #e6edf3;
+                    wrap: word-wrap;
+                }
+                authentication-visible-response := LineEdit {
+                    visible: root.authentication-echo;
+                    text <=> root.authentication-response;
+                    placeholder-text: root.authentication-prompt;
+                    accessible-label: root.authentication-prompt;
+                    height: 42px;
+                }
+                authentication-secret-response := PasswordInput {
+                    visible: !root.authentication-echo;
+                    text <=> root.authentication-response;
+                    input-label: root.authentication-prompt;
+                    input-placeholder: "Response is not saved";
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: "Cancel connection";
+                        clicked => { root.cancel-ssh-authentication(); }
+                    }
+                    Button {
+                        text: "Continue";
+                        clicked => {
+                            root.submit-ssh-authentication(root.authentication-response);
+                            root.authentication-response = "";
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
         visible: root.connection-panel-visible;
         enabled: root.connection-panel-visible;
         width: root.width;
@@ -989,7 +1095,7 @@ export component MainWindow inherits Window {
                         font-weight: 700;
                     }
                     Text {
-                        text: "Use a SHA256 fingerprint from a trusted channel or load a saved host key. The password is sent only after the host key matches and is not saved.";
+                        text: "Use a SHA256 fingerprint from a trusted channel or load a saved host key. SSH authentication starts only after the host key matches; responses are not saved.";
                         color: #a9b5c3;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -1138,8 +1244,13 @@ export component MainWindow inherits Window {
                         text: "Use desktop SSH agent";
                         checked <=> root.use-ssh-agent;
                     }
+                    CheckBox {
+                        visible: root.ssh-keyboard-interactive-supported;
+                        text: "Use keyboard-interactive / MFA";
+                        checked <=> root.use-ssh-keyboard-interactive;
+                    }
                     PasswordInput {
-                        visible: !root.use-ssh-agent;
+                        visible: !root.use-ssh-agent && !root.use-ssh-keyboard-interactive;
                         text <=> root.ssh-password;
                         input-label: "SSH password";
                     }
@@ -1164,7 +1275,7 @@ export component MainWindow inherits Window {
                             text: "Connect";
                             enabled: !root.connecting && (!root.session-active || replace-session.checked);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive);
                             }
                         }
                     }

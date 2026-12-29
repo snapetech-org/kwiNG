@@ -5,15 +5,28 @@ use anyhow::Result;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportState {
     Connecting,
+    AwaitingAuthentication(AuthenticationPrompt),
     Running,
     Closed,
     Failed(String),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthenticationPrompt {
+    pub name: String,
+    pub instructions: String,
+    pub prompt: String,
+    pub echo: bool,
+    pub round: u16,
+    pub index: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthenticationMethod {
     Password,
+    PasswordOnly,
     Agent,
+    KeyboardInteractive,
 }
 
 /// The byte and resize contract shared by local and remote terminal sessions.
@@ -26,6 +39,11 @@ pub trait SessionTransport: Send {
     fn resize(&mut self, rows: u16, columns: u16) -> Result<()>;
     fn drain_output(&mut self, max_bytes: usize) -> Vec<Vec<u8>>;
     fn state(&self) -> TransportState;
+    fn respond_to_authentication(&mut self, _response: String) -> Result<()> {
+        Err(anyhow::anyhow!(
+            "session is not waiting for authentication input"
+        ))
+    }
     fn close(&mut self);
 }
 
@@ -224,9 +242,9 @@ pub fn spawn_local_shell(rows: u16, columns: u16) -> Result<Box<dyn SessionTrans
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ssh {
-    use super::{AuthenticationMethod, SessionTransport, TransportState};
+    use super::{AuthenticationMethod, AuthenticationPrompt, SessionTransport, TransportState};
     use anyhow::{Context, Result, bail};
-    use russh::client::{self, AuthResult, Handler};
+    use russh::client::{self, AuthResult, Handler, KeyboardInteractiveAuthResponse};
     use russh::keys::agent::{AgentIdentity, client::AgentClient};
     use russh::keys::{PublicKeyOrCertificate, ssh_key::HashAlg};
     use russh::{ChannelMsg, Disconnect};
@@ -236,13 +254,24 @@ mod ssh {
 
     const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
     const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
+    const AUTH_INTERACTION_TIMEOUT: Duration = Duration::from_secs(300);
+    const MAX_AUTH_ROUNDS: u16 = 8;
+    const MAX_AUTH_PROMPTS: usize = 8;
+    const MAX_AUTH_RESPONSE_BYTES: usize = 4096;
     const INPUT_QUEUE_CAPACITY: usize = 128;
     const OUTPUT_QUEUE_CAPACITY: usize = 256;
 
     enum Command {
         Input(Vec<u8>),
         Resize(u16, u16),
+        AuthenticationResponse(String),
         Close,
+    }
+
+    enum AgentAuthOutcome {
+        Authenticated,
+        Rejected,
+        AdditionalStep,
     }
 
     struct VerifyPinnedHostKey {
@@ -308,8 +337,10 @@ mod ssh {
             {
                 bail!("enter the complete SHA256 SSH host-key fingerprint");
             }
-            if authentication == AuthenticationMethod::Password
-                && (password.is_empty() || password.len() > 4096 || password.contains('\0'))
+            if matches!(
+                authentication,
+                AuthenticationMethod::Password | AuthenticationMethod::PasswordOnly
+            ) && (password.is_empty() || password.len() > 4096 || password.contains('\0'))
             {
                 bail!("enter a valid SSH password");
             }
@@ -411,6 +442,20 @@ mod ssh {
             get_state(&self.state)
         }
 
+        fn respond_to_authentication(&mut self, response: String) -> Result<()> {
+            if !matches!(self.state(), TransportState::AwaitingAuthentication(_)) {
+                bail!("SSH session is not waiting for authentication input");
+            }
+            if !valid_auth_response(&response) {
+                bail!("authentication response is invalid or too long");
+            }
+            self.commands
+                .try_send(Command::AuthenticationResponse(response))
+                .map_err(|error| {
+                    anyhow::anyhow!("SSH authentication queue is unavailable: {error}")
+                })
+        }
+
         fn close(&mut self) {
             if self.closed {
                 return;
@@ -469,25 +514,63 @@ mod ssh {
             }
         };
 
-        if authentication == AuthenticationMethod::Agent {
-            tokio::select! {
+        let needs_keyboard_interactive = match authentication {
+            AuthenticationMethod::Password => {
+                let authenticated = tokio::select! {
+                    result = tokio::time::timeout(
+                        AUTH_TIMEOUT,
+                        session.authenticate_password(username.clone(), password),
+                    ) => result.context("SSH authentication timed out")??,
+                    _ = cancelled.changed() => bail!("SSH connection cancelled"),
+                };
+                match authenticated {
+                    AuthResult::Success => false,
+                    AuthResult::Failure {
+                        partial_success: true,
+                        ..
+                    } => true,
+                    AuthResult::Failure { .. } => {
+                        bail!("SSH server rejected password authentication");
+                    }
+                }
+            }
+            AuthenticationMethod::PasswordOnly => {
+                let authenticated = tokio::select! {
+                    result = tokio::time::timeout(
+                        AUTH_TIMEOUT,
+                        session.authenticate_password(username.clone(), password),
+                    ) => result.context("SSH authentication timed out")??,
+                    _ = cancelled.changed() => bail!("SSH connection cancelled"),
+                };
+                if !authenticated.success() {
+                    bail!("SSH server rejected password authentication");
+                }
+                false
+            }
+            AuthenticationMethod::Agent => tokio::select! {
                 result = tokio::time::timeout(AUTH_TIMEOUT, async {
                     let mut agent = connect_ssh_agent().await?;
                     authenticate_with_agent(&mut session, &username, &mut agent).await
-                }) => result.context("SSH agent authentication timed out")??,
+                }) => match result.context("SSH agent authentication timed out")?? {
+                    AgentAuthOutcome::Authenticated => false,
+                    AgentAuthOutcome::AdditionalStep => true,
+                    AgentAuthOutcome::Rejected => {
+                        bail!("The SSH server rejected all identities from the SSH agent.");
+                    }
+                },
                 _ = cancelled.changed() => bail!("SSH connection cancelled"),
-            }
-        } else {
-            let authenticated = tokio::select! {
-                result = tokio::time::timeout(
-                    AUTH_TIMEOUT,
-                    session.authenticate_password(username.clone(), password),
-                ) => result.context("SSH authentication timed out")??,
-                _ = cancelled.changed() => bail!("SSH connection cancelled"),
-            };
-            if !authenticated.success() {
-                bail!("SSH server rejected password authentication");
-            }
+            },
+            AuthenticationMethod::KeyboardInteractive => true,
+        };
+        if needs_keyboard_interactive {
+            authenticate_keyboard_interactive(
+                &mut session,
+                &username,
+                &mut commands,
+                &state,
+                &mut cancelled,
+            )
+            .await?;
         }
 
         let mut channel = tokio::select! {
@@ -532,6 +615,7 @@ mod ssh {
                         Some(Command::Resize(rows, columns)) => {
                             channel.window_change(u32::from(columns), u32::from(rows), 0, 0).await?;
                         }
+                        Some(Command::AuthenticationResponse(_)) => {}
                         Some(Command::Close) | None => {
                             let _ = channel.eof().await;
                             let _ = channel.close().await;
@@ -583,7 +667,7 @@ mod ssh {
         session: &mut client::Handle<H>,
         username: &str,
         agent: &mut AgentClient<S>,
-    ) -> Result<()>
+    ) -> Result<AgentAuthOutcome>
     where
         H: Handler,
         S: russh::keys::agent::client::AgentStream + Send + Unpin,
@@ -618,13 +702,11 @@ mod ssh {
                 }
             };
             match result {
-                AuthResult::Success => return Ok(()),
+                AuthResult::Success => return Ok(AgentAuthOutcome::Authenticated),
                 AuthResult::Failure {
                     partial_success: true,
                     ..
-                } => bail!(
-                    "The server accepted the SSH agent key but requires another authentication step."
-                ),
+                } => return Ok(AgentAuthOutcome::AdditionalStep),
                 AuthResult::Failure { .. } => {}
             }
         }
@@ -632,7 +714,146 @@ mod ssh {
         if let Some(error) = last_error {
             bail!("SSH agent signing failed for all identities: {error}");
         }
-        bail!("The SSH server rejected all identities from the SSH agent.");
+        Ok(AgentAuthOutcome::Rejected)
+    }
+
+    async fn authenticate_keyboard_interactive<H>(
+        session: &mut client::Handle<H>,
+        username: &str,
+        commands: &mut mpsc::Receiver<Command>,
+        state: &Mutex<TransportState>,
+        cancelled: &mut watch::Receiver<bool>,
+    ) -> Result<()>
+    where
+        H: Handler,
+    {
+        let mut round = 0;
+        let mut response = tokio::select! {
+            result = tokio::time::timeout(
+                AUTH_TIMEOUT,
+                session.authenticate_keyboard_interactive_start(username, None),
+            ) => result.context("SSH keyboard-interactive authentication timed out")??,
+            _ = cancelled.changed() => bail!("SSH connection cancelled"),
+        };
+
+        loop {
+            match response {
+                KeyboardInteractiveAuthResponse::Success => return Ok(()),
+                KeyboardInteractiveAuthResponse::Failure {
+                    remaining_methods,
+                    partial_success: true,
+                } => {
+                    if round >= MAX_AUTH_ROUNDS
+                        || !remaining_methods.contains(&russh::MethodKind::KeyboardInteractive)
+                    {
+                        bail!(
+                            "SSH accepted one authentication factor but requires another unsupported factor."
+                        );
+                    }
+                    round += 1;
+                    response = tokio::select! {
+                        result = tokio::time::timeout(
+                            AUTH_TIMEOUT,
+                            session.authenticate_keyboard_interactive_start(username, None),
+                        ) => result.context("SSH keyboard-interactive authentication timed out")??,
+                        _ = cancelled.changed() => bail!("SSH connection cancelled"),
+                    };
+                }
+                KeyboardInteractiveAuthResponse::Failure { .. } => {
+                    bail!("SSH keyboard-interactive authentication was rejected.")
+                }
+                KeyboardInteractiveAuthResponse::InfoRequest {
+                    name,
+                    instructions,
+                    prompts,
+                } => {
+                    round += 1;
+                    if round > MAX_AUTH_ROUNDS {
+                        bail!("SSH requested too many authentication rounds.");
+                    }
+                    if prompts.len() > MAX_AUTH_PROMPTS {
+                        bail!("SSH requested too many authentication responses at once.");
+                    }
+
+                    let safe_name = display_text(&name, 256);
+                    let safe_instructions = display_text(&instructions, 2048);
+                    let mut responses = Vec::with_capacity(prompts.len());
+                    for (index, prompt) in prompts.into_iter().enumerate() {
+                        let safe_prompt = display_text(&prompt.prompt, 512);
+                        set_state(
+                            state,
+                            TransportState::AwaitingAuthentication(AuthenticationPrompt {
+                                name: safe_name.clone(),
+                                instructions: safe_instructions.clone(),
+                                prompt: if safe_prompt.is_empty() {
+                                    format!("Response {}", index + 1)
+                                } else {
+                                    safe_prompt
+                                },
+                                echo: prompt.echo,
+                                round,
+                                index: index as u16,
+                            }),
+                        );
+                        let answer = tokio::select! {
+                            result = tokio::time::timeout(AUTH_INTERACTION_TIMEOUT, async {
+                                loop {
+                                    match commands.recv().await {
+                                        Some(Command::AuthenticationResponse(response)) => return Ok(response),
+                                        Some(Command::Close) | None => bail!("SSH connection cancelled"),
+                                        Some(Command::Input(_) | Command::Resize(_, _)) => {}
+                                    }
+                                }
+                            }) => result.context("SSH authentication response timed out")??,
+                            _ = cancelled.changed() => bail!("SSH connection cancelled"),
+                        };
+                        responses.push(answer);
+                    }
+
+                    response = tokio::select! {
+                        result = tokio::time::timeout(
+                            AUTH_TIMEOUT,
+                            session.authenticate_keyboard_interactive_respond(responses),
+                        ) => result.context("SSH keyboard-interactive authentication timed out")??,
+                        _ = cancelled.changed() => bail!("SSH connection cancelled"),
+                    };
+                }
+            }
+        }
+    }
+
+    fn display_text(value: &str, max_chars: usize) -> String {
+        value
+            .chars()
+            .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+            .take(max_chars)
+            .collect()
+    }
+
+    fn valid_auth_response(response: &str) -> bool {
+        response.len() <= MAX_AUTH_RESPONSE_BYTES && !response.contains('\0')
+    }
+
+    #[cfg(test)]
+    mod authentication_tests {
+        use super::{display_text, valid_auth_response};
+
+        #[test]
+        fn server_prompt_text_cannot_inject_terminal_controls() {
+            assert_eq!(
+                display_text("Password:\u{1b}[2J\nCode:\t", 64),
+                "Password:[2J\nCode:\t"
+            );
+            assert_eq!(display_text("abcdef", 3), "abc");
+        }
+
+        #[test]
+        fn authentication_responses_are_bounded_and_reject_nul() {
+            assert!(valid_auth_response("1234"));
+            assert!(valid_auth_response(&"x".repeat(4096)));
+            assert!(!valid_auth_response(&"x".repeat(4097)));
+            assert!(!valid_auth_response("one\0two"));
+        }
     }
 
     fn set_state(state: &Mutex<TransportState>, value: TransportState) {

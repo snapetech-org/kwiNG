@@ -55,6 +55,9 @@ pub fn run() {
     ))]
     window.set_ssh_agent_supported(true);
 
+    #[cfg(not(target_arch = "wasm32"))]
+    window.set_ssh_keyboard_interactive_supported(true);
+
     #[cfg(any(target_os = "android", target_os = "ios"))]
     window.set_mobile_input_supported(true);
 
@@ -358,11 +361,16 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
               username,
               expected_fingerprint,
               password,
-              use_agent| {
+              use_agent,
+              use_keyboard_interactive| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
             if window.get_connecting() {
+                return;
+            }
+            if use_agent && use_keyboard_interactive {
+                window.set_status("Choose one SSH authentication method.".into());
                 return;
             }
             window.set_input_error("".into());
@@ -386,10 +394,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 username,
                 expected_fingerprint.clone(),
                 password.to_string(),
-                if use_agent {
-                    AuthenticationMethod::Agent
-                } else {
-                    AuthenticationMethod::Password
+                match (use_agent, use_keyboard_interactive) {
+                    (true, false) => AuthenticationMethod::Agent,
+                    (false, true) => AuthenticationMethod::KeyboardInteractive,
+                    (false, false) => AuthenticationMethod::Password,
+                    (true, true) => unreachable!("authentication methods validated above"),
                 },
                 rows,
                 cols,
@@ -414,6 +423,36 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             }
         },
     );
+
+    let auth_pending = pending.clone();
+    let auth_window = window.as_weak();
+    window.on_submit_ssh_authentication(move |response| {
+        let Some(window) = auth_window.upgrade() else {
+            return;
+        };
+        let submitted = auth_pending
+            .borrow_mut()
+            .as_mut()
+            .map(|(candidate, _, _)| candidate.respond_to_authentication(response.to_string()));
+        match submitted {
+            Some(Ok(())) => {
+                window.set_authentication_response("".into());
+                window.set_authentication_prompt_visible(false);
+                window.set_status("Waiting for the SSH server…".into());
+            }
+            Some(Err(error)) => window.set_status(error.to_string().into()),
+            None => window.set_status("No SSH authentication challenge is active.".into()),
+        }
+    });
+
+    let cancel_auth_window = window.as_weak();
+    window.on_cancel_ssh_authentication(move || {
+        if let Some(window) = cancel_auth_window.upgrade() {
+            window.set_authentication_prompt_visible(false);
+            window.set_authentication_response("".into());
+            window.invoke_disconnect_session();
+        }
+    });
 
     let disconnect_pending = pending.clone();
     let disconnect_reset = reset.clone();
@@ -482,11 +521,14 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     .map(|(next, _, _)| next.state());
                 if let Some(state) = candidate_state
                     && state != TransportState::Connecting
+                    && !matches!(&state, TransportState::AwaitingAuthentication(_))
                     && let Some((next, label, known_host_pin)) = pending.borrow_mut().take()
                 {
                     window.set_connecting(false);
                     match state {
                         TransportState::Running => {
+                            window.set_authentication_prompt_visible(false);
+                            window.set_authentication_response("".into());
                             if let Some((host, port, fingerprint)) = known_host_pin {
                                 let _ = host_keys::remember(&host, port, &fingerprint);
                             }
@@ -502,7 +544,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                                 reset.set(true);
                             }
                         }
-                        TransportState::Failed(error) => window.set_input_error(error.into()),
+                        TransportState::Failed(error) => {
+                            window.set_authentication_prompt_visible(false);
+                            window.set_authentication_response("".into());
+                            window.set_input_error(error.into());
+                        }
                         _ => window.set_input_error("New session closed during startup".into()),
                     }
                 }
@@ -555,6 +601,12 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     current_state = Some(transport.state());
                 }
             }
+            if let Some((candidate, _, _)) = pending.borrow().as_ref() {
+                let candidate_state = candidate.state();
+                if matches!(&candidate_state, TransportState::AwaitingAuthentication(_)) {
+                    current_state = Some(candidate_state);
+                }
+            }
             changed |= current_state != previous_state;
             previous_state = current_state.clone();
             timer_application_cursor.store(parser.screen().application_cursor(), Ordering::Relaxed);
@@ -599,12 +651,22 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     )))
                     .into(),
                 );
-                let label = timer_session_label
-                    .lock()
-                    .map(|label| label.clone())
+                let label = pending
+                    .borrow()
+                    .as_ref()
+                    .map(|(_, label, _)| label.clone())
+                    .or_else(|| timer_session_label.lock().ok().map(|label| label.clone()))
                     .unwrap_or_default();
                 let status = match &current_state {
                     Some(TransportState::Connecting) => format!("{label} · Connecting…"),
+                    Some(TransportState::AwaitingAuthentication(prompt)) => {
+                        window.set_authentication_name(prompt.name.clone().into());
+                        window.set_authentication_instructions(prompt.instructions.clone().into());
+                        window.set_authentication_prompt(prompt.prompt.clone().into());
+                        window.set_authentication_echo(prompt.echo);
+                        window.set_authentication_prompt_visible(true);
+                        format!("{label} · Additional authentication required")
+                    }
                     Some(TransportState::Running) if actual_scrollback == 0 => {
                         format!("{label} · xterm-256color")
                     }
@@ -982,15 +1044,16 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
               username,
               expected_fingerprint,
               password,
-              use_agent| {
+              use_agent,
+              use_keyboard_interactive| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
-            if use_agent {
+            if use_agent || use_keyboard_interactive {
                 window.set_status(
-                    "SSH agent authentication is not available through the browser gateway.".into(),
+                    "Desktop SSH agents and keyboard-interactive authentication are not available through the browser gateway.".into(),
                 );
                 return;
             }

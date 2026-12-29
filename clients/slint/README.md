@@ -50,10 +50,10 @@ setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
-password connection form; desktop builds also offer **Use desktop SSH agent**.
-Enter the server's SHA256 host-key fingerprint from a trusted channel; the
-client checks it before either authentication method. For an OpenSSH server,
-an administrator can read it on that server with
+SSH form. Desktop builds also offer **Use desktop SSH agent**, and all native
+builds offer **Use keyboard-interactive / MFA**. Enter the server's SHA256
+host-key fingerprint from a trusted channel; the client checks it before
+authentication. For an OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
 after each attempt and is not saved. An invalid port keeps the form open
 and focuses the port field so you can correct it before attempting a connection.
@@ -67,8 +67,12 @@ fills the JSON field; **Copy profile JSON** copies it to the clipboard. Paste it
 into another client and choose whether matching names may be replaced before
 importing. Desktop agent authentication reads `SSH_AUTH_SOCK` on Unix-like
 systems and the standard OpenSSH agent pipe on Windows. The private keys remain
-in the agent. Android, iOS and browser gateway connections use password auth;
-private-key import and keyboard-interactive/MFA are not implemented yet.
+in the agent. Native keyboard-interactive authentication supports repeated
+server challenges and can complete additional factors after password or agent
+auth when the server requests them; responses are cleared after submission and
+never saved.
+Android and iOS use password or keyboard-interactive authentication. Browser
+gateway connections use password auth. Private-key import is not implemented yet.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
@@ -131,13 +135,13 @@ binary and still needs an operator-managed TLS proxy and deployment.
 
 | Target | UI/build path | Session transport |
 | --- | --- | --- |
-| Linux desktop | Slint Winit, X11 or Wayland | Local PTY |
-| Windows desktop | Slint Winit | ConPTY through `portable-pty` |
-| macOS desktop | Slint Winit | Local PTY |
-| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY, compositor, input and device qualification pending |
-| Android | NativeActivity and Gradle project; Slint Android backend; arm64, Android API 26+ | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
-| iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
+| Linux desktop | Slint Winit, X11 or Wayland | Local PTY; pinned SSH password, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| Windows desktop | Slint Winit | ConPTY through `portable-pty`; pinned SSH password, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
+| macOS desktop | Slint Winit | Local PTY; pinned SSH password, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
+| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY; pinned SSH password, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input and device qualification pending |
+| Android | NativeActivity and Gradle project; Slint Android backend; arm64, Android API 26+ | Pinned SSH password or keyboard-interactive/MFA; touch keyboard input |
+| iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password or keyboard-interactive/MFA; touch keyboard input |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Password-only gateway transport; gateway deployment and end-to-end session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android arm64 debug APK build; Android API 26+; Fire OS installation is unqualified | Remote-control navigation, Fire OS qualification, and signed Appstore package pending |
@@ -187,10 +191,10 @@ page is a secure context and permission is available; the text area also
 supports the browser's normal copy shortcut.
 
 This client is an initial transport and UI slice, not feature parity with the
-existing Qt/KDE application. Native desktop SSH supports password or desktop
-agent authentication after an exact host-key fingerprint match; Android and
-iOS support password authentication. It saves verified host pins but still
-lacks private-key import, keyboard-interactive/MFA, settings, tabs and panes.
+existing Qt/KDE application. Native SSH supports password, keyboard-interactive
+authentication and, on desktop, SSH-agent authentication after an exact
+host-key fingerprint match. It saves verified host pins but still lacks
+private-key import, settings, tabs and panes.
 Toolbar Find searches the bounded scrollback one
 terminal row at a time; Ctrl+F opens it while App shortcuts are active. The
 review dialog's **Find exact text** searches its full snapshot across wrapped
