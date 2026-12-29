@@ -77,6 +77,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install Slint Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
       - name: Build secure WebSocket gateway
         run: cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
       - name: Upload gateway executable
