@@ -107,6 +107,14 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::confirmMultilinePasteChanged,
                                 &TerminalPreferences::copyOnSelectChanged,
                                 &TerminalPreferences::visualBellChanged,
+                                &TerminalPreferences::notifyOnBellChanged,
+                                &TerminalPreferences::notifyOnActivityChanged,
+                                &TerminalPreferences::notifyOnSilenceChanged,
+                                &TerminalPreferences::notifyOnOutputWatchChanged,
+                                &TerminalPreferences::notifyOnProcessExitChanged,
+                                &TerminalPreferences::notifyOnCommandFailureChanged,
+                                &TerminalPreferences::notifyOnCommandCompletionChanged,
+                                &TerminalPreferences::notifyWhileFocusedChanged,
                                 &TerminalPreferences::requireCtrlForLinksChanged};
 
     for (const auto signal : changeSignals) {
@@ -596,6 +604,18 @@ bool TerminalSettings::canResetTerminal() const
 bool TerminalSettings::canResetBehavior() const
 {
     return canResetGroup(QStringLiteral("Behavior"));
+}
+
+bool TerminalSettings::desktopNotificationEnabled(const QString &event) const
+{
+    if (event == QLatin1String("bell")) return notifyOnBell();
+    if (event == QLatin1String("activity")) return notifyOnActivity();
+    if (event == QLatin1String("silence")) return notifyOnSilence();
+    if (event == QLatin1String("output-watch")) return notifyOnOutputWatch();
+    if (event == QLatin1String("process-exit")) return notifyOnProcessExit();
+    if (event == QLatin1String("command-failure")) return notifyOnCommandFailure();
+    if (event == QLatin1String("command-complete")) return notifyOnCommandCompletion();
+    return true;
 }
 
 bool TerminalSettings::canResetGroup(const QString &name) const

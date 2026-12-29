@@ -30,6 +30,7 @@ private Q_SLOTS:
     void visualBellDefaultsOn();
     void visualBellPersists();
     void visualBellTracksBehaviorDefaults();
+    void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
 };
 
@@ -85,6 +86,37 @@ void TerminalSettingsTest::visualBellTracksBehaviorDefaults()
     settings.resetBehaviorDefaults();
     QVERIFY(settings.visualBell());
     QVERIFY(!settings.canResetBehavior());
+}
+
+void TerminalSettingsTest::attentionNotificationFiltersPersist()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(settings.notifyOnBell());
+        QVERIFY(settings.notifyOnActivity());
+        QVERIFY(settings.notifyOnSilence());
+        QVERIFY(settings.notifyOnOutputWatch());
+        QVERIFY(settings.notifyOnProcessExit());
+        QVERIFY(settings.notifyOnCommandFailure());
+        QVERIFY(settings.notifyOnCommandCompletion());
+        QVERIFY(!settings.notifyWhileFocused());
+        QVERIFY(settings.desktopNotificationEnabled(QStringLiteral("command-complete")));
+
+        QSignalSpy changed{&settings, &TerminalPreferences::notifyOnActivityChanged};
+        settings.setNotifyOnActivity(false);
+        settings.setNotifyWhileFocused(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    TerminalSettings reopened;
+    QVERIFY(!reopened.desktopNotificationEnabled(QStringLiteral("activity")));
+    QVERIFY(reopened.desktopNotificationEnabled(QStringLiteral("bell")));
+    QVERIFY(reopened.notifyWhileFocused());
+    QVERIFY(reopened.canResetBehavior());
+    reopened.resetBehaviorDefaults();
+    QVERIFY(reopened.notifyOnActivity());
+    QVERIFY(!reopened.notifyWhileFocused());
 }
 
 void TerminalSettingsTest::palettePinsPersistAndValidate()

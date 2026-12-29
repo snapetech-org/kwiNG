@@ -164,6 +164,13 @@ Controls.Dialog {
                 text: KI18n.i18nc("@option:check", "Notify on next reported failure")
                 onToggled: if (dialog.session) dialog.session.commandFailureWatch = checked
             }
+            Controls.CheckBox {
+                Layout.fillWidth: true
+                enabled: !!dialog.session?.commandTracking
+                checked: dialog.session?.commandCompletionWatch ?? false
+                text: KI18n.i18nc("@option:check", "Alert when this or the next command finishes")
+                onToggled: if (dialog.session) dialog.session.commandCompletionWatch = checked
+            }
             Controls.Label {
                 Layout.fillWidth: true
                 text: dialog.session?.commandTracking

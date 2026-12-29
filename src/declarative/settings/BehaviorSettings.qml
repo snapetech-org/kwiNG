@@ -329,7 +329,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Bell")
 
             Forms.FormEntry {
-                subtitle: KI18n.i18nc("@info", "A bell in an unfocused terminal also sends a desktop notification, which System Settings controls.")
+                subtitle: KI18n.i18nc("@info", "The visual flash and desktop notification are controlled separately.")
 
                 contentItem: Controls.CheckBox {
                     objectName: "visualBellSetting"
@@ -343,6 +343,110 @@ SettingsPage {
                         root.appSettings.visualBell = checked;
                         root.appSettings.save();
                     }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnBellSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Send a desktop notification on bell")
+                    enabled: !root.appSettings.isNotifyOnBellImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnBellImmutable)
+                    checked: root.appSettings.notifyOnBell
+                    onToggled: {
+                        root.appSettings.notifyOnBell = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+        }
+
+        Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Desktop notifications")
+
+            Forms.FormEntry {
+                subtitle: KI18n.i18nc("@info", "Event filters affect desktop notifications. Attention History and pane indicators still record events.")
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnActivitySetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Notify when an unfocused pane becomes active")
+                    enabled: !root.appSettings.isNotifyOnActivityImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnActivityImmutable)
+                    checked: root.appSettings.notifyOnActivity
+                    onToggled: { root.appSettings.notifyOnActivity = checked; root.appSettings.save(); }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnSilenceSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Notify when a monitored pane becomes silent")
+                    enabled: !root.appSettings.isNotifyOnSilenceImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnSilenceImmutable)
+                    checked: root.appSettings.notifyOnSilence
+                    onToggled: { root.appSettings.notifyOnSilence = checked; root.appSettings.save(); }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnOutputWatchSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Notify when an output watch matches")
+                    enabled: !root.appSettings.isNotifyOnOutputWatchImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnOutputWatchImmutable)
+                    checked: root.appSettings.notifyOnOutputWatch
+                    onToggled: { root.appSettings.notifyOnOutputWatch = checked; root.appSettings.save(); }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnProcessExitSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Notify when a watched process exits")
+                    enabled: !root.appSettings.isNotifyOnProcessExitImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnProcessExitImmutable)
+                    checked: root.appSettings.notifyOnProcessExit
+                    onToggled: { root.appSettings.notifyOnProcessExit = checked; root.appSettings.save(); }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnCommandFailureSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Notify on a watched command failure")
+                    enabled: !root.appSettings.isNotifyOnCommandFailureImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnCommandFailureImmutable)
+                    checked: root.appSettings.notifyOnCommandFailure
+                    onToggled: { root.appSettings.notifyOnCommandFailure = checked; root.appSettings.save(); }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyOnCommandCompletionSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Notify when a watched command finishes")
+                    enabled: !root.appSettings.isNotifyOnCommandCompletionImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyOnCommandCompletionImmutable)
+                    checked: root.appSettings.notifyOnCommandCompletion
+                    onToggled: { root.appSettings.notifyOnCommandCompletion = checked; root.appSettings.save(); }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    objectName: "notifyWhileFocusedSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Allow notifications while the pane is focused")
+                    enabled: !root.appSettings.isNotifyWhileFocusedImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isNotifyWhileFocusedImmutable)
+                    checked: root.appSettings.notifyWhileFocused
+                    onToggled: { root.appSettings.notifyWhileFocused = checked; root.appSettings.save(); }
                 }
             }
         }

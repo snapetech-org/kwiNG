@@ -7,6 +7,7 @@
 #include "settings/TerminalSettings.h"
 
 #include <KLocalizedString>
+#include <algorithm>
 #include <utility>
 
 namespace Kwi
@@ -119,8 +120,11 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         }
         matchOutputRules(bytes);
         if (!privatePane() && commandTracking()) {
+            const auto before = m_commands.entries();
+            const QString previousLatestId = before.isEmpty() ? QString{} : before.first().toMap().value(QStringLiteral("id")).toString();
             bool failed = false;
             const bool changed = m_commands.feed(bytes, gridSize(), failed);
+            if (changed) updateCommandCompletionWatch(previousLatestId);
             if (failed && m_commandFailureWatch) {
                 m_commandFailureWatch = false;
                 setAttention(true);
@@ -231,12 +235,16 @@ void TerminalSession::stopCommandTracking()
 {
     m_commands.stop();
     m_commandFailureWatch = false;
+    m_commandCompletionWatch = false;
+    m_commandCompletionWatchId.clear();
     Q_EMIT commandTimelineChanged();
     Q_EMIT iconNameChanged();
 }
 void TerminalSession::clearCommandTimeline()
 {
     m_commands.clear();
+    m_commandCompletionWatch = false;
+    m_commandCompletionWatchId.clear();
     Q_EMIT commandTimelineChanged();
 }
 void TerminalSession::setCommandFailureWatch(bool watch)
@@ -244,6 +252,51 @@ void TerminalSession::setCommandFailureWatch(bool watch)
     watch = watch && !privatePane() && commandTracking();
     if (m_commandFailureWatch == watch) return;
     m_commandFailureWatch = watch;
+    Q_EMIT commandTimelineChanged();
+    Q_EMIT iconNameChanged();
+}
+void TerminalSession::setCommandCompletionWatch(bool watch)
+{
+    watch = watch && !privatePane() && commandTracking();
+    if (m_commandCompletionWatch == watch) return;
+    m_commandCompletionWatch = watch;
+    m_commandCompletionWatchId.clear();
+    if (watch) {
+        const auto entries = m_commands.entries();
+        if (!entries.isEmpty()) {
+            const auto current = entries.first().toMap();
+            if (current.value(QStringLiteral("running")).toBool())
+                m_commandCompletionWatchId = current.value(QStringLiteral("id")).toString();
+        }
+    }
+    Q_EMIT commandTimelineChanged();
+    Q_EMIT iconNameChanged();
+}
+void TerminalSession::updateCommandCompletionWatch(const QString &previousLatestId)
+{
+    if (!m_commandCompletionWatch || privatePane()) return;
+    const auto entries = m_commands.entries();
+    if (entries.isEmpty()) return;
+    const auto latest = entries.first().toMap();
+    const QString latestId = latest.value(QStringLiteral("id")).toString();
+    if (m_commandCompletionWatchId.isEmpty()) {
+        if (latestId.isEmpty() || latestId == previousLatestId) return;
+        m_commandCompletionWatchId = latestId;
+    }
+    const auto watched = std::ranges::find_if(entries, [this](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("id")).toString() == m_commandCompletionWatchId;
+    });
+    if (watched == entries.cend() || watched->toMap().value(QStringLiteral("running")).toBool()) return;
+
+    const int status = watched->toMap().value(QStringLiteral("status")).toInt();
+    m_commandCompletionWatch = false;
+    m_commandCompletionWatchId.clear();
+    const auto title = i18n("Watched shell command finished");
+    const auto body = status >= 0 ? i18n("The shell returned to its prompt after reporting exit status %1.", status)
+                                  : i18n("The shell returned to its prompt; its exit status is unknown.");
+    setAttention(true);
+    Q_EMIT notificationRequested(title, body);
+    Q_EMIT attentionNotificationRequested(QStringLiteral("command-complete"), title, body);
     Q_EMIT commandTimelineChanged();
     Q_EMIT iconNameChanged();
 }

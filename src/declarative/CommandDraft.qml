@@ -15,6 +15,7 @@ Controls.Dialog {
 
     required property TabModel sessionModel
     property var records: []
+    property string snippetQuery: ""
     property string targetId: ""
     property string targetLabel: ""
     property string message: ""
@@ -32,6 +33,8 @@ Controls.Dialog {
     readonly property string finalText: filling ? (reviewed ? expansion.text : "") : editor.text
     readonly property bool canPaste: validDraft && (filling ? reviewed : !unresolved) && finalText.length > 0
         && targetId.length > 0 && sessionModel.currentPaneId() === targetId
+    readonly property var filteredSnippets: records.filter(record => snippetQuery.trim().length === 0
+        || record.name.toLocaleLowerCase().includes(snippetQuery.trim().toLocaleLowerCase()))
 
     function resetParameters(): void {
         filling = false;
@@ -84,6 +87,8 @@ Controls.Dialog {
         const target = sessionModel.paneEntries().find(entry => entry.id === targetId);
         targetLabel = target ? target.label + " · " + target.context : "";
         refresh();
+        snippetQuery = "";
+        snippetSearch.text = "";
         editor.text = "";
         snippetName.text = "";
         message = "";
@@ -101,6 +106,8 @@ Controls.Dialog {
         targetId = "";
         targetLabel = "";
         records = [];
+        snippetQuery = "";
+        snippetSearch.text = "";
         deleting = false;
         literalBraces = false;
         resetParameters();
@@ -633,15 +640,26 @@ Controls.Dialog {
         RowLayout {
             Layout.fillWidth: true
             visible: !dialog.filling
+            Controls.TextField {
+                id: snippetSearch
+                objectName: "snippetSearch"
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Search saved snippets")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Search saved snippet names")
+                onTextChanged: {
+                    dialog.snippetQuery = text;
+                    snippetBox.currentIndex = -1;
+                }
+            }
             Controls.ComboBox {
                 id: snippetBox
                 Layout.fillWidth: true
-                model: dialog.records
+                model: dialog.filteredSnippets
                 textRole: "name"
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved snippet…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved snippets")
                 onActivated: {
-                    const record = dialog.records[currentIndex];
+                    const record = dialog.filteredSnippets[currentIndex];
                     if (record) {
                         editor.text = record.value;
                         snippetName.text = record.name;

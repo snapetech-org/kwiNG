@@ -216,11 +216,25 @@ end, long-running commands and terminal notifications. WezTerm exposes focus-awa
 OSC notification policy and pane-specific bell events; Windows Terminal has
 separate audible, window and taskbar bell behavior. kwiNG's **Attention History**
 collects bell, activity, silence, output-watch, watched process-exit and shell
-failure events in a 100-entry per-window memory list. Each entry stores only event
+failure/completion events in a 100-entry per-window memory list. The Command
+Timeline can arm a one-shot completion alert for the currently running shell
+command or the next command. It handles a command that starts and finishes in a
+single PTY read, reports only the shell-reported exit status, and clears when
+tracking stops or the pane becomes private. Each history entry stores only event
 kind, time and a session UUID; users can return to an open pane, dismiss one entry
-or clear the list. Private-mode entry removes that pane's entries. Per-profile
-filters, long-running-command thresholds, bell presentation controls and
-cross-platform notification-delivery qualification remain open.
+or clear the list. Arrow keys move through recent entries and Enter returns to
+the selected open pane. Behavior settings filter desktop notifications independently
+for bell, activity, silence, output watch, process exit, command failure and
+command completion, and can permit delivery while the pane is focused. Filtered
+events can still appear in history when the pane is not focused. Cross-platform
+notification-delivery qualification remains open.
+
+## Implementation slice: saved snippet search
+
+The Draft Command picker now filters saved snippet names with a transient,
+case-insensitive literal search. The filter clears when the dialog closes and
+does not change the versioned portable workflow store or the existing reviewed
+copy/paste path. Persistent tags, groups and richer template types remain open.
 
 ## Remaining research queue
 

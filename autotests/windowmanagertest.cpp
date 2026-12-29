@@ -142,6 +142,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void privatePaneAutomation();
     void attentionHistoryPrivacyAndNavigation();
+    void commandDraftSnippetSearch();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
     void movesPaneBetweenTabs_data();
@@ -647,11 +648,20 @@ void WindowManagerTest::attentionHistoryPrivacyAndNavigation()
     QTRY_VERIFY(loader->property("showing").toBool());
     auto *dialog = loader->property("dialog").value<QObject *>();
     QVERIFY(dialog);
+    auto *historyList = dialog->findChild<QObject *>(QStringLiteral("attentionHistoryList"));
+    QVERIFY(historyList);
+    QVERIFY(historyList->property("activeFocusOnTab").toBool());
+    QVERIFY(historyList->property("keyNavigationEnabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
     QVERIFY(desktop->openAttentionEvent(event.value(QStringLiteral("id")).toString()));
     QCOMPARE(model->currentSession(), session);
     QVERIFY(desktop->removeAttentionEvent(event.value(QStringLiteral("id")).toString()));
     QVERIFY(desktop->attentionHistory().isEmpty());
+
+    Q_EMIT session->attentionNotificationRequested(QStringLiteral("command-complete"), QStringLiteral("Finished"), QStringLiteral("status 0"));
+    QCOMPARE(desktop->attentionHistory().size(), 1);
+    QCOMPARE(desktop->attentionHistory().first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("Shell command finished"));
+    desktop->clearAttentionHistory();
 
     session->setPrivatePane(true);
     Q_EMIT session->attentionNotificationRequested(QStringLiteral("process-exit"), QStringLiteral("Finished"), QStringLiteral("private-body"));
@@ -662,6 +672,39 @@ void WindowManagerTest::attentionHistoryPrivacyAndNavigation()
     session->setPrivatePane(true);
     QVERIFY(desktop->attentionHistory().isEmpty());
     desktop->clearAttentionHistory();
+}
+
+void WindowManagerTest::commandDraftSnippetSearch()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model);
+    const QString suffix = QUuid::createUuid().toString(QUuid::WithoutBraces).left(12);
+    const QString name = QStringLiteral("Snippet Search ") + suffix;
+    QVERIFY(model->saveSnippet(name, QStringLiteral("printf reviewed")));
+    auto cleanup = qScopeGuard([&] { model->removeSnippet(name); });
+
+    auto *action = window->findChild<QObject *>(QStringLiteral("draftAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("commandDraft")));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("commandDraft"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    auto *search = dialog->findChild<QObject *>(QStringLiteral("snippetSearch"));
+    QVERIFY(search);
+
+    search->setProperty("text", suffix.left(6).toUpper());
+    auto matches = dialog->property("filteredSnippets").toList();
+    QCOMPARE(matches.size(), 1);
+    QCOMPARE(matches.first().toMap().value(QStringLiteral("name")).toString(), name);
+
+    search->setProperty("text", QStringLiteral("no-match-%1").arg(suffix));
+    matches = dialog->property("filteredSnippets").toList();
+    QVERIFY(matches.isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
 }
 
 // Moving a pane within its tab retains the terminal and its model identity.

@@ -167,6 +167,30 @@
         <entry name="visualBell" key="VisualBell" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="notifyOnBell" key="NotifyOnBell" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyOnActivity" key="NotifyOnActivity" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyOnSilence" key="NotifyOnSilence" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyOnOutputWatch" key="NotifyOnOutputWatch" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyOnProcessExit" key="NotifyOnProcessExit" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyOnCommandFailure" key="NotifyOnCommandFailure" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyOnCommandCompletion" key="NotifyOnCommandCompletion" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="notifyWhileFocused" key="NotifyWhileFocused" type="Bool">
+            <default>false</default>
+        </entry>
         <entry name="requireCtrlForLinks" key="RequireCtrlForLinks" type="Bool">
             <default>true</default>
         </entry>

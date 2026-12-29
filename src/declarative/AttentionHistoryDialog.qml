@@ -21,7 +21,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watches, process exits, and shell command failures. This window keeps event type and time only; it does not retain terminal output, command text, or notification bodies. History is in memory and clears when the window closes or a pane becomes private.")
+            text: KI18n.i18nc("@info", "Review recent terminal bells, activity, silence, output watches, process exits, and shell command completions or failures. This window keeps event type and time only; it does not retain terminal output, command text, or notification bodies. History is in memory and clears when the window closes or a pane becomes private.")
             wrapMode: Text.WordWrap
         }
         RowLayout {
@@ -41,7 +41,25 @@ Controls.Dialog {
             Layout.fillHeight: true
             contentWidth: availableWidth
             ListView {
+                id: historyList
+                objectName: "attentionHistoryList"
                 clip: true
+                focus: true
+                activeFocusOnTab: true
+                keyNavigationEnabled: true
+                keyNavigationWraps: true
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Recent attention events")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Use the arrow keys to review recent events. Press Enter to show the selected pane when it is still open; use Tab to reach Dismiss.")
+                Keys.onReturnPressed: event => {
+                    const row = dialog.desktopIntegration.attentionHistory[historyList.currentIndex];
+                    if (row?.open && dialog.desktopIntegration.openAttentionEvent(row.id)) dialog.close();
+                    event.accepted = true;
+                }
+                Keys.onEnterPressed: event => {
+                    const row = dialog.desktopIntegration.attentionHistory[historyList.currentIndex];
+                    if (row?.open && dialog.desktopIntegration.openAttentionEvent(row.id)) dialog.close();
+                    event.accepted = true;
+                }
                 model: dialog.desktopIntegration.attentionHistory
                 spacing: Kirigami.Units.smallSpacing
                 delegate: Controls.Frame {

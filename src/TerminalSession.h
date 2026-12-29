@@ -49,6 +49,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(int exitWatch READ exitWatch WRITE setExitWatch NOTIFY exitWatchChanged)
     Q_PROPERTY(bool commandTracking READ commandTracking NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandFailureWatch READ commandFailureWatch WRITE setCommandFailureWatch NOTIFY commandTimelineChanged)
+    Q_PROPERTY(bool commandCompletionWatch READ commandCompletionWatch WRITE setCommandCompletionWatch NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandOutputCapture READ commandOutputCapture NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool commandTextCapture READ commandTextCapture NOTIFY commandTimelineChanged)
     Q_PROPERTY(bool reconnectPending READ reconnectPending NOTIFY reconnectChanged)
@@ -76,6 +77,8 @@ public:
     [[nodiscard]] bool commandTextCapture() const { return m_commands.captureCommandText(); }
     [[nodiscard]] bool commandFailureWatch() const { return m_commandFailureWatch; }
     void setCommandFailureWatch(bool watch);
+    [[nodiscard]] bool commandCompletionWatch() const { return m_commandCompletionWatch; }
+    void setCommandCompletionWatch(bool watch);
     Q_INVOKABLE bool startCommandTracking(bool captureOutput, bool captureCommandText);
     Q_INVOKABLE void stopCommandTracking();
     Q_INVOKABLE void clearCommandTimeline();
@@ -166,6 +169,7 @@ private:
     bool beginRecording(bool wallClock,int segments=1);
     void finishRecording(bool limited);
     void matchOutputRules(const QByteArray &bytes);
+    void updateCommandCompletionWatch(const QString &previousLatestId);
     void clearOutputRules();
     void resetWatchProgress();
     [[nodiscard]] bool hasArmedOutputRule() const;
@@ -198,6 +202,8 @@ private:
     quint64 m_programMarkSequence{};
     CommandTimeline m_commands;
     bool m_commandFailureWatch{};
+    bool m_commandCompletionWatch{};
+    QString m_commandCompletionWatchId;
     int m_exitWatch{};
     struct OutputRule {
         QString id;

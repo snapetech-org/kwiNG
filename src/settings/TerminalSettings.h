@@ -63,6 +63,7 @@ public:
     [[nodiscard]] bool canResetAppearance() const;
     [[nodiscard]] bool canResetTerminal() const;
     [[nodiscard]] bool canResetBehavior() const;
+    [[nodiscard]] bool desktopNotificationEnabled(const QString &event) const;
 
     void setUseSystemFont(bool value);
     void setFontFamily(const QString &value);

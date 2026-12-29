@@ -83,6 +83,7 @@ private Q_SLOTS:
     void managedTunnelLifecycle();
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
+    void commandCompletionAttention();
     void remoteSystemSnapshotPolicy();
     void liveRemoteWorkflows();
     void sshAgentPolicy();
@@ -3018,6 +3019,38 @@ void TabModelTest::commandTimelineSemantics()
     QVERIFY(!session->commandTracking());
     QVERIFY(session->commandResults().isEmpty());
     QVERIFY(!session->startCommandTracking(true, false));
+    model.closeAll(true);
+}
+
+void TabModelTest::commandCompletionAttention()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *session = model.currentSession();
+    QTRY_COMPARE(session->state(), Session::State::Running);
+    QVERIFY(session->startCommandTracking(false, false));
+    QSignalSpy alerts{session, &TerminalSession::attentionNotificationRequested};
+
+    // The start and completion markers may arrive in one PTY read. The watch
+    // still catches that short command rather than losing its new result ID.
+    session->setCommandCompletionWatch(true);
+    QVERIFY(session->commandCompletionWatch());
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;0\a"));
+    QCOMPARE(alerts.count(), 1);
+    QCOMPARE(alerts.first().at(0).toString(), QStringLiteral("command-complete"));
+    QVERIFY(alerts.first().at(2).toString().contains(QStringLiteral("exit status 0")));
+    QVERIFY(!session->commandCompletionWatch());
+
+    session->feed(QByteArray("\x1b]133;A\a\x1b]133;C\a\x1b]133;D;2\a"));
+    QCOMPARE(alerts.count(), 1); // one-shot watch disarmed
+    session->setCommandCompletionWatch(true);
+    QVERIFY(session->commandCompletionWatch());
+    session->setPrivatePane(true);
+    QVERIFY(!session->commandCompletionWatch());
+    QVERIFY(!session->commandTracking());
     model.closeAll(true);
 }
 

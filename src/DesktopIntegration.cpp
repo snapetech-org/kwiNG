@@ -5,6 +5,7 @@
 #include "OutputSaveJob.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
+#include "settings/TerminalSettings.h"
 
 #include <KIO/CommandLauncherJob>
 #include <KIO/OpenUrlJob>
@@ -276,6 +277,7 @@ QVariantList DesktopIntegration::attentionHistory() const
             : event.kind == QLatin1String("activity") ? i18n("Output activity")
             : event.kind == QLatin1String("silence") ? i18n("Output went quiet")
             : event.kind == QLatin1String("command-failure") ? i18n("Shell command failed")
+            : event.kind == QLatin1String("command-complete") ? i18n("Shell command finished")
             : event.kind == QLatin1String("process-exit") ? i18n("Process finished")
             : event.kind == QLatin1String("output-watch") ? i18n("Output watch matched")
             : i18n("Terminal notification");
@@ -626,12 +628,13 @@ void DesktopIntegration::notifyBell(TerminalSession *session)
 
 void DesktopIntegration::notify(TerminalSession *session, const QString &event, const QString &title, const QString &text)
 {
-    if (!m_window || m_sessions->indexOf(session) < 0 || (m_sessionFocused && m_window->isActive() && m_sessions->currentSession() == session)) {
-        return;
-    }
+    if (!m_window || m_sessions->indexOf(session) < 0) return;
+    const bool focused = m_sessionFocused && m_window->isActive() && m_sessions->currentSession() == session;
+    if (focused && !session->settings()->notifyWhileFocused()) return;
 
     recordAttention(session, event);
     session->setAttention(true);
+    if (!session->settings()->desktopNotificationEnabled(event)) return;
     const bool monitoring{event == QStringLiteral("activity") || event == QStringLiteral("silence")};
 
     if (auto previous = m_notifications.value(session)) {
