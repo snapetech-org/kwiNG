@@ -39,6 +39,7 @@ def main() -> int:
         snippet,
         javascript,
         count=1,
+        flags=re.MULTILINE,
     )
     if snippet_imports != 1 or re.search(r"(?<![\w$])import(?:\s|\{|\()", javascript):
         print("could not inline wasm-bindgen JavaScript dependencies", file=sys.stderr)

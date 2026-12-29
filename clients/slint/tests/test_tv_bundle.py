@@ -32,6 +32,7 @@ class TvBundleTest(unittest.TestCase):
             encoding="utf-8",
         )
         (self.package / "kwing_slint_client.js").write_text(
+            '/* wasm-bindgen output header */\n'
             'import{read,write}from"./snippets/fixture/inline0.js";'
             "async function __wbg_init(e){return e;}export{__wbg_init as default};",
             encoding="utf-8",
