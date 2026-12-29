@@ -1116,55 +1116,54 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    Connections {
-        target: root.windowManager
+    function loadWindowActions(): void {
+        if (windowActionsLoader.active || windowActionsLoader.item)
+            return;
 
-        function onActionDefinitionsReady(): void {
-            windowActionsLoader.setSource(Qt.resolvedUrl("WindowActions.qml"), {
-                appWindow: root,
-                refs: ({
-                    attentionHistoryDialog: attentionHistoryDialog,
-                    commandTimelineDialog: commandTimelineDialog,
-                    consoleToolsDialog: consoleToolsDialog,
-                    credentialVaultDialog: credentialVaultDialog,
-                    detailsDialog: detailsDialog,
-                    draftDialog: draftDialog,
-                    findBarLoader: findBarLoader,
-                    gettingStartedDialog: gettingStartedDialog,
-                    groupInputDialog: groupInputDialog,
-                    localFilesDialog: localFilesDialog,
-                    localSystemDialog: localSystemDialog,
-                    managedTunnelDialog: managedTunnelDialog,
-                    managedTunnelsComponent: managedTunnelsComponent,
-                    marksDialog: marksDialog,
-                    menuButton: menuButton,
-                    outputWatchesDialog: outputWatchesDialog,
-                    paneHistoryDialog: paneHistoryDialog,
-                    presetMenuButton: presetMenuButton,
-                    projectToolsDialog: projectToolsDialog,
-                    recordingDialog: recordingDialog,
-                    redactedOutputDialog: redactedOutputDialog,
-                    remoteBrowserComponent: remoteBrowserComponent,
-                    remoteFilesDialog: remoteFilesDialog,
-                    remoteSystemDialog: remoteSystemDialog,
-                    sessionShareDialog: sessionShareDialog,
-                    sessionSharingComponent: sessionSharingComponent,
-                    sessionTabs: sessionTabs,
-                    sshAgentDialog: sshAgentDialog,
-                    sshDialog: sshDialog,
-                    stripMenuLoader: stripMenuLoader,
-                    tabMenuLoader: tabMenuLoader,
-                    teamTransferDialog: teamTransferDialog,
-                    terminalToolBar: terminalToolBar,
-                    traditionalMenuLoader: traditionalMenuLoader,
-                    workflowHelpDialog: workflowHelpDialog,
-                    workflowTransferDialog: workflowTransferDialog,
-                    workspacesDialog: workspacesDialog
-                })
-            });
-            windowActionsLoader.active = true;
-            paneActionsLoader.active = true;
-        }
+        windowActionsLoader.setSource(Qt.resolvedUrl("WindowActions.qml"), {
+            appWindow: root,
+            refs: ({
+                attentionHistoryDialog: attentionHistoryDialog,
+                commandTimelineDialog: commandTimelineDialog,
+                consoleToolsDialog: consoleToolsDialog,
+                credentialVaultDialog: credentialVaultDialog,
+                detailsDialog: detailsDialog,
+                draftDialog: draftDialog,
+                findBarLoader: findBarLoader,
+                gettingStartedDialog: gettingStartedDialog,
+                groupInputDialog: groupInputDialog,
+                localFilesDialog: localFilesDialog,
+                localSystemDialog: localSystemDialog,
+                managedTunnelDialog: managedTunnelDialog,
+                managedTunnelsComponent: managedTunnelsComponent,
+                marksDialog: marksDialog,
+                menuButton: menuButton,
+                outputWatchesDialog: outputWatchesDialog,
+                paneHistoryDialog: paneHistoryDialog,
+                presetMenuButton: presetMenuButton,
+                projectToolsDialog: projectToolsDialog,
+                recordingDialog: recordingDialog,
+                redactedOutputDialog: redactedOutputDialog,
+                remoteBrowserComponent: remoteBrowserComponent,
+                remoteFilesDialog: remoteFilesDialog,
+                remoteSystemDialog: remoteSystemDialog,
+                sessionShareDialog: sessionShareDialog,
+                sessionSharingComponent: sessionSharingComponent,
+                sessionTabs: sessionTabs,
+                sshAgentDialog: sshAgentDialog,
+                sshDialog: sshDialog,
+                stripMenuLoader: stripMenuLoader,
+                tabMenuLoader: tabMenuLoader,
+                teamTransferDialog: teamTransferDialog,
+                terminalToolBar: terminalToolBar,
+                traditionalMenuLoader: traditionalMenuLoader,
+                workflowHelpDialog: workflowHelpDialog,
+                workflowTransferDialog: workflowTransferDialog,
+                workspacesDialog: workspacesDialog
+            })
+        });
+        windowActionsLoader.active = true;
+        paneActionsLoader.active = true;
     }
 
 

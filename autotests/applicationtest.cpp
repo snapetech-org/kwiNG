@@ -111,6 +111,7 @@ private Q_SLOTS:
     void firstInputLatency();
     void firstShortcutLatency();
     void secondWindowLatency();
+    void secondWindowActionsOnDemand();
     void keyToolBarLazyInitialization();
     void gettingStartedTour();
     void closePaneButton_data();
@@ -573,6 +574,63 @@ void ApplicationTest::secondWindowLatency()
     if (qEnvironmentVariableIsSet("KWI_SECOND_WINDOW_BENCHMARK")) {
         qInfo().noquote() << QStringLiteral("kwing-second-window latency_ms=%1").arg(frameLatencyMs, 0, 'f', 3);
     }
+}
+
+// Keep per-window action objects deferred until the second window has rendered or receives input.
+void ApplicationTest::secondWindowActionsOnDemand()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> firstWindow{fixture.windows.launch(fixture.shell())};
+    QVERIFY(firstWindow);
+    const QSignalBlocker firstFrameCallback{firstWindow};
+    QVERIFY(QTest::qWaitForWindowExposed(firstWindow));
+    firstWindow->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(firstWindow));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(firstWindow->activeFocusItem()));
+    auto *firstWindowActionsLoader = firstWindow->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(firstWindowActionsLoader);
+    QVERIFY(!firstWindowActionsLoader->property("item").value<QObject *>());
+
+    QPointer<QQuickWindow> secondWindow{fixture.windows.launch(fixture.shell())};
+    QVERIFY(secondWindow);
+    QVERIFY(secondWindow != firstWindow);
+    const QSignalBlocker blockFrameCallback{secondWindow};
+    QVERIFY(QTest::qWaitForWindowExposed(secondWindow));
+    secondWindow->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(secondWindow));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(secondWindow->activeFocusItem()));
+    QTRY_VERIFY(secondWindow->property("terminalActionsEnabled").toBool());
+
+    auto *windowActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
+    QVERIFY(windowActionsLoader);
+    QVERIFY(!windowActionsLoader->property("active").toBool());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+    auto *paneActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
+    QVERIFY(paneActionsLoader);
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    firstWindow->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(firstWindow));
+    QTest::keyClick(firstWindow, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *firstPicker = firstWindow->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(firstPicker && firstPicker->property("opened").toBool());
+    QTRY_VERIFY(firstWindowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!windowActionsLoader->property("item").value<QObject *>());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    QTest::keyClick(firstWindow, Qt::Key_Escape);
+    QTRY_VERIFY(!firstPicker->property("opened").toBool());
+    QTRY_VERIFY(firstWindow->property("terminalActionsEnabled").toBool());
+    secondWindow->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(secondWindow));
+
+    QTest::keyClick(secondWindow, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *picker = secondWindow->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(picker && picker->property("opened").toBool());
+    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
 }
 
 void ApplicationTest::keyToolBarLazyInitialization()

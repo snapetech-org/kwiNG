@@ -1058,8 +1058,13 @@ WindowManager::WindowContext *WindowManager::createWindow()
     context->window->installEventFilter(this);
     connect(context->window,
             &QQuickWindow::frameSwapped,
-            this,
-            &WindowManager::initializeActionDefinitions,
+            context,
+            [this, context] {
+                if (!m_actionDefinitionsLoaded) {
+                    initializeActionDefinitions();
+                }
+                QMetaObject::invokeMethod(context->window, "loadWindowActions");
+            },
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
     // HACK: Union assumes Quick tab bars are immutable (KDE bug 527467).
@@ -1196,10 +1201,6 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     m_windows.append(context);
 
-    if (m_actionDefinitionsLoaded) {
-        Q_EMIT actionDefinitionsReady();
-    }
-
     return context;
 }
 
@@ -1241,7 +1242,7 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
 {
     bool initializeFromInput{false};
     bool focusedTerminalTextInput{false};
-    const auto *window = qobject_cast<QQuickWindow *>(watched);
+    auto *window = qobject_cast<QQuickWindow *>(watched);
     const auto *terminal = window ? qobject_cast<TerminalView *>(window->activeFocusItem()) : nullptr;
     const bool focusedTerminalInputMethod = terminal && event->type() == QEvent::InputMethod;
     if (event->type() == QEvent::KeyPress) {
@@ -1250,23 +1251,41 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         focusedTerminalTextInput = terminal && !keyEvent->text().isEmpty() && (keyEvent->modifiers() & actionModifiers) == Qt::NoModifier;
     }
 
+    const auto loaderNeedsInitialization = [window](const QString &objectName) {
+        if (!window) {
+            return false;
+        }
+        auto *loader = window->findChild<QObject *>(objectName);
+        return loader && !loader->property("item").value<QObject *>();
+    };
+    const bool actionInputEvent = event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonPress
+        || event->type() == QEvent::TouchBegin || event->type() == QEvent::TabletPress || event->type() == QEvent::InputMethod;
+    const bool inputBypassesActionSetup = focusedTerminalTextInput || focusedTerminalInputMethod;
+    const bool deferredWindowActionsPending = actionInputEvent && !inputBypassesActionSetup && m_actionDefinitionsLoaded
+        && (loaderNeedsInitialization(QStringLiteral("windowActionsLoader"))
+            || loaderNeedsInitialization(QStringLiteral("paneActionsLoader")));
+    const bool actionSetupPending = !m_actionDefinitionsLoaded || deferredWindowActionsPending;
+
     switch (event->type()) {
     case QEvent::KeyPress:
         // Plain text already has a destination; don't make it wait for shared action setup.
-        initializeFromInput = !m_actionDefinitionsLoaded && !focusedTerminalTextInput;
+        initializeFromInput = actionSetupPending && !focusedTerminalTextInput;
         break;
     case QEvent::MouseButtonPress:
     case QEvent::TouchBegin:
     case QEvent::TabletPress:
     case QEvent::InputMethod:
-        initializeFromInput = !m_actionDefinitionsLoaded && !focusedTerminalInputMethod;
+        initializeFromInput = actionSetupPending && !focusedTerminalInputMethod;
         break;
     default:
         break;
     }
 
     if (initializeFromInput) {
-        initializeActionDefinitions();
+        if (!m_actionDefinitionsLoaded) {
+            initializeActionDefinitions();
+        }
+        QMetaObject::invokeMethod(window, "loadWindowActions");
         std::unique_ptr<QEvent> replay{event->clone()};
         if (replay) {
             QCoreApplication::sendEvent(watched, replay.get());

@@ -1859,6 +1859,12 @@ void WindowManagerTest::workspaceLivePanePreview()
         if (candidate && candidate->isVisible() && fixture.manager.sessions(candidate)) visibleWindow = candidate;
     }
     QVERIFY(visibleWindow);
+    QTest::keyClick(visibleWindow, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    auto *actionPicker = visibleWindow->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QTRY_VERIFY(actionPicker && actionPicker->property("opened").toBool());
+    QTest::keyClick(visibleWindow, Qt::Key_Escape);
+    QTRY_VERIFY(!actionPicker->property("opened").toBool());
+    QTRY_VERIFY(visibleWindow->property("terminalActionsEnabled").toBool());
     auto *workspacesAction = visibleWindow->findChild<QObject *>(QStringLiteral("workspacesAction"));
     QVERIFY(workspacesAction && QMetaObject::invokeMethod(workspacesAction, "trigger"));
     auto *workspaceDialog = visibleWindow->findChild<QObject *>(QStringLiteral("workspacesDialog"));
