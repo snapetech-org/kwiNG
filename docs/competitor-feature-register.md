@@ -113,6 +113,9 @@ the current documentation snapshot and does not pin a tested product build.
 - Termius: [SSH client features](https://termius.com/free-ssh-client-for-windows) and [official product page](https://termius.com/).
 - MobaXterm: [features](https://mobaxterm.mobatek.net/features.html) and [documentation](https://mobaxterm.mobatek.net/documentation.html).
 - SecureCRT: [key features](https://www.vandyke.com/products/securecrt/key_features.html) and [features reference](https://www.vandyke.com/products/securecrt/features.html?print=yes).
+- kitty: [remote-control commands and authorization](https://sw.kovidgoyal.net/kitty/remote-control/) and [versioned remote-control protocol](https://sw.kovidgoyal.net/kitty/rc_protocol/).
+- WezTerm: [CLI control](https://wezterm.org/cli/cli/) and [Lua event callbacks](https://wezterm.org/config/lua/wezterm/on.html).
+- iTerm2: [Python RPC example](https://iterm2.com/python-api/tutorial/example.html) and [subscribe/unsubscribe notifications](https://iterm2.com/python-api/notifications.html).
 - Remmina: [features](https://remmina.org/remmina-features/).
 - PuTTY: [0.84 usage manual](https://www.puttyssh.org/0.84/htmldoc/Chapter3.html), [0.84 configuration manual](https://www.puttyssh.org/0.84/htmldoc/Chapter4.html), and [privacy considerations](https://www.puttyssh.org/0.84/htmldoc/AppendixI.html).
 - Apple Terminal: [macOS Terminal profile guide](https://support.apple.com/en-mide/guide/terminal/trml107/mac).

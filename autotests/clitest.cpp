@@ -15,6 +15,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QStringLiteral>
@@ -328,6 +329,36 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(initial.value(QStringLiteral("selected")), QVariant{true});
     QCOMPARE(initial.size(), 5);
 
+    const QDBusReply<QVariantMap> capabilities{automation.call(QStringLiteral("GetCapabilities"))};
+    QVERIFY2(capabilities.isValid(), qPrintable(capabilities.error().message()));
+    QCOMPARE(capabilities.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(capabilities.value().value(QStringLiteral("interface")).toString(), QStringLiteral("io.github.snapetech_org.kwing.Automation1"));
+    QCOMPARE(capabilities.value().value(QStringLiteral("authorization")).toMap().value(QStringLiteral("perOperationGrants")).toBool(), false);
+    QCOMPARE(capabilities.value().value(QStringLiteral("events")).toMap().value(QStringLiteral("subscriptions")).toBool(), false);
+    QSet<QString> operationNames;
+    const auto operations = qdbus_cast<QVariantList>(capabilities.value().value(QStringLiteral("operations")).value<QDBusArgument>());
+    for (const auto &entry : operations) {
+        operationNames.insert(qdbus_cast<QVariantMap>(entry.value<QDBusArgument>()).value(QStringLiteral("name")).toString());
+    }
+    QVERIFY(operationNames.contains(QStringLiteral("GetSessionsSnapshot")));
+    QVERIFY(operationNames.contains(QStringLiteral("FocusSessionResult")));
+
+    const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
+    QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));
+    QCOMPARE(snapshot.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(snapshot.value().value(QStringLiteral("privatePanes")).toString(), QStringLiteral("omitted"));
+    const auto snapshotSessions = qdbus_cast<QVariantList>(snapshot.value().value(QStringLiteral("sessions")).value<QDBusArgument>());
+    QCOMPARE(snapshotSessions.size(), 1);
+    const QDBusReply<QVariantMap> typedFocus{automation.call(QStringLiteral("FocusSessionResult"), target)};
+    QVERIFY2(typedFocus.isValid(), qPrintable(typedFocus.error().message()));
+    QCOMPARE(typedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
+    QCOMPARE(typedFocus.value().value(QStringLiteral("sessionId")).toString(), target);
+    QVERIFY(typedFocus.value().value(QStringLiteral("paneSelected")).toBool());
+    QVERIFY(typedFocus.value().value(QStringLiteral("windowActivationRequested")).toBool());
+    const QDBusReply<QVariantMap> invalidTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), QStringLiteral("not-a-uuid"))};
+    QVERIFY(invalidTypedFocus.isValid());
+    QCOMPARE(invalidTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));
+
     const QString callerDirectory{m_directory->filePath(QStringLiteral("split caller"))};
     QVERIFY(QDir{}.mkpath(callerDirectory));
     const QStringList childArguments{QStringLiteral("--split"), QStringLiteral("--target"), QStringLiteral("argument with spaces")};
@@ -366,6 +397,9 @@ void CliTest::forwardsSplitRequests()
     const QDBusReply<bool> missing{automation.call(QStringLiteral("FocusSession"), QUuid::createUuid().toString())};
     QVERIFY(missing.isValid());
     QVERIFY(!missing.value());
+    const QDBusReply<QVariantMap> unavailableTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), QUuid::createUuid().toString())};
+    QVERIFY(unavailableTypedFocus.isValid());
+    QCOMPARE(unavailableTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
     const QDBusReply<bool> focused{automation.call(QStringLiteral("FocusSession"), target)};
     QVERIFY(focused.isValid());
     QVERIFY(focused.value());

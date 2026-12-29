@@ -81,6 +81,28 @@ private panes. Positions are counted over the panes visible to this interface.
 compositor. `true` means kwiNG selected the pane. The compositor decides whether
 its window can take foreground focus. A private, malformed, or stale ID returns `false`.
 
+## Versioned D-Bus contract
+
+`GetCapabilities() → a{sv}` describes the D-Bus interface's `schemaVersion`,
+operation names, argument and result types, side effects, and access scope.
+Schema version 1 is available to clients on the current desktop user's session
+bus. It omits private panes and does not grant clients per-operation permissions.
+Version 1 does not provide event subscriptions. `GetSessionsSnapshot() → a{sv}`
+returns the same session records under a versioned `sessions` field.
+
+`FocusSessionResult(sessionId) → a{sv}` returns a stable `code` and `ok` value.
+`focused` means kwiNG selected the pane and requested window activation;
+`unavailable` deliberately combines stale, private, and missing panes so a
+private pane's existence is not disclosed; `invalid_id` means the argument was
+not a UUID. The original `ListSessions` and boolean `FocusSession` methods remain
+available for clients using the first interface contract.
+
+```sh
+busctl --user --json=short call "$service" "$path" "$interface" GetCapabilities
+busctl --user call "$service" "$path" "$interface" GetSessionsSnapshot
+busctl --user call "$service" "$path" "$interface" FocusSessionResult s "$KWI_SESSION_ID"
+```
+
 The session bus is for applications in the same desktop session. The returned
 fields describe pane positions, selection, and IDs.
 Programs that run inside a pane can use the terminal's existing OSC support for

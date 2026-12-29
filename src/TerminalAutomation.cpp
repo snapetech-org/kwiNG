@@ -8,9 +8,21 @@
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDebug>
+#include <algorithm>
 
 namespace Kwi
 {
+namespace
+{
+QVariantMap operation(const QString &name, const QStringList &arguments, const QString &result, const QString &effect)
+{
+    return {{QStringLiteral("name"), name},
+            {QStringLiteral("arguments"), arguments},
+            {QStringLiteral("result"), result},
+            {QStringLiteral("effect"), effect}};
+}
+}
+
 TerminalAutomation::TerminalAutomation(WindowManager &windows)
     : m_windows{windows}
 {
@@ -25,6 +37,36 @@ void TerminalAutomation::exportOnSessionBus()
     }
 }
 
+QVariantMap TerminalAutomation::GetCapabilities() const
+{
+    return {{QStringLiteral("service"), QStringLiteral("io.github.snapetech_org.kwing")},
+            {QStringLiteral("interface"), QStringLiteral("io.github.snapetech_org.kwing.Automation1")},
+            {QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("transport"), QStringLiteral("D-Bus session bus")},
+            {QStringLiteral("scope"), QStringLiteral("current desktop user session; private panes are omitted")},
+            {QStringLiteral("authorization"), QVariantMap{{QStringLiteral("boundary"), QStringLiteral("session-bus clients in the current desktop user session")},
+                                                           {QStringLiteral("perOperationGrants"), false}}},
+            {QStringLiteral("events"), QVariantMap{{QStringLiteral("subscriptions"), false}}},
+            {QStringLiteral("sessionFields"), QStringList{QStringLiteral("sessionId:string"),
+                                                           QStringLiteral("windowIndex:int"),
+                                                           QStringLiteral("tabIndex:int"),
+                                                           QStringLiteral("paneIndex:int"),
+                                                           QStringLiteral("selected:bool")}},
+            {QStringLiteral("operations"), QVariantList{
+                 operation(QStringLiteral("GetCapabilities"), {}, QStringLiteral("a{sv}; schemaVersion=1"), QStringLiteral("read-only")),
+                 operation(QStringLiteral("GetSessionsSnapshot"), {}, QStringLiteral("a{sv}; versioned session snapshot"), QStringLiteral("read-only")),
+                 operation(QStringLiteral("ListSessions"), {}, QStringLiteral("av of a{sv}; legacy session list"), QStringLiteral("read-only")),
+                 operation(QStringLiteral("FocusSessionResult"), {QStringLiteral("sessionId:string")}, QStringLiteral("a{sv}; FocusResult1"), QStringLiteral("select pane and request window activation")),
+                 operation(QStringLiteral("FocusSession"), {QStringLiteral("sessionId:string")}, QStringLiteral("b; legacy focus result"), QStringLiteral("select pane and request window activation"))}}};
+}
+
+QVariantMap TerminalAutomation::GetSessionsSnapshot() const
+{
+    return {{QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("privatePanes"), QStringLiteral("omitted")},
+            {QStringLiteral("sessions"), m_windows.describeSessions()}};
+}
+
 QVariantList TerminalAutomation::ListSessions() const
 {
     return m_windows.describeSessions();
@@ -33,5 +75,39 @@ QVariantList TerminalAutomation::ListSessions() const
 bool TerminalAutomation::FocusSession(const QString &sessionId)
 {
     return m_windows.focusSession(QUuid::fromString(sessionId));
+}
+
+QVariantMap TerminalAutomation::FocusSessionResult(const QString &sessionId)
+{
+    const QUuid id{sessionId};
+    if (id.isNull()) {
+        return {{QStringLiteral("schemaVersion"), 1},
+                {QStringLiteral("ok"), false},
+                {QStringLiteral("code"), QStringLiteral("invalid_id")},
+                {QStringLiteral("sessionId"), QString{}}};
+    }
+
+    const auto stableId = id.toString(QUuid::WithoutBraces);
+    const auto sessions = m_windows.describeSessions();
+    const bool available = std::any_of(sessions.cbegin(), sessions.cend(), [&stableId](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("sessionId")).toString() == stableId;
+    });
+    if (!available) {
+        return {{QStringLiteral("schemaVersion"), 1},
+                {QStringLiteral("ok"), false},
+                {QStringLiteral("code"), QStringLiteral("unavailable")},
+                {QStringLiteral("sessionId"), stableId},
+                {QStringLiteral("message"), QStringLiteral("Pane is unavailable, private, or no longer exists.")}};
+    }
+
+    const bool focused = m_windows.focusSession(id);
+    return {{QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("ok"), focused},
+            {QStringLiteral("code"), focused ? QStringLiteral("focused") : QStringLiteral("unavailable")},
+            {QStringLiteral("sessionId"), stableId},
+            {QStringLiteral("paneSelected"), focused},
+            {QStringLiteral("windowActivationRequested"), focused},
+            {QStringLiteral("message"), focused ? QStringLiteral("Pane selected; window activation requested.")
+                                                 : QStringLiteral("Pane is unavailable, private, or no longer exists.")}};
 }
 }
