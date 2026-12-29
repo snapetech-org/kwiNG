@@ -167,6 +167,9 @@ Kirigami.ApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string activeKeyboardMode: ""
+    readonly property var customKeyboardModes: root.readCustomKeyboardModes()
+    readonly property var activeCustomKeyboardMode: root.activeKeyboardMode.startsWith("custom:")
+        ? root.customKeyboardModes.find(mode => mode.id === root.activeKeyboardMode.slice(7)) ?? null : null
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode
@@ -181,6 +184,21 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         root.focusMode = root.appSettings.startInFocusMode;
         root.applyProfileBlurState();
+        root.updateCustomKeyboardModeRoutes();
+    }
+    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", false)
+
+    Connections {
+        target: root.windowManager
+
+        function onCustomKeyboardShortcutActivated(window, modeId: string, actionId: string, entersMode: bool): void {
+            if (window !== root || !root.terminalActionsEnabled)
+                return;
+            if (entersMode)
+                root.enterCustomKeyboardMode(modeId);
+            else if (root.activeKeyboardMode === "custom:" + modeId)
+                root.dispatchCustomKeyboardAction(actionId);
+        }
     }
 
     Timer {
@@ -199,7 +217,10 @@ Kirigami.ApplicationWindow {
     onTerminalActionsEnabledChanged: {
         if (!terminalActionsEnabled)
             leaveKeyboardMode();
+        updateCustomKeyboardModeRoutes();
     }
+    onActiveKeyboardModeChanged: updateCustomKeyboardModeRoutes()
+    onCustomKeyboardModesChanged: updateCustomKeyboardModeRoutes()
     onCurrentTabChanged: leaveKeyboardMode()
     onUseLocalMenuBarChanged: {
         if (!useLocalMenuBar && menuBarRevealed)
@@ -476,6 +497,23 @@ Kirigami.ApplicationWindow {
                 else
                     root.showPassiveNotification(KI18n.i18nc("@info", "The terminal preset is no longer available."));
             }
+        }
+    }
+
+    Instantiator {
+        id: customKeyboardModeActions
+        readonly property list<Kirigami.Action> actions: Array.from({length: count}, (_, index) => objectAt(index))
+        model: root.customKeyboardModes
+
+        delegate: Kirigami.Action {
+            required property var modelData
+            objectName: "enterCustomKeyboardMode_" + modelData.id
+            AC.ActionCollection.collection: "io.github.snapetech_org.kwing.keyboard_modes.custom"
+            AC.ActionCollection.action: "enter_" + modelData.id
+            text: KI18n.i18nc("@action", "Enter %1 Mode (%2)", modelData.name, modelData.entryShortcut)
+            icon.name: "input-keyboard"
+            enabled: root.terminalActionsEnabled
+            onTriggered: root.enterCustomKeyboardMode(modelData.id)
         }
     }
 
@@ -1140,6 +1178,88 @@ Kirigami.ApplicationWindow {
         return "";
     }
 
+    function readCustomKeyboardModes(): var {
+        try {
+            const modes = JSON.parse(root.appSettings.customKeyboardModes || "[]");
+            if (!Array.isArray(modes) || modes.length > 16)
+                return [];
+            return modes.filter(mode => mode && typeof mode.id === "string" && mode.id.length > 0
+                && typeof mode.name === "string" && mode.name.length > 0 && typeof mode.entryShortcut === "string"
+                && Number(mode.timeoutMs) >= 250 && Number(mode.timeoutMs) <= 10000 && Array.isArray(mode.bindings)
+                && mode.bindings.length > 0 && mode.bindings.length <= 32);
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function updateCustomKeyboardModeRoutes(): void {
+        const activeModeId = root.activeKeyboardMode.startsWith("custom:") ? root.activeKeyboardMode.slice(7) : "";
+        root.windowManager.configureCustomKeyboardModeRoutes(root,
+            root.customKeyboardModes,
+            activeModeId,
+            root.terminalActionsEnabled);
+    }
+
+    function keyboardModeAction(actionId: string): var {
+        const actions = {
+            pane_focus_left: paneActions.focusLeft,
+            pane_focus_right: paneActions.focusRight,
+            pane_focus_up: paneActions.focusUp,
+            pane_focus_down: paneActions.focusDown,
+            pane_resize_left: paneActions.resizeLeft,
+            pane_resize_right: paneActions.resizeRight,
+            pane_resize_up: paneActions.resizeUp,
+            pane_resize_down: paneActions.resizeDown,
+            pane_split_right: paneActions.splitRight,
+            pane_split_below: paneActions.splitBelow,
+            pane_maximize: paneActions.maximize,
+            pane_close: paneActions.close,
+            tab_previous: previousTabAction,
+            tab_next: nextTabAction,
+            tab_move_left: moveTabLeftAction,
+            tab_move_right: moveTabRightAction,
+            tab_new: newTabAction,
+            tab_close: closeTabAction,
+            tab_rename: renameTabAction
+        };
+        return actions[actionId] ?? null;
+    }
+
+    function enterCustomKeyboardMode(modeId: string): void {
+        const mode = root.customKeyboardModes.find(candidate => candidate.id === modeId);
+        if (!mode || !root.terminalActionsEnabled)
+            return;
+        root.activeKeyboardMode = "custom:" + mode.id;
+        keyboardModeTimer.interval = Number(mode.timeoutMs);
+        keyboardModeTimer.restart();
+        root.focusTerminal();
+    }
+
+    function dispatchCustomKeyboardAction(actionId: string): void {
+        const mode = root.activeCustomKeyboardMode;
+        const action = root.keyboardModeAction(actionId);
+        if (!mode || !action || !action.enabled)
+            return;
+        if (mode.exitAfterAction !== false)
+            root.leaveKeyboardMode();
+        action.trigger();
+    }
+
+    function activeCustomKeyboardModeSummary(): string {
+        const mode = root.activeCustomKeyboardMode;
+        if (!mode)
+            return "";
+        const bindings = mode.bindings.slice(0, 6).map(binding => {
+            const action = root.keyboardModeAction(binding.actionId);
+            return binding.shortcut + " " + (action ? action.text : binding.actionId);
+        });
+        if (mode.bindings.length > 6)
+            bindings.push("…");
+        const exitText = mode.exitAfterAction === false
+            ? KI18n.i18nc("@info", "actions stay in mode") : KI18n.i18nc("@info", "actions exit mode");
+        return bindings.join(" · ") + " · " + exitText;
+    }
+
     function actionUnavailableReason(action): string {
         if (action.enabled) return "";
         if (!root.currentSession) return KI18n.i18nc("@info:status", "Open a terminal pane first");
@@ -1331,7 +1451,7 @@ Kirigami.ApplicationWindow {
                 paneModeFocusUpAction, paneModeFocusDownAction, paneModeResizeLeftAction, paneModeResizeRightAction,
                 paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
                 paneModeMaximizeAction, paneModeCloseAction]],
-            [KI18n.i18nc("@title:group", "Keyboard Modes"), [enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction]],
+            [KI18n.i18nc("@title:group", "Keyboard Modes"), customKeyboardModeActions.actions.concat([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction])],
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
@@ -4351,7 +4471,12 @@ Kirigami.ApplicationWindow {
                     horizontalAlignment: Text.AlignHCenter
                     text: root.activeKeyboardMode === "pane"
                         ? KI18n.i18nc("@info", "Pane mode · H/J/K/L focus · Shift+H/J/K/L resize · R/D split · M maximize · X close · Esc exits · %1 ms timeout", root.appSettings.keyModeTimeoutMs)
-                        : KI18n.i18nc("@info", "Tab mode · [/] switch · Shift+[/] move · T new · C close · E rename · Esc exits · %1 ms timeout", root.appSettings.keyModeTimeoutMs)
+                        : root.activeKeyboardMode === "tab"
+                            ? KI18n.i18nc("@info", "Tab mode · [/] switch · Shift+[/] move · T new · C close · E rename · Esc exits · %1 ms timeout", root.appSettings.keyModeTimeoutMs)
+                            : KI18n.i18nc("@info", "%1 mode · %2 · Esc exits · %3 ms timeout",
+                                root.activeCustomKeyboardMode ? root.activeCustomKeyboardMode.name : KI18n.i18nc("@info", "Custom"),
+                                root.activeCustomKeyboardModeSummary(),
+                                root.activeCustomKeyboardMode ? root.activeCustomKeyboardMode.timeoutMs : root.appSettings.keyModeTimeoutMs)
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: text
                     Accessible.description: KI18n.i18nc("@info:accessibility", "Unmapped keys continue to the terminal. Use Escape to leave this shortcut mode.")

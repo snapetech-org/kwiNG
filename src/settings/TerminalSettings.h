@@ -9,6 +9,8 @@
 #include <QFont>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class QEvent;
@@ -95,6 +97,7 @@ public:
     [[nodiscard]] Q_INVOKABLE bool validFontOptions(const QString &options) const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectPatternsError(const QString &patterns) const;
     [[nodiscard]] Q_INVOKABLE QString previewTitleFormat(const QString &value, bool remote = false) const;
+    [[nodiscard]] Q_INVOKABLE QString saveCustomKeyboardModes(const QVariantList &modes);
 
 Q_SIGNALS:
     void terminalFontChanged();

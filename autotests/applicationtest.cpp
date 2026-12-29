@@ -548,7 +548,68 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTRY_VERIFY(!page->property("captureArmed").toBool());
     QTest::keyRelease(dialog, Qt::Key_Shift);
     QCOMPARE(captured.count(), 0);
+
+    auto *modeEditor = window->findChild<QObject *>(QStringLiteral("customKeyboardModesEditor"));
+    auto *newModeButton = window->findChild<QObject *>(QStringLiteral("newCustomModeButton"));
+    QVERIFY(modeEditor);
+    QVERIFY(newModeButton);
+    auto *modeName = window->findChild<QObject *>(QStringLiteral("customModeName"));
+    auto *modeEntryShortcut = window->findChild<QObject *>(QStringLiteral("customModeEntryShortcut"));
+    auto *modeBindingShortcut = window->findChild<QObject *>(QStringLiteral("customModeBindingShortcut"));
+    auto *modeBindingAction = window->findChild<QObject *>(QStringLiteral("customModeBindingAction"));
+    QVERIFY(modeName);
+    QVERIFY(modeEntryShortcut);
+    QVERIFY(modeBindingShortcut);
+    QVERIFY(modeBindingAction);
+    modeEditor->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(newModeButton, "clicked"));
+    modeName->setProperty("text", QStringLiteral("Review"));
+    modeEntryShortcut->setProperty("text", QStringLiteral("Ctrl+Alt+M, C"));
+    modeBindingShortcut->setProperty("text", QStringLiteral("H"));
+    modeBindingAction->setProperty("currentIndex", 10);
+    auto *addBindingButton = window->findChild<QObject *>(QStringLiteral("addCustomModeBindingButton"));
+    auto *saveModeButton = window->findChild<QObject *>(QStringLiteral("saveCustomModeButton"));
+    QVERIFY(addBindingButton);
+    QVERIFY(saveModeButton);
+    QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
+    QTRY_VERIFY(fixture.settings.customKeyboardModes().contains(QStringLiteral("Review")));
+    const auto modes = QJsonDocument::fromJson(fixture.settings.customKeyboardModes().toUtf8()).array();
+    QCOMPARE(modes.size(), 1);
+    const auto savedBindings = modes.first().toObject().value(QStringLiteral("bindings")).toArray();
+    QCOMPARE(savedBindings.size(), 1);
+    QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
+    const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
+    QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QPointer<TerminalSession> originalPane{sessions->currentSession()};
+    auto *splitRightAction = window->findChild<QObject *>(QStringLiteral("splitRightAction"));
+    QVERIFY(splitRightAction);
+    QVERIFY(QMetaObject::invokeMethod(splitRightAction, "trigger"));
+    QTRY_COMPARE(sessions->currentTab()->paneCount(), 2);
+    QVERIFY(originalPane);
+    QPointer<TerminalSession> modePane{sessions->currentSession()};
+    QVERIFY(modePane);
+    auto *enterCustomMode = window->findChild<QObject *>(QStringLiteral("enterCustomKeyboardMode_") + customModeId);
+    QVERIFY(enterCustomMode);
+    QVERIFY(enterCustomMode->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(enterCustomMode, "trigger"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
+    QTest::keyClick(window, Qt::Key_C);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_Q);
+    QTRY_VERIFY(modePane->historyText().contains(QLatin1Char('q')));
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    QTest::keyClick(window, Qt::Key_H);
+    QTRY_VERIFY(sessions->currentTab()->maximized());
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

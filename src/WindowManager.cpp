@@ -604,14 +604,82 @@ bool WindowManager::cancelKeyEventCapture(QQuickWindow *window)
     return true;
 }
 
+void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
+                                                       const QVariantList &modes,
+                                                       const QString &activeModeId,
+                                                       bool enabled)
+{
+    static const QSet<QString> supportedActions{
+        QStringLiteral("pane_focus_left"), QStringLiteral("pane_focus_right"), QStringLiteral("pane_focus_up"), QStringLiteral("pane_focus_down"),
+        QStringLiteral("pane_resize_left"), QStringLiteral("pane_resize_right"), QStringLiteral("pane_resize_up"), QStringLiteral("pane_resize_down"),
+        QStringLiteral("pane_split_right"), QStringLiteral("pane_split_below"), QStringLiteral("pane_maximize"), QStringLiteral("pane_close"),
+        QStringLiteral("tab_previous"), QStringLiteral("tab_next"), QStringLiteral("tab_move_left"), QStringLiteral("tab_move_right"),
+        QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"),
+    };
+    if (!window) {
+        return;
+    }
+
+    CustomKeyboardRouteState state;
+    state.enabled = enabled;
+    state.activeModeId = activeModeId;
+    for (const QVariant &modeValue : modes) {
+        const QVariantMap mode = modeValue.toMap();
+        const QString modeId = mode.value(QStringLiteral("id")).toString();
+        if (modeId.isEmpty()) {
+            continue;
+        }
+
+        if (modeId == activeModeId) {
+            const QVariantList bindings = mode.value(QStringLiteral("bindings")).toList();
+            for (const QVariant &bindingValue : bindings) {
+                const QVariantMap binding = bindingValue.toMap();
+                const QKeySequence sequence = QKeySequence::fromString(binding.value(QStringLiteral("shortcut")).toString(), QKeySequence::PortableText);
+                const QString actionId = binding.value(QStringLiteral("actionId")).toString();
+                if (!sequence.isEmpty() && sequence.count() <= 4 && supportedActions.contains(actionId)) {
+                    state.routes.push_back({sequence, modeId, actionId, false});
+                }
+            }
+        }
+
+        const QKeySequence entry = QKeySequence::fromString(mode.value(QStringLiteral("entryShortcut")).toString(), QKeySequence::PortableText);
+        if (!entry.isEmpty() && entry.count() <= 4) {
+            state.routes.push_back({entry, modeId, {}, true});
+        }
+    }
+
+    const bool firstRegistration = !m_customKeyboardRoutes.contains(window);
+    if (state.routes.isEmpty()) {
+        m_customKeyboardRoutes.remove(window);
+        if (window != m_keyEventCaptureWindow) {
+            window->removeEventFilter(this);
+        }
+        return;
+    }
+    m_customKeyboardRoutes.insert(window, std::move(state));
+    if (enabled) {
+        window->installEventFilter(this);
+    } else if (window != m_keyEventCaptureWindow) {
+        window->removeEventFilter(this);
+    }
+    if (firstRegistration) {
+        connect(window, &QObject::destroyed, this, [this, window] { m_customKeyboardRoutes.remove(window); });
+    }
+}
+
 bool WindowManager::eventFilter(QObject *watched, QEvent *event)
 {
     auto *window = qobject_cast<QQuickWindow *>(watched);
-    if (!window || window != m_keyEventCaptureWindow) {
+    if (!window) {
         return QObject::eventFilter(watched, event);
     }
     if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::WindowBlocked) {
-        cancelKeyEventCapture(window);
+        if (window == m_keyEventCaptureWindow) {
+            cancelKeyEventCapture(window);
+        }
+        if (auto it = m_customKeyboardRoutes.find(window); it != m_customKeyboardRoutes.end()) {
+            it->pending.clear();
+        }
         return QObject::eventFilter(watched, event);
     }
     if (event->type() != QEvent::KeyPress) {
@@ -619,6 +687,88 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
     }
 
     auto *key = static_cast<QKeyEvent *>(event);
+    if (window != m_keyEventCaptureWindow) {
+        auto routeState = m_customKeyboardRoutes.find(window);
+        if (routeState == m_customKeyboardRoutes.end() || !routeState->enabled) {
+            return QObject::eventFilter(watched, event);
+        }
+        if (key->isAutoRepeat() || key->key() == Qt::Key_unknown) {
+            return QObject::eventFilter(watched, event);
+        }
+        const bool modifierKey{key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control || key->key() == Qt::Key_Alt
+                               || key->key() == Qt::Key_Meta || key->key() == Qt::Key_AltGr};
+        if (modifierKey) {
+            return QObject::eventFilter(watched, event);
+        }
+        if (!routeState->pending.isEmpty() && routeState->pendingTimer.isValid() && routeState->pendingTimer.elapsed() > 1000) {
+            routeState->pending.clear();
+        }
+
+        const auto keyCombination = key->keyCombination();
+        const auto matchSequence = [&routeState](const QList<QKeyCombination> &pressed, CustomKeyboardRoute *exact, bool *partial) {
+            *exact = {};
+            *partial = false;
+            for (const auto &route : routeState->routes) {
+                if (pressed.size() > route.sequence.count()) {
+                    continue;
+                }
+                bool matches = true;
+                for (qsizetype index = 0; index < pressed.size(); ++index) {
+                    if (route.sequence[static_cast<int>(index)] != pressed[index]) {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (!matches) {
+                    continue;
+                }
+                if (pressed.size() == route.sequence.count()) {
+                    *exact = route;
+                    return;
+                }
+                *partial = true;
+            }
+        };
+
+        routeState->pending.push_back(keyCombination);
+        CustomKeyboardRoute exactRoute;
+        bool partialMatch{false};
+        matchSequence(routeState->pending, &exactRoute, &partialMatch);
+        if (!exactRoute.sequence.isEmpty()) {
+            routeState->pending.clear();
+            const QString modeId = exactRoute.modeId;
+            const QString actionId = exactRoute.actionId;
+            const bool entersMode = exactRoute.entersMode;
+            Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode);
+            return true;
+        }
+        if (partialMatch) {
+            routeState->pendingTimer.start();
+            return true;
+        }
+
+        const bool hadPending = routeState->pending.size() > 1;
+        routeState->pending.clear();
+        if (hadPending) {
+            routeState->pending.push_back(keyCombination);
+            matchSequence(routeState->pending, &exactRoute, &partialMatch);
+            if (!exactRoute.sequence.isEmpty()) {
+                routeState->pending.clear();
+                const QString modeId = exactRoute.modeId;
+                const QString actionId = exactRoute.actionId;
+                const bool entersMode = exactRoute.entersMode;
+                Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode);
+                return true;
+            }
+            if (partialMatch) {
+                routeState->pendingTimer.start();
+                return true;
+            }
+            routeState->pending.clear();
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
     const bool modifierKey{key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control || key->key() == Qt::Key_Alt
                            || key->key() == Qt::Key_Meta || key->key() == Qt::Key_AltGr};
     if (modifierKey) {

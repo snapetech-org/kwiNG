@@ -15,7 +15,12 @@
 #include <QFontDatabase>
 #include <QFontInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeySequence>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStyleHints>
 #include <QStringView>
 
@@ -111,6 +116,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::quickTerminalHideOnFocusLossChanged,
                                 &TerminalPreferences::restoreLastLayoutOnStartupChanged,
                                 &TerminalPreferences::keyModeTimeoutMsChanged,
+                                &TerminalPreferences::customKeyboardModesChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmCloseAllTabsChanged,
                                 &TerminalPreferences::alwaysOnTopChanged,
@@ -584,6 +590,94 @@ void TerminalSettings::setScrollbackLines(int value)
 void TerminalSettings::setSixelScrollsRight(bool enabled)
 {
     TerminalPreferences::setSixelScrollsRight(enabled);
+}
+
+QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
+{
+    static const QSet<QString> supportedActions{
+        QStringLiteral("pane_focus_left"), QStringLiteral("pane_focus_right"), QStringLiteral("pane_focus_up"), QStringLiteral("pane_focus_down"),
+        QStringLiteral("pane_resize_left"), QStringLiteral("pane_resize_right"), QStringLiteral("pane_resize_up"), QStringLiteral("pane_resize_down"),
+        QStringLiteral("pane_split_right"), QStringLiteral("pane_split_below"), QStringLiteral("pane_maximize"), QStringLiteral("pane_close"),
+        QStringLiteral("tab_previous"), QStringLiteral("tab_next"), QStringLiteral("tab_move_left"), QStringLiteral("tab_move_right"),
+        QStringLiteral("tab_new"), QStringLiteral("tab_close"), QStringLiteral("tab_rename"),
+    };
+    if (modes.size() > 16) {
+        return i18n("Keep at most 16 custom shortcut modes.");
+    }
+
+    QJsonArray normalizedModes;
+    QSet<QString> ids;
+    QSet<QString> names;
+    QSet<QString> entryShortcuts;
+    for (const QVariant &value : modes) {
+        const QVariantMap mode = value.toMap();
+        const QString id = mode.value(QStringLiteral("id")).toString().trimmed();
+        const QString name = mode.value(QStringLiteral("name")).toString().trimmed();
+        const QString entryShortcutText = mode.value(QStringLiteral("entryShortcut")).toString().trimmed();
+        const int timeoutMs = mode.value(QStringLiteral("timeoutMs")).toInt();
+        if (id.isEmpty() || id.size() > 64 || id.contains(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]"))) || ids.contains(id)) {
+            return i18n("Each shortcut mode needs a unique identifier.");
+        }
+        if (name.isEmpty() || name.size() > 64 || name.contains(QLatin1Char('\n')) || name.contains(QLatin1Char('\r'))
+            || names.contains(name.toCaseFolded())) {
+            return i18n("Shortcut mode names must be unique and contain at most 64 characters.");
+        }
+        if (entryShortcutText.size() > 256) {
+            return i18n("Shortcut mode entry sequences must contain at most four strokes.");
+        }
+        const QKeySequence entryShortcut = QKeySequence::fromString(entryShortcutText, QKeySequence::PortableText);
+        const QString normalizedEntryShortcut = entryShortcut.toString(QKeySequence::PortableText);
+        if (entryShortcut.isEmpty() || entryShortcut.count() > 4 || normalizedEntryShortcut.isEmpty()
+            || entryShortcuts.contains(normalizedEntryShortcut)) {
+            return i18n("Each shortcut mode needs a unique entry sequence of one to four strokes.");
+        }
+        if (timeoutMs < 250 || timeoutMs > 10000) {
+            return i18n("Shortcut mode timeouts must be between 250 and 10,000 milliseconds.");
+        }
+        const QVariantList bindings = mode.value(QStringLiteral("bindings")).toList();
+        if (bindings.isEmpty() || bindings.size() > 32) {
+            return i18n("Each custom shortcut mode needs between one and 32 bindings.");
+        }
+
+        QJsonArray normalizedBindings;
+        QSet<QString> bindingShortcuts;
+        for (const QVariant &bindingValue : bindings) {
+            const QVariantMap binding = bindingValue.toMap();
+            const QString shortcutText = binding.value(QStringLiteral("shortcut")).toString().trimmed();
+            const QString actionId = binding.value(QStringLiteral("actionId")).toString();
+            if (shortcutText.size() > 256) {
+                return i18n("Mode binding sequences must contain at most four strokes.");
+            }
+            const QKeySequence shortcut = QKeySequence::fromString(shortcutText, QKeySequence::PortableText);
+            const QString normalizedShortcut = shortcut.toString(QKeySequence::PortableText);
+            if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty() || bindingShortcuts.contains(normalizedShortcut)) {
+                return i18n("Mode bindings need unique key sequences of one to four strokes.");
+            }
+            if (!supportedActions.contains(actionId)) {
+                return i18n("A custom shortcut mode refers to an unsupported action.");
+            }
+            bindingShortcuts.insert(normalizedShortcut);
+            normalizedBindings.append(QJsonObject{{QStringLiteral("shortcut"), normalizedShortcut}, {QStringLiteral("actionId"), actionId}});
+        }
+
+        ids.insert(id);
+        names.insert(name.toCaseFolded());
+        entryShortcuts.insert(normalizedEntryShortcut);
+        normalizedModes.append(QJsonObject{{QStringLiteral("id"), id},
+                                           {QStringLiteral("name"), name},
+                                           {QStringLiteral("entryShortcut"), normalizedEntryShortcut},
+                                           {QStringLiteral("timeoutMs"), timeoutMs},
+                                           {QStringLiteral("exitAfterAction"), mode.value(QStringLiteral("exitAfterAction")).toBool()},
+                                           {QStringLiteral("bindings"), normalizedBindings}});
+    }
+
+    const QString previous = customKeyboardModes();
+    setCustomKeyboardModes(QString::fromUtf8(QJsonDocument{normalizedModes}.toJson(QJsonDocument::Compact)));
+    if (!save()) {
+        setCustomKeyboardModes(previous);
+        return i18n("Could not save custom shortcut modes.");
+    }
+    return {};
 }
 
 void TerminalSettings::setBackgroundOpacity(qreal value)

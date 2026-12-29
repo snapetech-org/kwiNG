@@ -22,6 +22,31 @@ Kirigami.Page {
     property bool rebuilding: false
     property bool captureArmed: false
     property string lastKeyEventDetails: ""
+    property var customModes: []
+    property var editingBindings: []
+    property int selectedCustomModeIndex: -1
+    property string customModeMessage: ""
+    readonly property var customModeActionOptions: [
+        { id: "pane_focus_left", text: KI18n.i18nc("@action", "Focus Pane Left") },
+        { id: "pane_focus_right", text: KI18n.i18nc("@action", "Focus Pane Right") },
+        { id: "pane_focus_up", text: KI18n.i18nc("@action", "Focus Pane Up") },
+        { id: "pane_focus_down", text: KI18n.i18nc("@action", "Focus Pane Down") },
+        { id: "pane_resize_left", text: KI18n.i18nc("@action", "Resize Pane Left") },
+        { id: "pane_resize_right", text: KI18n.i18nc("@action", "Resize Pane Right") },
+        { id: "pane_resize_up", text: KI18n.i18nc("@action", "Resize Pane Up") },
+        { id: "pane_resize_down", text: KI18n.i18nc("@action", "Resize Pane Down") },
+        { id: "pane_split_right", text: KI18n.i18nc("@action", "Split Pane Right") },
+        { id: "pane_split_below", text: KI18n.i18nc("@action", "Split Pane Below") },
+        { id: "pane_maximize", text: KI18n.i18nc("@action", "Maximize Pane") },
+        { id: "pane_close", text: KI18n.i18nc("@action", "Close Pane") },
+        { id: "tab_previous", text: KI18n.i18nc("@action", "Previous Tab") },
+        { id: "tab_next", text: KI18n.i18nc("@action", "Next Tab") },
+        { id: "tab_move_left", text: KI18n.i18nc("@action", "Move Tab Left") },
+        { id: "tab_move_right", text: KI18n.i18nc("@action", "Move Tab Right") },
+        { id: "tab_new", text: KI18n.i18nc("@action", "New Tab") },
+        { id: "tab_close", text: KI18n.i18nc("@action", "Close Tab") },
+        { id: "tab_rename", text: KI18n.i18nc("@action", "Rename Tab") }
+    ]
 
     objectName: "keyboardSettings"
     title: editor.title
@@ -32,6 +57,113 @@ Kirigami.Page {
         if (!editor || rebuilding) return;
         pendingEdits = windowManager.pendingShortcutEdits(editor.model);
         diagnostics = windowManager.shortcutDiagnostics(editor.model, probe.text);
+    }
+
+    function loadCustomModes(): void {
+        try {
+            const decoded = JSON.parse(root.appSettings.customKeyboardModes || "[]");
+            root.customModes = Array.isArray(decoded) ? decoded.slice(0, 16) : [];
+        } catch (error) {
+            root.customModes = [];
+        }
+        if (root.customModes.length > 0)
+            root.loadCustomMode(0);
+        else
+            root.newCustomMode();
+    }
+
+    function loadCustomMode(index: int): void {
+        if (index < 0 || index >= root.customModes.length)
+            return;
+        const mode = root.customModes[index];
+        root.selectedCustomModeIndex = index;
+        customModeChoice.currentIndex = index;
+        customModeName.text = mode.name;
+        customModeEntryShortcut.text = mode.entryShortcut;
+        customModeTimeout.value = Number(mode.timeoutMs);
+        customModeExitAfterAction.checked = mode.exitAfterAction !== false;
+        root.editingBindings = mode.bindings.slice();
+        root.customModeMessage = "";
+    }
+
+    function newCustomMode(): void {
+        root.selectedCustomModeIndex = -1;
+        customModeChoice.currentIndex = -1;
+        customModeName.text = "";
+        customModeEntryShortcut.text = "";
+        customModeTimeout.value = 2000;
+        customModeExitAfterAction.checked = true;
+        root.editingBindings = [];
+        root.customModeMessage = "";
+    }
+
+    function customModeActionLabel(actionId: string): string {
+        const option = root.customModeActionOptions.find(item => item.id === actionId);
+        return option ? option.text : actionId;
+    }
+
+    function addCustomModeBinding(): void {
+        const option = root.customModeActionOptions[bindingAction.currentIndex];
+        const shortcut = bindingShortcut.text.trim();
+        if (!option || shortcut.length === 0) {
+            root.customModeMessage = KI18n.i18nc("@info", "Choose an action and enter its key sequence first.");
+            return;
+        }
+        if (root.editingBindings.some(binding => binding.shortcut.toUpperCase() === shortcut.toUpperCase())) {
+            root.customModeMessage = KI18n.i18nc("@info", "That key sequence is already used in this mode.");
+            return;
+        }
+        root.editingBindings = root.editingBindings.concat([{ shortcut: shortcut, actionId: option.id }]);
+        bindingShortcut.clear();
+        root.customModeMessage = "";
+    }
+
+    function removeCustomModeBinding(index: int): void {
+        root.editingBindings = root.editingBindings.filter((binding, bindingIndex) => bindingIndex !== index);
+    }
+
+    function saveCustomMode(): void {
+        const mode = {
+            id: root.selectedCustomModeIndex >= 0 ? root.customModes[root.selectedCustomModeIndex].id
+                : String(Date.now()) + "-" + Math.random().toString(36).slice(2),
+            name: customModeName.text.trim(),
+            entryShortcut: customModeEntryShortcut.text.trim(),
+            timeoutMs: customModeTimeout.value,
+            exitAfterAction: customModeExitAfterAction.checked,
+            bindings: root.editingBindings.slice()
+        };
+        const updatedModes = root.customModes.slice();
+        const savedIndex = root.selectedCustomModeIndex >= 0 ? root.selectedCustomModeIndex : updatedModes.length;
+        if (root.selectedCustomModeIndex >= 0)
+            updatedModes[root.selectedCustomModeIndex] = mode;
+        else
+            updatedModes.push(mode);
+        const error = root.appSettings.saveCustomKeyboardModes(updatedModes);
+        if (error.length > 0) {
+            root.customModeMessage = error;
+            return;
+        }
+        root.customModes = updatedModes;
+        root.selectedCustomModeIndex = savedIndex;
+        root.loadCustomMode(root.selectedCustomModeIndex);
+        root.customModeMessage = KI18n.i18nc("@info", "Shortcut mode saved.");
+    }
+
+    function deleteCustomMode(): void {
+        if (root.selectedCustomModeIndex < 0)
+            return;
+        const updatedModes = root.customModes.filter((mode, index) => index !== root.selectedCustomModeIndex);
+        const error = root.appSettings.saveCustomKeyboardModes(updatedModes);
+        if (error.length > 0) {
+            root.customModeMessage = error;
+            return;
+        }
+        root.customModes = updatedModes;
+        if (updatedModes.length > 0)
+            root.loadCustomMode(Math.min(root.selectedCustomModeIndex, updatedModes.length - 1));
+        else
+            root.newCustomMode();
+        root.customModeMessage = KI18n.i18nc("@info", "Shortcut mode deleted.");
     }
 
     // ActionModel does not notify views when collections change. Restore only
@@ -47,7 +179,10 @@ Kirigami.Page {
         updateDiagnostics();
     }
 
-    Component.onCompleted: updateDiagnostics()
+    Component.onCompleted: {
+        updateDiagnostics();
+        loadCustomModes();
+    }
     Connections {
         target: root.windowManager
         function onPresetActionsChanged(): void { root.refresh(); }
@@ -80,6 +215,10 @@ Kirigami.Page {
             ].join("\n");
         }
     }
+    Connections {
+        target: root.appSettings
+        function onCustomKeyboardModesChanged(): void { root.loadCustomModes(); }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -108,6 +247,146 @@ Kirigami.Page {
                     root.appSettings.keyModeTimeoutMs = value;
                     root.appSettings.saveChanges();
                 }
+            }
+        }
+        Controls.GroupBox {
+            title: KI18n.i18nc("@title", "Custom shortcut modes")
+            Layout.fillWidth: true
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: Kirigami.Units.smallSpacing
+
+            Controls.CheckBox {
+                id: customKeyboardModesEditor
+                objectName: "customKeyboardModesEditor"
+                text: KI18n.i18nc("@option", "Configure named shortcut modes")
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: customKeyboardModesEditor.checked
+                spacing: Kirigami.Units.smallSpacing
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.ComboBox {
+                        id: customModeChoice
+                        objectName: "customModeChoice"
+                        Layout.fillWidth: true
+                        model: root.customModes.map(mode => mode.name)
+                        enabled: root.customModes.length > 0
+                        onActivated: root.loadCustomMode(currentIndex)
+                    }
+                    Controls.Button {
+                        objectName: "newCustomModeButton"
+                        text: KI18n.i18nc("@action:button", "New")
+                        onClicked: root.newCustomMode()
+                    }
+                    Controls.Button {
+                        objectName: "deleteCustomModeButton"
+                        text: KI18n.i18nc("@action:button", "Delete")
+                        enabled: root.selectedCustomModeIndex >= 0
+                        onClicked: root.deleteCustomMode()
+                    }
+                }
+                Controls.TextField {
+                    id: customModeName
+                    objectName: "customModeName"
+                    Layout.fillWidth: true
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Mode name")
+                    Accessible.name: KI18n.i18nc("@label:textbox", "Custom shortcut mode name")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.TextField {
+                        id: customModeEntryShortcut
+                        objectName: "customModeEntryShortcut"
+                        Layout.fillWidth: true
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Entry sequence, e.g. Ctrl+K, Ctrl+M")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Custom shortcut mode entry sequence")
+                    }
+                    Controls.SpinBox {
+                        id: customModeTimeout
+                        objectName: "customModeTimeout"
+                        from: 250
+                        to: 10000
+                        stepSize: 250
+                        editable: true
+                        value: 2000
+                        textFromValue: value => KI18n.i18nc("@label", "%1 ms", value)
+                        valueFromText: text => Number(text.replace(/[^0-9]/g, ""))
+                        Accessible.name: KI18n.i18nc("@label:spinbox", "Custom mode timeout in milliseconds")
+                    }
+                }
+                Controls.CheckBox {
+                    id: customModeExitAfterAction
+                    objectName: "customModeExitAfterAction"
+                    text: KI18n.i18nc("@option", "Exit after a mapped action")
+                    checked: true
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.ComboBox {
+                        id: bindingAction
+                        objectName: "customModeBindingAction"
+                        Layout.fillWidth: true
+                        model: root.customModeActionOptions
+                        textRole: "text"
+                    }
+                    Controls.TextField {
+                        id: bindingShortcut
+                        objectName: "customModeBindingShortcut"
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Key sequence")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Shortcut for the selected mode action")
+                    }
+                    Controls.Button {
+                        objectName: "addCustomModeBindingButton"
+                        text: KI18n.i18nc("@action:button", "Add binding")
+                        onClicked: root.addCustomModeBinding()
+                    }
+                }
+                ListView {
+                    objectName: "customModeBindings"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 5, contentHeight)
+                    clip: true
+                    model: root.editingBindings
+                    delegate: RowLayout {
+                        required property int index
+                        required property var modelData
+                        width: ListView.view.width
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: modelData.shortcut + " · " + root.customModeActionLabel(modelData.actionId)
+                            elide: Text.ElideRight
+                        }
+                        Controls.Button {
+                            text: KI18n.i18nc("@action:button", "Remove")
+                            Accessible.name: KI18n.i18nc("@action:button", "Remove %1 binding", modelData.shortcut)
+                            onClicked: root.removeCustomModeBinding(index)
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Button {
+                        objectName: "saveCustomModeButton"
+                        text: KI18n.i18nc("@action:button", "Save mode")
+                        icon.name: "document-save"
+                        onClicked: root.saveCustomMode()
+                    }
+                    Controls.Label {
+                        objectName: "customModeMessage"
+                        Layout.fillWidth: true
+                        text: root.customModeMessage
+                        wrapMode: Text.WordWrap
+                        Accessible.role: Accessible.StatusBar
+                        Accessible.name: text
+                    }
+                }
+            }
             }
         }
         RowLayout {

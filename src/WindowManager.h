@@ -6,10 +6,12 @@
 #include "settings/LaunchSettings.h"
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QPair>
+#include <QKeySequence>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
@@ -117,6 +119,10 @@ public:
     Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
     Q_INVOKABLE bool captureNextKeyEvent(QQuickWindow *window);
     Q_INVOKABLE bool cancelKeyEventCapture(QQuickWindow *window);
+    Q_INVOKABLE void configureCustomKeyboardModeRoutes(QQuickWindow *window,
+                                                       const QVariantList &modes,
+                                                       const QString &activeModeId,
+                                                       bool enabled);
 
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
@@ -141,9 +147,23 @@ Q_SIGNALS:
     void automationSessionsChanged();
     void keyboardEventCaptureStateChanged(QQuickWindow *window, bool armed);
     void keyboardEventCaptured(QQuickWindow *window, const QVariantMap &event);
+    void customKeyboardShortcutActivated(QQuickWindow *window, const QString &modeId, const QString &actionId, bool entersMode);
 
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    struct CustomKeyboardRoute {
+        QKeySequence sequence;
+        QString modeId;
+        QString actionId;
+        bool entersMode{false};
+    };
+    struct CustomKeyboardRouteState {
+        QList<CustomKeyboardRoute> routes;
+        QString activeModeId;
+        QList<QKeyCombination> pending;
+        QElapsedTimer pendingTimer;
+        bool enabled{false};
+    };
     class WindowContext;
     [[nodiscard]] WindowContext *createWindow();
     void initializeWindow(WindowContext *context);
@@ -179,6 +199,7 @@ private:
     QPointer<QQuickWindow> m_activeWindow{};
     QPointer<QQuickWindow> m_quickWindow{};
     QPointer<QQuickWindow> m_keyEventCaptureWindow{};
+    QHash<QQuickWindow *, CustomKeyboardRouteState> m_customKeyboardRoutes{};
     QAction *m_quickTerminalShortcutAction{};
     QVariantMap m_lastProgress{};
     QTimer m_workspaceSetRecoveryTimer{};

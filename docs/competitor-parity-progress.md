@@ -616,11 +616,15 @@ hardware, deployment or external-provider qualification.
   owning component/action. It also flags common OS/window-manager keys,
   default prefixes for tmux, GNU Screen and Zellij, and common shell routes;
   those are clues because they are configurable and the current remote
-  process may differ. Pending edits
-  survive preset insertion/removal by stable collection/action identity, not
-  row position. OS/compositor shortcuts outside the KDE registry and arbitrary
-  remote bindings remain unobservable. Editable modes, profile-scoped input
-  maps and native AltGr/IME/key-release qualification remain open.
+  process may differ. Pending edits survive preset insertion/removal by stable
+  collection/action identity, not row position. Built-in Pane and Tab modes
+  plus up to 16 user-created named modes now route one-to-four-stroke entry
+  sequences and active bindings per window, with per-mode timeout and
+  exit-after-action choice. Bindings currently call a bounded pane/tab action
+  set; unknown keys pass to the terminal. OS/compositor shortcuts outside the
+  KDE registry and arbitrary remote bindings remain unobservable. Profile
+  input maps, stacked/shared tables, action chains, key/text forwarding and
+  native AltGr/IME/key-release qualification remain open.
 - **Output (K25):** native selected-text printing reviews a bounded plain-text
   selection and refuses a changed/closed/private target after the system print
   dialog. Timestamped output capture is separately initiated, records real UTC
@@ -708,7 +712,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | Area | Implemented code boundary | Still open |
 | --- | --- | --- |
 | K01 | Lazy services, incremental compression, attributable comparative and phase benchmark | Native hardware traces, idle/ten-pane and latency matrix, performance parity; headless CPU and startup remain slower |
-| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible OS/window-manager and terminal/shell/multiplexer routes; built-in editable Pane/Tab shortcut modes with timeout; one-shot native key diagnostics and headless interaction coverage | User-created modes/key tables and profile keymaps; non-KDE global shortcuts, arbitrary remote routes, key-release, physical-key/AltGr/IME behavior, and native key/AT lab |
+| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible OS/window-manager and terminal/shell/multiplexer routes; timed editable Pane/Tab modes; user-created named action modes with multi-stroke per-window entry/binding routes, timeout, exit policy and terminal pass-through; one-shot native key diagnostics and headless interaction coverage | Profile keymaps, stacked/shared tables, ordered action chains, arbitrary key/text forwarding, non-KDE global shortcuts, arbitrary remote routes, key-release, physical-key/AltGr/IME behavior, and native key/AT lab |
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |
@@ -1480,3 +1484,36 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
 - The full headless build passed. `terminalpresetstest`,
   `terminalsettingstest`, `application-windowsTerminalPresetImportReview`, and
   `windowmanager-activeTerminalWindowTitlePreference` passed with Qt offscreen.
+
+## December 29 continuation: User-defined keyboard action modes
+
+- Keyboard settings now create, edit, and delete up to 16 named shortcut
+  modes. Each mode has a unique one-to-four-stroke entry sequence, a 250 to
+  10,000 ms timeout, an exit-after-action choice, and up to 32 unique
+  one-to-four-stroke bindings to the supported Pane and Tab actions.
+- `WindowManager` now matches these sequences per window. A partial sequence
+  waits up to one second for its next stroke; unmatched keys continue to the
+  terminal. Entering a mode activates its binding table, and a mapped action
+  can exit the mode before dispatch. The action palette lists each mode and
+  its entry sequence.
+- The mode definition is JSON persisted in Behavior settings. C++ validates
+  IDs, case-insensitive names, shortcut uniqueness and bounds, timeouts,
+  binding counts and action IDs before saving. Settings reject unsupported
+  actions and restore the previous value if persistence fails.
+- Official competitor docs add several specific gaps to the backlog:
+  WezTerm stacks key tables with one-shot/timeout/replacement behavior; kitty
+  forwards arbitrary text and keys and can exit a mode after an action;
+  Zellij applies shared bindings across selected modes and lets a binding run
+  ordered actions; Windows Terminal also supports ordered action chains and
+  explicit unbinding to pass a key to the terminal program. kwiNG currently
+  covers the timed named table and pass-through pieces, but not stack/shared
+  semantics, action chains, arbitrary text/key forwarding or profile maps.
+- Build passed for `kwing`, `terminalsettingstest`, and `applicationtest`.
+  Seven headless tests passed: settings validation/persistence, custom mode UI
+  creation, a two-stroke entry sequence, an active action binding, unknown-key
+  terminal pass-through, built-in modes, pane/tab shortcuts, action palette,
+  and route diagnostics.
+- The inspected upstream references are [WezTerm key tables](https://wezterm.org/config/key-tables.html),
+  [kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
+  [Zellij shared bindings](https://zellij.dev/documentation/keybindings-shared),
+  and [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions).

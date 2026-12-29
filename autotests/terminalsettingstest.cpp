@@ -9,6 +9,9 @@
 #include <KSharedConfig>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QObject>
 #include <QSignalSpy>
 #include <QString>
@@ -42,6 +45,7 @@ private Q_SLOTS:
     void alwaysOnTopPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
     void keyModeTimeoutPersistsAndClamps();
+    void customKeyboardModesPersistAndValidate();
 };
 
 void TerminalSettingsTest::init()
@@ -378,6 +382,48 @@ void TerminalSettingsTest::keyModeTimeoutPersistsAndClamps()
     QVERIFY(config->syncNow());
     TerminalSettings invalidHigh;
     QCOMPARE(invalidHigh.keyModeTimeoutMs(), 10000);
+}
+
+void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
+{
+    TerminalSettings settings;
+    const QVariantList bindings{QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("H")},
+                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_left")}},
+                                QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("L")},
+                                             {QStringLiteral("actionId"), QStringLiteral("pane_focus_right")}}};
+    const QVariantList modes{QVariantMap{{QStringLiteral("id"), QStringLiteral("test-mode-1")},
+                                         {QStringLiteral("name"), QStringLiteral("Test mode")},
+                                         {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+M")},
+                                         {QStringLiteral("timeoutMs"), 3250},
+                                         {QStringLiteral("exitAfterAction"), false},
+                                         {QStringLiteral("bindings"), bindings}}};
+    QSignalSpy changed{&settings, &TerminalPreferences::customKeyboardModesChanged};
+    QVERIFY(settings.saveCustomKeyboardModes(modes).isEmpty());
+    QCOMPARE(changed.count(), 1);
+
+    const auto parsed = QJsonDocument::fromJson(settings.customKeyboardModes().toUtf8());
+    QVERIFY(parsed.isArray());
+    QCOMPARE(parsed.array().size(), 1);
+    const auto savedMode = parsed.array().first().toObject();
+    QCOMPARE(savedMode.value(QStringLiteral("name")).toString(), QStringLiteral("Test mode"));
+    QCOMPARE(savedMode.value(QStringLiteral("entryShortcut")).toString(), QStringLiteral("Ctrl+Alt+M"));
+    QCOMPARE(savedMode.value(QStringLiteral("timeoutMs")).toInt(), 3250);
+    QCOMPARE(savedMode.value(QStringLiteral("bindings")).toArray().size(), 2);
+
+    const QString validSavedValue = settings.customKeyboardModes();
+    QVariantList invalidModes = modes;
+    QVariantMap invalidMode = invalidModes.first().toMap();
+    QVariantList invalidBindings = invalidMode.value(QStringLiteral("bindings")).toList();
+    QVariantMap invalidBinding = invalidBindings.first().toMap();
+    invalidBinding.insert(QStringLiteral("actionId"), QStringLiteral("run_arbitrary_command"));
+    invalidBindings[0] = invalidBinding;
+    invalidMode.insert(QStringLiteral("bindings"), invalidBindings);
+    invalidModes[0] = invalidMode;
+    QVERIFY(!settings.saveCustomKeyboardModes(invalidModes).isEmpty());
+    QCOMPARE(settings.customKeyboardModes(), validSavedValue);
+
+    TerminalSettings reopened;
+    QCOMPARE(reopened.customKeyboardModes(), validSavedValue);
 }
 
 int main(int argc, char **argv)
