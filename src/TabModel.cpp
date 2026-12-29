@@ -2021,7 +2021,7 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
 
     if (doNotAskAgain && request.scope != CloseScope::Tabs) {
         m_settings->setConfirmCloseRunning(false);
-        m_settings->save();
+        m_settings->saveChanges();
     }
 
     switch (request.scope) {

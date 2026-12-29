@@ -12,6 +12,7 @@ SettingsPage {
     id: root
 
     required property AppSettings appSettings
+    preferences: appSettings
     property bool showWindowSettings: true
     property size currentGrid: Qt.size(0, 0)
     property bool gridSaveFailed: false
@@ -25,7 +26,7 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetBehaviorDefaults();
-        root.gridSaveFailed = !root.appSettings.save();
+        root.gridSaveFailed = !root.appSettings.saveChanges();
     }
 
     Forms.Form {
@@ -47,7 +48,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.openNewInstancesInTabs = index === 1;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -67,7 +68,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.useCustomWindowSize = checked;
-                        root.gridSaveFailed = !root.appSettings.save();
+                        root.gridSaveFailed = !root.appSettings.saveChanges();
                     }
                 }
             }
@@ -90,7 +91,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.windowColumns = value;
-                        root.gridSaveFailed = !root.appSettings.save();
+                        root.gridSaveFailed = !root.appSettings.saveChanges();
                     }
                 }
             }
@@ -113,7 +114,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.windowRows = value;
-                        root.gridSaveFailed = !root.appSettings.save();
+                        root.gridSaveFailed = !root.appSettings.saveChanges();
                     }
                 }
             }
@@ -160,7 +161,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.confirmCloseRunning = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -176,7 +177,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.confirmMultilinePaste = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -214,7 +215,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.copyOnSelect = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -234,7 +235,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.requireCtrlForLinks = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -256,7 +257,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.visualBell = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }

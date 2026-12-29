@@ -16,6 +16,7 @@ SettingsPage {
     id: root
 
     required property AppSettings appSettings
+    preferences: appSettings
     required property ColorSchemeModel terminalPalettes
     property bool showWindowSettings: true
     property bool fontSaveFailed: false
@@ -34,7 +35,7 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetAppearanceDefaults();
-        root.fontSaveFailed = !root.appSettings.save();
+        root.fontSaveFailed = !root.appSettings.saveChanges();
 
         if (root.showWindowSettings) {
             WindowColorSchemes.currentIndex = 0;
@@ -119,7 +120,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.useSystemFont = checked;
-                        root.fontSaveFailed = !root.appSettings.save();
+                        root.fontSaveFailed = !root.appSettings.saveChanges();
                     }
                 }
             }
@@ -154,7 +155,7 @@ SettingsPage {
 
                         onActivated: index => {
                             root.appSettings.fontFamily = root.appSettings.fixedWidthFonts[index];
-                            root.fontSaveFailed = !root.appSettings.save();
+                            root.fontSaveFailed = !root.appSettings.saveChanges();
                         }
 
                         FontInfo {
@@ -193,7 +194,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.boldTextStyle = index;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -255,7 +256,7 @@ SettingsPage {
 
                         onActivated: index => {
                             root.appSettings.colorScheme = model[index].id;
-                            root.appSettings.save();
+                            root.appSettings.saveChanges();
                             root.terminalPalettes.clearError();
                         }
                     }
@@ -332,7 +333,7 @@ SettingsPage {
 
                         onMoved: {
                             root.appSettings.backgroundOpacity = value / 100;
-                            root.appSettings.save();
+                            root.appSettings.saveChanges();
                         }
                     }
 
@@ -363,7 +364,7 @@ SettingsPage {
 
                         onToggled: {
                             root.appSettings.backgroundBlur = checked;
-                            root.appSettings.save();
+                            root.appSettings.saveChanges();
                         }
                     }
                 }
@@ -385,7 +386,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.useDesktopWallpaper = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -408,7 +409,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.padding = value;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -428,7 +429,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.showScrollBar = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -448,7 +449,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.autoHideScrollBar = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -468,7 +469,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.showMenuBar = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -485,7 +486,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.tabBarPosition = index;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -501,7 +502,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.autoHideTabBar = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -530,7 +531,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.showTabStatusIcons = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -550,7 +551,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.showPaneHeaders = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -570,7 +571,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.showKeyToolBar = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -627,7 +628,7 @@ SettingsPage {
 
         onAccepted: {
             root.appSettings.fontOptions = fontOptionsField.text.trim();
-            root.fontSaveFailed = !root.appSettings.save();
+            root.fontSaveFailed = !root.appSettings.saveChanges();
         }
     }
 

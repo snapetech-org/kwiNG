@@ -544,7 +544,7 @@ Kirigami.ApplicationWindow {
     function dismissGettingStarted(): void {
         if (!root.appSettings.gettingStartedTourSeen) {
             root.appSettings.gettingStartedTourSeen = true;
-            root.appSettings.save();
+            root.appSettings.saveChanges();
         }
     }
 
@@ -670,6 +670,14 @@ Kirigami.ApplicationWindow {
         if (root.sessionModel.count > 0) {
             root.sessionModel.currentIndex = (root.sessionModel.currentIndex + offset + root.sessionModel.count) % root.sessionModel.count;
             root.focusTerminal();
+        }
+    }
+
+    Connections {
+        target: root.appSettings
+        function onSaveFailedChanged(): void {
+            if (root.appSettings.saveFailed && !settingsView.configViewItem)
+                root.showPassiveNotification(KI18n.i18nc("@info", "Could not save preferences. Open Settings to retry."));
         }
     }
 
@@ -1922,7 +1930,7 @@ Kirigami.ApplicationWindow {
 
         onTriggered: {
             root.appSettings.autoHideTabBar = checked;
-            root.appSettings.save();
+            root.appSettings.saveChanges();
             root.focusTerminal();
         }
     }
@@ -2955,7 +2963,15 @@ Kirigami.ApplicationWindow {
                 id: sideTabRail
 
                 visible: root.tabsOnLeft && root.tabBarVisible
-                width: Kirigami.Units.gridUnit * 8
+                objectName: "sideTabRail"
+                readonly property int unit: Kirigami.Units.gridUnit
+                property int preview: -1
+                width: Math.min(Math.max(unit * 5, Math.floor(root.width * 0.45)), unit * (preview > 0 ? preview : root.appSettings.tabRailWidth))
+                function resizeTo(units: int): void {
+                    if (root.appSettings.isTabRailWidthImmutable) return;
+                    root.appSettings.tabRailWidth = Math.max(5, Math.min(24, units));
+                    root.appSettings.saveChanges();
+                }
                 anchors.left: parent.left
                 anchors.top: terminalToolBar.bottom
                 anchors.bottom: parent.bottom
@@ -2965,10 +2981,47 @@ Kirigami.ApplicationWindow {
                     color: Kirigami.Theme.backgroundColor
                 }
 
-                Kirigami.Separator {
+                MouseArea {
+                    id: railHandle
+                    objectName: "tabRailResize"
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
+                    width: Math.max(6, Kirigami.Units.smallSpacing)
+                    z: 5
+                    enabled: !root.appSettings.isTabRailWidthImmutable && root.terminalActionsEnabled
+                    activeFocusOnTab: true
+                    hoverEnabled: true
+                    cursorShape: Qt.SplitHCursor
+                    Accessible.role: Accessible.Grip
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Tab sidebar width")
+                    Accessible.description: KI18n.i18nc("@info", "Drag or use Left and Right to resize. Double-click or press Home to reset.")
+                    Controls.ToolTip.text: Accessible.description
+                    Controls.ToolTip.visible: containsMouse && !pressed
+                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    Keys.onLeftPressed: sideTabRail.resizeTo(root.appSettings.tabRailWidth - 1)
+                    Keys.onRightPressed: sideTabRail.resizeTo(root.appSettings.tabRailWidth + 1)
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Home) { sideTabRail.resizeTo(8); event.accepted = true; }
+                    }
+                    Keys.onEscapePressed: root.focusTerminal()
+                    onDoubleClicked: sideTabRail.resizeTo(8)
+                    onPositionChanged: mouse => {
+                        if (!pressed) return;
+                        const units = Math.round(mapToItem(sideTabRail, mouse.x, mouse.y).x / sideTabRail.unit);
+                        sideTabRail.preview = Math.max(5, Math.min(24, Math.floor(root.width * 0.45 / sideTabRail.unit), units));
+                    }
+                    onReleased: {
+                        if (sideTabRail.preview > 0) sideTabRail.resizeTo(sideTabRail.preview);
+                        sideTabRail.preview = -1;
+                    }
+                    onCanceled: sideTabRail.preview = -1
+                    Rectangle {
+                        anchors.right: parent.right
+                        height: parent.height
+                        width: railHandle.containsMouse || railHandle.activeFocus || railHandle.pressed ? 3 : 1
+                        color: width === 3 ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                    }
                 }
             }
 
@@ -3136,6 +3189,7 @@ Kirigami.ApplicationWindow {
                 onPaneMenuRequested: position => (paneMenuLoader.load() as Controls.Menu).popup(workspace, position.x, position.y)
                 onMultilinePasteRequested: (origin, text) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
+                    if (pasteDialog.visible || origin !== root.currentSession) return;
                     pasteDialog.targetSession = origin;
                     pasteDialog.pasteContent = text;
                     pasteDialog.open();
@@ -3499,6 +3553,19 @@ Kirigami.ApplicationWindow {
         objectName: "pasteConfirmation"
 
         property string pasteContent
+        property int page: 0
+        property bool stripEnding: false
+        readonly property string approved: stripEnding ? pasteContent.replace(/[\r\n]+$/, "") : pasteContent
+        readonly property int pageSize: 8192
+        readonly property int pages: Math.max(1, Math.ceil(approved.length / pageSize))
+        readonly property int lineCount: approved.length ? (approved.match(/\r\n|[\n\r]/g) ?? []).length + (/([\r\n])$/.test(approved) ? 0 : 1) : 0
+
+        function boundary(index: int): int {
+            const pos = index * pageSize;
+            const code = approved.charCodeAt(pos);
+            return (code >= 0xdc00 && code <= 0xdfff) || (code === 10 && approved.charCodeAt(pos - 1) === 13) ? pos - 1 : pos;
+        }
+        onPagesChanged: page = Math.min(page, pages - 1)
         property var targetSession: null
         property bool doNotAskAgain: false
 
@@ -3517,6 +3584,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@action:button", "Paste")
                 icon.name: "edit-paste"
 
+                enabled: pasteDialog.approved.length > 0 && !!pasteDialog.targetSession && !pasteDialog.targetSession.readOnly
                 onTriggered: pasteDialog.accept()
             }
 
@@ -3536,7 +3604,11 @@ Kirigami.ApplicationWindow {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Pasting this text may run commands.")
+                textFormat: Text.PlainText
+                text: KI18n.i18nc("@info", "Pasting into “%1” may run commands.", TextFormatting.escapeBidiControls(pasteDialog.targetSession?.title ?? ""))
+                    + " " + KI18n.i18ncp("@info", "%1 line.", "%1 lines.", pasteDialog.lineCount)
+                maximumLineCount: 3
+                elide: Text.ElideMiddle
                 wrapMode: Text.WordWrap
             }
 
@@ -3548,7 +3620,8 @@ Kirigami.ApplicationWindow {
 
                 WorkspaceTextArea {
                     objectName: "pastePreview"
-                    text: TextFormatting.escapeBidiControls(pasteDialog.pasteContent.slice(0, 2000))
+                    text: TextFormatting.escapeBidiControls(pasteDialog.approved.slice(pasteDialog.boundary(pasteDialog.page), pasteDialog.boundary(pasteDialog.page + 1)))
+                    onTextChanged: cursorPosition = 0
                     textFormat: TextEdit.PlainText
                     readOnly: true
                     font.family: root.appSettings.fontFamily
@@ -3557,25 +3630,60 @@ Kirigami.ApplicationWindow {
                 }
             }
 
-            Controls.Label {
-                Layout.fillWidth: true
-                visible: pasteDialog.pasteContent.length > 2000
-                text: KI18n.i18ncp("@info", "Showing the first character.", "Showing the first %1 characters.", 2000)
-                wrapMode: Text.WordWrap
+            RowLayout {
+                visible: pasteDialog.pages > 1
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Previous")
+                    enabled: pasteDialog.page > 0
+                    onClicked: --pasteDialog.page
+                }
+                Controls.Label { text: KI18n.i18nc("@info", "Page %1 of %2", pasteDialog.page + 1, pasteDialog.pages) }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Next")
+                    enabled: pasteDialog.page + 1 < pasteDialog.pages
+                    onClicked: ++pasteDialog.page
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Last")
+                    enabled: pasteDialog.page + 1 < pasteDialog.pages
+                    onClicked: pasteDialog.page = pasteDialog.pages - 1
+                }
+            }
+            RowLayout {
+                Controls.CheckBox {
+                    visible: /[\r\n]$/.test(pasteDialog.pasteContent)
+                    text: KI18n.i18nc("@option:check", "Remove trailing newlines")
+                    checked: pasteDialog.stripEnding
+                    onToggled: pasteDialog.stripEnding = checked
+                }
+                Controls.Button {
+                    text: KI18n.i18nc("@action:button", "Edit in Draft…")
+                    enabled: pasteDialog.approved.length > 0 && root.sessionModel.validDraft(pasteDialog.approved)
+                    onClicked: {
+                        if (pasteDialog.targetSession !== root.currentSession) return;
+                        const text = pasteDialog.approved;
+                        pasteDialog.reject();
+                        draftDialog.load().editText(text);
+                    }
+                }
             }
         }
 
-        onAboutToShow: doNotAskAgain = false
+        onAboutToShow: {
+            page = 0;
+            stripEnding = false;
+            doNotAskAgain = false;
+        }
         onOpened: pasteDialogFooter.focusCancel()
         onClosed: root.focusTerminal()
         onAccepted: {
             if (targetSession && root.terminal && targetSession === root.terminal.session) {
-                if (doNotAskAgain) {
+                if (!approved.length || !targetSession.pasteApprovedText(approved)) {
+                    root.showPassiveNotification(KI18n.i18nc("@info", "Paste failed. Check that the terminal is connected and writable."));
+                } else if (doNotAskAgain && !root.appSettings.isConfirmMultilinePasteImmutable) {
                     root.appSettings.confirmMultilinePaste = false;
-                    root.appSettings.save();
+                    if (!root.appSettings.saveChanges()) root.appSettings.confirmMultilinePaste = true;
                 }
-
-                targetSession.pasteApprovedText(pasteContent);
             }
 
             pasteContent = "";
@@ -3620,7 +3728,7 @@ Kirigami.ApplicationWindow {
                         checked: root.appSettings.tabBarPosition === index
                         onTriggered: {
                             root.appSettings.tabBarPosition = index;
-                            root.appSettings.save();
+                            root.appSettings.saveChanges();
                         }
                     }
                     onObjectAdded: (index, item) => positionMenu.addItem(item)

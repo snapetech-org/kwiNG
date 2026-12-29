@@ -366,7 +366,7 @@ void Part::addSessionWidget(TerminalSession *session)
 
         connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
         dialog->setTextFormat(Qt::PlainText);
-        dialog->setDetailedText(TextFormatting::escapeBidiControls(text.left(2000)));
+        dialog->setDetailedText(TextFormatting::escapeBidiControls(text));
         dialog->setDefaultButton(QMessageBox::Cancel);
         dialog->button(QMessageBox::Ok)->setText(i18nd("kwi", "Paste"));
         auto *doNotAskAgain = new QCheckBox(i18ndc("kwi", "@option:check", "Do not ask again"), dialog);
@@ -375,13 +375,11 @@ void Part::addSessionWidget(TerminalSession *session)
         const QPointer<Session> target{origin};
 
         connect(dialog, &QMessageBox::finished, this, [this, target, text, doNotAskAgain](int result) {
-            if (result == QMessageBox::Ok && target && activeSession() == target) {
+            if (result == QMessageBox::Ok && target && activeSession() == target && target->pasteApprovedText(text)) {
                 if (doNotAskAgain->isChecked()) {
                     m_settings->setConfirmMultilinePaste(false);
-                    m_settings->save();
+                    if (!m_settings->saveChanges()) m_settings->setConfirmMultilinePaste(true);
                 }
-
-                target->pasteApprovedText(text);
             }
         });
 
@@ -1232,7 +1230,7 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
         const auto addPosition = [this, positions](const QString &name, TerminalSettings::TabBarPosition value) {
             auto *action = positions->addAction(name, this, [this, value] {
                 m_settings->setTabBarPosition(value);
-                m_settings->save();
+                m_settings->saveChanges();
             });
             action->setCheckable(true);
             action->setChecked(m_settings->tabBarPosition() == value);
@@ -1242,7 +1240,7 @@ void Part::tabContextMenu(QPoint position, TerminalSession *target)
         addPosition(i18ndc("kwi", "@action", "Left"), TerminalSettings::Left);
         auto *hide = menu->addAction(i18ndc("kwi", "@action", "Hide Tab Bar for Single Tabs"), this, [this](bool checked) {
             m_settings->setAutoHideTabBar(checked);
-            m_settings->save();
+            m_settings->saveChanges();
         });
         hide->setObjectName(QStringLiteral("autoHideTabBarAction"));
         hide->setCheckable(true);

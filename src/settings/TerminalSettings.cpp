@@ -381,6 +381,16 @@ void TerminalSettings::setFontPointSize(qreal value)
     }
 }
 
+bool TerminalSettings::saveChanges()
+{
+    const bool failed = !save();
+    if (failed != m_saveFailed) {
+        m_saveFailed = failed;
+        Q_EMIT saveFailedChanged();
+    }
+    return !failed;
+}
+
 bool TerminalSettings::saveFontSize(qreal points)
 {
     if (fontSizeLocked() || !std::isfinite(points)
@@ -388,7 +398,7 @@ bool TerminalSettings::saveFontSize(qreal points)
         return false;
     }
     setFontPointSize(points);
-    return save();
+    return saveChanges();
 }
 
 bool TerminalSettings::saveWindowGrid(int columns, int rows)
@@ -402,7 +412,7 @@ bool TerminalSettings::saveWindowGrid(int columns, int rows)
     if (!useCustomWindowSize()) {
         setUseCustomWindowSize(true);
     }
-    return save();
+    return saveChanges();
 }
 
 void TerminalSettings::invalidateFixedWidthFonts()

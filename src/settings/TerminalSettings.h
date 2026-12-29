@@ -35,6 +35,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
     Q_PROPERTY(QStringList fixedWidthFonts READ fixedWidthFonts NOTIFY fixedWidthFontsChanged)
     Q_PROPERTY(QStringList palettePins READ palettePins NOTIFY palettePinsChanged)
+    Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY saveFailedChanged)
     Q_PROPERTY(bool canResetAppearance READ canResetAppearance NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetTerminal READ canResetTerminal NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetBehavior READ canResetBehavior NOTIFY defaultsStateChanged)
@@ -68,6 +69,8 @@ public:
     // -1 removes the line limit. Other negative values disable history.
     void setScrollbackLines(int value);
 
+    [[nodiscard]] bool saveFailed() const { return m_saveFailed; }
+    Q_INVOKABLE bool saveChanges();
     Q_INVOKABLE bool saveFontSize(qreal points);
     Q_INVOKABLE bool saveWindowGrid(int columns, int rows);
     Q_INVOKABLE void resetAppearanceDefaults();
@@ -85,6 +88,7 @@ Q_SIGNALS:
     void terminalFontChanged();
     void fixedWidthFontsChanged();
     void defaultsStateChanged();
+    void saveFailedChanged();
     void palettePinsChanged();
 
 protected:
@@ -98,6 +102,7 @@ private:
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
 
+    bool m_saveFailed{false};
     QStringList m_palettePins;
     KConfigWatcher::Ptr m_watcher{};
     mutable QStringList m_fixedWidthFonts{};

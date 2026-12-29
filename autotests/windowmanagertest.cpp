@@ -184,6 +184,7 @@ private Q_SLOTS:
     void compactTabGeometry();
     void defaultFontSize();
     void protectUnsavedWork();
+    void reviewPasteAndResizeTabs();
     void tabBarWheel_data();
     void tabBarWheel();
     void tabContextMenu();
@@ -379,6 +380,47 @@ void WindowManagerTest::protectUnsavedWork()
     QVERIFY(QMetaObject::invokeMethod(discard, "accept"));
     QTRY_VERIFY(!sessions->property("unsavedWork").toBool());
     QCOMPARE(fileEditor->property("text").toString(), QStringLiteral("original"));
+}
+
+void WindowManagerTest::reviewPasteAndResizeTabs()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *sessions = fixture.manager.sessions(window);
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    fixture.settings.setAutoHideTabBar(false);
+    auto *handle = findVisualItem(window->contentItem(), QStringLiteral("tabRailResize"));
+    QVERIFY(handle);
+    QTRY_VERIFY(handle->isVisible());
+    handle->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Right);
+    QTRY_COMPARE(fixture.settings.tabRailWidth(), 9);
+    TerminalSettings reloaded;
+    QCOMPARE(reloaded.tabRailWidth(), 9);
+    QTest::keyClick(window, Qt::Key_Home);
+    QTRY_COMPARE(fixture.settings.tabRailWidth(), 8);
+    auto *terminal = view(fixture.manager, sessions->currentTab()->paneForSession(sessions->currentSession()));
+    QVERIFY(terminal);
+    const auto prefix = QString(8191, QLatin1Char('x'));
+    const auto ending = QStringLiteral("👋\ntail-\u202e\r\n");
+    terminal->requestPaste(prefix + ending);
+    auto *paste = window->findChild<QObject *>(QStringLiteral("pasteConfirmation"));
+    QVERIFY(paste);
+    QTRY_VERIFY(paste->property("opened").toBool());
+    auto *preview = paste->findChild<QObject *>(QStringLiteral("pastePreview"));
+    QVERIFY(preview);
+    QCOMPARE(paste->property("pages").toInt(), 2);
+    QCOMPARE(preview->property("text").toString(), prefix);
+    paste->setProperty("page", 1);
+    paste->setProperty("stripEnding", true);
+    QCOMPARE(preview->property("text").toString(), QStringLiteral("👋\ntail-\\u202e"));
+    QCOMPARE(paste->property("approved").toString(), prefix + ending.chopped(2));
+    terminal->requestPaste(QStringLiteral("changed\n"));
+    QCOMPARE(paste->property("pasteContent").toString(), prefix + ending);
+    sessions->newTab();
+    QTRY_VERIFY(!paste->property("visible").toBool());
+    QVERIFY(paste->property("pasteContent").toString().isEmpty());
 }
 
 void WindowManagerTest::tabContextMenu()
