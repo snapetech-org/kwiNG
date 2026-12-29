@@ -35,6 +35,7 @@ public:
 private Q_SLOTS:
     void init();
     void presetPersistenceAndOwnership();
+    void defersPresetDiscoveryUntilNeeded();
     void rejectsOversizedPresetFiles();
     void reviewedPortablePresets();
 };
@@ -74,6 +75,11 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     const auto loaded = reopened.preset(QStringLiteral("Shell"));
     QVERIFY(loaded);
     QCOMPARE(loaded->launch, recipe);
+    QVERIFY(presets.setDefaultPreset(QStringLiteral("Shell")));
+    TerminalSettings defaultSettings;
+    TerminalPresets customDefault{&defaultSettings};
+    QCOMPARE(customDefault.defaultPresetName(), QStringLiteral("Shell"));
+    QVERIFY(customDefault.isLoaded());
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));
@@ -92,6 +98,33 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QVERIFY(!presets.removePreset(QStringLiteral("Installed")));
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), original);
+}
+
+// The built-in default stays available without scanning custom preset directories.
+void TerminalPresetsTest::defersPresetDiscoveryUntilNeeded()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    QVERIFY(!presets.isLoaded());
+    QCOMPARE(presets.defaultPresetName(), TerminalPresets::builtinPresetName());
+    QVERIFY(!presets.isLoaded());
+
+    const QString directory{QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                            + QStringLiteral("/kwi/presets")};
+    QVERIFY(QDir{}.mkpath(directory));
+    KConfig latePreset{directory + QStringLiteral("/late.preset"), KConfig::SimpleConfig};
+    KConfigGroup general{&latePreset, QStringLiteral("General")};
+    general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
+    general.writeEntry("Version", 1);
+    general.writeEntry("Name", QStringLiteral("Late"));
+    KConfigGroup launch{&latePreset, QStringLiteral("Launch")};
+    launch.writeEntry("DirectoryMode", QStringLiteral("Current"));
+    QVERIFY(Kwi::syncConfig(latePreset));
+
+    const auto loaded = presets.preset(QStringLiteral("Late"));
+    QVERIFY(loaded);
+    QVERIFY(presets.isLoaded());
+    QCOMPARE(loaded->name, QStringLiteral("Late"));
 }
 
 // Oversized preset files are excluded from discovery and rejected on import.

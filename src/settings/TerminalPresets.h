@@ -47,6 +47,7 @@ public:
     explicit TerminalPresets(TerminalSettings *settings, QObject *parent = nullptr);
 
     [[nodiscard]] static QString builtinPresetName();
+    [[nodiscard]] bool isLoaded() const noexcept;
     [[nodiscard]] QString defaultPresetName() const;
     Q_INVOKABLE bool setDefaultPreset(const QString &name);
 
@@ -82,10 +83,13 @@ Q_SIGNALS:
     void errorChanged();
 
 private:
+    void ensureLoaded() const;
+    void loadPresets(bool notify);
     bool setError(const QString &error);
 
     QList<TerminalPreset> m_presets{};
     TerminalSettings *m_settings;
     QString m_error{};
+    bool m_loaded{false};
 };
 }

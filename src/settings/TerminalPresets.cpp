@@ -359,12 +359,17 @@ TerminalPresets::TerminalPresets(TerminalSettings *settings, QObject *parent)
     connect(watcher, &KDirWatch::deleted, this, &TerminalPresets::refresh);
     connect(settings, &TerminalSettings::defaultPresetChanged, this, &TerminalPresets::defaultPresetNameChanged);
 
-    refresh();
+    m_presets.append({m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, {}, {}, {}, {}, 0, -1, false});
 }
 
 QString TerminalPresets::builtinPresetName()
 {
     return QStringLiteral("System Shell");
+}
+
+bool TerminalPresets::isLoaded() const noexcept
+{
+    return m_loaded;
 }
 
 QString TerminalPresets::defaultPresetName() const
@@ -399,6 +404,8 @@ bool TerminalPresets::setDefaultPreset(const QString &name)
 
 QStringList TerminalPresets::names() const
 {
+    ensureLoaded();
+
     QStringList result{};
     result.reserve(m_presets.size());
 
@@ -409,6 +416,8 @@ QStringList TerminalPresets::names() const
 
 QVariantList TerminalPresets::entries() const
 {
+    ensureLoaded();
+
     QVariantList result{};
     result.reserve(m_presets.size());
 
@@ -426,6 +435,10 @@ QVariantList TerminalPresets::entries() const
 
 std::optional<TerminalPreset> TerminalPresets::preset(const QString &name) const
 {
+    if (name != builtinPresetName()) {
+        ensureLoaded();
+    }
+
     const auto found = std::find_if(m_presets.cbegin(), m_presets.cend(), [&name](const auto &preset) {
         return preset.name == name;
     });
@@ -435,6 +448,10 @@ std::optional<TerminalPreset> TerminalPresets::preset(const QString &name) const
 
 std::optional<TerminalPreset> TerminalPresets::presetById(const QString &id) const
 {
+    if (!id.isEmpty() && id != m_settings->defaultDefaultPresetValue()) {
+        ensureLoaded();
+    }
+
     const auto found = std::find_if(m_presets.cbegin(), m_presets.cend(), [&id](const auto &preset) {
         return preset.id == id;
     });
@@ -460,6 +477,19 @@ bool TerminalPresets::setError(const QString &error)
 
 void TerminalPresets::refresh()
 {
+    loadPresets(true);
+}
+
+void TerminalPresets::ensureLoaded() const
+{
+    if (!m_loaded) {
+        const_cast<TerminalPresets *>(this)->loadPresets(false);
+    }
+}
+
+void TerminalPresets::loadPresets(bool notify)
+{
+    const auto previousDefault = m_loaded ? defaultPresetName() : builtinPresetName();
     QList<TerminalPreset> presets{{m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, {}, {}, {}, {}, 0, -1, false}};
     const QStringList directories{
         QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("kwi/presets"), QStandardPaths::LocateDirectory)};
@@ -484,10 +514,12 @@ void TerminalPresets::refresh()
         return QString::localeAwareCompare(left.name, right.name) < 0;
     });
 
-    const auto previousDefault = defaultPresetName();
     m_presets = std::move(presets);
+    m_loaded = true;
 
-    Q_EMIT changed();
+    if (notify) {
+        Q_EMIT changed();
+    }
 
     if (defaultPresetName() != previousDefault) {
         Q_EMIT defaultPresetNameChanged();
