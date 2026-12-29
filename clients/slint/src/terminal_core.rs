@@ -7,6 +7,10 @@ use ghostty_vt::{
     Event, Terminal, TerminalOptions,
     fmt::{Format, Formatter, FormatterOptions},
     key::{Action, Encoder as KeyEncoder, Event as KeyEvent, Key, Mods},
+    mouse::{
+        Action as MouseAction, Button as MouseButton, Encoder as MouseEncoder, EncoderSize,
+        Event as MouseEvent, Position as MousePosition,
+    },
     render::{CellIterator, RenderState, RowIterator},
     screen::CellWide,
     search::{Search, Status as SearchStatus},
@@ -38,6 +42,8 @@ const DEFAULT_BACKGROUND: RgbColor = RgbColor {
 pub struct TerminalCore {
     terminal: Terminal,
     key_encoder: KeyEncoder,
+    mouse_encoder: MouseEncoder,
+    mouse_buttons: u16,
     render_state: RenderState,
     row_iterator: RowIterator,
     cell_iterator: CellIterator,
@@ -70,9 +76,13 @@ impl TerminalCore {
             .expect("libghostty-vt rejected the clipboard limit");
         let search = Search::new(&terminal).expect("libghostty-vt search allocation failed");
         let key_encoder = KeyEncoder::new().expect("libghostty-vt key encoder allocation failed");
+        let mouse_encoder =
+            MouseEncoder::new().expect("libghostty-vt mouse encoder allocation failed");
         Self {
             terminal,
             key_encoder,
+            mouse_encoder,
+            mouse_buttons: 0,
             render_state: RenderState::new().expect("libghostty-vt render-state allocation failed"),
             row_iterator: RowIterator::new().expect("libghostty-vt row iterator allocation failed"),
             cell_iterator: CellIterator::new()
@@ -194,6 +204,110 @@ impl TerminalCore {
             .encode_to_vec(&event, &mut bytes)
             .expect("libghostty-vt key encoding failed");
         bytes
+    }
+
+    /// Encode a pointer event when the running terminal application has asked
+    /// the host to report mouse input. `None` means normal selection or
+    /// scrollback handling should continue.
+    pub fn encode_mouse_event(
+        &mut self,
+        action: MouseAction,
+        button: Option<MouseButton>,
+        position: MousePosition,
+        size: EncoderSize,
+        control: bool,
+        alt: bool,
+        shift: bool,
+    ) -> Option<Vec<u8>> {
+        let button_mask = match button {
+            Some(MouseButton::Left) => 1,
+            Some(MouseButton::Right) => 2,
+            Some(MouseButton::Middle) => 4,
+            _ => 0,
+        };
+        let tracking = self.terminal.is_mouse_tracking().unwrap_or(false);
+        if !tracking {
+            if action == MouseAction::Release {
+                self.mouse_buttons &= !button_mask;
+                self.mouse_encoder
+                    .set_any_button_pressed(self.mouse_buttons != 0);
+            }
+            return None;
+        }
+
+        if action == MouseAction::Press {
+            self.mouse_buttons |= button_mask;
+        }
+
+        self.mouse_encoder
+            .set_options_from_terminal(&self.terminal)
+            .set_size(size)
+            .set_any_button_pressed(self.mouse_buttons != 0)
+            .set_track_last_cell(true);
+
+        let mut modifiers = Mods::empty();
+        if control {
+            modifiers.insert(Mods::CTRL);
+        }
+        if alt {
+            modifiers.insert(Mods::ALT);
+        }
+        if shift {
+            modifiers.insert(Mods::SHIFT);
+        }
+
+        let mut event = MouseEvent::new().expect("libghostty-vt mouse event allocation failed");
+        event
+            .set_action(action)
+            .set_button(button)
+            .set_mods(modifiers)
+            .set_position(position);
+        let mut bytes = Vec::with_capacity(32);
+        self.mouse_encoder
+            .encode_to_vec(&event, &mut bytes)
+            .expect("libghostty-vt mouse encoding failed");
+
+        if action == MouseAction::Release {
+            self.mouse_buttons &= !button_mask;
+            self.mouse_encoder
+                .set_any_button_pressed(self.mouse_buttons != 0);
+        }
+        Some(bytes)
+    }
+
+    /// Route a Slint pointer action, using 3 and 4 for wheel up/down. The
+    /// wheel count is capped so one large touchpad delta cannot flood a PTY.
+    pub fn encode_pointer_event(
+        &mut self,
+        action: i32,
+        button: i32,
+        position: MousePosition,
+        size: EncoderSize,
+        control: bool,
+        alt: bool,
+        shift: bool,
+    ) -> Option<Vec<u8>> {
+        let (mouse_action, mouse_button, count) = match action {
+            0 => (MouseAction::Press, pointer_button(button)?, 1),
+            1 => (MouseAction::Release, pointer_button(button)?, 1),
+            2 => (MouseAction::Motion, pointer_button(button)?, 1),
+            3 => (MouseAction::Press, MouseButton::Four, button.clamp(1, 64)),
+            4 => (MouseAction::Press, MouseButton::Five, button.clamp(1, 64)),
+            _ => return None,
+        };
+        let mut bytes = Vec::with_capacity(32 * count as usize);
+        for _ in 0..count {
+            bytes.extend(self.encode_mouse_event(
+                mouse_action,
+                Some(mouse_button),
+                position,
+                size,
+                control,
+                alt,
+                shift,
+            )?);
+        }
+        Some(bytes)
     }
 
     pub fn history_state(&self) -> (usize, usize) {
@@ -676,9 +790,21 @@ fn unshifted_key(ch: char) -> Option<char> {
     }
 }
 
+fn pointer_button(button: i32) -> Option<MouseButton> {
+    match button {
+        1 => Some(MouseButton::Left),
+        2 => Some(MouseButton::Right),
+        3 => Some(MouseButton::Middle),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::TerminalCore;
+    use ghostty_vt::mouse::{
+        Action as MouseAction, Button as MouseButton, EncoderSize, Position as MousePosition,
+    };
 
     fn finish_search(
         terminal: &mut TerminalCore,
@@ -747,6 +873,72 @@ mod tests {
         assert_eq!(
             terminal.release_key("", "up", false, false, false),
             b"\x1b[1;1:3A"
+        );
+    }
+
+    #[test]
+    fn mouse_encoder_reports_only_when_terminal_requests_tracking() {
+        let mut terminal = TerminalCore::new(4, 10);
+        let position = MousePosition { x: 5.0, y: 5.0 };
+        let size = EncoderSize {
+            screen_width: 100,
+            screen_height: 40,
+            cell_width: 10,
+            cell_height: 10,
+            padding_top: 0,
+            padding_bottom: 0,
+            padding_right: 0,
+            padding_left: 0,
+        };
+
+        assert!(
+            terminal
+                .encode_mouse_event(
+                    MouseAction::Press,
+                    Some(MouseButton::Left),
+                    position,
+                    size,
+                    false,
+                    false,
+                    false,
+                )
+                .is_none()
+        );
+
+        terminal.process(b"\x1b[?1000h\x1b[?1006h");
+        assert_eq!(
+            terminal
+                .encode_mouse_event(
+                    MouseAction::Press,
+                    Some(MouseButton::Left),
+                    position,
+                    size,
+                    false,
+                    false,
+                    false,
+                )
+                .unwrap(),
+            b"\x1b[<0;1;1M"
+        );
+        assert_eq!(
+            terminal
+                .encode_mouse_event(
+                    MouseAction::Release,
+                    Some(MouseButton::Left),
+                    position,
+                    size,
+                    false,
+                    false,
+                    false,
+                )
+                .unwrap(),
+            b"\x1b[<0;1;1m"
+        );
+        assert_eq!(
+            terminal
+                .encode_pointer_event(4, 1, position, size, false, false, false)
+                .unwrap(),
+            b"\x1b[<65;1;1M"
         );
     }
 

@@ -198,7 +198,7 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
 }
 
-fn show_active_tab(window: &MainWindow, tab: &BrowserTab) {
+fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
     window.set_session_title(tab.title.clone().into());
     window.set_connecting(tab.state == BrowserState::Connecting);
     window.set_session_active(tab.state == BrowserState::Running);
@@ -243,7 +243,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .create_tab(terminal_grid(&window));
         let workspace = new_workspace.borrow();
         let active = workspace.active();
-        show_active_tab(&window, &active.borrow());
+        show_active_tab(&window, &mut active.borrow_mut());
         window.set_input_error("".into());
         window.set_status("New tab · connect through a secure gateway".into());
         refresh_tabs(&window, &workspace);
@@ -260,7 +260,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         }
         let workspace = select_workspace.borrow();
         let active = workspace.active();
-        show_active_tab(&window, &active.borrow());
+        show_active_tab(&window, &mut active.borrow_mut());
         refresh_tabs(&window, &workspace);
     });
 
@@ -292,7 +292,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .close_tab(id, terminal_grid(&window));
         let workspace = request_workspace.borrow();
         let active = workspace.active();
-        show_active_tab(&window, &active.borrow());
+        show_active_tab(&window, &mut active.borrow_mut());
         refresh_tabs(&window, &workspace);
     });
 
@@ -311,7 +311,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             .close_tab(id, terminal_grid(&window));
         let workspace = confirm_workspace.borrow();
         let active = workspace.active();
-        show_active_tab(&window, &active.borrow());
+        show_active_tab(&window, &mut active.borrow_mut());
         window.set_input_error("".into());
         refresh_tabs(&window, &workspace);
     });
@@ -346,10 +346,11 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     });
     let literal = Rc::clone(&send);
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let pressed_workspace = Rc::clone(&key_workspace);
     let pressed_send = Rc::clone(&send);
     window.on_send_key(move |text, name, control, alt, shift| {
         let bytes = {
-            let tab = key_workspace.borrow().active();
+            let tab = pressed_workspace.borrow().active();
             tab.borrow_mut()
                 .terminal
                 .encode_key(text.as_str(), name.as_str(), control, alt, shift)
@@ -368,6 +369,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         repeated_send(&bytes);
     });
     let release_workspace = Rc::clone(&key_workspace);
+    let released_send = Rc::clone(&send);
     window.on_send_key_release(move |text, name, control, alt, shift| {
         let bytes = {
             let tab = release_workspace.borrow().active();
@@ -375,8 +377,39 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                 .terminal
                 .release_key(text.as_str(), name.as_str(), control, alt, shift)
         };
-        send(&bytes);
+        released_send(&bytes);
     });
+    let mouse_workspace = Rc::clone(&key_workspace);
+    let mouse_send = Rc::clone(&send);
+    window.on_send_mouse(
+        move |x, y, width, height, cell_width, cell_height, action, button, control, alt, shift| {
+            let size = ghostty_vt::mouse::EncoderSize {
+                screen_width: width.ceil().max(1.0) as u32,
+                screen_height: height.ceil().max(1.0) as u32,
+                cell_width: cell_width.ceil().max(1.0) as u32,
+                cell_height: cell_height.ceil().max(1.0) as u32,
+                padding_top: 0,
+                padding_bottom: 0,
+                padding_right: 0,
+                padding_left: 0,
+            };
+            let bytes = {
+                let tab = mouse_workspace.borrow().active();
+                tab.borrow_mut().terminal.encode_pointer_event(
+                    action,
+                    button,
+                    ghostty_vt::mouse::Position { x, y },
+                    size,
+                    control,
+                    alt,
+                    shift,
+                )
+            };
+            let Some(bytes) = bytes else { return false };
+            mouse_send(&bytes);
+            true
+        },
+    );
 
     let connect_workspace = Rc::clone(&workspace);
     let connect_window = window.as_weak();

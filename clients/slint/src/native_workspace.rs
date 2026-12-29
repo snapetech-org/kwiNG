@@ -437,14 +437,47 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         repeated_send(&bytes);
     });
     let release_workspace = Rc::clone(&encode_workspace);
+    let released_send = send.clone();
     window.on_send_key_release(move |text, name, control, alt, shift| {
         let bytes = release_workspace
             .borrow_mut()
             .active_mut()
             .terminal
             .release_key(text.as_str(), name.as_str(), control, alt, shift);
-        send(&bytes);
+        released_send(&bytes);
     });
+    let mouse_workspace = Rc::clone(&encode_workspace);
+    let mouse_send = send.clone();
+    window.on_send_mouse(
+        move |x, y, width, height, cell_width, cell_height, action, button, control, alt, shift| {
+            let size = ghostty_vt::mouse::EncoderSize {
+                screen_width: width.ceil().max(1.0) as u32,
+                screen_height: height.ceil().max(1.0) as u32,
+                cell_width: cell_width.ceil().max(1.0) as u32,
+                cell_height: cell_height.ceil().max(1.0) as u32,
+                padding_top: 0,
+                padding_bottom: 0,
+                padding_right: 0,
+                padding_left: 0,
+            };
+            let bytes = mouse_workspace
+                .borrow_mut()
+                .active_mut()
+                .terminal
+                .encode_pointer_event(
+                    action,
+                    button,
+                    ghostty_vt::mouse::Position { x, y },
+                    size,
+                    control,
+                    alt,
+                    shift,
+                );
+            let Some(bytes) = bytes else { return false };
+            mouse_send(&bytes);
+            true
+        },
+    );
 
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     {

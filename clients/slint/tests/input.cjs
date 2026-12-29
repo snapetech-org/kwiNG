@@ -12,10 +12,16 @@ const ui = slint.loadFile(path.resolve(__dirname, "../ui/app.slint"));
 const window = new ui.MainWindow();
 const events = [];
 const releaseEvents = [];
+const mouseEvents = [];
+let mouseReporting = false;
 window.ssh_supported = true;
 window.send_text = text => events.push(["literal", text]);
 window.send_key = (...args) => events.push(args);
 window.send_key_release = (...args) => releaseEvents.push(args);
+window.send_mouse = (...args) => {
+    mouseEvents.push(args);
+    return mouseReporting;
+};
 window.disconnect_session = () => events.push("disconnect");
 
 // Use the same key constants as the client, including non-printable keys.
@@ -82,7 +88,19 @@ try {
     key("\u001b");
     assert.equal(window.review_visible, false);
     assert.equal(window.review_text, "");
+    mouseReporting = true;
+    mouseEvents.length = 0;
+    for (const [type, x] of [["pointer-pressed", 440], ["pointer-moved", 520], ["pointer-released", 520]]) {
+        window.window.dispatchEvent({ type, position: { x, y: 260 }, button: "left" });
+    }
+    assert.equal(window.review_visible, false);
+    assert.deepEqual(mouseEvents.map(event => event[6]), [0, 2, 1]);
     window.history_lines = 100;
+    wheel(90);
+    assert.equal(window.history_offset, 0);
+    assert.equal(mouseEvents.at(-1)[6], 4);
+    mouseReporting = false;
+    mouseEvents.length = 0;
     wheel(90);
     assert.ok(window.history_offset > 0 && window.history_offset < 100);
     wheel(9000);
