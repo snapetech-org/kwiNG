@@ -1077,6 +1077,8 @@ Kirigami.ApplicationWindow {
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
+        if (action === closeOtherTabsAction) return KI18n.i18nc("@info:keywords", "close all other tabs except current preserve pinned");
+        if (action === closeTabsAfterAction) return KI18n.i18nc("@info:keywords", "close tabs after current preserve pinned");
         if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
         if (action === alwaysOnTopAction) return KI18n.i18nc("@info:keywords", "always on top keep above floating overlay window stack");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
@@ -1137,6 +1139,10 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Requires a running process");
         if ((action === nextTabAction || action === previousTabAction || action === lastUsedTabAction || action === detachTabAction) && root.sessionModel.count < 2)
             return KI18n.i18nc("@info:status", "Requires more than one tab");
+        if (action === closeOtherTabsAction && !root.hasOtherClosableTabs())
+            return KI18n.i18nc("@info:status", "No other unpinned tabs to close");
+        if (action === closeTabsAfterAction && !root.hasClosableTabsAfterCurrent())
+            return KI18n.i18nc("@info:status", "No unpinned tabs after the current tab");
         if (action === paneActions.focusDivider && root.currentTab?.maximized)
             return KI18n.i18nc("@info:status", "Restore the split layout before focusing a divider");
         if ([paneActions.maximize, paneActions.equalize, paneActions.detach, paneActions.moveToTab,
@@ -1177,6 +1183,23 @@ Kirigami.ApplicationWindow {
         }
         results.sort((a, b) => b.score - a.score || a.index - b.index);
         return results.map(result => result.entry);
+    }
+
+    function hasOtherClosableTabs(): bool {
+        const current = root.sessionModel.currentIndex;
+        for (let index = 0; index < root.sessionModel.count; ++index) {
+            const tab = root.sessionModel.tabAt(index);
+            if (index !== current && tab && !tab.pinned) return true;
+        }
+        return false;
+    }
+
+    function hasClosableTabsAfterCurrent(): bool {
+        for (let index = root.sessionModel.currentIndex + 1; index < root.sessionModel.count; ++index) {
+            const tab = root.sessionModel.tabAt(index);
+            if (tab && !tab.pinned) return true;
+        }
+        return false;
     }
 
     function rememberPaletteAction(action): void {
@@ -1246,6 +1269,7 @@ Kirigami.ApplicationWindow {
         const dialog = actionPickerLoader.load() as ActionPicker;
         const groups = [
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction,
+                closeOtherTabsAction, closeTabsAfterAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction,
                 previousWorkspaceAction, moveTabLeftAction,
                 moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction, alwaysOnTopAction,
@@ -1474,7 +1498,7 @@ Kirigami.ApplicationWindow {
         objectName: "closeOtherTabsAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "close_other_tabs"
-        enabled: root.terminalActionsEnabled && root.sessionModel.count > 1
+        enabled: root.terminalActionsEnabled && root.hasOtherClosableTabs()
         onTriggered: root.sessionModel.closeOtherTabs()
     }
 
@@ -1483,8 +1507,7 @@ Kirigami.ApplicationWindow {
         objectName: "closeTabsAfterAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.tabs"
         AC.ActionCollection.action: "close_tabs_after"
-        enabled: root.terminalActionsEnabled && root.sessionModel.currentIndex >= 0
-            && root.sessionModel.currentIndex + 1 < root.sessionModel.count
+        enabled: root.terminalActionsEnabled && root.hasClosableTabsAfterCurrent()
         onTriggered: root.sessionModel.closeTabsAfter()
     }
 
@@ -3094,6 +3117,8 @@ Kirigami.ApplicationWindow {
         title: KI18n.i18nc("@title:menu", "Tabs")
 
         Controls.MenuItem { action: duplicateTabAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(duplicateTabAction) }
+        Controls.MenuItem { action: closeOtherTabsAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(closeOtherTabsAction) }
+        Controls.MenuItem { action: closeTabsAfterAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(closeTabsAfterAction) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: renameTabAction }
         Controls.MenuItem { action: organizeTabsAction }
@@ -3494,7 +3519,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Tabs")
-                actions: [duplicateTabAction, menuSeparator, renameTabAction, organizeTabsAction, searchTabsAction, menuSeparator,
+                actions: [duplicateTabAction, closeOtherTabsAction, closeTabsAfterAction, menuSeparator, renameTabAction, organizeTabsAction, searchTabsAction, menuSeparator,
                           nextTabAction, previousTabAction, lastUsedTabAction, menuSeparator,
                           moveTabLeftAction, moveTabRightAction, detachTabAction]
             }
