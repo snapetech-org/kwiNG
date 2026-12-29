@@ -153,6 +153,26 @@ def second_window_elapsed_ms(output: str) -> float:
     return elapsed_ms
 
 
+def second_window_first_shortcut_elapsed_ms(output: str) -> float:
+    matches = re.findall(r"kwing-second-window-first-shortcut latency_ms=\s*([0-9]+(?:\.[0-9]+)?)", output)
+    if len(matches) != 1:
+        raise ValueError(f"expected one second-window first-shortcut timing, found {len(matches)}")
+    elapsed_ms = float(matches[0])
+    if elapsed_ms <= 0:
+        raise ValueError("non-positive second-window first-shortcut interval")
+    return elapsed_ms
+
+
+def second_window_first_shortcut_ready_elapsed_ms(output: str) -> float:
+    matches = re.findall(r"kwing-second-window-first-shortcut-ready latency_ms=\s*([0-9]+(?:\.[0-9]+)?)", output)
+    if len(matches) != 1:
+        raise ValueError(f"expected one second-window first-shortcut-ready timing, found {len(matches)}")
+    elapsed_ms = float(matches[0])
+    if elapsed_ms <= 0:
+        raise ValueError("non-positive second-window first-shortcut-ready interval")
+    return elapsed_ms
+
+
 def run_first_input(test_binary: Path, timeout: int) -> dict[str, object]:
     """Run the same frame-held Qt input probe against either build."""
     with tempfile.TemporaryDirectory(prefix="kwing-first-input-") as directory:
@@ -260,6 +280,45 @@ def run_second_window(test_binary: Path, timeout: int) -> dict[str, object]:
         return {"status": "ok", "second_window_first_frame_ms": elapsed_ms}
 
 
+def run_second_window_first_shortcut(test_binary: Path, timeout: int) -> dict[str, object]:
+    """Measure the second window's first shortcut with frame-triggered loading held."""
+    with tempfile.TemporaryDirectory(prefix="kwing-second-window-shortcut-") as directory:
+        marker = Path(directory)
+        environment = os.environ.copy()
+        environment["KWI_SECOND_WINDOW_FIRST_SHORTCUT_BENCHMARK"] = "1"
+        for name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
+            path = marker / name.lower()
+            path.mkdir()
+            environment[name] = str(path)
+        try:
+            completed = subprocess.run(
+                [str(test_binary), "secondWindowFirstShortcutLatency"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+                env=environment,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"status": "error", "reason": str(error)}
+        if completed.returncode:
+            detail = "\n".join(completed.stdout.splitlines()[-30:])
+            return {"status": "error", "reason": f"second-window first-shortcut Qt test exited {completed.returncode}: {detail}"}
+        try:
+            elapsed_ms = second_window_first_shortcut_elapsed_ms(completed.stdout)
+            ready_elapsed_ms = second_window_first_shortcut_ready_elapsed_ms(completed.stdout)
+        except ValueError as error:
+            detail = "\n".join(completed.stdout.splitlines()[-30:])
+            return {"status": "invalid", "reason": f"{error}: {detail}"}
+        return {
+            "status": "ok",
+            "second_window_first_shortcut_ms": elapsed_ms,
+            "second_window_first_shortcut_ready_ms": ready_elapsed_ms,
+        }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True, help="installed baseline kwiNG executable")
@@ -300,6 +359,9 @@ def main() -> int:
     second_window_pairs: list[dict[str, object]] = []
     second_window_warmups: list[dict[str, object]] = []
     second_window_records: list[dict[str, object]] = []
+    second_window_shortcut_pairs: list[dict[str, object]] = []
+    second_window_shortcut_warmups: list[dict[str, object]] = []
+    second_window_shortcut_records: list[dict[str, object]] = []
     warmups: list[dict[str, object]] = []
     failure = False
 
@@ -325,6 +387,7 @@ def main() -> int:
                 (run_first_input, first_input_warmups),
                 (run_first_shortcut, first_shortcut_warmups),
                 (run_second_window, second_window_warmups),
+                (run_second_window_first_shortcut, second_window_shortcut_warmups),
             ):
                 measured = runner(test_binaries[label], options.timeout)
                 history.append({"revision": label, **measured})
@@ -397,6 +460,22 @@ def main() -> int:
                     if failure:
                         break
                     second_window_pairs.append(second_window_pair)
+
+                    second_window_shortcut_pair: dict[str, object] = {
+                        "iteration": iteration,
+                        "workload": "second-window-first-shortcut",
+                        "order": list(order),
+                    }
+                    for label in order:
+                        measured = run_second_window_first_shortcut(test_binaries[label], options.timeout)
+                        second_window_shortcut_pair[label] = measured
+                        second_window_shortcut_records.append({"iteration": iteration, "revision": label, **measured})
+                        if measured.get("status") != "ok":
+                            failure = True
+                            break
+                    if failure:
+                        break
+                    second_window_shortcut_pairs.append(second_window_shortcut_pair)
             if failure:
                 break
 
@@ -448,10 +527,29 @@ def main() -> int:
                 seed=options.seed + 500,
             ),
         }
+    if second_window_shortcut_pairs:
+        summary["second_window_first_shortcut"] = {
+            "pairs": len(second_window_shortcut_pairs),
+            "metric": summarize_metric(
+                [float(pair["before"]["second_window_first_shortcut_ms"]) for pair in second_window_shortcut_pairs],
+                [float(pair["after"]["second_window_first_shortcut_ms"]) for pair in second_window_shortcut_pairs],
+                lower_is_better=True,
+                seed=options.seed + 550,
+            ),
+        }
+        summary["second_window_first_shortcut_ready"] = {
+            "pairs": len(second_window_shortcut_pairs),
+            "metric": summarize_metric(
+                [float(pair["before"]["second_window_first_shortcut_ready_ms"]) for pair in second_window_shortcut_pairs],
+                [float(pair["after"]["second_window_first_shortcut_ready_ms"]) for pair in second_window_shortcut_pairs],
+                lower_is_better=True,
+                seed=options.seed + 600,
+            ),
+        }
 
     output = {
-        "protocol": "One excluded randomized warmup per build and workload, plus excluded first-input, first-shortcut and second-window warmups per build; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats. Input, shortcut and second-window comparisons reuse the randomized order for the plain workload's 30 pairs. Both revisions use the same applicationtest.cpp source from the recorded test-harness revision.",
-        "measurement": "Launcher process start to identical child-process start, app-internal process-entry-to-first-frame trace, first QTest key event to PTY echo, first QTest shortcut to action-picker open and then to available deferred action-loader readiness while the window's frameSwapped signal is blocked, and a warm-manager second-window launch to its QQuickWindow::frameSwapped signal. Frame signals are app-internal and are not compositor-present measurements; input, shortcut and second-window measures do not represent physical-device, IME or first-usable-prompt latency.",
+        "protocol": "One excluded randomized warmup per build and workload, plus excluded first-input, first-shortcut, second-window and second-window-first-shortcut warmups per build; measured before/after trials are adjacent pairs with 15/15 order balance per workload at 30 repeats. Input and shortcut comparisons reuse the randomized order for the plain workload's 30 pairs. Both revisions use the same applicationtest.cpp source from the recorded test-harness revision.",
+        "measurement": "Launcher process start to identical child-process start, app-internal process-entry-to-first-frame trace, first QTest key event to PTY echo, first QTest shortcut to action-picker open and then to available deferred action-loader readiness while the window's frameSwapped signal is blocked, warm-manager second-window launch to its QQuickWindow::frameSwapped signal, and a second window's first QTest shortcut to action-picker open and available action-loader readiness while that window's frameSwapped signal is blocked. Frame signals are app-internal and are not compositor-present measurements; input, shortcut and second-window measures do not represent physical-device, IME or first-usable-prompt latency.",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "python": sys.version,
@@ -472,9 +570,11 @@ def main() -> int:
         "first_shortcut_records": first_shortcut_records,
         "second_window_warmups": second_window_warmups,
         "second_window_records": second_window_records,
+        "second_window_first_shortcut_warmups": second_window_shortcut_warmups,
+        "second_window_first_shortcut_records": second_window_shortcut_records,
         "records": records,
         "summary": summary,
-        "caveat": "The first-frame metrics are app-internal and do not measure compositor presentation or first usable prompt. First-input holds the QQuickWindow frameSwapped callback to exercise text input before deferred action setup; it measures QTest event to PTY echo and is not physical keyboard, IME, compositor presentation or first usable prompt latency. First-shortcut-open measures QTest shortcut to action-picker open, while first-shortcut-ready also waits for the deferred action loaders available in that revision to finish; neither measures first visual presentation. Second-window timing starts before WindowManager creates a new window after the first window and shared manager are ready, and ends at that window's first frameSwapped signal. CPU/RSS are sampled process-tree observations and can vary with the runner.",
+        "caveat": "The first-frame metrics are app-internal and do not measure compositor presentation or first usable prompt. First-input holds the QQuickWindow frameSwapped callback to exercise text input before deferred action setup; it measures QTest event to PTY echo and is not physical keyboard, IME, compositor presentation or first usable prompt latency. First-shortcut-open measures QTest shortcut to action-picker open, while first-shortcut-ready also waits for the deferred action loaders available in that revision to finish; neither measures first visual presentation. Second-window timing starts before WindowManager creates a new window after the first window and shared manager are ready, and ends at that window's first frameSwapped signal. Second-window-first-shortcut measures a QTest shortcut after the first window and shared manager are warm, with the second window's frame callback held; it measures picker open and action-loader readiness, not physical input or first visual presentation. CPU/RSS are sampled process-tree observations and can vary with the runner.",
     }
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(output, indent=2) + "\n")
@@ -485,6 +585,7 @@ def main() -> int:
         len(first_input_pairs) != options.repeats
         or len(first_shortcut_pairs) != options.repeats
         or len(second_window_pairs) != options.repeats
+        or len(second_window_shortcut_pairs) != options.repeats
     ):
         return 1
     return 0

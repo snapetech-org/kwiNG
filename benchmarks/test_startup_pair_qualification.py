@@ -50,6 +50,16 @@ class StartupPairQualificationTest(unittest.TestCase):
         output = "QINFO : ApplicationTest::secondWindowLatency() kwing-second-window latency_ms= 42.750\n"
         self.assertEqual(pair.second_window_elapsed_ms(output), 42.75)
 
+    def test_second_window_first_shortcut_timings_are_parsed_once(self):
+        output = (
+            "QINFO : ApplicationTest::secondWindowFirstShortcutLatency() "
+            "kwing-second-window-first-shortcut latency_ms= 8.250\n"
+            "QINFO : ApplicationTest::secondWindowFirstShortcutLatency() "
+            "kwing-second-window-first-shortcut-ready latency_ms= 9.250\n"
+        )
+        self.assertEqual(pair.second_window_first_shortcut_elapsed_ms(output), 8.25)
+        self.assertEqual(pair.second_window_first_shortcut_ready_elapsed_ms(output), 9.25)
+
     def test_first_input_timing_rejects_missing_duplicate_and_nonpositive_values(self):
         with self.assertRaises(ValueError):
             pair.first_input_elapsed_ms("no timing")
@@ -88,6 +98,28 @@ class StartupPairQualificationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             pair.second_window_elapsed_ms(
                 "kwing-second-window latency_ms=12.5\nkwing-second-window latency_ms=12.7"
+            )
+
+    def test_second_window_first_shortcut_timings_reject_missing_duplicate_and_nonpositive_values(self):
+        with self.assertRaises(ValueError):
+            pair.second_window_first_shortcut_elapsed_ms("no timing")
+        with self.assertRaises(ValueError):
+            pair.second_window_first_shortcut_elapsed_ms("kwing-second-window-first-shortcut latency_ms=0")
+        with self.assertRaises(ValueError):
+            pair.second_window_first_shortcut_elapsed_ms(
+                "kwing-second-window-first-shortcut latency_ms=12.5\n"
+                "kwing-second-window-first-shortcut latency_ms=12.7"
+            )
+        with self.assertRaises(ValueError):
+            pair.second_window_first_shortcut_ready_elapsed_ms("no timing")
+        with self.assertRaises(ValueError):
+            pair.second_window_first_shortcut_ready_elapsed_ms(
+                "kwing-second-window-first-shortcut-ready latency_ms=0"
+            )
+        with self.assertRaises(ValueError):
+            pair.second_window_first_shortcut_ready_elapsed_ms(
+                "kwing-second-window-first-shortcut-ready latency_ms=12.5\n"
+                "kwing-second-window-first-shortcut-ready latency_ms=12.7"
             )
 
     def test_missing_or_duplicate_startup_trace_is_rejected(self):
