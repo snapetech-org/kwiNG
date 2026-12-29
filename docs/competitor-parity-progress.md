@@ -1418,6 +1418,41 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   first interaction as well as process startup; compositor presentation,
   first-prompt, cold/warm, and multi-pane measures remain outstanding.
 
+### December 28 deferred pane actions and paired K01 measurement (`613f1ac`)
+
+- `WindowManager` now signals when shared action definitions are ready. Each
+  window then creates its `PaneActions` wrapper; a later window receives the
+  ready signal as soon as it is created. The `actionPickerFirstInput` test checks
+  that pane actions start unloaded, first input makes them available, and a
+  second window receives its wrapper. The Getting Started tour now persists its
+  seen state when dismissed with Reject. The action-route audit recognizes
+  optional-chained QML references, and the generated inventory covers 115 named
+  actions.
+- The complete local Release CTest suite passed **53/53** under Xvfb/XCB with
+  Qt Quick software rendering. Hosted Linux
+  [run 52410464465](https://github.com/snapetech-org/kwiNG/actions/runs/52410464465),
+  Flatpak [run 52410464489](https://github.com/snapetech-org/kwiNG/actions/runs/52410464489),
+  Fedora RPM [run 52410464703](https://github.com/snapetech-org/kwiNG/actions/runs/52410464703),
+  and the comparative push workflow
+  [run 52410464531](https://github.com/snapetech-org/kwiNG/actions/runs/52410464531)
+  all passed.
+- Hosted paired run
+  [52410529374](https://github.com/snapetech-org/kwiNG/actions/runs/52410529374)
+  compared immutable revisions `8148bc5` and `613f1ac`, with 30 randomized
+  adjacent pairs per workload (120 pairs total). All 240 trial records included
+  a first-frame sample. Launch-to-child changed **-0.02%** (95% interval
+  **[-0.90%, +0.67%]**) and trace-enabled first-frame changed **-0.46%**
+  (**[-1.52%, +0.59%]**). Writer throughput changed **-0.13%**
+  (**[-2.19%, +1.49%]**) and sampled peak RSS **+0.10%**
+  (**[-0.12%, +0.57%]**). These do not meet the 10% improvement bar.
+- A local Qt 6.12.1 Debug/QML-profiler trace orders first frame before
+  `action-definitions-ready`; it places the first `PaneActions.qml` creation
+  after initial scenegraph activity. This is structural evidence only; its
+  instrumented timings are not comparable to the Release benchmark. The 58 ms
+  action-definition duration remains a target for profiling against first input.
+  K01 remains open; continue measuring startup and first-use behavior without
+  removing the pane-action deferral.
+
 ### December 28 hosted package and native PTY qualification (`6bded42`)
 
 - Hosted [Flatpak run 52341110389](https://github.com/snapetech-org/kwiNG/actions/runs/52341110389)
