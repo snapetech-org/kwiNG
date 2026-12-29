@@ -24,13 +24,30 @@ function key(text) {
     }
 }
 
+function wheel(deltaY) {
+    window.window.dispatchEvent({ type: "pointer-scrolled", position: {x: 450, y: 270}, deltaX: 0, deltaY });
+}
+
 window.show();
 try {
     click(450, 270);
     key("a");
     assert.deepEqual(events, [["literal", "a"]]);
     events.length = 0;
+    window.history_lines = 100;
+    wheel(90);
+    assert.ok(window.history_offset > 0 && window.history_offset < 100);
+    wheel(9000);
+    assert.equal(window.history_offset, 100);
+    wheel(-9000);
+    assert.equal(window.history_offset, 0);
+    window.alternate_screen = true;
+    wheel(90);
+    assert.equal(window.history_offset, 0);
+    window.alternate_screen = false;
     click(927, 24);
+    wheel(90);
+    assert.equal(window.history_offset, 0);
     key("x");
     assert.equal(window.ssh_host, "x");
     window.ssh_password = "test";
@@ -41,6 +58,25 @@ try {
     assert.equal(window.ssh_password, "");
     assert.equal(window.gateway_token, "");
     assert.deepEqual(events, []);
+    window.session_active = true;
+    click(1045, 24);
+    assert.equal(window.disconnect_review, true);
+    key("x");
+    wheel(90);
+    assert.equal(window.history_offset, 0);
+    key("\u001b");
+    assert.equal(window.disconnect_review, false);
+    assert.deepEqual(events, []);
+    click(1045, 24);
+    click(650, 422);
+    assert.equal(window.disconnect_review, false);
+    assert.deepEqual(events, ["disconnect"]);
+    events.length = 0;
+    window.connecting = true;
+    click(1045, 24);
+    assert.deepEqual(events, ["disconnect"]);
+    window.connecting = false;
+    events.length = 0;
     window.mobile_input_supported = true;
     window.window.logicalSize = { width: 360, height: 680 };
     click(155, 104);

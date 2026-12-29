@@ -41,6 +41,11 @@ program still receives those page keys. Click **App** to switch back.
 A browser or operating system may reserve shortcuts before the client
 receives them.
 
+Scroll the wheel over the terminal or use the history arrows in the status
+bar. **Latest** returns to the live prompt. These controls work in both
+keyboard modes and stay out of full-screen applications. Sending input
+successfully also returns to the live prompt.
+
 On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
 password connection form. Enter the server's SHA256 host-key fingerprint from
 a trusted channel; the client checks it before sending the password. For an
@@ -48,6 +53,18 @@ OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
 after each attempt and is not saved. Key-agent, private-key and
 keyboard-interactive authentication are not implemented yet.
+
+To switch from a running native shell, check **Replace the current session**.
+The current shell continues running until the SSH server accepts both
+the terminal and the shell. **Cancel** during startup keeps the original
+session. Press Escape in the connection form to clear the password and
+gateway token and return to the terminal.
+
+**Disconnect** asks before ending a live session and clearing its history.
+On desktop, **Local shell** opens a fresh shell after disconnecting or exiting.
+The browser uses one gateway session at a time. Disconnect before connecting
+to another host.
+
 On Android and iOS builds, the terminal also has a tap-to-type field for touch
 keyboards. It masks text as it is entered and sends characters immediately; a
 small key strip supplies Escape, Tab, Ctrl+C, Ctrl+D and all four arrow keys.

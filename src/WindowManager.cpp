@@ -1221,8 +1221,9 @@ QVariantList WindowManager::panePickerEntries(TabModel *source) const
                 continue;
             }
             row.insert(QStringLiteral("label"), session->title());
-            row.insert(QStringLiteral("context"), i18nc("@item", "Window %1", number)
-                       + QStringLiteral(" · ") + row.value(QStringLiteral("context")).toString());
+            const QString location = i18nc("@item", "Window %1", number)
+                + QStringLiteral(" · ") + row.value(QStringLiteral("context")).toString();
+            row.insert(QStringLiteral("context"), location);
             result.append(row);
         }
     }

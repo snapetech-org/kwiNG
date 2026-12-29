@@ -64,7 +64,6 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     use session::spawn_local_shell;
     use session::{TransportState, spawn_ssh_session};
     use std::num::NonZeroU16;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -125,14 +124,6 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
 
     let application_cursor = Arc::new(AtomicBool::new(false));
     let key_application_cursor = Arc::clone(&application_cursor);
-    let alternate_screen = Arc::new(AtomicBool::new(false));
-    let key_alternate_screen = Arc::clone(&alternate_screen);
-    let scrollback_offset = Arc::new(AtomicUsize::new(0));
-    let key_scrollback_offset = Arc::clone(&scrollback_offset);
-    let scrollback_limit = Arc::new(AtomicUsize::new(0));
-    let key_scrollback_limit = Arc::clone(&scrollback_limit);
-    let page_rows = Arc::new(AtomicUsize::new(usize::from(initial_size.0)));
-    let key_page_rows = Arc::clone(&page_rows);
     let key_transport = Arc::clone(&transport);
     let input_window = window.as_weak();
     let send = std::rc::Rc::new(move |bytes: &[u8]| {
@@ -145,6 +136,9 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 transport.state() == TransportState::Running && transport.write_input(bytes).is_ok()
             })
         });
+        if sent {
+            window.set_history_offset(0);
+        }
         window.set_input_error(if sent {
             "".into()
         } else {
@@ -154,20 +148,6 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
     window.on_send_key(move |text, name, control, alt, shift| {
-        if matches!(name.as_str(), "history-up" | "history-down")
-            && !key_alternate_screen.load(Ordering::Relaxed)
-        {
-            let page = key_page_rows.load(Ordering::Relaxed).max(1);
-            if name.as_str() == "history-up" {
-                let limit = key_scrollback_limit.load(Ordering::Relaxed);
-                update_atomic_usize(&key_scrollback_offset, |offset| {
-                    offset.saturating_add(page).min(limit)
-                });
-            } else {
-                update_atomic_usize(&key_scrollback_offset, |offset| offset.saturating_sub(page));
-            }
-            return;
-        }
         let bytes = input::encode(
             text.as_str(),
             name.as_str(),
@@ -291,10 +271,6 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     );
     let resize_transport = Arc::clone(&transport);
     let timer_application_cursor = Arc::clone(&application_cursor);
-    let timer_alternate_screen = Arc::clone(&alternate_screen);
-    let timer_scrollback_offset = Arc::clone(&scrollback_offset);
-    let timer_scrollback_limit = Arc::clone(&scrollback_limit);
-    let timer_page_rows = Arc::clone(&page_rows);
     let timer_session_label = Arc::clone(&session_label);
     let mut previous_state = None;
     let mut previous_size = initial_size;
@@ -342,7 +318,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         NonZeroU16::new(cols).expect("clamped columns"),
                         10_000,
                     );
-                    timer_scrollback_offset.store(0, Ordering::Relaxed);
+                    window.set_history_offset(0);
                     previous_size = if transport.lock().is_ok_and(|t| t.is_some()) {
                         (0, 0)
                     } else {
@@ -384,45 +360,33 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             changed |= current_state != previous_state;
             previous_state = current_state.clone();
             timer_application_cursor.store(parser.screen().application_cursor(), Ordering::Relaxed);
-            timer_alternate_screen.store(parser.screen().alternate_screen(), Ordering::Relaxed);
-            let (screen_rows, _) = parser.screen().size();
-            timer_page_rows.store(usize::from(screen_rows.get()), Ordering::Relaxed);
-            let history_limit = parser.screen().scrollback_len();
-            timer_scrollback_limit.store(history_limit, Ordering::Relaxed);
-            let requested_scrollback = timer_scrollback_offset.load(Ordering::Relaxed);
-            let old_scrollback = parser.screen().scrollback();
-            parser
-                .screen_mut()
-                .set_scrollback(requested_scrollback.min(history_limit));
-            let actual_scrollback = parser.screen().scrollback();
-            timer_scrollback_offset.store(actual_scrollback, Ordering::Relaxed);
-            changed |= actual_scrollback != old_scrollback;
+            let Some(window) = weak_window.upgrade() else { return };
+            let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
+            changed |= scrolled;
             if changed {
-                if let Some(window) = weak_window.upgrade() {
-                    window.set_terminal_rows(
-                        std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
-                            .into(),
-                    );
-                    let label = timer_session_label
-                        .lock()
-                        .map(|label| label.clone())
-                        .unwrap_or_default();
-                    let status = match &current_state {
-                        Some(TransportState::Connecting) => format!("{label} · Connecting…"),
-                        Some(TransportState::Running) if actual_scrollback == 0 => {
-                            format!("{label} · xterm-256color")
-                        }
-                        Some(TransportState::Running) => format!(
-                            "{label} · scrollback {actual_scrollback}/{history_limit} lines"
-                        ),
-                        Some(TransportState::Closed) => format!("{label} · Session closed"),
-                        Some(TransportState::Failed(error)) => format!("{label} · {error}"),
-                        None => "No session · connect to a remote SSH host".to_owned(),
-                    };
-                    window.set_session_active(current_state == Some(TransportState::Running));
-                    if !window.get_connecting() && !window.get_connection_panel_visible() {
-                        window.set_status(status.into());
+                window.set_terminal_rows(
+                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
+                        .into(),
+                );
+                let label = timer_session_label
+                    .lock()
+                    .map(|label| label.clone())
+                    .unwrap_or_default();
+                let status = match &current_state {
+                    Some(TransportState::Connecting) => format!("{label} · Connecting…"),
+                    Some(TransportState::Running) if actual_scrollback == 0 => {
+                        format!("{label} · xterm-256color")
                     }
+                    Some(TransportState::Running) => format!(
+                        "{label} · scrollback {actual_scrollback}/{history_limit} lines"
+                    ),
+                    Some(TransportState::Closed) => format!("{label} · Session closed"),
+                    Some(TransportState::Failed(error)) => format!("{label} · {error}"),
+                    None => "No session · connect to a remote SSH host".to_owned(),
+                };
+                window.set_session_active(current_state == Some(TransportState::Running));
+                if !window.get_connecting() && !window.get_connection_panel_visible() {
+                    window.set_status(status.into());
                 }
             }
         },
@@ -560,18 +524,21 @@ fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn update_atomic_usize(value: &std::sync::atomic::AtomicUsize, update: impl Fn(usize) -> usize) {
-    use std::sync::atomic::Ordering;
-
-    let mut current = value.load(Ordering::Relaxed);
-    loop {
-        let next = update(current);
-        match value.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return,
-            Err(observed) => current = observed,
-        }
+// Use one offset for the keyboard, wheel and on-screen controls. Never
+// hold on to primary-screen history while a full-screen program is active.
+fn update_history(window: &MainWindow, parser: &mut vt100::Parser) -> (usize, usize, bool) {
+    let alternate = parser.screen().alternate_screen();
+    let limit = if alternate { 0 } else { parser.screen().scrollback_len() };
+    let offset = (window.get_history_offset().max(0) as usize).min(limit);
+    let previous = parser.screen().scrollback();
+    if offset != previous {
+        parser.screen_mut().set_scrollback(offset);
     }
+    let actual = parser.screen().scrollback();
+    window.set_alternate_screen(alternate);
+    window.set_history_lines(limit as i32);
+    window.set_history_offset(actual as i32);
+    (actual, limit, actual != previous)
 }
 
 #[cfg(test)]
@@ -642,10 +609,6 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         10_000,
     )));
     let application_cursor = Rc::new(Cell::new(false));
-    let alternate_screen = Rc::new(Cell::new(false));
-    let scrollback_offset = Rc::new(Cell::new(0_usize));
-    let scrollback_limit = Rc::new(Cell::new(0_usize));
-    let page_rows = Rc::new(Cell::new(28_usize));
 
     fn detach(socket: WebSocket) {
         socket.set_onopen(None);
@@ -660,10 +623,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         let parser = parser.clone();
         let output = output.clone();
         let queued_bytes = queued_bytes.clone();
-        let scrollback_offset = scrollback_offset.clone();
-        let scrollback_limit = scrollback_limit.clone();
         let application_cursor = application_cursor.clone();
-        let alternate_screen = alternate_screen.clone();
         Rc::new(move |window: &MainWindow| {
             let (rows, cols) = terminal_grid(window);
             *parser.borrow_mut() = vt100::Parser::new(
@@ -673,10 +633,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             );
             output.borrow_mut().clear();
             queued_bytes.set(0);
-            scrollback_offset.set(0);
-            scrollback_limit.set(0);
+            window.set_history_offset(0);
+            window.set_history_lines(0);
             application_cursor.set(false);
-            alternate_screen.set(false);
             window.set_terminal_rows(Default::default());
             window.set_input_error("".into());
         })
@@ -698,6 +657,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                     && (socket.buffered_amount() as usize).saturating_add(bytes.len()) <= 1024 * 1024
                     && socket.send_with_u8_array(bytes).is_ok()
             });
+        if sent {
+            window.set_history_offset(0);
+        }
         window.set_input_error(if sent {
             "".into()
         } else {
@@ -707,22 +669,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
     let key_application_cursor = Rc::clone(&application_cursor);
-    let key_alternate_screen = Rc::clone(&alternate_screen);
-    let key_scrollback_offset = Rc::clone(&scrollback_offset);
-    let key_scrollback_limit = Rc::clone(&scrollback_limit);
-    let key_page_rows = Rc::clone(&page_rows);
     window.on_send_key(move |text, name, control, alt, shift| {
-        if matches!(name.as_str(), "history-up" | "history-down") && !key_alternate_screen.get() {
-            let page = key_page_rows.get().max(1);
-            let limit = key_scrollback_limit.get();
-            let current = key_scrollback_offset.get();
-            key_scrollback_offset.set(if name.as_str() == "history-up" {
-                current.saturating_add(page).min(limit)
-            } else {
-                current.saturating_sub(page)
-            });
-            return;
-        }
         let bytes = input::encode(
             text.as_str(),
             name.as_str(),
@@ -1049,10 +996,6 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let timer_label = Rc::clone(&session_label);
     let timer_socket = Rc::clone(&socket);
     let timer_application_cursor = Rc::clone(&application_cursor);
-    let timer_alternate_screen = Rc::clone(&alternate_screen);
-    let timer_scrollback_offset = Rc::clone(&scrollback_offset);
-    let timer_scrollback_limit = Rc::clone(&scrollback_limit);
-    let timer_page_rows = Rc::clone(&page_rows);
     let mut previous_state = BrowserState::Idle;
     let mut reported_size = None;
     let timer = slint::Timer::default();
@@ -1101,21 +1044,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             changed |= current_state != previous_state;
             previous_state = current_state.clone();
             timer_application_cursor.set(parser.screen().application_cursor());
-            timer_alternate_screen.set(parser.screen().alternate_screen());
-            let (screen_rows, _) = parser.screen().size();
-            timer_page_rows.set(usize::from(screen_rows.get()));
-            let history_limit = parser.screen().scrollback_len();
-            timer_scrollback_limit.set(history_limit);
-            let requested_scrollback = timer_scrollback_offset.get();
-            let old_scrollback = parser.screen().scrollback();
-            parser
-                .screen_mut()
-                .set_scrollback(requested_scrollback.min(history_limit));
-            let actual_scrollback = parser.screen().scrollback();
-            timer_scrollback_offset.set(actual_scrollback);
-            changed |= actual_scrollback != old_scrollback;
+            let Some(window) = weak_window.upgrade() else { return };
+            let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
+            changed |= scrolled;
 
-            if changed && let Some(window) = weak_window.upgrade() {
+            if changed {
                 window.set_terminal_rows(
                     std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen()))).into(),
                 );
