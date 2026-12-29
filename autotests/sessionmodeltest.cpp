@@ -1777,27 +1777,44 @@ void TabModelTest::continuousProfileSync()
     const QByteArray pass("test fixture secret only");
     QTemporaryDir dir;QVERIFY(dir.isValid());
     LaunchSettings initial;initial.command={QStringLiteral("/bin/sh")};initial.environment={QStringLiteral("KEEP=local")};
-    QVERIFY(presets.savePreset(name,initial));
+    QVERIFY(presets.savePreset(name,initial,true,{}, {},0,0.75,{}, {},{}, {},{},500,
+                               {{QStringLiteral("liga"),0}},{{QStringLiteral("wdth"),90.0}},0.4));
+    const auto saveLaunchKeepingAppearance=[&](const LaunchSettings &launch){
+        const auto current=presets.preset(name);if(!current)return false;
+        return presets.savePreset(name,launch,true,current->colorScheme,current->fontFamily,current->fontPointSize,current->backgroundOpacity,
+            current->lightColorScheme,current->darkColorScheme,current->unfocusedColorScheme,current->unfocusedLightColorScheme,
+            current->unfocusedDarkColorScheme,current->fontWeight,current->fontFeatures,current->fontAxes,current->unfocusedBackgroundOpacity);
+    };
     QVERIFY(sync.start(&model,QUrl::fromLocalFile(dir.path()),channel,name,QString::fromLatin1(pass),true));
     QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
     auto graph=ProfileSync::readGraph(dir.path(),channel,name,pass);QVERIFY2(graph.ok,qPrintable(graph.error));QCOMPARE(graph.nodes.size(),1);
     auto id=ProfileSync::heads(graph.nodes).first();
     auto remote=graph.nodes.value(id).document;auto launch=remote.value(QStringLiteral("launch")).toObject();
     launch.insert(QStringLiteral("directoryMode"),1);remote.insert(QStringLiteral("launch"),launch);
+    auto appearance=remote.value(QStringLiteral("appearance")).toObject();appearance.insert(QStringLiteral("fontWeight"),700);remote.insert(QStringLiteral("appearance"),appearance);
     ProfileSync::Node branch{QStringLiteral("11111111111111111111111111111111"),{id},remote,{}};
     QVERIFY(ProfileSync::writeNode(dir.path(),channel,name,branch,pass));
-    auto local=initial;local.command.append(QStringLiteral("-i"));QVERIFY(presets.savePreset(name,local));
+    auto local=initial;local.command.append(QStringLiteral("-i"));
+    auto localPreset=presets.preset(name);QVERIFY(localPreset);
+    QVERIFY(saveLaunchKeepingAppearance(local));
+    auto localAxes=localPreset->fontAxes;localAxes.insert(QStringLiteral("wdth"),92.0);
+    QVERIFY(presets.savePreset(name,local,true,localPreset->colorScheme,localPreset->fontFamily,localPreset->fontPointSize,
+        localPreset->backgroundOpacity,localPreset->lightColorScheme,localPreset->darkColorScheme,localPreset->unfocusedColorScheme,
+        localPreset->unfocusedLightColorScheme,localPreset->unfocusedDarkColorScheme,localPreset->fontWeight,localPreset->fontFeatures,
+        localAxes,localPreset->unfocusedBackgroundOpacity));
     sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.busy(),15000);
     // A published merge and local update must both have completed.
     QVERIFY2(presets.preset(name)->launch.directoryMode==LaunchSettings::DirectoryMode::Home,qPrintable(sync.message()));
     QCOMPARE(presets.preset(name)->launch.command,local.command);QCOMPARE(presets.preset(name)->launch.environment,initial.environment);
+    QCOMPARE(presets.preset(name)->fontWeight,700);QCOMPARE(presets.preset(name)->fontAxes.value(QStringLiteral("wdth")).toDouble(),92.0);
+    QCOMPARE(presets.preset(name)->unfocusedBackgroundOpacity,0.4);
     graph=ProfileSync::readGraph(dir.path(),channel,name,pass);QVERIFY2(graph.ok,qPrintable(graph.error));
     QCOMPARE(graph.nodes.size(),3);id=ProfileSync::heads(graph.nodes).first();
     remote=graph.nodes.value(id).document;launch=remote.value(QStringLiteral("launch")).toObject();
     launch.insert(QStringLiteral("command"),QJsonArray{QStringLiteral("/bin/sh"),QStringLiteral("-c"),QStringLiteral("true")});remote.insert(QStringLiteral("launch"),launch);
     branch={QStringLiteral("22222222222222222222222222222222"),{id},remote,{}};
     QVERIFY(ProfileSync::writeNode(dir.path(),channel,name,branch,pass));
-    local=presets.preset(name)->launch;local.command={QStringLiteral("/bin/sh"),QStringLiteral("-l")};QVERIFY(presets.savePreset(name,local));
+    local=presets.preset(name)->launch;local.command={QStringLiteral("/bin/sh"),QStringLiteral("-l")};QVERIFY(saveLaunchKeepingAppearance(local));
     sync.poll();QTRY_VERIFY_WITH_TIMEOUT(!sync.conflict().isEmpty(),15000);
     QCOMPARE(presets.preset(name)->launch.command,local.command);
     QVERIFY(sync.resolve(branch.id,true));QTRY_VERIFY_WITH_TIMEOUT(!sync.busy()&&sync.conflict().isEmpty(),15000);

@@ -81,7 +81,11 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                {},
                                QStringLiteral("user:Unfocused.colorscheme"),
                                QStringLiteral("user:Unfocused-Light.colorscheme"),
-                               QStringLiteral("user:Unfocused-Dark.colorscheme")));
+                               QStringLiteral("user:Unfocused-Dark.colorscheme"),
+                               750,
+                               {{QStringLiteral("liga"), 0}, {QStringLiteral("ss01"), 1}},
+                               {{QStringLiteral("wght"), 750.0}, {QStringLiteral("wdth"), 95.0}},
+                               0.65));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -92,10 +96,17 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->unfocusedColorScheme, QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(loaded->unfocusedLightColorScheme, QStringLiteral("user:Unfocused-Light.colorscheme"));
     QCOMPARE(loaded->unfocusedDarkColorScheme, QStringLiteral("user:Unfocused-Dark.colorscheme"));
+    QCOMPARE(loaded->fontWeight, 750);
+    QCOMPARE(loaded->fontFeatures.value(QStringLiteral("liga")).toInt(), 0);
+    QCOMPARE(loaded->fontAxes.value(QStringLiteral("wdth")).toDouble(), 95.0);
+    QCOMPARE(loaded->unfocusedBackgroundOpacity, 0.65);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 5);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 6);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
+    QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
+    QCOMPARE(portableReview.value(QStringLiteral("fontFeatures")).toMap().value(QStringLiteral("ss01")).toInt(), 1);
+    QCOMPARE(portableReview.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.65);
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));
@@ -207,7 +218,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
   "profiles": {
     "defaults": {
       "environment": { "DEFAULT_TOKEN": "default-secret", },
-      "font": { "face": "Cascadia Mono", "size": 12, "weight": "bold", },
+      "font": { "face": "Cascadia Mono", "size": 12, "weight": "bold", "features": { "liga": 0, "ss01": 1, }, "axes": { "wdth": 90, }, },
       "acrylicOpacity": 0.65,
       "useAcrylic": true,
       "colorScheme": "Campbell",
@@ -220,7 +231,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
         "commandline": %2,
         "startingDirectory": "%1",
         "environment": { "PROFILE_TOKEN": "profile-secret", },
-        "font": { "size": 15, },
+        "font": { "size": 15, "axes": { "wght": 650, }, },
         "opacity": 78,
         "colorScheme": "Test Scheme",
         "foreground": "#123456",
@@ -270,10 +281,14 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(review.value(QStringLiteral("directory")).toString(), QDir::tempPath());
     QCOMPARE(review.value(QStringLiteral("fontFamily")).toString(), QStringLiteral("Cascadia Mono"));
     QCOMPARE(review.value(QStringLiteral("fontPointSize")).toDouble(), 15.0);
+    QCOMPARE(review.value(QStringLiteral("fontWeight")).toInt(), 700);
+    QCOMPARE(review.value(QStringLiteral("fontFeatures")).toMap().value(QStringLiteral("liga")).toDouble(), 0.0);
+    QCOMPARE(review.value(QStringLiteral("fontFeatures")).toMap().value(QStringLiteral("ss01")).toDouble(), 1.0);
+    QCOMPARE(review.value(QStringLiteral("fontAxes")).toMap().value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(review.value(QStringLiteral("backgroundOpacity")).toDouble(), 0.78);
+    QCOMPARE(review.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.5);
     QCOMPARE(review.value(QStringLiteral("omittedEnvironment")).toInt(), 1);
     const auto omitted = review.value(QStringLiteral("omittedFields")).toStringList();
-    QVERIFY(omitted.contains(QStringLiteral("font.weight")));
     QVERIFY(omitted.contains(QStringLiteral("useAcrylic")));
     QVERIFY(omitted.contains(QStringLiteral("experimental")));
     const auto palettes = review.value(QStringLiteral("windowsTerminalPalettes")).toMap();
@@ -288,7 +303,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QCOMPARE(unfocused.value(QStringLiteral("foreground")).toString(), QStringLiteral("#654321"));
     QCOMPARE(unfocused.value(QStringLiteral("background")).toString(), QStringLiteral("#222222"));
     QCOMPARE(unfocused.value(QStringLiteral("cursorColor")).toString(), QStringLiteral("#fedcba"));
-    QVERIFY(review.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.opacity")));
+    QVERIFY(!review.value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.opacity")));
     QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("profile-secret"));
     QVERIFY(!QJsonDocument::fromVariant(review).toJson().contains("default-secret"));
 
@@ -309,7 +324,11 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(imported->launch.environment.isEmpty());
     QCOMPARE(imported->fontFamily, QStringLiteral("Cascadia Mono"));
     QCOMPARE(imported->fontPointSize, 15.0);
+    QCOMPARE(imported->fontWeight, 700);
+    QCOMPARE(imported->fontFeatures.value(QStringLiteral("ss01")).toDouble(), 1.0);
+    QCOMPARE(imported->fontAxes.value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(imported->backgroundOpacity, 0.78);
+    QCOMPARE(imported->unfocusedBackgroundOpacity, 0.5);
     QVERIFY(imported->colorScheme.isEmpty());
     QVERIFY(!QFileInfo::exists(marker));
 

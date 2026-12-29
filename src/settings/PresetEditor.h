@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -36,7 +37,11 @@ class PresetEditor final : public QObject
     Q_PROPERTY(QString unfocusedDarkColorScheme READ unfocusedDarkColorScheme WRITE setUnfocusedDarkColorScheme NOTIFY changed)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY changed)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY changed)
+    Q_PROPERTY(int fontWeight READ fontWeight WRITE setFontWeight NOTIFY changed)
+    Q_PROPERTY(QVariantMap fontFeatures READ fontFeatures WRITE setFontFeatures NOTIFY changed)
+    Q_PROPERTY(QVariantMap fontAxes READ fontAxes WRITE setFontAxes NOTIFY changed)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY changed)
+    Q_PROPERTY(qreal unfocusedBackgroundOpacity READ unfocusedBackgroundOpacity WRITE setUnfocusedBackgroundOpacity NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -60,7 +65,11 @@ public:
     [[nodiscard]] QString unfocusedDarkColorScheme() const;
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
+    [[nodiscard]] int fontWeight() const;
+    [[nodiscard]] QVariantMap fontFeatures() const;
+    [[nodiscard]] QVariantMap fontAxes() const;
     [[nodiscard]] qreal backgroundOpacity() const;
+    [[nodiscard]] qreal unfocusedBackgroundOpacity() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -80,7 +89,11 @@ public:
     void setUnfocusedDarkColorScheme(const QString &newColorScheme);
     void setFontFamily(const QString &newFontFamily);
     void setFontPointSize(qreal newFontPointSize);
+    void setFontWeight(int newFontWeight);
+    void setFontFeatures(const QVariantMap &newFontFeatures);
+    void setFontAxes(const QVariantMap &newFontAxes);
     void setBackgroundOpacity(qreal newBackgroundOpacity);
+    void setUnfocusedBackgroundOpacity(qreal newBackgroundOpacity);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -136,8 +149,16 @@ private:
     QString m_savedFontFamily{};
     qreal m_fontPointSize{};
     qreal m_savedFontPointSize{};
+    int m_fontWeight{};
+    int m_savedFontWeight{};
+    QVariantMap m_fontFeatures{};
+    QVariantMap m_savedFontFeatures{};
+    QVariantMap m_fontAxes{};
+    QVariantMap m_savedFontAxes{};
     qreal m_backgroundOpacity{-1};
     qreal m_savedBackgroundOpacity{-1};
+    qreal m_unfocusedBackgroundOpacity{-1};
+    qreal m_savedUnfocusedBackgroundOpacity{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

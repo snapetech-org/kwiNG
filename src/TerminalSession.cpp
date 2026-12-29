@@ -810,9 +810,29 @@ qreal TerminalSession::presetFontPointSize() const
     return m_preset.fontPointSize;
 }
 
+int TerminalSession::presetFontWeight() const
+{
+    return m_preset.fontWeight;
+}
+
+QVariantMap TerminalSession::presetFontFeatures() const
+{
+    return m_preset.fontFeatures;
+}
+
+QVariantMap TerminalSession::presetFontAxes() const
+{
+    return m_preset.fontAxes;
+}
+
 qreal TerminalSession::presetBackgroundOpacity() const
 {
     return m_preset.backgroundOpacity;
+}
+
+qreal TerminalSession::presetUnfocusedBackgroundOpacity() const
+{
+    return m_preset.unfocusedBackgroundOpacity;
 }
 
 bool TerminalSession::backgroundTransparencySuppressed() const
@@ -876,8 +896,10 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.darkColorScheme != preset.darkColorScheme || m_preset.unfocusedColorScheme != preset.unfocusedColorScheme
                        || m_preset.unfocusedLightColorScheme != preset.unfocusedLightColorScheme
                        || m_preset.unfocusedDarkColorScheme != preset.unfocusedDarkColorScheme || m_preset.fontFamily != preset.fontFamily
+                       || m_preset.fontWeight != preset.fontWeight || m_preset.fontFeatures != preset.fontFeatures || m_preset.fontAxes != preset.fontAxes
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
-                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)};
+                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
+                       || !qFuzzyCompare(m_preset.unfocusedBackgroundOpacity + 2, preset.unfocusedBackgroundOpacity + 2)};
     m_preset = std::move(preset);
 
     if (changed) {

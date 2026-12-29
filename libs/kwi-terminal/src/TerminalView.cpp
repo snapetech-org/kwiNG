@@ -484,6 +484,36 @@ void TerminalView::setFontFeatures(const QVariantMap &features)
     Q_EMIT fontChanged();
 }
 
+int TerminalView::fontWeight() const
+{
+    return m_fontWeight;
+}
+
+void TerminalView::setFontWeight(int weight)
+{
+    if (weight != 0 && (weight < 1 || weight > 1000))
+        return;
+    if (weight == m_fontWeight)
+        return;
+    m_fontWeight = weight;
+    updateMetrics();
+    Q_EMIT fontChanged();
+}
+
+QVariantMap TerminalView::fontAxes() const
+{
+    return m_fontAxes;
+}
+
+void TerminalView::setFontAxes(const QVariantMap &axes)
+{
+    if (axes == m_fontAxes)
+        return;
+    m_fontAxes = axes;
+    updateMetrics();
+    Q_EMIT fontChanged();
+}
+
 QString TerminalView::colorScheme() const
 {
     return m_colorScheme;
@@ -805,6 +835,12 @@ void TerminalView::updateMetrics(bool force)
     QFont font=m_fontFamily.isEmpty()?QFontDatabase::systemFont(QFontDatabase::FixedFont):QFont(m_fontFamily);
     font.setStyleHint(QFont::Monospace,font.styleStrategy());
     font.setPointSizeF(qBound(6.0,fontPointSize()+m_zoom,72.0));
+    if (m_fontWeight > 0) {
+        const int standardWeight = qBound(100, ((m_fontWeight + 50) / 100) * 100, 900);
+        font.setWeight(static_cast<QFont::Weight>(standardWeight));
+        if (const auto tag = QFont::Tag::fromString(QStringLiteral("wght")))
+            font.setVariableAxis(*tag, static_cast<float>(m_fontWeight));
+    }
 
     for (const auto &[name, value] : std::as_const(m_fontFeatures).asKeyValueRange()) {
         const auto tag = QFont::Tag::fromString(name);
@@ -814,6 +850,14 @@ void TerminalView::updateMetrics(bool force)
         if (tag && ok) {
             font.setFeature(*tag, number);
         }
+    }
+
+    for (const auto &[name, value] : std::as_const(m_fontAxes).asKeyValueRange()) {
+        const auto tag = QFont::Tag::fromString(name);
+        bool ok{false};
+        const float coordinate = value.toFloat(&ok);
+        if (tag && ok && std::isfinite(coordinate))
+            font.setVariableAxis(*tag, coordinate);
     }
 
     const qreal dpr{window() ? window()->effectiveDevicePixelRatio() : 1};

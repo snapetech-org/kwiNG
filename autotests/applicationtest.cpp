@@ -576,6 +576,11 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     const QJsonObject profile{
         {QStringLiteral("guid"), QStringLiteral("{22222222-2222-2222-2222-222222222222}")},
         {QStringLiteral("name"), QStringLiteral("Windows Review")},
+        {QStringLiteral("font"), QJsonObject{{QStringLiteral("face"), QStringLiteral("Cascadia Mono")}, {QStringLiteral("size"), 15},
+                                             {QStringLiteral("weight"), QStringLiteral("semi-bold")},
+                                             {QStringLiteral("features"), QJsonObject{{QStringLiteral("liga"), 0}, {QStringLiteral("ss01"), 1}}},
+                                             {QStringLiteral("axes"), QJsonObject{{QStringLiteral("wght"), 650}, {QStringLiteral("wdth"), 95}}}}},
+        {QStringLiteral("opacity"), 78},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -583,7 +588,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("selectionBackground"), QStringLiteral("#334455")},
         {QStringLiteral("cursorColor"), QStringLiteral("#445566")},
         {QStringLiteral("unfocusedAppearance"),
-         QJsonObject{{QStringLiteral("foreground"), QStringLiteral("#aabbcc")}, {QStringLiteral("background"), QStringLiteral("#0a0b0c")}}},
+         QJsonObject{{QStringLiteral("foreground"), QStringLiteral("#aabbcc")}, {QStringLiteral("background"), QStringLiteral("#0a0b0c")},
+                     {QStringLiteral("opacity"), 50}}},
         {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
     const QJsonObject builtInProfile{{QStringLiteral("guid"), QStringLiteral("{33333333-3333-3333-3333-333333333333}")},
                                      {QStringLiteral("name"), QStringLiteral("Windows Built-in")},
@@ -644,6 +650,20 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(importedDark.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#223344")});
     QCOMPARE(importedLight.value(QStringLiteral("selectionBackground")).value<QColor>(), QColor{QStringLiteral("#334455")});
     QCOMPARE(importedDark.value(QStringLiteral("cursor")).value<QColor>(), QColor{QStringLiteral("#445566")});
+    QCOMPARE(imported->fontWeight, 600);
+    QCOMPARE(imported->fontFeatures.value(QStringLiteral("ss01")).toDouble(), 1.0);
+    QCOMPARE(imported->fontAxes.value(QStringLiteral("wght")).toDouble(), 650.0);
+    QCOMPARE(imported->backgroundOpacity, 0.78);
+    QCOMPARE(imported->unfocusedBackgroundOpacity, 0.5);
+    auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
+    QVERIFY(fontWeight);
+    QCOMPARE(fontWeight->property("value").toInt(), 600);
+    auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
+    QVERIFY(fontFeatures);
+    QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));
+    auto *unfocusedOpacity = page->findChild<QObject *>(QStringLiteral("presetUnfocusedOpacityOverride"));
+    QVERIFY(unfocusedOpacity);
+    QVERIFY(unfocusedOpacity->property("checked").toBool());
     QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
     QVERIFY(imported->unfocusedLightColorScheme.startsWith(QStringLiteral("user:")));
     QVERIFY(imported->unfocusedDarkColorScheme.startsWith(QStringLiteral("user:")));

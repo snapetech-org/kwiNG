@@ -471,6 +471,64 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Terminal font weight:")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "presetFontWeight"
+                    Layout.fillWidth: true
+                    editable: true
+                    from: 0
+                    to: 1000
+                    stepSize: 50
+                    value: root.editor.fontWeight
+                    textFromValue: (value, locale) => value === 0 ? KI18n.i18nc("@item", "Application default") : Number(value).toLocaleString(locale)
+                    valueFromText: (text, locale) => text === KI18n.i18nc("@item", "Application default") ? 0 : Math.round(Number.fromLocaleString(locale, text))
+                    validator: IntValidator { bottom: 0; top: 1000; locale: parent.locale.name }
+                    onValueModified: root.editor.fontWeight = value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "OpenType font features:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetFontFeatures"
+                    Layout.fillWidth: true
+                    text: JSON.stringify(root.editor.fontFeatures)
+                    placeholderText: KI18n.i18nc("@info:placeholder", "{\"liga\": 0, \"ss01\": 1}")
+                    onEditingFinished: {
+                        try {
+                            const value = JSON.parse(text);
+                            if (value && typeof value === "object" && !Array.isArray(value)) root.editor.fontFeatures = value;
+                            else text = JSON.stringify(root.editor.fontFeatures);
+                        } catch (error) {
+                            text = JSON.stringify(root.editor.fontFeatures);
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Variable font axes:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetFontAxes"
+                    Layout.fillWidth: true
+                    text: JSON.stringify(root.editor.fontAxes)
+                    placeholderText: KI18n.i18nc("@info:placeholder", "{\"wght\": 650, \"wdth\": 95}")
+                    onEditingFinished: {
+                        try {
+                            const value = JSON.parse(text);
+                            if (value && typeof value === "object" && !Array.isArray(value)) root.editor.fontAxes = value;
+                            else text = JSON.stringify(root.editor.fontAxes);
+                        } catch (error) {
+                            text = JSON.stringify(root.editor.fontAxes);
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:slider", "Background opacity:")
 
                 contentItem: ColumnLayout {
@@ -503,9 +561,43 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:slider", "Unfocused opacity:")
+
+                contentItem: ColumnLayout {
+                    Controls.CheckBox {
+                        id: presetUnfocusedOpacityOverride
+                        objectName: "presetUnfocusedOpacityOverride"
+                        text: KI18n.i18nc("@option:check", "Override focused opacity")
+                        checked: root.editor.unfocusedBackgroundOpacity >= 0
+                        onToggled: root.editor.unfocusedBackgroundOpacity = checked ? presetUnfocusedOpacity.value / 100 : -1
+                    }
+
+                    RowLayout {
+                        Controls.Slider {
+                            id: presetUnfocusedOpacity
+                            objectName: "presetUnfocusedBackgroundOpacity"
+                            Layout.fillWidth: true
+                            enabled: presetUnfocusedOpacityOverride.checked
+                            from: 0
+                            to: 100
+                            stepSize: 1
+                            value: root.editor.unfocusedBackgroundOpacity >= 0 ? Math.round(root.editor.unfocusedBackgroundOpacity * 100)
+                                : root.editor.backgroundOpacity >= 0 ? Math.round(root.editor.backgroundOpacity * 100)
+                                : Math.round(root.appSettings.backgroundOpacity * 100)
+                            onMoved: root.editor.unfocusedBackgroundOpacity = value / 100
+                        }
+
+                        Controls.Label {
+                            text: KI18n.i18nc("@label", "%1%", Math.round(presetUnfocusedOpacity.value))
+                        }
+                    }
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave color scheme, light and dark appearance schemes, font and background opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave color schemes, font family and size, weight, features, axes, and opacity at Application default to follow Appearance settings. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1126,7 +1218,11 @@ SettingsPage {
                            transferReview.windowsTerminalOverrideSummary(),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
-                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")
+                           transferReview.review.fontWeight > 0 ? KI18n.i18nc("@info", "Weight %1", transferReview.review.fontWeight) : KI18n.i18nc("@info", "Application font weight"),
+                           Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
+                           Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
+                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
+                           transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused")].join(" · ")
                         : [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
                            transferReview.review.lightColorScheme
                                ? KI18n.i18nc("@info", "Light: %1", root.presetColorSchemeName(transferReview.review.lightColorScheme))
@@ -1136,7 +1232,11 @@ SettingsPage {
                                : KI18n.i18nc("@info", "Application dark scheme"),
                            transferReview.review.fontFamily || KI18n.i18nc("@info", "Application font"),
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
-                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% background opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity")].join(" · ")
+                           transferReview.review.fontWeight > 0 ? KI18n.i18nc("@info", "Weight %1", transferReview.review.fontWeight) : KI18n.i18nc("@info", "Application font weight"),
+                           Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
+                           Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
+                           transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
+                           transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused")].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

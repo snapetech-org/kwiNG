@@ -22,6 +22,7 @@
 #include <QTemporaryFile>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringView>
@@ -69,6 +70,25 @@ bool validPaletteReference(const QString &colorScheme)
         && fileName.endsWith(QLatin1String(".colorscheme"));
 }
 
+bool validOpenTypeMap(const QVariantMap &values, bool integerValues)
+{
+    if (values.size() > 128)
+        return false;
+    for (auto it = values.cbegin(); it != values.cend(); ++it) {
+        if (it.key().size() != 4 || std::any_of(it.key().cbegin(), it.key().cend(), [](QChar ch) {
+                const ushort code = ch.unicode();
+                return code < 0x20 || code > 0x7e;
+            }))
+            return false;
+        bool ok{false};
+        const double number = it.value().toDouble(&ok);
+        if (!ok || !std::isfinite(number) || std::abs(number) > 1000000
+            || (integerValues && (number < 0 || number > 4294967295.0 || std::floor(number) != number)))
+            return false;
+    }
+    return true;
+}
+
 bool validAppearance(const QString &colorScheme,
                      const QString &fontFamily,
                      qreal fontPointSize,
@@ -77,7 +97,11 @@ bool validAppearance(const QString &colorScheme,
                      const QString &darkColorScheme = {},
                      const QString &unfocusedColorScheme = {},
                      const QString &unfocusedLightColorScheme = {},
-                     const QString &unfocusedDarkColorScheme = {})
+                     const QString &unfocusedDarkColorScheme = {},
+                     int fontWeight = 0,
+                     const QVariantMap &fontFeatures = {},
+                     const QVariantMap &fontAxes = {},
+                     qreal unfocusedBackgroundOpacity = -1)
 {
     const auto hasUnsafeCharacter = [](const QString &value) {
         return std::any_of(value.cbegin(), value.cend(), [](QChar character) {
@@ -86,7 +110,10 @@ bool validAppearance(const QString &colorScheme,
     };
     if (fontFamily.size() > 256 || fontFamily != fontFamily.trimmed() || hasUnsafeCharacter(colorScheme) || hasUnsafeCharacter(fontFamily)
         || !std::isfinite(fontPointSize) || (fontPointSize != 0 && (fontPointSize < 6 || fontPointSize > 48)) || !std::isfinite(backgroundOpacity)
-        || (backgroundOpacity != -1 && (backgroundOpacity < 0 || backgroundOpacity > 1)) || !validPaletteReference(colorScheme)
+        || (backgroundOpacity != -1 && (backgroundOpacity < 0 || backgroundOpacity > 1)) || !std::isfinite(unfocusedBackgroundOpacity)
+        || (unfocusedBackgroundOpacity != -1 && (unfocusedBackgroundOpacity < 0 || unfocusedBackgroundOpacity > 1))
+        || (fontWeight != 0 && (fontWeight < 1 || fontWeight > 1000)) || !validOpenTypeMap(fontFeatures, true) || !validOpenTypeMap(fontAxes, false)
+        || !validPaletteReference(colorScheme)
         || !validPaletteReference(lightColorScheme) || !validPaletteReference(darkColorScheme) || !validPaletteReference(unfocusedColorScheme)
         || !validPaletteReference(unfocusedLightColorScheme) || !validPaletteReference(unfocusedDarkColorScheme)) {
         return false;
@@ -109,7 +136,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 5)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 6)) {
         return {};
     }
 
@@ -145,6 +172,18 @@ std::optional<TerminalPreset> readPreset(const QString &path)
             preset.unfocusedLightColorScheme = appearance.readEntry("UnfocusedLightColorScheme", QString{});
             preset.unfocusedDarkColorScheme = appearance.readEntry("UnfocusedDarkColorScheme", QString{});
         }
+        if (version >= 6) {
+            preset.fontWeight = appearance.readEntry("FontWeight", 0);
+            const auto featureBytes = appearance.readEntry("FontFeatures", QByteArray{});
+            const auto axisBytes = appearance.readEntry("FontAxes", QByteArray{});
+            const auto featureDocument = QJsonDocument::fromJson(featureBytes);
+            const auto axisDocument = QJsonDocument::fromJson(axisBytes);
+            if ((!featureBytes.isEmpty() && !featureDocument.isObject()) || (!axisBytes.isEmpty() && !axisDocument.isObject()))
+                return {};
+            preset.fontFeatures = featureDocument.object().toVariantMap();
+            preset.fontAxes = axisDocument.object().toVariantMap();
+            preset.unfocusedBackgroundOpacity = appearance.readEntry("UnfocusedBackgroundOpacity", -1.0);
+        }
         if (!validAppearance(preset.colorScheme,
                              preset.fontFamily,
                              preset.fontPointSize,
@@ -153,7 +192,11 @@ std::optional<TerminalPreset> readPreset(const QString &path)
                              preset.darkColorScheme,
                              preset.unfocusedColorScheme,
                              preset.unfocusedLightColorScheme,
-                             preset.unfocusedDarkColorScheme))
+                             preset.unfocusedDarkColorScheme,
+                             preset.fontWeight,
+                             preset.fontFeatures,
+                             preset.fontAxes,
+                             preset.unfocusedBackgroundOpacity))
             return {};
     }
     const QString mode{launch.readEntry("DirectoryMode", QStringLiteral("Current"))};
@@ -182,7 +225,11 @@ bool writePreset(const QString &path,
                  const QString &darkColorScheme = {},
                  const QString &unfocusedColorScheme = {},
                  const QString &unfocusedLightColorScheme = {},
-                 const QString &unfocusedDarkColorScheme = {})
+                 const QString &unfocusedDarkColorScheme = {},
+                 int fontWeight = 0,
+                 const QVariantMap &fontFeatures = {},
+                 const QVariantMap &fontAxes = {},
+                 qreal unfocusedBackgroundOpacity = -1)
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme,
@@ -193,7 +240,11 @@ bool writePreset(const QString &path,
                             darkColorScheme,
                             unfocusedColorScheme,
                             unfocusedLightColorScheme,
-                            unfocusedDarkColorScheme))
+                            unfocusedDarkColorScheme,
+                            fontWeight,
+                            fontFeatures,
+                            fontAxes,
+                            unfocusedBackgroundOpacity))
         return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
@@ -203,7 +254,7 @@ bool writePreset(const QString &path,
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 5);
+    general.writeEntry("Version", 6);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -225,6 +276,10 @@ bool writePreset(const QString &path,
     appearance.writeEntry("UnfocusedColorScheme", unfocusedColorScheme);
     appearance.writeEntry("UnfocusedLightColorScheme", unfocusedLightColorScheme);
     appearance.writeEntry("UnfocusedDarkColorScheme", unfocusedDarkColorScheme);
+    appearance.writeEntry("FontWeight", fontWeight);
+    appearance.writeEntry("FontFeatures", QJsonDocument(QJsonObject::fromVariantMap(fontFeatures)).toJson(QJsonDocument::Compact));
+    appearance.writeEntry("FontAxes", QJsonDocument(QJsonObject::fromVariantMap(fontAxes)).toJson(QJsonDocument::Compact));
+    appearance.writeEntry("UnfocusedBackgroundOpacity", unfocusedBackgroundOpacity);
 
     if (!syncConfig(config))
         return false;
@@ -347,7 +402,11 @@ struct Import {
     QString unfocusedDarkColorScheme;
     QString fontFamily;
     qreal fontPointSize{};
+    int fontWeight{};
+    QVariantMap fontFeatures;
+    QVariantMap fontAxes;
     qreal backgroundOpacity{-1};
+    qreal unfocusedBackgroundOpacity{-1};
     int environmentCount{};
     QString sourceFormat{QStringLiteral("kwiNG")};
     QString profileId;
@@ -621,13 +680,71 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         const auto font = profile.value(QStringLiteral("font")).toObject();
         const auto fontFamily = font.value(QStringLiteral("face"));
         const auto fontSize = font.value(QStringLiteral("size"));
+        const auto fontWeight = font.value(QStringLiteral("weight"));
+        const auto legacyWeight = profile.value(QStringLiteral("fontWeight"));
         const auto legacyFamily = profile.value(QStringLiteral("fontFace"));
         const auto legacySize = profile.value(QStringLiteral("fontSize"));
         if ((!fontFamily.isUndefined() && !fontFamily.isString()) || (!fontSize.isUndefined() && !fontSize.isDouble())
-            || (!legacyFamily.isUndefined() && !legacyFamily.isString()) || (!legacySize.isUndefined() && !legacySize.isDouble()))
+            || (!legacyFamily.isUndefined() && !legacyFamily.isString()) || (!legacySize.isUndefined() && !legacySize.isDouble())
+            || (!legacyWeight.isUndefined() && !legacyWeight.isString() && !legacyWeight.isDouble()))
             return std::nullopt;
         result.fontFamily = fontFamily.isString() ? fontFamily.toString() : legacyFamily.toString();
         result.fontPointSize = fontSize.isDouble() ? fontSize.toDouble() : legacySize.toDouble();
+        const auto decodeFontWeight = [](const QJsonValue &value) -> std::optional<int> {
+            if (value.isUndefined())
+                return 0;
+            if (value.isDouble()) {
+                const double weight = value.toDouble();
+                if (weight >= 1 && weight <= 1000 && std::floor(weight) == weight)
+                    return static_cast<int>(weight);
+                return {};
+            }
+            if (!value.isString())
+                return {};
+            const QMap<QString, int> weights{{QStringLiteral("thin"), 100}, {QStringLiteral("extra-light"), 200},
+                                              {QStringLiteral("light"), 300}, {QStringLiteral("semi-light"), 350},
+                                              {QStringLiteral("normal"), 400}, {QStringLiteral("medium"), 500},
+                                              {QStringLiteral("semi-bold"), 600}, {QStringLiteral("bold"), 700},
+                                              {QStringLiteral("extra-bold"), 800}, {QStringLiteral("black"), 900},
+                                              {QStringLiteral("extra-black"), 950}};
+            const auto it = weights.constFind(value.toString());
+            return it == weights.cend() ? std::optional<int>{} : std::optional<int>{it.value()};
+        };
+        const auto decodedWeight = decodeFontWeight(fontWeight.isUndefined() ? legacyWeight : fontWeight);
+        if (decodedWeight)
+            result.fontWeight = *decodedWeight;
+        else
+            result.omittedFields.append(QStringLiteral("font.weight (unsupported value)"));
+        const auto readOpenTypeMap = [&](const QJsonValue &value, const QString &field, bool integerValues) {
+            QVariantMap map;
+            if (value.isUndefined())
+                return map;
+            if (!value.isObject()) {
+                result.omittedFields.append(field + QStringLiteral(" (unsupported value)"));
+                return map;
+            }
+            const auto object = value.toObject();
+            for (auto it = object.begin(); it != object.end(); ++it) {
+                if (!it.value().isDouble()) {
+                    result.omittedFields.append(field + QStringLiteral(" (unsupported value)"));
+                    return QVariantMap{};
+                }
+                const double coordinate = it.value().toDouble();
+                if (!std::isfinite(coordinate) || std::abs(coordinate) > 1000000
+                    || (integerValues && (coordinate < 0 || coordinate > 4294967295.0 || std::floor(coordinate) != coordinate))) {
+                    result.omittedFields.append(field + QStringLiteral(" (unsupported value)"));
+                    return QVariantMap{};
+                }
+                map.insert(it.key(), coordinate);
+            }
+            if (!validOpenTypeMap(map, integerValues)) {
+                result.omittedFields.append(field + QStringLiteral(" (unsupported value)"));
+                return QVariantMap{};
+            }
+            return map;
+        };
+        result.fontFeatures = readOpenTypeMap(font.value(QStringLiteral("features")), QStringLiteral("font.features"), true);
+        result.fontAxes = readOpenTypeMap(font.value(QStringLiteral("axes")), QStringLiteral("font.axes"), false);
         const auto opacity = profile.value(QStringLiteral("opacity"));
         const auto legacyOpacity = profile.value(QStringLiteral("acrylicOpacity"));
         if (!opacity.isUndefined()) {
@@ -643,9 +760,12 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                 result.omittedFields.append(QStringLiteral("acrylicOpacity (unsupported value)"));
             }
         }
-        if (!validAppearance({}, result.fontFamily, result.fontPointSize)) {
+        if (!validAppearance({}, result.fontFamily, result.fontPointSize, -1, {}, {}, {}, {}, {}, result.fontWeight, result.fontFeatures, result.fontAxes)) {
             result.fontFamily.clear();
             result.fontPointSize = 0;
+            result.fontWeight = 0;
+            result.fontFeatures.clear();
+            result.fontAxes.clear();
             result.omittedFields.append(QStringLiteral("font settings (unsupported values)"));
         }
 
@@ -739,6 +859,14 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             result.omittedFields.append(QStringLiteral("unfocusedAppearance (unsupported value)"));
         const auto unfocused = unfocusedValue.toObject();
         if (!unfocused.isEmpty()) {
+            const auto unfocusedOpacity = unfocused.value(QStringLiteral("opacity"));
+            if (!unfocusedOpacity.isUndefined()) {
+                if (unfocusedOpacity.isDouble() && unfocusedOpacity.toDouble() >= 0 && unfocusedOpacity.toDouble() <= 100
+                    && std::floor(unfocusedOpacity.toDouble()) == unfocusedOpacity.toDouble())
+                    result.unfocusedBackgroundOpacity = unfocusedOpacity.toDouble() / 100;
+                else
+                    result.omittedFields.append(QStringLiteral("unfocusedAppearance.opacity (unsupported value)"));
+            }
             const auto unfocusedScheme = unfocused.value(QStringLiteral("colorScheme"));
             const auto unfocusedColors = readColorOverrides(unfocused, QStringLiteral("unfocusedAppearance."));
             const bool needsUnfocusedPalette = !unfocusedScheme.isUndefined() || !unfocusedColors.isEmpty();
@@ -784,12 +912,14 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             for (auto it = unfocused.begin(); it != unfocused.end(); ++it) {
                 if (it.key() != QLatin1String("colorScheme") && it.key() != QLatin1String("foreground") && it.key() != QLatin1String("background")
                     && it.key() != QLatin1String("selectionBackground") && it.key() != QLatin1String("cursorColor"))
-                    result.omittedFields.append(QStringLiteral("unfocusedAppearance.%1").arg(it.key()));
+                    if (it.key() != QLatin1String("opacity"))
+                        result.omittedFields.append(QStringLiteral("unfocusedAppearance.%1").arg(it.key()));
             }
         }
         const auto nestedFont = profile.value(QStringLiteral("font")).toObject();
         for (auto it = nestedFont.begin(); it != nestedFont.end(); ++it) {
-            if (it.key() != QLatin1String("face") && it.key() != QLatin1String("size"))
+            if (it.key() != QLatin1String("face") && it.key() != QLatin1String("size") && it.key() != QLatin1String("weight")
+                && it.key() != QLatin1String("features") && it.key() != QLatin1String("axes"))
                 result.omittedFields.append(QStringLiteral("font.%1").arg(it.key()));
         }
         for (const auto &key :
@@ -805,6 +935,7 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                                        QStringLiteral("font"),
                                        QStringLiteral("fontFace"),
                                        QStringLiteral("fontSize"),
+                                       QStringLiteral("fontWeight"),
                                        QStringLiteral("colorScheme"),
                                        QStringLiteral("foreground"),
                                        QStringLiteral("background"),
@@ -835,7 +966,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 5) return std::nullopt;
+        if (version < 1 || version > 6) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -889,6 +1020,21 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                 result.unfocusedLightColorScheme = unfocusedLightValue.toString();
                 result.unfocusedDarkColorScheme = unfocusedDarkValue.toString();
             }
+            if (version >= 6) {
+                const auto weightValue = appearance.value(QStringLiteral("fontWeight"));
+                const auto featuresValue = appearance.value(QStringLiteral("fontFeatures"));
+                const auto axesValue = appearance.value(QStringLiteral("fontAxes"));
+                const auto unfocusedOpacityValue = appearance.value(QStringLiteral("unfocusedBackgroundOpacity"));
+                if (!weightValue.isDouble() || !featuresValue.isObject() || !axesValue.isObject() || !unfocusedOpacityValue.isDouble())
+                    return std::nullopt;
+                const double weight = weightValue.toDouble();
+                if (weight < 0 || weight > 1000 || std::floor(weight) != weight)
+                    return std::nullopt;
+                result.fontWeight = static_cast<int>(weight);
+                result.fontFeatures = featuresValue.toObject().toVariantMap();
+                result.fontAxes = axesValue.toObject().toVariantMap();
+                result.unfocusedBackgroundOpacity = unfocusedOpacityValue.toDouble();
+            }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
                                  result.fontPointSize,
@@ -897,7 +1043,11 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                                  result.darkColorScheme,
                                  result.unfocusedColorScheme,
                                  result.unfocusedLightColorScheme,
-                                 result.unfocusedDarkColorScheme))
+                                 result.unfocusedDarkColorScheme,
+                                 result.fontWeight,
+                                 result.fontFeatures,
+                                 result.fontAxes,
+                                 result.unfocusedBackgroundOpacity))
                 return std::nullopt;
         }
         // Portable documents never accept environment data, even when an untrusted source includes it.
@@ -924,7 +1074,11 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     result.unfocusedDarkColorScheme = preset->unfocusedDarkColorScheme;
     result.fontFamily = preset->fontFamily;
     result.fontPointSize = preset->fontPointSize;
+    result.fontWeight = preset->fontWeight;
+    result.fontFeatures = preset->fontFeatures;
+    result.fontAxes = preset->fontAxes;
     result.backgroundOpacity = preset->backgroundOpacity;
+    result.unfocusedBackgroundOpacity = preset->unfocusedBackgroundOpacity;
     result.environmentCount = static_cast<int>(preset->launch.environment.size());
     result.launch.environment.clear();
     return result;
@@ -960,7 +1114,11 @@ QVariantMap summary(const QString &name,
                     const QVariantMap &windowsTerminalPaletteOverrides = {},
                     const QString &unfocusedColorScheme = {},
                     const QString &unfocusedLightColorScheme = {},
-                    const QString &unfocusedDarkColorScheme = {})
+                    const QString &unfocusedDarkColorScheme = {},
+                    int fontWeight = 0,
+                    const QVariantMap &fontFeatures = {},
+                    const QVariantMap &fontAxes = {},
+                    qreal unfocusedBackgroundOpacity = -1)
 {
     // Arguments are separate rows in a plain-text preview; no shell quoting is inferred.
     return {{QStringLiteral("valid"), true},
@@ -979,9 +1137,14 @@ QVariantMap summary(const QString &name,
             {QStringLiteral("unfocusedColorScheme"), unfocusedColorScheme},
             {QStringLiteral("unfocusedLightColorScheme"), unfocusedLightColorScheme},
             {QStringLiteral("unfocusedDarkColorScheme"), unfocusedDarkColorScheme},
+            {QStringLiteral("fontWeight"), fontWeight},
+            {QStringLiteral("fontFeatures"), fontFeatures},
+            {QStringLiteral("fontAxes"), fontAxes},
+            {QStringLiteral("unfocusedBackgroundOpacity"), unfocusedBackgroundOpacity},
             {QStringLiteral("hasAppearance"),
              !colorScheme.isEmpty() || !fontFamily.isEmpty() || fontPointSize > 0 || backgroundOpacity >= 0 || !lightColorScheme.isEmpty()
                  || !darkColorScheme.isEmpty() || !unfocusedColorScheme.isEmpty() || !unfocusedLightColorScheme.isEmpty() || !unfocusedDarkColorScheme.isEmpty()
+                 || fontWeight != 0 || !fontFeatures.isEmpty() || !fontAxes.isEmpty() || unfocusedBackgroundOpacity >= 0
                  || !windowsTerminalPalettes.isEmpty() || !windowsTerminalPaletteOverrides.isEmpty()},
             {QStringLiteral("omittedEnvironment"), ignoredEnvironment},
             {QStringLiteral("sourceFormat"), sourceFormat},
@@ -1001,6 +1164,10 @@ struct AppearanceSettings {
     QString unfocusedColorScheme;
     QString unfocusedLightColorScheme;
     QString unfocusedDarkColorScheme;
+    int fontWeight{};
+    QVariantMap fontFeatures;
+    QVariantMap fontAxes;
+    qreal unfocusedBackgroundOpacity{-1};
 };
 AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include)
 {
@@ -1012,7 +1179,11 @@ AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include
                                         source.darkColorScheme,
                                         source.unfocusedColorScheme,
                                         source.unfocusedLightColorScheme,
-                                        source.unfocusedDarkColorScheme}
+                                        source.unfocusedDarkColorScheme,
+                                        source.fontWeight,
+                                        source.fontFeatures,
+                                        source.fontAxes,
+                                        source.unfocusedBackgroundOpacity}
                    : AppearanceSettings{};
 }
 QByteArray portable(const QString &name,
@@ -1025,7 +1196,11 @@ QByteArray portable(const QString &name,
                     const QString &darkColorScheme = {},
                     const QString &unfocusedColorScheme = {},
                     const QString &unfocusedLightColorScheme = {},
-                    const QString &unfocusedDarkColorScheme = {})
+                    const QString &unfocusedDarkColorScheme = {},
+                    int fontWeight = 0,
+                    const QVariantMap &fontFeatures = {},
+                    const QVariantMap &fontAxes = {},
+                    qreal unfocusedBackgroundOpacity = -1)
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
                                    {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)},
@@ -1040,8 +1215,12 @@ QByteArray portable(const QString &name,
                                        {QStringLiteral("darkColorScheme"), darkColorScheme},
                                        {QStringLiteral("unfocusedColorScheme"), unfocusedColorScheme},
                                        {QStringLiteral("unfocusedLightColorScheme"), unfocusedLightColorScheme},
-                                       {QStringLiteral("unfocusedDarkColorScheme"), unfocusedDarkColorScheme}};
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 5},
+                                       {QStringLiteral("unfocusedDarkColorScheme"), unfocusedDarkColorScheme},
+                                       {QStringLiteral("fontWeight"), fontWeight},
+                                       {QStringLiteral("fontFeatures"), QJsonObject::fromVariantMap(fontFeatures)},
+                                       {QStringLiteral("fontAxes"), QJsonObject::fromVariantMap(fontAxes)},
+                                       {QStringLiteral("unfocusedBackgroundOpacity"), unfocusedBackgroundOpacity}};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 6},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObject}})
         .toJson(QJsonDocument::Indented);
@@ -1167,7 +1346,10 @@ bool TerminalPresets::setError(const QString &error)
 
 void TerminalPresets::refresh()
 {
-    QList<TerminalPreset> presets{{m_settings->defaultDefaultPresetValue(), builtinPresetName(), {}, {}, {}, {}, {}, {}, {}, {}, {}, 0, -1, false}};
+    TerminalPreset builtin;
+    builtin.id = m_settings->defaultDefaultPresetValue();
+    builtin.name = builtinPresetName();
+    QList<TerminalPreset> presets{builtin};
     const QStringList directories{
         QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("kwi/presets"), QStandardPaths::LocateDirectory)};
 
@@ -1212,7 +1394,11 @@ bool TerminalPresets::savePreset(const QString &name,
                                  const QString &darkColorScheme,
                                  const QString &unfocusedColorScheme,
                                  const QString &unfocusedLightColorScheme,
-                                 const QString &unfocusedDarkColorScheme)
+                                 const QString &unfocusedDarkColorScheme,
+                                 int fontWeight,
+                                 const QVariantMap &fontFeatures,
+                                 const QVariantMap &fontAxes,
+                                 qreal unfocusedBackgroundOpacity)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -1230,7 +1416,11 @@ bool TerminalPresets::savePreset(const QString &name,
                             darkColorScheme,
                             unfocusedColorScheme,
                             unfocusedLightColorScheme,
-                            unfocusedDarkColorScheme)) {
+                            unfocusedDarkColorScheme,
+                            fontWeight,
+                            fontFeatures,
+                            fontAxes,
+                            unfocusedBackgroundOpacity)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -1264,7 +1454,11 @@ bool TerminalPresets::savePreset(const QString &name,
                      darkColorScheme,
                      unfocusedColorScheme,
                      unfocusedLightColorScheme,
-                     unfocusedDarkColorScheme)) {
+                     unfocusedDarkColorScheme,
+                     fontWeight,
+                     fontFeatures,
+                     fontAxes,
+                     unfocusedBackgroundOpacity)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -1285,7 +1479,11 @@ bool TerminalPresets::updatePreset(const QString &name,
                                    const QString &darkColorScheme,
                                    const QString &unfocusedColorScheme,
                                    const QString &unfocusedLightColorScheme,
-                                   const QString &unfocusedDarkColorScheme)
+                                   const QString &unfocusedDarkColorScheme,
+                                   int fontWeight,
+                                   const QVariantMap &fontFeatures,
+                                   const QVariantMap &fontAxes,
+                                   qreal unfocusedBackgroundOpacity)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0))
@@ -1308,7 +1506,11 @@ bool TerminalPresets::updatePreset(const QString &name,
                             darkColorScheme,
                             unfocusedColorScheme,
                             unfocusedLightColorScheme,
-                            unfocusedDarkColorScheme)) {
+                            unfocusedDarkColorScheme,
+                            fontWeight,
+                            fontFeatures,
+                            fontAxes,
+                            unfocusedBackgroundOpacity)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -1325,7 +1527,11 @@ bool TerminalPresets::updatePreset(const QString &name,
                      darkColorScheme,
                      unfocusedColorScheme,
                      unfocusedLightColorScheme,
-                     unfocusedDarkColorScheme)) {
+                     unfocusedDarkColorScheme,
+                     fontWeight,
+                     fontFeatures,
+                     fontAxes,
+                     unfocusedBackgroundOpacity)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -1417,7 +1623,9 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
                           imported->sourceDirectory,
                           imported->omittedFields,
                           imported->windowsTerminalPalettes,
-                          imported->windowsTerminalPaletteOverrides);
+                          imported->windowsTerminalPaletteOverrides,
+                          {}, {}, {}, imported->fontWeight, imported->fontFeatures, imported->fontAxes,
+                          imported->unfocusedBackgroundOpacity);
     review.insert(QStringLiteral("windowsTerminalSchemeNames"), imported->windowsTerminalSchemeNames);
     if (!imported->windowsTerminalSchemeNames.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -1452,7 +1660,11 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                     appearance ? imported->darkColorScheme : QString{},
                                     appearance ? imported->unfocusedColorScheme : QString{},
                                     appearance ? imported->unfocusedLightColorScheme : QString{},
-                                    appearance ? imported->unfocusedDarkColorScheme : QString{}};
+                                    appearance ? imported->unfocusedDarkColorScheme : QString{},
+                                    appearance ? imported->fontWeight : 0,
+                                    appearance ? imported->fontFeatures : QVariantMap{},
+                                    appearance ? imported->fontAxes : QVariantMap{},
+                                    appearance ? imported->unfocusedBackgroundOpacity : -1};
     return savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -1464,7 +1676,11 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                       visual.darkColorScheme,
                       visual.unfocusedColorScheme,
                       visual.unfocusedLightColorScheme,
-                      visual.unfocusedDarkColorScheme);
+                      visual.unfocusedDarkColorScheme,
+                      visual.fontWeight,
+                      visual.fontFeatures,
+                      visual.fontAxes,
+                      visual.unfocusedBackgroundOpacity);
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                                                            const QString &revision,
@@ -1500,7 +1716,11 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance ? darkColorScheme : QString{},
                       appearance ? unfocusedColorScheme : QString{},
                       appearance ? unfocusedLightColorScheme : QString{},
-                      appearance ? unfocusedDarkColorScheme : QString{});
+                      appearance ? unfocusedDarkColorScheme : QString{},
+                      appearance ? imported->fontWeight : 0,
+                      appearance ? imported->fontFeatures : QVariantMap{},
+                      appearance ? imported->fontAxes : QVariantMap{},
+                      appearance ? imported->unfocusedBackgroundOpacity : -1);
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -1525,7 +1745,11 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                           {},
                           visual.unfocusedColorScheme,
                           visual.unfocusedLightColorScheme,
-                          visual.unfocusedDarkColorScheme);
+                          visual.unfocusedDarkColorScheme,
+                          visual.fontWeight,
+                          visual.fontFeatures,
+                          visual.fontAxes,
+                          visual.unfocusedBackgroundOpacity);
     review.insert(QStringLiteral("revision"),
                   hash(portable(name,
                                 launch,
@@ -1537,7 +1761,11 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                 visual.darkColorScheme,
                                 visual.unfocusedColorScheme,
                                 visual.unfocusedLightColorScheme,
-                                visual.unfocusedDarkColorScheme)));
+                                visual.unfocusedDarkColorScheme,
+                                visual.fontWeight,
+                                visual.fontFeatures,
+                                visual.fontAxes,
+                                visual.unfocusedBackgroundOpacity)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -1556,7 +1784,11 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
                     visual.darkColorScheme,
                     visual.unfocusedColorScheme,
                     visual.unfocusedLightColorScheme,
-                    visual.unfocusedDarkColorScheme);
+                    visual.unfocusedDarkColorScheme,
+                    visual.fontWeight,
+                    visual.fontFeatures,
+                    visual.fontAxes,
+                    visual.unfocusedBackgroundOpacity);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -1583,7 +1815,11 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
                           {},
                           incoming->unfocusedColorScheme,
                           incoming->unfocusedLightColorScheme,
-                          incoming->unfocusedDarkColorScheme);
+                          incoming->unfocusedDarkColorScheme,
+                          incoming->fontWeight,
+                          incoming->fontFeatures,
+                          incoming->fontAxes,
+                          incoming->unfocusedBackgroundOpacity);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -1612,7 +1848,11 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                     appearance ? imported->darkColorScheme : QString{},
                                     appearance ? imported->unfocusedColorScheme : QString{},
                                     appearance ? imported->unfocusedLightColorScheme : QString{},
-                                    appearance ? imported->unfocusedDarkColorScheme : QString{}};
+                                    appearance ? imported->unfocusedDarkColorScheme : QString{},
+                                    appearance ? imported->fontWeight : 0,
+                                    appearance ? imported->fontFeatures : QVariantMap{},
+                                    appearance ? imported->fontAxes : QVariantMap{},
+                                    appearance ? imported->unfocusedBackgroundOpacity : -1};
     return savePreset(name,
                       selectedLaunch(imported->launch, command, directory, container),
                       false,
@@ -1624,7 +1864,11 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.darkColorScheme,
                       visual.unfocusedColorScheme,
                       visual.unfocusedLightColorScheme,
-                      visual.unfocusedDarkColorScheme);
+                      visual.unfocusedDarkColorScheme,
+                      visual.fontWeight,
+                      visual.fontFeatures,
+                      visual.fontAxes,
+                      visual.unfocusedBackgroundOpacity);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &expected, const QByteArray &incoming)
@@ -1653,7 +1897,11 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                             decoded->darkColorScheme,
                             decoded->unfocusedColorScheme,
                             decoded->unfocusedLightColorScheme,
-                            decoded->unfocusedDarkColorScheme)
+                            decoded->unfocusedDarkColorScheme,
+                            decoded->fontWeight,
+                            decoded->fontFeatures,
+                            decoded->fontAxes,
+                            decoded->unfocusedBackgroundOpacity)
         || !writePreset(current->path,
                         name,
                         launch,
@@ -1665,7 +1913,11 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                         decoded->darkColorScheme,
                         decoded->unfocusedColorScheme,
                         decoded->unfocusedLightColorScheme,
-                        decoded->unfocusedDarkColorScheme))
+                        decoded->unfocusedDarkColorScheme,
+                        decoded->fontWeight,
+                        decoded->fontFeatures,
+                        decoded->fontAxes,
+                        decoded->unfocusedBackgroundOpacity))
         return false;
     refresh();
     return true;
@@ -1681,7 +1933,8 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
     const auto bytes = portable(name, selectedLaunch(entry->launch, command, directory, container),
                                 visual.colorScheme, visual.fontFamily, visual.fontPointSize, visual.backgroundOpacity,
                                 visual.lightColorScheme, visual.darkColorScheme, visual.unfocusedColorScheme,
-                                visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme);
+                                visual.unfocusedLightColorScheme, visual.unfocusedDarkColorScheme, visual.fontWeight,
+                                visual.fontFeatures, visual.fontAxes, visual.unfocusedBackgroundOpacity);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

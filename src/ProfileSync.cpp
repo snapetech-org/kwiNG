@@ -50,7 +50,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>5)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>6)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -68,7 +68,14 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
         &&appearance.value(QStringLiteral("unfocusedLightColorScheme")).isString()
         &&appearance.value(QStringLiteral("unfocusedDarkColorScheme")).isString();
-    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
+    const bool v6Appearance=version==6&&appearance.size()==13&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedLightColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedDarkColorScheme")).isString()
+        &&appearance.value(QStringLiteral("fontWeight")).isDouble()&&appearance.value(QStringLiteral("fontFeatures")).isObject()
+        &&appearance.value(QStringLiteral("fontAxes")).isObject()&&appearance.value(QStringLiteral("unfocusedBackgroundOpacity")).isDouble();
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
 }
@@ -79,16 +86,20 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("fontFamily"),QString{}},{QStringLiteral("fontPointSize"),0.0},{QStringLiteral("backgroundOpacity"),-1.0},
             {QStringLiteral("lightColorScheme"),QString{}},{QStringLiteral("darkColorScheme"),QString{}},
             {QStringLiteral("unfocusedColorScheme"),QString{}},{QStringLiteral("unfocusedLightColorScheme"),QString{}},
-            {QStringLiteral("unfocusedDarkColorScheme"),QString{}}});
+            {QStringLiteral("unfocusedDarkColorScheme"),QString{}},{QStringLiteral("fontWeight"),0},
+            {QStringLiteral("fontFeatures"),QJsonObject{}},{QStringLiteral("fontAxes"),QJsonObject{}},
+            {QStringLiteral("unfocusedBackgroundOpacity"),-1.0}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
         if(version<4){appearance.insert(QStringLiteral("lightColorScheme"),QString{});appearance.insert(QStringLiteral("darkColorScheme"),QString{});}
         if(version<5){appearance.insert(QStringLiteral("unfocusedColorScheme"),QString{});
             appearance.insert(QStringLiteral("unfocusedLightColorScheme"),QString{});appearance.insert(QStringLiteral("unfocusedDarkColorScheme"),QString{});}
+        if(version<6){appearance.insert(QStringLiteral("fontWeight"),0);appearance.insert(QStringLiteral("fontFeatures"),QJsonObject{});
+            appearance.insert(QStringLiteral("fontAxes"),QJsonObject{});appearance.insert(QStringLiteral("unfocusedBackgroundOpacity"),-1.0);}
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<5)obj.insert(QStringLiteral("version"),5);
+    if(version<6)obj.insert(QStringLiteral("version"),6);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -125,7 +136,8 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
         {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
     const QList<QStringList> appearanceGroups{{QStringLiteral("colorScheme")},{QStringLiteral("fontFamily"),QStringLiteral("fontPointSize")},
         {QStringLiteral("backgroundOpacity")},{QStringLiteral("lightColorScheme")},{QStringLiteral("darkColorScheme")},
-        {QStringLiteral("unfocusedColorScheme")},{QStringLiteral("unfocusedLightColorScheme")},{QStringLiteral("unfocusedDarkColorScheme")}};
+        {QStringLiteral("unfocusedColorScheme")},{QStringLiteral("unfocusedLightColorScheme")},{QStringLiteral("unfocusedDarkColorScheme")},
+        {QStringLiteral("fontWeight")},{QStringLiteral("fontFeatures")},{QStringLiteral("fontAxes")},{QStringLiteral("unfocusedBackgroundOpacity")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

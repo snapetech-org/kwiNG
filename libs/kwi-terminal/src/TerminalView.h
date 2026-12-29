@@ -96,6 +96,16 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      */
     Q_PROPERTY(QVariantMap fontFeatures READ fontFeatures WRITE setFontFeatures NOTIFY fontChanged)
     /*!
+     * Font weight override using the OpenType 1–1000 scale. Zero follows the
+     * selected font's default weight.
+     */
+    Q_PROPERTY(int fontWeight READ fontWeight WRITE setFontWeight NOTIFY fontChanged)
+    /*!
+     * Variable font axes to override. Keys are four-character OpenType tags
+     * and values are finite axis coordinates.
+     */
+    Q_PROPERTY(QVariantMap fontAxes READ fontAxes WRITE setFontAxes NOTIFY fontChanged)
+    /*!
      * \qmlproperty string TerminalView::colorScheme
      * The terminal color scheme identifier. The default, \c system, follows the
      * application palette's text and base colors. The 16 ANSI colors adapt to
@@ -322,6 +332,10 @@ public:
     void setFontPointSize(qreal size);
     [[nodiscard]] QVariantMap fontFeatures() const;
     void setFontFeatures(const QVariantMap &features);
+    [[nodiscard]] int fontWeight() const;
+    void setFontWeight(int weight);
+    [[nodiscard]] QVariantMap fontAxes() const;
+    void setFontAxes(const QVariantMap &axes);
     /*!
      * \qmlmethod size TerminalView::sizeForGrid(int columns, int rows)
      * Returns the logical view size needed for \a columns and \a rows with the
@@ -649,6 +663,8 @@ private:
     QFont m_font;
     QString m_fontFamily;
     QVariantMap m_fontFeatures;
+    int m_fontWeight{};
+    QVariantMap m_fontAxes;
     QString m_colorScheme{QStringLiteral("system")};
     bool m_boldFontEnabled{true};
     bool m_boldIsBright{false};

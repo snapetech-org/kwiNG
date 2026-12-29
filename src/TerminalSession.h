@@ -12,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QVariantMap>
 #include <ProcessLaunch.h>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -42,7 +43,11 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetUnfocusedDarkColorScheme READ presetUnfocusedDarkColorScheme NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetFontWeight READ presetFontWeight NOTIFY currentPresetChanged)
+    Q_PROPERTY(QVariantMap presetFontFeatures READ presetFontFeatures NOTIFY currentPresetChanged)
+    Q_PROPERTY(QVariantMap presetFontAxes READ presetFontAxes NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
+    Q_PROPERTY(qreal presetUnfocusedBackgroundOpacity READ presetUnfocusedBackgroundOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
@@ -129,7 +134,11 @@ public:
     [[nodiscard]] QString presetUnfocusedDarkColorScheme() const;
     [[nodiscard]] QString presetFontFamily() const;
     [[nodiscard]] qreal presetFontPointSize() const;
+    [[nodiscard]] int presetFontWeight() const;
+    [[nodiscard]] QVariantMap presetFontFeatures() const;
+    [[nodiscard]] QVariantMap presetFontAxes() const;
     [[nodiscard]] qreal presetBackgroundOpacity() const;
+    [[nodiscard]] qreal presetUnfocusedBackgroundOpacity() const;
     [[nodiscard]] bool backgroundTransparencySuppressed() const;
     Q_INVOKABLE void toggleBackgroundTransparency();
     [[nodiscard]] QString presetPath() const;

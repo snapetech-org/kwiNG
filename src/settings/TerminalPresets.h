@@ -32,7 +32,11 @@ struct TerminalPreset {
     QString unfocusedDarkColorScheme{};
     QString fontFamily{};
     qreal fontPointSize{};
+    int fontWeight{};
+    QVariantMap fontFeatures{};
+    QVariantMap fontAxes{};
     qreal backgroundOpacity{-1};
+    qreal unfocusedBackgroundOpacity{-1};
     bool editable{false};
 };
 
@@ -63,12 +67,14 @@ public:
                     const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                     const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
                     const QString &unfocusedColorScheme = {}, const QString &unfocusedLightColorScheme = {},
-                    const QString &unfocusedDarkColorScheme = {});
+                    const QString &unfocusedDarkColorScheme = {}, int fontWeight = 0, const QVariantMap &fontFeatures = {},
+                    const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1);
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
                       const QString &unfocusedColorScheme = {}, const QString &unfocusedLightColorScheme = {},
-                      const QString &unfocusedDarkColorScheme = {});
+                      const QString &unfocusedDarkColorScheme = {}, int fontWeight = 0, const QVariantMap &fontFeatures = {},
+                      const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1);
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;

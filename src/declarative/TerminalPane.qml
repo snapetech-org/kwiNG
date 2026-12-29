@@ -31,7 +31,12 @@ TerminalComponents.Terminal {
         : settings && !settings.useSystemFont ? settings.fontFamily : ""
     view.fontPointSize: applicationSession?.presetFontPointSize > 0 ? applicationSession.presetFontPointSize
         : settings && !settings.useSystemFont ? settings.fontPointSize : 0
-    view.fontFeatures: settings ? settings.terminalFont.features : ({})
+    view.fontFeatures: {
+        const features = settings ? settings.terminalFont.features : ({});
+        return Object.assign({}, features, applicationSession ? applicationSession.presetFontFeatures : ({}));
+    }
+    view.fontWeight: applicationSession ? applicationSession.presetFontWeight : 0
+    view.fontAxes: applicationSession ? applicationSession.presetFontAxes : ({})
     view.colorScheme: {
         if (!settings) return "system";
         const focused = settings.resolveColorScheme(applicationSession?.presetLightColorScheme ?? "",
@@ -43,9 +48,13 @@ TerminalComponents.Terminal {
     }
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors
     view.boldIsBright: settings ? settings.boldTextStyle !== AppSettings.BoldFont : false
-    view.backgroundOpacity: applicationSession?.backgroundTransparencySuppressed ? 1
-        : applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
-        : settings ? settings.backgroundOpacity : 1
+    view.backgroundOpacity: {
+        if (applicationSession?.backgroundTransparencySuppressed) return 1;
+        const focusedOpacity = applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
+            : settings ? settings.backgroundOpacity : 1;
+        return !activePane && applicationSession?.presetUnfocusedBackgroundOpacity >= 0
+            ? applicationSession.presetUnfocusedBackgroundOpacity : focusedOpacity;
+    }
     view.padding: settings ? settings.padding : 1
     view.cursorStyle: settings ? settings.cursorStyle : "block"
     view.cursorBlinking: settings ? settings.cursorBlinking : false

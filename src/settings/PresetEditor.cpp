@@ -101,10 +101,18 @@ qreal PresetEditor::fontPointSize() const
     return m_fontPointSize;
 }
 
+int PresetEditor::fontWeight() const { return m_fontWeight; }
+
+QVariantMap PresetEditor::fontFeatures() const { return m_fontFeatures; }
+
+QVariantMap PresetEditor::fontAxes() const { return m_fontAxes; }
+
 qreal PresetEditor::backgroundOpacity() const
 {
     return m_backgroundOpacity;
 }
+
+qreal PresetEditor::unfocusedBackgroundOpacity() const { return m_unfocusedBackgroundOpacity; }
 
 QVariantList PresetEditor::environmentEntries() const
 {
@@ -143,7 +151,9 @@ bool PresetEditor::isDirty() const
         || m_darkColorScheme != m_savedDarkColorScheme || m_unfocusedColorScheme != m_savedUnfocusedColorScheme
         || m_unfocusedLightColorScheme != m_savedUnfocusedLightColorScheme || m_unfocusedDarkColorScheme != m_savedUnfocusedDarkColorScheme
         || m_fontFamily != m_savedFontFamily || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
-        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2);
+        || m_fontWeight != m_savedFontWeight || m_fontFeatures != m_savedFontFeatures || m_fontAxes != m_savedFontAxes
+        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
+        || !qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, m_savedUnfocusedBackgroundOpacity + 2);
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -278,6 +288,30 @@ void PresetEditor::setFontPointSize(qreal newFontPointSize)
     }
 }
 
+void PresetEditor::setFontWeight(int newFontWeight)
+{
+    if (newFontWeight < 0 || newFontWeight > 1000 || m_fontWeight == newFontWeight)
+        return;
+    m_fontWeight = newFontWeight;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setFontFeatures(const QVariantMap &newFontFeatures)
+{
+    if (m_fontFeatures == newFontFeatures)
+        return;
+    m_fontFeatures = newFontFeatures;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setFontAxes(const QVariantMap &newFontAxes)
+{
+    if (m_fontAxes == newFontAxes)
+        return;
+    m_fontAxes = newFontAxes;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setBackgroundOpacity(qreal newBackgroundOpacity)
 {
     if (!std::isfinite(newBackgroundOpacity) || (newBackgroundOpacity != -1 && (newBackgroundOpacity < 0 || newBackgroundOpacity > 1))) {
@@ -285,6 +319,16 @@ void PresetEditor::setBackgroundOpacity(qreal newBackgroundOpacity)
     }
     if (!qFuzzyCompare(m_backgroundOpacity + 2, newBackgroundOpacity + 2)) {
         m_backgroundOpacity = newBackgroundOpacity;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setUnfocusedBackgroundOpacity(qreal newBackgroundOpacity)
+{
+    if (!std::isfinite(newBackgroundOpacity) || (newBackgroundOpacity != -1 && (newBackgroundOpacity < 0 || newBackgroundOpacity > 1)))
+        return;
+    if (!qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, newBackgroundOpacity + 2)) {
+        m_unfocusedBackgroundOpacity = newBackgroundOpacity;
         Q_EMIT changed();
     }
 }
@@ -409,8 +453,16 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedFontFamily = m_fontFamily;
     m_fontPointSize = preset->fontPointSize;
     m_savedFontPointSize = m_fontPointSize;
+    m_fontWeight = preset->fontWeight;
+    m_savedFontWeight = m_fontWeight;
+    m_fontFeatures = preset->fontFeatures;
+    m_savedFontFeatures = m_fontFeatures;
+    m_fontAxes = preset->fontAxes;
+    m_savedFontAxes = m_fontAxes;
     m_backgroundOpacity = preset->backgroundOpacity;
     m_savedBackgroundOpacity = m_backgroundOpacity;
+    m_unfocusedBackgroundOpacity = preset->unfocusedBackgroundOpacity;
+    m_savedUnfocusedBackgroundOpacity = m_unfocusedBackgroundOpacity;
     setError({});
 
     Q_EMIT changed();
@@ -515,7 +567,11 @@ bool PresetEditor::save()
                                                                    m_darkColorScheme,
                                                                    m_unfocusedColorScheme,
                                                                    m_unfocusedLightColorScheme,
-                                                                   m_unfocusedDarkColorScheme)
+                                                                   m_unfocusedDarkColorScheme,
+                                                                   m_fontWeight,
+                                                                   m_fontFeatures,
+                                                                   m_fontAxes,
+                                                                   m_unfocusedBackgroundOpacity)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -527,7 +583,11 @@ bool PresetEditor::save()
                                                                  m_darkColorScheme,
                                                                  m_unfocusedColorScheme,
                                                                  m_unfocusedLightColorScheme,
-                                                                 m_unfocusedDarkColorScheme)};
+                                                                 m_unfocusedDarkColorScheme,
+                                                                 m_fontWeight,
+                                                                 m_fontFeatures,
+                                                                 m_fontAxes,
+                                                                 m_unfocusedBackgroundOpacity)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 
