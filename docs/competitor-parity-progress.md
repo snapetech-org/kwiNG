@@ -109,10 +109,14 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
   without saved ordering keep their catalog order; newly created presets are
   appended until the user reorders them. Folder submenu order follows the first
   visible preset assigned to each folder.
+- **Show a divider before this entry** stores a separator with its preset. In a
+  folder, the first preset's separator appears before the folder; separators on
+  later presets appear inside that folder. Both custom and native menus follow
+  the preset's current position.
 - Windows Terminal documents a configurable new-tab menu with profile,
   folder, separator, match-profile, remaining-profile, and action entries in
   its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
-- Direct `newTabMenu` import, nested folders, separators, profile matching,
+- Direct `newTabMenu` import, nested folders, profile matching,
   remaining profiles, custom action entries, and Windows Terminal menu icon
   options remain gaps.
 

@@ -2299,6 +2299,7 @@ QVariantList TerminalPresets::entries() const
     result.reserve(m_presets.size());
     const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    const KConfigGroup menuSeparators{config, QStringLiteral("PresetMenuSeparators")};
     const KConfigGroup menuOrder{config, QStringLiteral("PresetMenuOrder")};
 
     for (const auto &entry : m_presets) {
@@ -2310,6 +2311,7 @@ QVariantList TerminalPresets::entries() const
                                   {QStringLiteral("icon"), entry.icon},
                                   {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(entry.icon)},
                                   {QStringLiteral("menuFolder"), menuFolders.readEntry(entry.id, QString{})},
+                                  {QStringLiteral("menuSeparatorBefore"), menuSeparators.readEntry(entry.id, false)},
                                   {QStringLiteral("menuOrder"), menuOrder.readEntry(entry.id, -1)},
                                   {QStringLiteral("hidden"), entry.hidden},
                                   {QStringLiteral("editable"), entry.editable}});
@@ -2359,6 +2361,37 @@ bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString 
             menuFolders.writeEntry(selected->id, previous);
         (void)syncConfig(*config);
         return setError(i18n("The preset menu folder could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
+bool TerminalPresets::setMenuSeparatorBeforePreset(const QString &name, bool separatorBefore)
+{
+    const auto selected = preset(name);
+    if (!selected)
+        return setError(i18n("Choose an existing preset before changing its menu separator."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup menuSeparators{config, QStringLiteral("PresetMenuSeparators")};
+    const auto previous = menuSeparators.readEntry(selected->id, false);
+    if (previous == separatorBefore) {
+        setError({});
+        return true;
+    }
+    if (separatorBefore)
+        menuSeparators.writeEntry(selected->id, true);
+    else
+        menuSeparators.deleteEntry(selected->id);
+    if (!syncConfig(*config)) {
+        if (previous)
+            menuSeparators.writeEntry(selected->id, true);
+        else
+            menuSeparators.deleteEntry(selected->id);
+        (void)syncConfig(*config);
+        return setError(i18n("The new tab menu separator could not be saved."));
     }
 
     Q_EMIT changed();

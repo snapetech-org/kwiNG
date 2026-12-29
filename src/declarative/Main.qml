@@ -217,10 +217,28 @@ Kirigami.ApplicationWindow {
         const result = [];
         for (const entry of root.terminalPresets.visibleEntries) {
             if (entry.menuFolder.length === 0) {
+                if (entry.menuSeparatorBefore)
+                    result.push({kind: "separator", id: entry.id});
                 result.push({kind: "preset", id: entry.id, name: entry.name});
             } else if (!result.some(item => item.kind === "folder" && item.folder === entry.menuFolder)) {
+                if (entry.menuSeparatorBefore)
+                    result.push({kind: "separator", id: entry.id});
                 result.push({kind: "folder", folder: entry.menuFolder});
             }
+        }
+        return result;
+    }
+
+    function presetFolderMenuEntries(folder: string): var {
+        const result = [];
+        let firstPreset = true;
+        for (const entry of root.terminalPresets.visibleEntries) {
+            if (entry.menuFolder !== folder)
+                continue;
+            if (!firstPreset && entry.menuSeparatorBefore)
+                result.push({kind: "separator", id: entry.id});
+            result.push({kind: "preset", id: entry.id, name: entry.name});
+            firstPreset = false;
         }
         return result;
     }
@@ -242,6 +260,7 @@ Kirigami.ApplicationWindow {
             text: modelData.icon && !modelData.iconIsImage ? modelData.icon + " " + modelData.name : modelData.name
             icon.source: modelData.iconIsImage ? modelData.icon : ""
             readonly property string menuFolder: modelData.menuFolder
+            readonly property bool menuSeparatorBefore: modelData.menuSeparatorBefore
             readonly property string paletteId: "preset:" + modelData.id
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
             AC.ActionCollection.action: "new_tab_with_preset"
@@ -347,6 +366,21 @@ Kirigami.ApplicationWindow {
         }
 
         Instantiator {
+            model: root.presetMenuRoots.filter(item => item.kind === "separator")
+
+            delegate: Controls.MenuSeparator {
+                required property var modelData
+
+                readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "separator" && item.id === modelData.id)
+
+                objectName: "newTabPresetSeparator_" + modelData.id
+            }
+
+            onObjectAdded: (index, object) => presetMenu.insertItem(object.rootMenuIndex, object)
+            onObjectRemoved: (index, object) => presetMenu.removeItem(object)
+        }
+
+        Instantiator {
             id: presetFolderMenus
 
             model: root.presetMenuRoots.filter(item => item.kind === "folder")
@@ -361,15 +395,35 @@ Kirigami.ApplicationWindow {
                 title: modelData.folder
 
                 Instantiator {
-                    model: presetActions.actions.filter(action => action.menuFolder === presetFolderMenu.modelData.folder)
+                    model: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder).filter(item => item.kind === "preset")
 
                     delegate: Controls.MenuItem {
-                        required property Kirigami.Action modelData
-                        objectName: modelData.objectName
-                        action: modelData
+                        required property var modelData
+
+                        readonly property int rootMenuIndex: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder)
+                            .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+
+                        objectName: "launchPreset_" + modelData.name
+                        action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
                     }
 
-                    onObjectAdded: (index, object) => presetFolderMenu.insertItem(index, object)
+                    onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
+                    onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
+                }
+
+                Instantiator {
+                    model: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder).filter(item => item.kind === "separator")
+
+                    delegate: Controls.MenuSeparator {
+                        required property var modelData
+
+                        readonly property int rootMenuIndex: root.presetFolderMenuEntries(presetFolderMenu.modelData.folder)
+                            .findIndex(item => item.kind === "separator" && item.id === modelData.id)
+
+                        objectName: "newTabPresetSeparator_" + modelData.id
+                    }
+
+                    onObjectAdded: (index, object) => presetFolderMenu.insertItem(object.rootMenuIndex, object)
                     onObjectRemoved: (index, object) => presetFolderMenu.removeItem(object)
                 }
             }
@@ -2738,6 +2792,21 @@ Kirigami.ApplicationWindow {
                     }
 
                     Instantiator {
+                        model: root.presetMenuRoots.filter(item => item.kind === "separator")
+
+                        delegate: Platform.MenuSeparator {
+                            required property var modelData
+
+                            readonly property int rootMenuIndex: root.presetMenuRoots.findIndex(item => item.kind === "separator" && item.id === modelData.id)
+
+                            objectName: "newTabPresetSeparator_" + modelData.id
+                        }
+
+                        onObjectAdded: (index, object) => nativePresetsMenu.insertItem(object.rootMenuIndex, object)
+                        onObjectRemoved: (index, object) => nativePresetsMenu.removeItem(object)
+                    }
+
+                    Instantiator {
                         id: nativePresetFolderMenus
 
                         model: root.presetMenuRoots.filter(item => item.kind === "folder")
@@ -2751,14 +2820,34 @@ Kirigami.ApplicationWindow {
                             title: modelData.folder
 
                             Instantiator {
-                                model: presetActions.actions.filter(action => action.menuFolder === nativePresetFolderMenu.modelData.folder)
+                                model: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder).filter(item => item.kind === "preset")
 
                                 delegate: NativeMenuItem {
-                                    required property Kirigami.Action modelData
-                                    action: modelData
+                                    required property var modelData
+
+                                    readonly property int rootMenuIndex: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder)
+                                        .findIndex(item => item.kind === "preset" && item.id === modelData.id)
+
+                                    action: presetActions.actions.find(item => item.paletteId === "preset:" + modelData.id)
                                 }
 
-                                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(index, object)
+                                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
+                                onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
+                            }
+
+                            Instantiator {
+                                model: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder).filter(item => item.kind === "separator")
+
+                                delegate: Platform.MenuSeparator {
+                                    required property var modelData
+
+                                    readonly property int rootMenuIndex: root.presetFolderMenuEntries(nativePresetFolderMenu.modelData.folder)
+                                        .findIndex(item => item.kind === "separator" && item.id === modelData.id)
+
+                                    objectName: "newTabPresetSeparator_" + modelData.id
+                                }
+
+                                onObjectAdded: (index, object) => nativePresetFolderMenu.insertItem(object.rootMenuIndex, object)
                                 onObjectRemoved: (index, object) => nativePresetFolderMenu.removeItem(object)
                             }
                         }

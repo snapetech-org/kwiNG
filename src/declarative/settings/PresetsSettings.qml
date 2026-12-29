@@ -32,6 +32,11 @@ SettingsPage {
         return entry ? entry.menuFolder : "";
     }
 
+    function presetMenuSeparatorBefore(name: string): bool {
+        const entry = root.terminalPresets.entries.find(item => item.name === name);
+        return entry ? entry.menuSeparatorBefore : false;
+    }
+
     function presetMenuIndex(name: string): int {
         return root.terminalPresets.visibleEntries.findIndex(item => item.name === name);
     }
@@ -338,6 +343,23 @@ SettingsPage {
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Move this preset later in the New Tab with Preset menu.")
 
                         onClicked: root.terminalPresets.movePresetMenuEntry(root.editor.selectedName, 1)
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Separator before preset:")
+
+                contentItem: Controls.CheckBox {
+                    objectName: "presetMenuSeparatorBefore"
+                    enabled: root.editor.selectedName.length > 0
+                    text: KI18n.i18nc("@option:check", "Show a divider before this entry")
+                    checked: root.presetMenuSeparatorBefore(root.editor.selectedName)
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Adds a separator before this preset in its New Tab menu position.")
+
+                    onToggled: {
+                        root.terminalPresets.setMenuSeparatorBeforePreset(root.editor.selectedName, checked);
+                        checked = root.presetMenuSeparatorBefore(root.editor.selectedName);
                     }
                 }
             }

@@ -262,6 +262,13 @@ void TerminalPresetsTest::presetMenuOrdering()
     const auto precedingName = before.at(betaIndex - 1);
     QVERIFY(presets.setMenuFolderForPreset(QStringLiteral("Order Beta"), QStringLiteral("Zulu")));
     QVERIFY(presets.setMenuFolderForPreset(precedingName, QStringLiteral("Alpha")));
+    QVERIFY(presets.setMenuSeparatorBeforePreset(QStringLiteral("Order Beta"), true));
+    const auto betaEntries = presets.entries();
+    const auto betaEntry = std::find_if(betaEntries.cbegin(), betaEntries.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Order Beta");
+    });
+    QVERIFY(betaEntry != betaEntries.cend());
+    QVERIFY(betaEntry->toMap().value(QStringLiteral("menuSeparatorBefore")).toBool());
 
     QVERIFY(presets.movePresetMenuEntry(QStringLiteral("Order Beta"), -1));
     const auto reordered = names(presets.visibleEntries());
@@ -278,6 +285,12 @@ void TerminalPresetsTest::presetMenuOrdering()
     TerminalPresets reopened{&reopenedSettings};
     QCOMPARE(names(reopened.visibleEntries()), afterAdd);
     QCOMPARE(reopened.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Alpha")}));
+    const auto reopenedEntries = reopened.entries();
+    const auto reopenedBeta = std::find_if(reopenedEntries.cbegin(), reopenedEntries.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Order Beta");
+    });
+    QVERIFY(reopenedBeta != reopenedEntries.cend());
+    QVERIFY(reopenedBeta->toMap().value(QStringLiteral("menuSeparatorBefore")).toBool());
 }
 
 // Oversized preset files are excluded from discovery and rejected on import.

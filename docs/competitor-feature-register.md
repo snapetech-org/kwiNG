@@ -70,9 +70,9 @@ app-data files and custom pixel shaders remain migration gaps; the root
 `showTabsInTitlebar` and `disableAnimations` settings are not implemented. The
 importer reports `showTabsInTitlebar` and leaves its merged native-titlebar
 behavior unapplied. Windows Terminal's `newTabMenu` JSON is not converted;
-kwiNG provides persistent preset ordering and one-level folders. Remaining
-menu gaps include importing the JSON schema, nested folders, separators,
-`matchProfiles`, `remainingProfiles`, action entries, folder icons and
+kwiNG provides persistent preset ordering, one-level folders, and separators
+before presets. Remaining menu gaps include importing the JSON schema, nested
+folders, `matchProfiles`, `remainingProfiles`, action entries, folder icons and
 `allowEmpty`/`inline`, plus per-entry icon overrides. Desktop wallpaper
 resolution is currently qualified to Plasma desktops.
 

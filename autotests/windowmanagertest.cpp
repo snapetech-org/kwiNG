@@ -390,6 +390,9 @@ void WindowManagerTest::newTabPresetMenuFolders()
     for (qsizetype index = originalIndex; index > 0; --index)
         QVERIFY(fixture.presets.movePresetMenuEntry(QStringLiteral("Transfer test"), -1));
     QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QStringLiteral("Work")));
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QStringLiteral("Work")));
+    QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("Transfer test"), true));
+    QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("System Shell"), true));
 
     auto *button = window->findChild<QObject *>(QStringLiteral("newTabPresetButton"));
     QVERIFY(button);
@@ -397,9 +400,28 @@ void WindowManagerTest::newTabPresetMenuFolders()
     auto *folder = window->findChild<QObject *>(QStringLiteral("newTabPresetFolder_Work"));
     QTRY_VERIFY(folder);
     QCOMPARE(folder->property("title").toString(), QStringLiteral("Work"));
-    QCOMPARE(folder->property("rootMenuIndex").toInt(), 0);
+    QCOMPARE(folder->property("rootMenuIndex").toInt(), 1);
+    const auto entriesWithIds = fixture.presets.entries();
+    QString transferId;
+    QString shellId;
+    for (const auto &entry : entriesWithIds) {
+        const auto map = entry.toMap();
+        if (map.value(QStringLiteral("name")).toString() == QLatin1String("Transfer test"))
+            transferId = map.value(QStringLiteral("id")).toString();
+        else if (map.value(QStringLiteral("name")).toString() == QLatin1String("System Shell"))
+            shellId = map.value(QStringLiteral("id")).toString();
+    }
+    auto *rootSeparator = window->findChild<QObject *>(QStringLiteral("newTabPresetSeparator_") + transferId);
+    QVERIFY(rootSeparator);
+    QCOMPARE(rootSeparator->property("rootMenuIndex").toInt(), 0);
+    auto *folderSeparator = folder->findChild<QObject *>(QStringLiteral("newTabPresetSeparator_") + shellId);
+    QVERIFY(folderSeparator);
+    QCOMPARE(folderSeparator->property("rootMenuIndex").toInt(), 1);
 
     QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QString{}));
+    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("System Shell"), QString{}));
+    QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("Transfer test"), false));
+    QVERIFY(fixture.presets.setMenuSeparatorBeforePreset(QStringLiteral("System Shell"), false));
     for (qsizetype index = 0; index < originalIndex; ++index)
         QVERIFY(fixture.presets.movePresetMenuEntry(QStringLiteral("Transfer test"), 1));
 }
