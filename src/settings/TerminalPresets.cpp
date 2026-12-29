@@ -52,6 +52,37 @@ bool validName(const QString &name)
     });
 }
 
+QStringList menuFolderPrefixes(const QString &path)
+{
+    const auto segments = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    QStringList result;
+    QString current;
+    for (const auto &segment : segments) {
+        if (!current.isEmpty())
+            current += QLatin1Char('/');
+        current += segment;
+        if (!result.contains(current))
+            result.append(current);
+    }
+    return result;
+}
+
+bool validMenuFolderPath(const QString &path)
+{
+    if (path.isEmpty() || path.size() > 64 || path.contains(QLatin1Char('\\')))
+        return false;
+    const auto segments = path.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+    return std::all_of(segments.cbegin(), segments.cend(), [](const QString &segment) { return validName(segment); });
+}
+
+void appendUnique(QStringList &destination, const QStringList &paths)
+{
+    for (const auto &path : paths) {
+        if (!destination.contains(path))
+            destination.append(path);
+    }
+}
+
 bool validPaletteReference(const QString &colorScheme)
 {
     if (colorScheme.size() > 512 || colorScheme != colorScheme.trimmed()
@@ -2333,22 +2364,129 @@ QVariantList TerminalPresets::entries() const
     return result;
 }
 
-QStringList TerminalPresets::menuFolders() const
+QVariantList TerminalPresets::menuFolderEntries() const
 {
-    QStringList result{};
-    for (const auto &entry : visibleEntries()) {
-        const auto folder = entry.toMap().value(QStringLiteral("menuFolder")).toString();
-        if (!folder.isEmpty() && !result.contains(folder))
-            result.append(folder);
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    const KConfigGroup catalog{config, QStringLiteral("PresetMenuFolderCatalog")};
+    const KConfigGroup icons{config, QStringLiteral("PresetMenuFolderIcons")};
+    const KConfigGroup settings{config, QStringLiteral("PresetMenuFolderSettings")};
+    QStringList paths;
+    for (const auto &path : catalog.readEntry("Paths", QStringList{})) {
+        if (validMenuFolderPath(path))
+            appendUnique(paths, menuFolderPrefixes(path));
     }
     for (const auto &entry : entries()) {
-        const auto values = entry.toMap();
-        const auto folder = values.value(QStringLiteral("menuFolder")).toString();
-        if (values.value(QStringLiteral("hidden")).toBool() && values.value(QStringLiteral("menuFolderAllowEmpty")).toBool() && !folder.isEmpty()
-            && !result.contains(folder))
-            result.append(folder);
+        const auto path = entry.toMap().value(QStringLiteral("menuFolder")).toString();
+        if (validMenuFolderPath(path))
+            appendUnique(paths, menuFolderPrefixes(path));
+    }
+
+    QVariantList result;
+    result.reserve(paths.size());
+    for (const auto &path : paths) {
+        const auto key = hash(path.toUtf8());
+        const auto icon = icons.readEntry(key, QString{});
+        const KConfigGroup folderSettings{&settings, key};
+        result.append(QVariantMap{{QStringLiteral("path"), path},
+                                  {QStringLiteral("name"), path.section(QLatin1Char('/'), -1)},
+                                  {QStringLiteral("icon"), icon},
+                                  {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(icon)},
+                                  {QStringLiteral("allowEmpty"), folderSettings.readEntry("AllowEmpty", true)},
+                                  {QStringLiteral("inlineSingleEntry"), folderSettings.readEntry("InlineSingleEntry", false)}});
     }
     return result;
+}
+
+QStringList TerminalPresets::menuFolders() const
+{
+    QStringList result;
+    for (const auto &entry : menuFolderEntries())
+        result.append(entry.toMap().value(QStringLiteral("path")).toString());
+    return result;
+}
+
+bool TerminalPresets::addMenuFolder(const QString &folder)
+{
+    const auto normalized = folder.trimmed();
+    if (!validMenuFolderPath(normalized))
+        return setError(i18n("Enter a folder path of at most 64 characters with non-empty names separated by slashes."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup catalog{config, QStringLiteral("PresetMenuFolderCatalog")};
+    const auto previous = catalog.readEntry("Paths", QStringList{});
+    auto paths = previous;
+    appendUnique(paths, menuFolderPrefixes(normalized));
+    if (paths == previous) {
+        setError({});
+        return true;
+    }
+    catalog.writeEntry("Paths", paths);
+    if (!syncConfig(*config)) {
+        catalog.writeEntry("Paths", previous);
+        (void)syncConfig(*config);
+        return setError(i18n("The new tab menu folder could not be saved."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
+}
+
+bool TerminalPresets::removeMenuFolder(const QString &folder)
+{
+    const auto normalized = folder.trimmed();
+    if (!validMenuFolderPath(normalized))
+        return setError(i18n("Choose a valid folder path to remove."));
+    if (!menuFolders().contains(normalized))
+        return setError(i18n("The selected new tab menu folder is no longer available."));
+
+    const auto childPrefix = normalized + QLatin1Char('/');
+    for (const auto &entry : entries()) {
+        const auto assigned = entry.toMap().value(QStringLiteral("menuFolder")).toString();
+        if (assigned == normalized || assigned.startsWith(childPrefix))
+            return setError(i18n("Move the presets out of this folder before removing it."));
+    }
+    for (const auto &path : menuFolders()) {
+        if (path.startsWith(childPrefix))
+            return setError(i18n("Remove nested folders before removing their parent folder."));
+    }
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    KConfigGroup catalog{config, QStringLiteral("PresetMenuFolderCatalog")};
+    auto paths = catalog.readEntry("Paths", QStringList{});
+    const auto previousPaths = paths;
+    paths.removeAll(normalized);
+    if (paths == previousPaths)
+        return setError(i18n("The selected new tab menu folder is no longer available."));
+
+    KConfigGroup icons{config, QStringLiteral("PresetMenuFolderIcons")};
+    KConfigGroup settings{config, QStringLiteral("PresetMenuFolderSettings")};
+    const auto key = hash(normalized.toUtf8());
+    const auto previousIcon = icons.readEntry(key, QString{});
+    KConfigGroup folderSettings{&settings, key};
+    const auto hadAllowEmpty = folderSettings.hasKey("AllowEmpty");
+    const auto previousAllowEmpty = folderSettings.readEntry("AllowEmpty", true);
+    const auto hadInline = folderSettings.hasKey("InlineSingleEntry");
+    const auto previousInline = folderSettings.readEntry("InlineSingleEntry", false);
+
+    catalog.writeEntry("Paths", paths);
+    icons.deleteEntry(key);
+    folderSettings.deleteGroup();
+    if (!syncConfig(*config)) {
+        catalog.writeEntry("Paths", previousPaths);
+        if (!previousIcon.isEmpty())
+            icons.writeEntry(key, previousIcon);
+        if (hadAllowEmpty)
+            folderSettings.writeEntry("AllowEmpty", previousAllowEmpty);
+        if (hadInline)
+            folderSettings.writeEntry("InlineSingleEntry", previousInline);
+        (void)syncConfig(*config);
+        return setError(i18n("The new tab menu folder could not be removed."));
+    }
+
+    Q_EMIT changed();
+    setError({});
+    return true;
 }
 
 bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString &folder)
@@ -2358,18 +2496,19 @@ bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString 
         return setError(i18n("Choose an existing preset before assigning a menu folder."));
 
     const auto normalized = folder.trimmed();
-    const auto segments = normalized.split(QLatin1Char('/'), Qt::KeepEmptyParts);
-    const auto invalidSegment = std::any_of(segments.cbegin(), segments.cend(), [](const QString &segment) {
-        return !validName(segment);
-    });
-    if (normalized.size() > 64 || normalized.contains(QLatin1Char('\\')) || (!normalized.isEmpty() && invalidSegment)) {
+    if (!normalized.isEmpty() && !validMenuFolderPath(normalized)) {
         return setError(i18n("Enter a folder path of at most 64 characters with non-empty names separated by slashes."));
     }
 
     const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
+    KConfigGroup catalog{config, QStringLiteral("PresetMenuFolderCatalog")};
     const auto previous = menuFolders.readEntry(selected->id, QString{});
-    if (previous == normalized) {
+    const auto previousPaths = catalog.readEntry("Paths", QStringList{});
+    auto paths = previousPaths;
+    if (!normalized.isEmpty())
+        appendUnique(paths, menuFolderPrefixes(normalized));
+    if (previous == normalized && paths == previousPaths) {
         setError({});
         return true;
     }
@@ -2377,11 +2516,13 @@ bool TerminalPresets::setMenuFolderForPreset(const QString &name, const QString 
         menuFolders.deleteEntry(selected->id);
     else
         menuFolders.writeEntry(selected->id, normalized);
+    catalog.writeEntry("Paths", paths);
     if (!syncConfig(*config)) {
         if (previous.isEmpty())
             menuFolders.deleteEntry(selected->id);
         else
             menuFolders.writeEntry(selected->id, previous);
+        catalog.writeEntry("Paths", previousPaths);
         (void)syncConfig(*config);
         return setError(i18n("The preset menu folder could not be saved."));
     }
@@ -2396,17 +2537,26 @@ bool TerminalPresets::setMenuFolderIconForPreset(const QString &name, const QStr
     const auto selected = preset(name);
     if (!selected)
         return setError(i18n("Choose an existing preset before changing its folder icon."));
-    if (!validWindowsTerminalIcon(icon))
-        return setError(i18n("Enter an icon name or a supported local image path."));
 
     const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     const KConfigGroup menuFolders{config, QStringLiteral("PresetMenuFolders")};
     const auto folder = menuFolders.readEntry(selected->id, QString{});
     if (folder.isEmpty())
         return setError(i18n("Assign the preset to a folder before changing its folder icon."));
+    return setMenuFolderIcon(folder, icon);
+}
 
+bool TerminalPresets::setMenuFolderIcon(const QString &folder, const QString &icon)
+{
+    const auto normalized = folder.trimmed();
+    if (!validMenuFolderPath(normalized) || !menuFolders().contains(normalized))
+        return setError(i18n("Choose an existing new tab menu folder before changing its icon."));
+    if (!validWindowsTerminalIcon(icon))
+        return setError(i18n("Enter an icon name or a supported local image path."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     KConfigGroup menuFolderIcons{config, QStringLiteral("PresetMenuFolderIcons")};
-    const auto key = hash(folder.toUtf8());
+    const auto key = hash(normalized.toUtf8());
     const auto previous = menuFolderIcons.readEntry(key, QString{});
     if (previous == icon) {
         setError({});
@@ -2441,9 +2591,18 @@ bool TerminalPresets::setMenuFolderOptionsForPreset(const QString &name, bool al
     const auto folder = menuFolders.readEntry(selected->id, QString{});
     if (folder.isEmpty())
         return setError(i18n("Assign the preset to a folder before changing folder options."));
+    return setMenuFolderOptions(folder, allowEmpty, inlineSingleEntry);
+}
 
+bool TerminalPresets::setMenuFolderOptions(const QString &folder, bool allowEmpty, bool inlineSingleEntry)
+{
+    const auto normalized = folder.trimmed();
+    if (!validMenuFolderPath(normalized) || !menuFolders().contains(normalized))
+        return setError(i18n("Choose an existing new tab menu folder before changing its options."));
+
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
     KConfigGroup menuFolderSettings{config, QStringLiteral("PresetMenuFolderSettings")};
-    KConfigGroup folderSettings{&menuFolderSettings, hash(folder.toUtf8())};
+    KConfigGroup folderSettings{&menuFolderSettings, hash(normalized.toUtf8())};
     const auto previousAllowEmpty = folderSettings.readEntry("AllowEmpty", true);
     const auto previousInlineSingleEntry = folderSettings.readEntry("InlineSingleEntry", false);
     if (previousAllowEmpty == allowEmpty && previousInlineSingleEntry == inlineSingleEntry) {

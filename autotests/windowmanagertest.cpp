@@ -16,11 +16,8 @@
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 
-#include <KConfig>
-#include <KConfigGroup>
 #include <KLocalizedString>
 #include <KirigamiAppDefaults>
-#include <KSharedConfig>
 #include <QAbstractItemModelTester>
 #include <QAction>
 #include <QStandardItemModel>
@@ -454,18 +451,10 @@ void WindowManagerTest::newTabPresetMenuFolders()
     QCOMPARE(workChildren.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Transfer test"));
     QVERIFY(fixture.presets.setMenuFolderOptionsForPreset(QStringLiteral("Transfer test"), true, false));
     QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Transfer test"), QString{}));
+    QVERIFY(fixture.presets.removeMenuFolder(QStringLiteral("Work/Build")));
+    QVERIFY(fixture.presets.removeMenuFolder(QStringLiteral("Work")));
 
-    const LaunchSettings hiddenRecipe{.command = {QStringLiteral("/bin/sh")}};
-    QVERIFY(fixture.presets.savePreset(QStringLiteral("Hidden Menu Seed"), hiddenRecipe));
-    const auto hiddenPreset = fixture.presets.preset(QStringLiteral("Hidden Menu Seed"));
-    QVERIFY(hiddenPreset);
-    const auto hiddenConfig = KSharedConfig::openConfig(hiddenPreset->path, KConfig::NoGlobals);
-    KConfigGroup hiddenAppearance{hiddenConfig, QStringLiteral("Appearance")};
-    hiddenAppearance.writeEntry("Hidden", true);
-    hiddenConfig->syncNow();
-    fixture.presets.refresh();
-    QVERIFY(fixture.presets.preset(QStringLiteral("Hidden Menu Seed"))->hidden);
-    QVERIFY(fixture.presets.setMenuFolderForPreset(QStringLiteral("Hidden Menu Seed"), QStringLiteral("Empty/Folder")));
+    QVERIFY(fixture.presets.addMenuFolder(QStringLiteral("Empty/Folder")));
 
     const auto emptyFolderTree = window->property("presetMenuRoots").toList();
     const auto emptyParent = std::find_if(emptyFolderTree.cbegin(), emptyFolderTree.cend(), [](const QVariant &entry) {
@@ -476,14 +465,15 @@ void WindowManagerTest::newTabPresetMenuFolders()
     QCOMPARE(emptyParentChildren.size(), 1);
     QCOMPARE(emptyParentChildren.first().toMap().value(QStringLiteral("path")).toString(), QStringLiteral("Empty/Folder"));
     QVERIFY(emptyParentChildren.first().toMap().value(QStringLiteral("entries")).toList().isEmpty());
-    QVERIFY(fixture.presets.setMenuFolderOptionsForPreset(QStringLiteral("Hidden Menu Seed"), false, false));
+    QVERIFY(fixture.presets.setMenuFolderOptions(QStringLiteral("Empty/Folder"), false, false));
     const auto omittedEmptyTree = window->property("presetMenuRoots").toList();
     const auto omittedEmptyParent = std::find_if(omittedEmptyTree.cbegin(), omittedEmptyTree.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("path")).toString() == QLatin1String("Empty");
     });
     QVERIFY(omittedEmptyParent != omittedEmptyTree.cend());
     QVERIFY(omittedEmptyParent->toMap().value(QStringLiteral("entries")).toList().isEmpty());
-    QVERIFY(fixture.presets.removePreset(QStringLiteral("Hidden Menu Seed")));
+    QVERIFY(fixture.presets.removeMenuFolder(QStringLiteral("Empty/Folder")));
+    QVERIFY(fixture.presets.removeMenuFolder(QStringLiteral("Empty")));
 }
 
 void WindowManagerTest::workflowDialogs()

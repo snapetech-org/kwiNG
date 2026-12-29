@@ -20,6 +20,9 @@ SettingsPage {
     required property ColorSchemeModel terminalPalettes
     required property PresetEditor editor
 
+    property string menuFolderSettingsSelection: ""
+    property string newMenuFolderPath: ""
+
     readonly property var presetColorSchemes: [{id: "", name: KI18n.i18nc("@item:inlistbox", "Follow application setting")}].concat(root.terminalPalettes.entries)
 
     function presetColorSchemeName(id: string): string {
@@ -32,14 +35,28 @@ SettingsPage {
         return entry ? entry.menuFolder : "";
     }
 
-    function presetMenuFolderIcon(name: string): string {
-        const entry = root.terminalPresets.entries.find(item => item.name === name);
-        return entry ? entry.menuFolderIcon : "";
+    function menuFolderIcon(path: string): string {
+        const entry = root.terminalPresets.menuFolderEntries.find(item => item.path === path);
+        return entry ? entry.icon : "";
     }
 
-    function presetMenuFolderOption(name: string, option: string, fallback: bool): bool {
-        const entry = root.terminalPresets.entries.find(item => item.name === name);
+    function menuFolderOption(path: string, option: string, fallback: bool): bool {
+        const entry = root.terminalPresets.menuFolderEntries.find(item => item.path === path);
         return entry ? entry[option] : fallback;
+    }
+
+    function activeMenuFolderPath(): string {
+        const folders = root.terminalPresets.menuFolders;
+        if (folders.includes(root.menuFolderSettingsSelection))
+            return root.menuFolderSettingsSelection;
+        const assigned = root.presetMenuFolder(root.editor.selectedName);
+        return folders.includes(assigned) ? assigned : (folders.length > 0 ? folders[0] : "");
+    }
+
+    function canRemoveMenuFolder(path: string): bool {
+        if (path.length === 0 || root.terminalPresets.menuFolders.some(item => item.startsWith(path + "/")))
+            return false;
+        return !root.terminalPresets.entries.some(item => item.menuFolder === path || item.menuFolder.startsWith(path + "/"));
     }
 
     function presetMenuSeparatorBefore(name: string): bool {
@@ -332,6 +349,64 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Menu folders:")
+
+                contentItem: ColumnLayout {
+                    RowLayout {
+                        Controls.TextField {
+                            id: newMenuFolderPathField
+                            objectName: "presetNewMenuFolderPath"
+                            Layout.fillWidth: true
+                            maximumLength: 64
+                            text: root.newMenuFolderPath
+                            placeholderText: KI18n.i18nc("@info:placeholder", "Create an empty folder or nested path")
+                            Accessible.description: KI18n.i18nc("@info:accessibility", "Creates a persistent New Tab menu folder independently of any preset.")
+                            onTextEdited: root.newMenuFolderPath = text
+                        }
+
+                        Controls.Button {
+                            objectName: "presetCreateMenuFolder"
+                            text: KI18n.i18nc("@action:button", "Add")
+                            icon.name: "list-add"
+                            enabled: root.newMenuFolderPath.trim().length > 0
+                            onClicked: {
+                                const path = root.newMenuFolderPath.trim();
+                                if (root.terminalPresets.addMenuFolder(path)) {
+                                    root.menuFolderSettingsSelection = path;
+                                    root.newMenuFolderPath = "";
+                                    newMenuFolderPathField.clear();
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Controls.ComboBox {
+                            id: menuFolderSettingsSelector
+                            objectName: "presetMenuFolderSettingsPath"
+                            Layout.fillWidth: true
+                            model: root.terminalPresets.menuFolders
+                            currentIndex: root.terminalPresets.menuFolders.indexOf(root.activeMenuFolderPath())
+                            Accessible.name: KI18n.i18nc("@label", "Folder settings")
+                            onActivated: index => root.menuFolderSettingsSelection = root.terminalPresets.menuFolders[index]
+                        }
+
+                        Controls.Button {
+                            objectName: "presetRemoveMenuFolder"
+                            text: KI18n.i18nc("@action:button", "Remove empty folder")
+                            icon.name: "list-remove"
+                            enabled: root.canRemoveMenuFolder(root.activeMenuFolderPath())
+                            onClicked: {
+                                const path = root.activeMenuFolderPath();
+                                if (root.terminalPresets.removeMenuFolder(path))
+                                    root.menuFolderSettingsSelection = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label", "New tab menu order:")
 
                 contentItem: RowLayout {
@@ -369,15 +444,16 @@ SettingsPage {
                     objectName: "presetMenuFolderIcon"
                     Layout.fillWidth: true
                     maximumLength: 4096
-                    enabled: root.editor.selectedName.length > 0 && root.presetMenuFolder(root.editor.selectedName).length > 0
-                    text: root.presetMenuFolderIcon(root.editor.selectedName)
+                    enabled: root.activeMenuFolderPath().length > 0
+                    text: root.menuFolderIcon(root.activeMenuFolderPath())
                     placeholderText: KI18n.i18nc("@info:placeholder", "Use the default folder icon")
-                    Accessible.description: KI18n.i18nc("@info:accessibility", "Sets the icon for this preset's New Tab menu folder. All presets in the folder share the icon. Clear the field to use the default folder icon.")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Sets the icon for the selected New Tab menu folder. Clear the field to use the default folder icon.")
 
                     onEditingFinished: {
-                        if (root.editor.selectedName.length > 0) {
-                            root.terminalPresets.setMenuFolderIconForPreset(root.editor.selectedName, text);
-                            text = root.presetMenuFolderIcon(root.editor.selectedName);
+                        const path = root.activeMenuFolderPath();
+                        if (path.length > 0) {
+                            root.terminalPresets.setMenuFolderIcon(path, text);
+                            text = root.menuFolderIcon(path);
                         }
                     }
                 }
@@ -389,29 +465,31 @@ SettingsPage {
                 contentItem: RowLayout {
                     Controls.CheckBox {
                         objectName: "presetMenuFolderAllowEmpty"
-                        enabled: root.editor.selectedName.length > 0 && root.presetMenuFolder(root.editor.selectedName).length > 0
+                        enabled: root.activeMenuFolderPath().length > 0
                         text: KI18n.i18nc("@option:check", "Keep empty folder")
-                        checked: root.presetMenuFolderOption(root.editor.selectedName, "menuFolderAllowEmpty", true)
+                        checked: root.menuFolderOption(root.activeMenuFolderPath(), "allowEmpty", true)
                         Accessible.description: KI18n.i18nc("@info:accessibility", "Keep this folder in the New Tab menu when it has no visible presets.")
 
                         onToggled: {
-                            root.terminalPresets.setMenuFolderOptionsForPreset(root.editor.selectedName, checked,
-                                root.presetMenuFolderOption(root.editor.selectedName, "menuFolderInline", false));
-                            checked = root.presetMenuFolderOption(root.editor.selectedName, "menuFolderAllowEmpty", true);
+                            const path = root.activeMenuFolderPath();
+                            root.terminalPresets.setMenuFolderOptions(path, checked,
+                                root.menuFolderOption(path, "inlineSingleEntry", false));
+                            checked = root.menuFolderOption(path, "allowEmpty", true);
                         }
                     }
 
                     Controls.CheckBox {
                         objectName: "presetMenuFolderInline"
-                        enabled: root.editor.selectedName.length > 0 && root.presetMenuFolder(root.editor.selectedName).length > 0
+                        enabled: root.activeMenuFolderPath().length > 0
                         text: KI18n.i18nc("@option:check", "Inline one entry")
-                        checked: root.presetMenuFolderOption(root.editor.selectedName, "menuFolderInline", false)
+                        checked: root.menuFolderOption(root.activeMenuFolderPath(), "inlineSingleEntry", false)
                         Accessible.description: KI18n.i18nc("@info:accessibility", "When the folder has exactly one visible entry, show that entry in the parent menu without the folder submenu.")
 
                         onToggled: {
-                            root.terminalPresets.setMenuFolderOptionsForPreset(root.editor.selectedName,
-                                root.presetMenuFolderOption(root.editor.selectedName, "menuFolderAllowEmpty", true), checked);
-                            checked = root.presetMenuFolderOption(root.editor.selectedName, "menuFolderInline", false);
+                            const path = root.activeMenuFolderPath();
+                            root.terminalPresets.setMenuFolderOptions(path,
+                                root.menuFolderOption(path, "allowEmpty", true), checked);
+                            checked = root.menuFolderOption(path, "inlineSingleEntry", false);
                         }
                     }
                 }

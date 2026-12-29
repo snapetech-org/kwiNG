@@ -77,6 +77,7 @@ class TerminalPresets : public QObject
     Q_PROPERTY(QVariantList entries READ entries NOTIFY changed)
     Q_PROPERTY(QVariantList visibleEntries READ visibleEntries NOTIFY changed)
     Q_PROPERTY(QStringList menuFolders READ menuFolders NOTIFY changed)
+    Q_PROPERTY(QVariantList menuFolderEntries READ menuFolderEntries NOTIFY changed)
     Q_PROPERTY(QString defaultPresetName READ defaultPresetName NOTIFY defaultPresetNameChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
 
@@ -91,7 +92,12 @@ public:
     [[nodiscard]] QVariantList entries() const;
     [[nodiscard]] QVariantList visibleEntries() const;
     [[nodiscard]] QStringList menuFolders() const;
+    [[nodiscard]] QVariantList menuFolderEntries() const;
+    Q_INVOKABLE bool addMenuFolder(const QString &folder);
+    Q_INVOKABLE bool removeMenuFolder(const QString &folder);
     Q_INVOKABLE bool setMenuFolderForPreset(const QString &name, const QString &folder);
+    Q_INVOKABLE bool setMenuFolderIcon(const QString &folder, const QString &icon);
+    Q_INVOKABLE bool setMenuFolderOptions(const QString &folder, bool allowEmpty, bool inlineSingleEntry);
     Q_INVOKABLE bool setMenuFolderIconForPreset(const QString &name, const QString &icon);
     Q_INVOKABLE bool setMenuFolderOptionsForPreset(const QString &name, bool allowEmpty, bool inlineSingleEntry);
     Q_INVOKABLE bool setMenuIconForPreset(const QString &name, const QString &icon);

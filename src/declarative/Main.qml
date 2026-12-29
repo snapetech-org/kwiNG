@@ -215,6 +215,8 @@ Kirigami.ApplicationWindow {
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
     function buildPresetMenuEntries(presets: var): var {
         const roots = [];
+        const folderDefinitions = root.terminalPresets.menuFolderEntries;
+        const folderDefinition = path => folderDefinitions.find(item => item.path === path) ?? null;
         for (const preset of presets) {
             const segments = preset.menuFolder.length > 0 ? preset.menuFolder.split("/") : [];
             if (segments.length === 0) {
@@ -236,20 +238,12 @@ Kirigami.ApplicationWindow {
                         separatorInserted = true;
                     }
                     const folderPath = segments.slice(0, index + 1).join("/");
-                    const folderIcon = folderPath === preset.menuFolder ? preset.menuFolderIcon : "";
-                    folder = {kind: "folder", name: segment, path: folderPath, icon: folderIcon,
-                        iconIsImage: folderPath === preset.menuFolder && preset.menuFolderIconIsImage,
-                        allowEmpty: folderPath !== preset.menuFolder || preset.menuFolderAllowEmpty,
-                        inline: folderPath === preset.menuFolder && preset.menuFolderInline, entries: []};
+                    const definition = folderDefinition(folderPath);
+                    folder = {kind: "folder", name: segment, path: folderPath, icon: definition?.icon ?? "",
+                        iconIsImage: definition?.iconIsImage ?? false,
+                        allowEmpty: definition?.allowEmpty ?? true,
+                        inline: definition?.inlineSingleEntry ?? false, entries: []};
                     siblings.push(folder);
-                }
-                if (folder.path === preset.menuFolder) {
-                    if (preset.menuFolderIcon.length > 0) {
-                        folder.icon = preset.menuFolderIcon;
-                        folder.iconIsImage = preset.menuFolderIconIsImage;
-                    }
-                    folder.allowEmpty = preset.menuFolderAllowEmpty;
-                    folder.inline = preset.menuFolderInline;
                 }
                 siblings = folder.entries;
             }
@@ -259,30 +253,19 @@ Kirigami.ApplicationWindow {
             siblings.push({kind: "preset", id: preset.id, name: preset.name});
         }
 
-        for (const preset of root.terminalPresets.entries) {
-            if (!preset.hidden || preset.menuFolder.length === 0)
-                continue;
-            const segments = preset.menuFolder.split("/");
+        for (const definition of folderDefinitions) {
+            const segments = definition.path.split("/");
             let siblings = roots;
             for (let index = 0; index < segments.length; ++index) {
                 const path = segments.slice(0, index + 1).join("/");
                 let folder = siblings.find(item => item.kind === "folder" && item.path === path) ?? null;
                 if (!folder) {
-                    const isConfiguredFolder = path === preset.menuFolder;
+                    const prefixDefinition = folderDefinition(path);
                     folder = {kind: "folder", name: segments[index], path: path,
-                        icon: isConfiguredFolder ? preset.menuFolderIcon : "",
-                        iconIsImage: isConfiguredFolder && preset.menuFolderIconIsImage,
-                        allowEmpty: isConfiguredFolder ? preset.menuFolderAllowEmpty : true,
-                        inline: isConfiguredFolder && preset.menuFolderInline, entries: []};
+                        icon: prefixDefinition?.icon ?? "", iconIsImage: prefixDefinition?.iconIsImage ?? false,
+                        allowEmpty: prefixDefinition?.allowEmpty ?? true,
+                        inline: prefixDefinition?.inlineSingleEntry ?? false, entries: []};
                     siblings.push(folder);
-                }
-                if (path === preset.menuFolder) {
-                    folder.allowEmpty = preset.menuFolderAllowEmpty;
-                    folder.inline = preset.menuFolderInline;
-                    if (preset.menuFolderIcon.length > 0) {
-                        folder.icon = preset.menuFolderIcon;
-                        folder.iconIsImage = preset.menuFolderIconIsImage;
-                    }
                 }
                 siblings = folder.entries;
             }

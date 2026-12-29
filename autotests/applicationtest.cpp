@@ -716,6 +716,10 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(nameField);
     nameField->setProperty("text", QStringLiteral("Reviewed Windows Preset"));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuFolder")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetNewMenuFolderPath")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetCreateMenuFolder")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuFolderSettingsPath")));
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("presetRemoveMenuFolder")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuMoveUp")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuMoveDown")));
     QVERIFY(page->findChild<QObject *>(QStringLiteral("presetMenuSeparatorBefore")));

@@ -285,17 +285,31 @@ void TerminalPresetsTest::presetMenuOrdering()
     const auto reordered = names(presets.visibleEntries());
     QCOMPARE(reordered.at(betaIndex - 1), QStringLiteral("Order Beta"));
     QCOMPARE(reordered.at(betaIndex), precedingName);
-    QCOMPARE(presets.menuFolders(), QStringList({QStringLiteral("Zulu/Nested"), QStringLiteral("Alpha")}));
+    QCOMPARE(presets.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Zulu/Nested"), QStringLiteral("Alpha")}));
     QVERIFY(!presets.movePresetMenuEntry(reordered.first(), -1));
 
     QVERIFY(presets.savePreset(QStringLiteral("Order Later"), recipe));
     const auto afterAdd = names(presets.visibleEntries());
     QCOMPARE(afterAdd.last(), QStringLiteral("Order Later"));
+    QVERIFY(presets.addMenuFolder(QStringLiteral("Empty/Standalone")));
+    QVERIFY(!presets.addMenuFolder(QStringLiteral("Invalid//Path")));
+    QVERIFY(presets.setMenuFolderIcon(QStringLiteral("Empty/Standalone"), QStringLiteral("folder-development")));
+    QVERIFY(presets.setMenuFolderOptions(QStringLiteral("Empty/Standalone"), false, true));
+    QVERIFY(!presets.removeMenuFolder(QStringLiteral("Empty")));
 
     TerminalSettings reopenedSettings;
     TerminalPresets reopened{&reopenedSettings};
     QCOMPARE(names(reopened.visibleEntries()), afterAdd);
-    QCOMPARE(reopened.menuFolders(), QStringList({QStringLiteral("Zulu/Nested"), QStringLiteral("Alpha")}));
+    QCOMPARE(reopened.menuFolders(), QStringList({QStringLiteral("Zulu"), QStringLiteral("Zulu/Nested"), QStringLiteral("Alpha"),
+                                                   QStringLiteral("Empty"), QStringLiteral("Empty/Standalone")}));
+    const auto folderEntries = reopened.menuFolderEntries();
+    const auto standaloneFolder = std::find_if(folderEntries.cbegin(), folderEntries.cend(), [](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("path")).toString() == QLatin1String("Empty/Standalone");
+    });
+    QVERIFY(standaloneFolder != folderEntries.cend());
+    QCOMPARE(standaloneFolder->toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("folder-development"));
+    QVERIFY(!standaloneFolder->toMap().value(QStringLiteral("allowEmpty")).toBool());
+    QVERIFY(standaloneFolder->toMap().value(QStringLiteral("inlineSingleEntry")).toBool());
     const auto reopenedEntries = reopened.entries();
     const auto reopenedBeta = std::find_if(reopenedEntries.cbegin(), reopenedEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Order Beta");
@@ -306,6 +320,8 @@ void TerminalPresetsTest::presetMenuOrdering()
     QVERIFY(!reopenedBeta->toMap().value(QStringLiteral("menuFolderAllowEmpty")).toBool());
     QVERIFY(reopenedBeta->toMap().value(QStringLiteral("menuFolderInline")).toBool());
     QCOMPARE(reopenedBeta->toMap().value(QStringLiteral("menuIcon")).toString(), QStringLiteral("🧭"));
+    QVERIFY(reopened.removeMenuFolder(QStringLiteral("Empty/Standalone")));
+    QVERIFY(reopened.removeMenuFolder(QStringLiteral("Empty")));
 }
 
 // Oversized preset files are excluded from discovery and rejected on import.

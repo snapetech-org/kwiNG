@@ -119,9 +119,11 @@ See the [full-scope engineering plan](full-scope-plan.md) and [capability backlo
 - **Folder icon** sets one shared icon for a nested menu folder. Both custom
   and platform-native folder menus render icon names and supported local image
   paths; clearing it restores the platform's default folder icon.
-- **Folder behavior** can retain an empty folder when all its presets are
-  hidden, or inline a folder's only visible entry in its parent menu. Both
-  choices are stored with the folder and apply to custom and native menus.
+- **Folder behavior** supports persistent folders with no presets, keeps them
+  visible by default, and lets the user remove empty leaf folders. A folder can
+  also be hidden when empty or inline its only visible entry in the parent
+  menu. Folder settings are independent from preset assignment and apply to
+  custom and platform-native menus.
 - Windows Terminal documents a configurable new-tab menu with profile,
   folder, separator, match-profile, remaining-profile, and action entries in
   its [appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance).
