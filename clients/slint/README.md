@@ -86,8 +86,8 @@ open at once. Use **+** above the terminal to start a new tab, select a tab to
 switch sessions, and use **×** to close it. A live tab asks before its process
 or remote connection is stopped. Each tab keeps its own terminal screen,
 scrollback and search state. Desktop tabs start a new local shell; mobile tabs
-start empty so you can connect them to a host. The browser gateway still allows
-one session at a time.
+start empty so you can connect them to a host. Browser and TV tabs each keep an
+independent session through the configured gateway.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both
@@ -97,8 +97,8 @@ gateway token and return to the terminal.
 
 **Disconnect** asks before ending a live session and clearing its history.
 On desktop, **Local shell** opens a fresh shell after disconnecting or exiting.
-The browser uses one gateway session at a time. Disconnect before connecting
-to another host.
+Each browser tab has its own gateway session. Disconnect the current tab before
+replacing its connection; other tabs stay connected.
 
 On Android and iOS builds, the terminal also has a tap-to-type field for touch
 keyboards. It masks text as it is entered and sends characters immediately; a

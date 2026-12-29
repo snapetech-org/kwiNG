@@ -1,0 +1,813 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::{
+    MainWindow, WorkspaceTab, host_keys, input, terminal_accessible_text, terminal_grid,
+    terminal_rows, terminal_search, update_history, update_review, web_accessibility,
+};
+use js_sys::ArrayBuffer;
+use slint::ComponentHandle;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::num::NonZeroU16;
+use std::rc::Rc;
+use std::time::Duration;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
+use web_sys::{
+    AbortController, BinaryType, CloseEvent, Event, Headers, MessageEvent, Request, RequestInit,
+    Response, Url, WebSocket,
+};
+use zeroize::Zeroize;
+
+const MAX_QUEUED_OUTPUT: usize = 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum BrowserState {
+    Idle,
+    Connecting,
+    Running,
+    Closed,
+    Failed(String),
+}
+
+#[derive(serde::Deserialize)]
+struct GatewayStatus {
+    state: String,
+    #[serde(default)]
+    message: String,
+}
+
+struct WebSocketHandlers {
+    _open: Closure<dyn FnMut(Event)>,
+    _message: Closure<dyn FnMut(MessageEvent)>,
+    _close: Closure<dyn FnMut(CloseEvent)>,
+    _error: Closure<dyn FnMut(Event)>,
+}
+
+struct BrowserTab {
+    id: i32,
+    title: String,
+    state: BrowserState,
+    socket: Option<WebSocket>,
+    handlers: Option<WebSocketHandlers>,
+    output: VecDeque<Vec<u8>>,
+    queued_bytes: usize,
+    parser: vt100::Parser,
+    search_query: String,
+    selected_search_row: Option<usize>,
+    previous_state: BrowserState,
+    reported_size: Option<(u16, u16)>,
+    abort: Option<AbortController>,
+}
+
+impl BrowserTab {
+    fn new(id: i32, title: String, size: (u16, u16)) -> Self {
+        Self {
+            id,
+            title,
+            state: BrowserState::Idle,
+            socket: None,
+            handlers: None,
+            output: VecDeque::new(),
+            queued_bytes: 0,
+            parser: parser(size),
+            search_query: String::new(),
+            selected_search_row: None,
+            previous_state: BrowserState::Idle,
+            reported_size: None,
+            abort: None,
+        }
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(controller) = self.abort.take() {
+            controller.abort();
+        }
+        if let Some(socket) = self.socket.take() {
+            detach(socket);
+        }
+        self.handlers.take();
+    }
+
+    fn reset(&mut self, title: String, state: BrowserState, size: (u16, u16)) {
+        self.shutdown();
+        self.title = title;
+        self.state = state.clone();
+        self.previous_state = state;
+        self.output.clear();
+        self.queued_bytes = 0;
+        self.parser = parser(size);
+        self.search_query.clear();
+        self.selected_search_row = None;
+        self.reported_size = None;
+    }
+}
+
+struct BrowserWorkspace {
+    tabs: Vec<Rc<RefCell<BrowserTab>>>,
+    active: usize,
+    next_id: i32,
+}
+
+impl BrowserWorkspace {
+    fn new(size: (u16, u16)) -> Self {
+        Self {
+            tabs: vec![Rc::new(RefCell::new(BrowserTab::new(
+                1,
+                "No session".to_owned(),
+                size,
+            )))],
+            active: 0,
+            next_id: 2,
+        }
+    }
+
+    fn active(&self) -> Rc<RefCell<BrowserTab>> {
+        Rc::clone(&self.tabs[self.active])
+    }
+
+    fn active_id(&self) -> i32 {
+        self.tabs[self.active].borrow().id
+    }
+
+    fn find(&self, id: i32) -> Option<Rc<RefCell<BrowserTab>>> {
+        self.tabs.iter().find(|tab| tab.borrow().id == id).cloned()
+    }
+
+    fn select(&mut self, id: i32) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.borrow().id == id) else {
+            return false;
+        };
+        self.active = index;
+        true
+    }
+
+    fn create_tab(&mut self, size: (u16, u16)) {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1).max(1);
+        self.tabs.push(Rc::new(RefCell::new(BrowserTab::new(
+            id,
+            "New session".to_owned(),
+            size,
+        ))));
+        self.active = self.tabs.len() - 1;
+    }
+
+    fn close_tab(&mut self, id: i32, size: (u16, u16)) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.borrow().id == id) else {
+            return false;
+        };
+        if self.tabs.len() == 1 {
+            self.tabs[0]
+                .borrow_mut()
+                .reset("New session".to_owned(), BrowserState::Idle, size);
+            self.active = 0;
+            return true;
+        }
+        self.tabs.remove(index).borrow_mut().shutdown();
+        if self.active > index {
+            self.active -= 1;
+        } else if self.active == index {
+            self.active = index.min(self.tabs.len() - 1);
+        }
+        true
+    }
+}
+
+fn parser(size: (u16, u16)) -> vt100::Parser {
+    vt100::Parser::new(
+        NonZeroU16::new(size.0).expect("terminal rows are clamped above zero"),
+        NonZeroU16::new(size.1).expect("terminal columns are clamped above zero"),
+        10_000,
+    )
+}
+
+fn detach(socket: WebSocket) {
+    socket.set_onopen(None);
+    socket.set_onmessage(None);
+    socket.set_onclose(None);
+    socket.set_onerror(None);
+    let _ = socket.close();
+}
+
+fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
+    let active_id = workspace.active_id();
+    let tabs: Vec<WorkspaceTab> = workspace
+        .tabs
+        .iter()
+        .map(|tab| {
+            let tab = tab.borrow();
+            WorkspaceTab {
+                id: tab.id,
+                title: tab.title.clone().into(),
+                active: tab.id == active_id,
+                connected: tab.state == BrowserState::Running,
+            }
+        })
+        .collect();
+    window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
+}
+
+fn show_active_tab(window: &MainWindow, tab: &BrowserTab) {
+    window.set_session_title(tab.title.clone().into());
+    window.set_connecting(tab.state == BrowserState::Connecting);
+    window.set_session_active(tab.state == BrowserState::Running);
+    window.set_history_offset(tab.parser.screen().scrollback() as i32);
+    window.set_search_query(tab.search_query.clone().into());
+    window.set_search_status("".into());
+    window.set_terminal_accessible_text(terminal_accessible_text(tab.parser.screen()).into());
+    window.set_terminal_rows(
+        Rc::new(slint::VecModel::from(terminal_rows(
+            tab.parser.screen(),
+            tab.selected_search_row,
+        )))
+        .into(),
+    );
+    window.invoke_dismiss_review();
+    web_accessibility::update(terminal_accessible_text(tab.parser.screen()).as_str());
+}
+
+pub fn run(window: &MainWindow) -> slint::Timer {
+    web_accessibility::install_review_close(window);
+    web_accessibility::install_connection_events(window);
+
+    let workspace = Rc::new(RefCell::new(BrowserWorkspace::new(terminal_grid(window))));
+    let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
+    let pending_close_tab = Rc::new(RefCell::new(None::<i32>));
+    window.set_workspace_tabs_supported(true);
+    window.set_session_title("No session".into());
+    window.set_status("Connect through a user-managed secure gateway".into());
+    refresh_tabs(window, &workspace.borrow());
+
+    let callback_search = Rc::clone(&search_request);
+    window.on_search_terminal(move |query, backwards| {
+        *callback_search.borrow_mut() = Some((query.to_string(), backwards));
+    });
+
+    let new_workspace = Rc::clone(&workspace);
+    let new_window = window.as_weak();
+    window.on_new_workspace_tab(move || {
+        let Some(window) = new_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        new_workspace
+            .borrow_mut()
+            .create_tab(terminal_grid(&window));
+        let workspace = new_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &active.borrow());
+        window.set_input_error("".into());
+        window.set_status("New tab · connect through a secure gateway".into());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let select_workspace = Rc::clone(&workspace);
+    let select_window = window.as_weak();
+    window.on_select_workspace_tab(move |id| {
+        let Some(window) = select_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !select_workspace.borrow_mut().select(id) {
+            return;
+        }
+        let workspace = select_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &active.borrow());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let request_workspace = Rc::clone(&workspace);
+    let request_close = Rc::clone(&pending_close_tab);
+    let request_window = window.as_weak();
+    window.on_request_close_workspace_tab(move |id| {
+        let Some(window) = request_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            return;
+        }
+        let workspace = request_workspace.borrow();
+        let Some(tab) = workspace.find(id) else {
+            return;
+        };
+        let tab = tab.borrow();
+        if matches!(tab.state, BrowserState::Connecting | BrowserState::Running) {
+            request_close.replace(Some(id));
+            window.set_close_tab_title(tab.title.clone().into());
+            window.set_close_tab_review_visible(true);
+            return;
+        }
+        drop(tab);
+        drop(workspace);
+        request_workspace
+            .borrow_mut()
+            .close_tab(id, terminal_grid(&window));
+        let workspace = request_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &active.borrow());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let confirm_workspace = Rc::clone(&workspace);
+    let confirm_close = Rc::clone(&pending_close_tab);
+    let confirm_window = window.as_weak();
+    window.on_confirm_close_workspace_tab(move || {
+        let Some(window) = confirm_window.upgrade() else {
+            return;
+        };
+        let Some(id) = confirm_close.borrow_mut().take() else {
+            return;
+        };
+        confirm_workspace
+            .borrow_mut()
+            .close_tab(id, terminal_grid(&window));
+        let workspace = confirm_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &active.borrow());
+        window.set_input_error("".into());
+        refresh_tabs(&window, &workspace);
+    });
+
+    let send_workspace = Rc::clone(&workspace);
+    let key_workspace = Rc::clone(&workspace);
+    let send_window = window.as_weak();
+    let send = Rc::new(move |bytes: &[u8]| {
+        let Some(window) = send_window.upgrade() else {
+            return;
+        };
+        if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
+            return;
+        }
+        let tab = send_workspace.borrow().active();
+        let tab = tab.borrow();
+        let sent = tab.state == BrowserState::Running
+            && tab.socket.as_ref().is_some_and(|socket| {
+                socket.ready_state() == WebSocket::OPEN
+                    && (socket.buffered_amount() as usize).saturating_add(bytes.len())
+                        <= MAX_QUEUED_OUTPUT
+                    && socket.send_with_u8_array(bytes).is_ok()
+            });
+        if sent {
+            window.set_history_offset(0);
+        }
+        window.set_input_error(if sent {
+            "".into()
+        } else {
+            "Input not sent · check the gateway and retry".into()
+        });
+    });
+    let literal = Rc::clone(&send);
+    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    window.on_send_key(move |text, name, control, alt, shift| {
+        let cursor = key_workspace
+            .borrow()
+            .active()
+            .borrow()
+            .parser
+            .screen()
+            .application_cursor();
+        let bytes = input::encode(text.as_str(), name.as_str(), control, alt, shift, cursor);
+        send(&bytes);
+    });
+
+    let connect_workspace = Rc::clone(&workspace);
+    let connect_window = window.as_weak();
+    window.on_connect_ssh(
+        move |gateway_url,
+              gateway_token,
+              host,
+              port,
+              username,
+              expected_fingerprint,
+              password,
+              use_agent,
+              use_keyboard_interactive,
+              use_private_key,
+              private_key_passphrase| {
+            let Some(window) = connect_window.upgrade() else { return };
+            window.set_ssh_password("".into());
+            window.set_gateway_token("".into());
+            if use_agent || use_keyboard_interactive || use_private_key || !private_key_passphrase.is_empty() {
+                window.set_status(
+                    "Native SSH agents, private keys and keyboard-interactive authentication are not available through the browser gateway.".into(),
+                );
+                return;
+            }
+            let target = connect_workspace.borrow().active();
+            if matches!(target.borrow().state, BrowserState::Connecting | BrowserState::Running) {
+                window.set_status("Disconnect the current gateway session first".into());
+                return;
+            }
+            let gateway_url = gateway_url.to_string().trim_end_matches('/').to_owned();
+            let gateway_token = zeroize::Zeroizing::new(gateway_token.to_string());
+            let host = host.to_string();
+            let username = username.to_string();
+            let expected_fingerprint = expected_fingerprint.to_string();
+            let password = zeroize::Zeroizing::new(password.to_string());
+            let port = match port.as_str().trim().parse::<u16>() {
+                Ok(port) if port != 0 => port,
+                _ => { window.set_port_error(true); return; }
+            };
+            let gateway_origin = Url::new(&gateway_url).ok().and_then(|url| {
+                (url.protocol() == "https:"
+                    && url.username().is_empty()
+                    && url.password().is_empty()
+                    && url.pathname() == "/"
+                    && url.search().is_empty()
+                    && url.hash().is_empty())
+                .then(|| url.origin())
+            });
+            let Some(gateway_origin) = gateway_origin else {
+                window.set_ssh_password("".into());
+                window.set_gateway_token("".into());
+                window.set_status("Enter the HTTPS gateway origin only, such as https://gateway.example".into());
+                return;
+            };
+            if gateway_token.len() < 32 {
+                window.set_ssh_password("".into());
+                window.set_gateway_token("".into());
+                window.set_status("Gateway token must contain at least 32 characters".into());
+                return;
+            }
+            let Ok(controller) = AbortController::new() else {
+                window.set_status("This browser cannot cancel gateway requests".into());
+                return;
+            };
+            let signal = controller.signal();
+            let (rows, columns) = terminal_grid(&window);
+            let label = format!("SSH · {username}@{host}:{port}");
+            let tab_id = target.borrow().id;
+            target
+                .borrow_mut()
+                .reset(label.clone(), BrowserState::Connecting, (rows, columns));
+            target.borrow_mut().abort = Some(controller);
+            window.set_session_title(label.into());
+            window.set_connecting(true);
+            window.set_session_active(false);
+            window.set_connection_panel_visible(false);
+            window.set_status("Requesting a one-use secure gateway ticket…".into());
+            window.set_ssh_password("".into());
+            window.set_gateway_token("".into());
+            refresh_tabs(&window, &connect_workspace.borrow());
+
+            let ticket_window = window.as_weak();
+            let ticket_workspace = Rc::clone(&connect_workspace);
+            let ticket_tab = Rc::clone(&target);
+            spawn_local(async move {
+                let ticket_result = async {
+                    let headers = Headers::new()?;
+                    headers.set("Authorization", &format!("Bearer {}", gateway_token.as_str()))?;
+                    let options = RequestInit::new();
+                    options.set_method("POST");
+                    options.set_signal(Some(&signal));
+                    options.set_headers(&headers);
+                    let request = Request::new_with_str_and_init(&format!("{gateway_origin}/api/ticket"), &options)?;
+                    let browser_window = web_sys::window().ok_or_else(|| {
+                        wasm_bindgen::JsValue::from_str("browser window is unavailable")
+                    })?;
+                    let response_value = JsFuture::from(browser_window.fetch_with_request(&request)).await?;
+                    let response: Response = response_value.dyn_into()?;
+                    if !response.ok() {
+                        return Err(wasm_bindgen::JsValue::from_str(&format!(
+                            "gateway ticket request returned HTTP {}", response.status()
+                        )));
+                    }
+                    let body = JsFuture::from(response.json()?).await?;
+                    js_sys::Reflect::get(&body, &"ticket".into())?
+                        .as_string()
+                        .filter(|ticket| !ticket.is_empty())
+                        .ok_or_else(|| wasm_bindgen::JsValue::from_str("gateway returned no ticket"))
+                }.await;
+
+                if signal.aborted() { return; }
+                let Some(surface) = ticket_window.upgrade() else { return };
+                let (rows, columns) = terminal_grid(&surface);
+                let ticket = match ticket_result {
+                    Ok(ticket) => ticket,
+                    Err(error) => {
+                        ticket_tab.borrow_mut().state = BrowserState::Failed(
+                            error.as_string().unwrap_or_else(|| "secure gateway request failed".to_owned())
+                        );
+                        if ticket_workspace.borrow().active_id() == tab_id {
+                            surface.set_connecting(false);
+                            surface.set_status("Could not obtain a secure gateway ticket".into());
+                        }
+                        return;
+                    }
+                };
+
+                let websocket_url = format!("wss://{}/ws?ticket={ticket}", gateway_origin.trim_start_matches("https://"));
+                let ws = match WebSocket::new(&websocket_url) {
+                    Ok(ws) => ws,
+                    Err(_) => {
+                        ticket_tab.borrow_mut().state = BrowserState::Failed("could not open secure gateway socket".to_owned());
+                        if ticket_workspace.borrow().active_id() == tab_id {
+                            surface.set_connecting(false);
+                            surface.set_status("Could not open the secure gateway socket".into());
+                        }
+                        return;
+                    }
+                };
+                ws.set_binary_type(BinaryType::Arraybuffer);
+                let pin_host = host.clone();
+                let pin_port = port;
+                let pin_fingerprint = expected_fingerprint.clone();
+                let request = match serde_json::to_string(&serde_json::json!({
+                    "host": host,
+                    "port": port,
+                    "username": username,
+                    "expected_fingerprint": expected_fingerprint,
+                    "password": password.as_str(),
+                    "rows": rows,
+                    "columns": columns
+                })) {
+                    Ok(value) => zeroize::Zeroizing::new(value),
+                    Err(_) => {
+                        ticket_tab.borrow_mut().state = BrowserState::Failed("could not encode SSH connection request".to_owned());
+                        return;
+                    }
+                };
+                let open_socket = ws.clone();
+                let open_request = Rc::new(RefCell::new(Some(request)));
+                let onopen_request = Rc::clone(&open_request);
+                let open_tab = Rc::clone(&ticket_tab);
+                let onopen = Closure::<dyn FnMut(Event)>::new(move |_| {
+                    let Some(mut request) = onopen_request.borrow_mut().take() else { return };
+                    if open_socket.send_with_str(request.as_str()).is_err() {
+                        open_tab.borrow_mut().state = BrowserState::Failed("could not send SSH connection request".to_owned());
+                    }
+                    request.zeroize();
+                });
+
+                let message_tab = Rc::clone(&ticket_tab);
+                let message_window = ticket_window.clone();
+                let message_workspace = Rc::clone(&ticket_workspace);
+                let message_socket = ws.clone();
+                let onmessage = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+                    if let Some(text) = event.data().as_string() {
+                        if let Ok(status) = serde_json::from_str::<GatewayStatus>(&text) {
+                            {
+                                let mut tab = message_tab.borrow_mut();
+                                match status.state.as_str() {
+                                    "connecting" => tab.state = BrowserState::Connecting,
+                                    "running" => {
+                                        tab.state = BrowserState::Running;
+                                        let _ = host_keys::remember(&pin_host, pin_port, &pin_fingerprint);
+                                    }
+                                    "closed" => tab.state = BrowserState::Closed,
+                                    "failed" => tab.state = BrowserState::Failed(if status.message.is_empty() {
+                                        "SSH connection failed".to_owned()
+                                    } else { status.message.clone() }),
+                                    _ => {}
+                                }
+                            }
+                            if message_workspace.borrow().active_id() == tab_id
+                                && let Some(window) = message_window.upgrade()
+                            {
+                                if status.state == "running" {
+                                    window.set_status("SSH session connected through the secure gateway".into());
+                                } else if status.state == "failed" {
+                                    window.set_status(format!("SSH gateway: {}", status.message).into());
+                                }
+                            }
+                        }
+                    } else if let Ok(buffer) = event.data().dyn_into::<ArrayBuffer>() {
+                        let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+                        let mut tab = message_tab.borrow_mut();
+                        if tab.queued_bytes.saturating_add(bytes.len()) > MAX_QUEUED_OUTPUT {
+                            tab.state = BrowserState::Failed("gateway output exceeded the browser buffer limit".to_owned());
+                            let _ = message_socket.close();
+                            if message_workspace.borrow().active_id() == tab_id
+                                && let Some(window) = message_window.upgrade()
+                            {
+                                window.set_status("Gateway output exceeded the browser buffer limit".into());
+                            }
+                        } else {
+                            tab.queued_bytes += bytes.len();
+                            tab.output.push_back(bytes);
+                        }
+                    }
+                });
+                let close_tab = Rc::clone(&ticket_tab);
+                let onclose = Closure::<dyn FnMut(CloseEvent)>::new(move |_| {
+                    let mut tab = close_tab.borrow_mut();
+                    if !matches!(tab.state, BrowserState::Failed(_)) {
+                        tab.state = BrowserState::Closed;
+                    }
+                });
+                let error_tab = Rc::clone(&ticket_tab);
+                let onerror = Closure::<dyn FnMut(Event)>::new(move |_| {
+                    error_tab.borrow_mut().state = BrowserState::Failed("secure gateway socket failed".to_owned());
+                });
+                ws.set_onopen(Some(onopen.as_ref().unchecked_ref()));
+                ws.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
+                ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
+                ws.set_onerror(Some(onerror.as_ref().unchecked_ref()));
+                {
+                    let mut tab = ticket_tab.borrow_mut();
+                    tab.socket = Some(ws);
+                    tab.handlers = Some(WebSocketHandlers { _open: onopen, _message: onmessage, _close: onclose, _error: onerror });
+                }
+            });
+        },
+    );
+
+    let disconnect_workspace = Rc::clone(&workspace);
+    let disconnect_window = window.as_weak();
+    window.on_disconnect_session(move || {
+        let Some(window) = disconnect_window.upgrade() else {
+            return;
+        };
+        let tab = disconnect_workspace.borrow().active();
+        tab.borrow_mut().reset(
+            "No session".to_owned(),
+            BrowserState::Closed,
+            terminal_grid(&window),
+        );
+        window.set_connecting(false);
+        window.set_session_active(false);
+        window.set_session_title("No session".into());
+        window.set_status("Session disconnected".into());
+        window.set_terminal_accessible_text("".into());
+        window.set_terminal_rows(Default::default());
+        window.set_history_offset(0);
+        window.set_search_query("".into());
+        window.set_search_status("".into());
+        window.invoke_dismiss_review();
+        refresh_tabs(&window, &disconnect_workspace.borrow());
+    });
+
+    let weak_window = window.as_weak();
+    let timer_workspace = Rc::clone(&workspace);
+    let timer_search = Rc::clone(&search_request);
+    let mut previous_active_id = workspace.borrow().active_id();
+    let mut previous_review_visible = false;
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(24),
+        move || {
+            let Some(window) = weak_window.upgrade() else {
+                return;
+            };
+            let (rows, columns) = terminal_grid(&window);
+            let active_id = timer_workspace.borrow().active_id();
+            let active_changed = active_id != previous_active_id;
+            previous_active_id = active_id;
+            let tab_snapshot = timer_workspace.borrow().tabs.clone();
+            let mut changed = active_changed;
+            let mut tabs_changed = active_changed;
+            let mut active_state = BrowserState::Idle;
+
+            for tab_ref in tab_snapshot {
+                let mut tab = tab_ref.borrow_mut();
+                let is_active = tab.id == active_id;
+                if is_active {
+                    let (old_rows, old_columns) = tab.parser.screen().size();
+                    if (old_rows.get(), old_columns.get()) != (rows, columns) {
+                        tab.parser.set_size(
+                            NonZeroU16::new(rows).expect("clamped rows"),
+                            NonZeroU16::new(columns).expect("clamped columns"),
+                        );
+                        changed = true;
+                    }
+                    if tab.state == BrowserState::Running
+                        && tab.reported_size != Some((rows, columns))
+                        && let Some(socket) = tab.socket.as_ref()
+                        && socket.ready_state() == WebSocket::OPEN
+                        && let Ok(message) = serde_json::to_string(&serde_json::json!({
+                            "type": "resize", "rows": rows, "columns": columns
+                        }))
+                        && socket.send_with_str(&message).is_ok()
+                    {
+                        tab.reported_size = Some((rows, columns));
+                    }
+                }
+
+                let mut drained = 0_usize;
+                while drained < 256 * 1024 {
+                    let Some(chunk) = tab.output.pop_front() else {
+                        break;
+                    };
+                    drained += chunk.len();
+                    tab.queued_bytes = tab.queued_bytes.saturating_sub(chunk.len());
+                    tab.parser.process(&chunk);
+                    if is_active {
+                        changed = true;
+                    }
+                }
+                if tab.state != tab.previous_state {
+                    tab.previous_state = tab.state.clone();
+                    tabs_changed = true;
+                    if is_active {
+                        changed = true;
+                    }
+                }
+                if is_active {
+                    active_state = tab.state.clone();
+                }
+            }
+
+            let active = timer_workspace.borrow().active();
+            let mut active = active.borrow_mut();
+            window.set_connecting(active.state == BrowserState::Connecting);
+            window.set_session_active(active.state == BrowserState::Running);
+            if active_changed {
+                window.set_session_title(active.title.clone().into());
+                window.set_history_offset(active.parser.screen().scrollback() as i32);
+                window.set_search_query(active.search_query.clone().into());
+                window.set_search_status("".into());
+                window.invoke_dismiss_review();
+            }
+            if let Some((query, backwards)) = timer_search.borrow_mut().take() {
+                if query.is_empty() {
+                    active.search_query.clear();
+                    active.selected_search_row = None;
+                    window.set_search_status("".into());
+                } else {
+                    if query != active.search_query {
+                        active.search_query = query;
+                        active.selected_search_row = None;
+                    }
+                    let search_query = active.search_query.clone();
+                    let selected_search_row = active.selected_search_row;
+                    if let Some(found) = terminal_search::navigate(
+                        active.parser.screen_mut(),
+                        &search_query,
+                        selected_search_row,
+                        backwards,
+                    ) {
+                        active.selected_search_row = Some(found.absolute_row);
+                        window.set_history_offset(found.scrollback_offset as i32);
+                        window.set_search_status(
+                            format!("Match {} of {}", found.index, found.total).into(),
+                        );
+                    } else {
+                        active.selected_search_row = None;
+                        window.set_search_status("No matches".into());
+                    }
+                }
+                changed = true;
+            }
+            let (actual_scrollback, history_limit, scrolled) =
+                update_history(&window, &mut active.parser);
+            changed |= scrolled;
+            update_review(&window, &mut active.parser);
+            let review_visible = window.get_review_visible();
+            if previous_review_visible && !review_visible {
+                web_accessibility::hide_review();
+            }
+            previous_review_visible = review_visible;
+
+            if changed {
+                let accessible_text = terminal_accessible_text(active.parser.screen());
+                window.set_terminal_accessible_text(accessible_text.clone().into());
+                web_accessibility::update(&accessible_text);
+                window.set_terminal_rows(
+                    Rc::new(slint::VecModel::from(terminal_rows(
+                        active.parser.screen(),
+                        active.selected_search_row,
+                    )))
+                    .into(),
+                );
+                window.set_session_title(active.title.clone().into());
+                let status = match &active_state {
+                    BrowserState::Connecting => {
+                        "SSH · Connecting through secure gateway…".to_owned()
+                    }
+                    BrowserState::Running if actual_scrollback == 0 => {
+                        format!("{} · xterm-256color", active.title)
+                    }
+                    BrowserState::Running => format!(
+                        "{} · scrollback {actual_scrollback}/{history_limit} lines",
+                        active.title
+                    ),
+                    BrowserState::Closed
+                        if active.title == "No session" || active.title == "New session" =>
+                    {
+                        "No session · connect through a secure gateway".to_owned()
+                    }
+                    BrowserState::Closed => format!("{} · Session closed", active.title),
+                    BrowserState::Failed(error) => format!("{} · {error}", active.title),
+                    BrowserState::Idle => {
+                        "Connect through a user-managed secure gateway".to_owned()
+                    }
+                };
+                if !window.get_connection_panel_visible() {
+                    window.set_status(status.into());
+                }
+            }
+            drop(active);
+            if tabs_changed {
+                refresh_tabs(&window, &timer_workspace.borrow());
+            }
+            web_accessibility::sync_connection_controls(&window);
+        },
+    );
+    timer
+}
