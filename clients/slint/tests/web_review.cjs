@@ -62,7 +62,10 @@ const focusable = [
 const document = {
     activeElement: null,
     getElementById: id => elements[id] ?? null,
-    execCommand: () => true,
+    execCommand: () => {
+        fallbackCopies++;
+        return true;
+    },
 };
 const windowListeners = new Map();
 const window = {
@@ -78,6 +81,7 @@ const window = {
     },
 };
 const clipboardWrites = [];
+let fallbackCopies = 0;
 const navigator = { clipboard: { writeText: async text => clipboardWrites.push(text) } };
 const source = fs.readFileSync(path.join(__dirname, "../src/web_accessibility.rs"), "utf8");
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
@@ -102,6 +106,10 @@ async function main() {
     );
     await elements["kwing-review-copy"].click();
     assert.deepEqual(clipboardWrites, ["🦀"]);
+    window.isSecureContext = false;
+    await elements["kwing-review-copy"].click();
+    assert.equal(fallbackCopies, 1);
+    window.isSecureContext = true;
 
     const search = elements["kwing-review-search"];
     search.value = "needle";
