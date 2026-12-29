@@ -74,6 +74,11 @@ jobs:
           xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
             python benchmarks/background-tabs.py --tabs 10 --out evidence/background-tabs.json
+      - name: Exercise ten visible panes with nine concurrent writers
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+            python benchmarks/background-tabs.py --panes 10 --out evidence/background-panes.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

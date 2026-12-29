@@ -1798,6 +1798,44 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   RSS **161 MiB**. It is a process/RSS baseline without a frame fence, not a
   paired performance claim. The artifact is
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/wayland-headless-20261229/background-tabs-candidate-6805.json`.
-- K01 remains open. Continue profiling QML and action construction; first
-  usable prompt, ten-pane startup and idle cost, native compositor presentation,
+- K01 remains open. Continue profiling QML and action construction; paired
+  ten-pane startup, sustained idle cost, native compositor presentation,
   physical IME and human screen-reader qualification remain outstanding.
+
+### December 29 moved-row snapshots and visible ten-pane baseline
+
+- The retained GhosttyQt row-reuse change in `de0a177` avoids full style,
+  foreground and background lookups when Ghostty reports no explicit style,
+  while preserving background-only cells and fallback decoding for an unknown
+  cell manifest. Its hosted 30-pair moved-row microbenchmark compared
+  `b351304` with `de0a177`: snapshot time changed from **454.114 us** to
+  **393.616 us** per snapshot, **-13.64%** (95% bootstrap interval
+  **[-13.82%, -12.87%]**). The paired startup comparison changed launch-to-child
+  **+0.96%** (**[+0.11%, +1.69%]**) and app `frameSwapped` **+1.47%**
+  (**[+0.70%, +2.18%]**), so the component result is not an end-to-end K01
+  win. The later lightweight shell comparison against `cb7a77e` improved
+  launch-to-child **2.85%** and `frameSwapped` **3.51%**, still below the
+  plan's 10% bar. Pair artifacts are retained under
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-de0a177-20261229/`, from
+  [hosted run 52468860303](https://github.com/snapetech-org/kwiNG/actions/runs/52468860303).
+- `benchmarks/background-tabs.py` now also accepts `--panes N`. It chooses the
+  largest estimated pane leaf for each balanced split, then verifies via
+  `--list-sessions` that all sessions occupy one window and tab with distinct
+  pane indices. The normal hosted comparative job now records both the existing
+  ten-tab scenario and a ten-visible-pane scenario.
+- One local Release/Xvfb run at the `6805d65` app source, with nine concurrent
+  100,000-line writers, sent **45 MB** across ten visible panes. The first pane
+  was ready in **326 ms**; the nine additional panes took **138–170 ms** each.
+  Individual writer durations ranged from **425–444 ms**. RSS was **123.5 MiB** with one
+  pane, **140.4 MiB** with ten idle panes, **201.0 MiB** sampled peak during
+  writes and **159.9 MiB** settled. The phases had 29, 7, 3 and 7 samples;
+  median sampling time was 45, 278, 280 and 260 ms respectively. This is a
+  single process/RSS baseline without a display completion fence or paired
+  performance claim. The artifact and revision/hash metadata are under
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/wayland-headless-20261229/`.
+  The application binary was built from `6805d65`; docs-only commit `2dfb815`
+  was current when measured.
+- Benchmark analysis passed **28/28** headlessly. Two-tab and two-pane Xvfb
+  smoke runs both passed, with session listing confirming the requested layout.
+  K01 remains open for repeated pane comparisons, sustained idle/latency and
+  native hardware/compositor measurements.
