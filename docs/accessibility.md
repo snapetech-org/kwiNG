@@ -29,6 +29,30 @@ limits, and consequences.
   primary or alternate shortcut, group, or synonym.
   Unavailable actions include a reason when kwiNG can identify the missing
   context.
+- In a focused terminal, **Ctrl+C** goes to the foreground program, even
+  when an application shortcut conflicts. Start Codex, Claude or another CLI
+  at a shell prompt to return to that shell when the program exits. A command
+  launched directly with `kwing -e` owns the pane. Its exit can close the pane.
+  `--hold` keeps output visible without starting a shell.
+- **Ctrl+Shift+C** copies selected text by default. With no selection it
+  sends no interrupt. In keyboard selection mode, **Ctrl+C** copies and
+  exits selection. Use **Esc** to resume typing without copying.
+- **Settings → Behavior → Keyboard input** controls shortcut priority
+  in both normal and alternate screens. **Prefer terminal input** sends
+  Alt combinations, Ctrl+Tab, Shift+arrows, page keys, pane navigation,
+  zoom keys, and the default close, quit and reset keys to the program.
+  Shortcuts for Copy, Paste, Find, New Tab, the action palette and keyboard
+  access to controls remain available. Use the palette or the tab menu to
+  close a pane. F3 and Shift+F3 search only while a populated Find bar has focus.
+- **Pass through application shortcuts** also sends the remaining app
+  shortcuts to the program. Copy and the keyboard context menu remain
+  available. Use the menu button for app commands. **Prefer application
+  shortcuts** restores the traditional bindings, including close and quit.
+  Ctrl+C and Alt letters remain protected in every mode. Operating systems,
+  embedded hosts and browsers may intercept keys before kwiNG receives them.
+- When a program requests mouse reporting, the default sends modified
+  clicks and Ctrl+wheel to the program. Hold Shift for local selection
+  unless the program also requests Shift capture.
 - Search for **Focus Pane Divider** to move keyboard focus from the terminal to
   the nearest divider around the active pane. Use the direction arrows shown
   by the divider to resize it. Hold **Shift** for larger steps. Press **Esc**

@@ -354,6 +354,7 @@ void Part::addSessionWidget(TerminalSession *session)
         },
         Qt::DirectConnection);
 
+    connect(page, &TerminalWidget::canFindNextChanged, this, &Part::updateActions);
     connect(page, &TerminalWidget::contextMenuRequested, this, &Part::contextMenu);
     connect(page, &TerminalWidget::linkActivated, m_desktop, &DesktopIntegration::openUrl);
     connect(page, &TerminalWidget::multilinePasteRequested, this, [this](Session *origin, const QString &text) {
@@ -1114,6 +1115,10 @@ void Part::updateActions()
     }
 
     auto *terminal = activeWidget()->terminalView();
+    const bool canFindNext = activeWidget()->canFindNext();
+    collection->action(QStringLiteral("edit_find_next"))->setEnabled(canFindNext);
+    collection->action(QStringLiteral("edit_find_prev"))->setEnabled(canFindNext);
+
     const bool canScrollHistory{terminal->hasActiveFocus() && !session->alternateScreen() && !terminal->keyboardSelectionMode()};
 
     for (const auto *id : {"scroll_line_up", "scroll_line_down", "scroll_page_up", "scroll_page_down"}) {
@@ -1619,7 +1624,13 @@ bool Part::eventFilter(QObject *object, QEvent *event)
     }
 
     if (!m_destroying && object != m_tabs && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
-        const QKeySequence pressed{static_cast<QKeyEvent *>(event)->keyCombination()};
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (auto *page = activeWidget(); page && page == object && page->terminalView() && page->terminalView()->reservesShortcut(*key)) {
+            // Let TerminalWidget claim the override and deliver the press to Quick.
+            m_shortcutOrigin.clear();
+            return false;
+        }
+        const QKeySequence pressed{key->keyCombination()};
 
         if (event->type() == QEvent::ShortcutOverride) {
             m_shortcutOrigin = object;

@@ -9,9 +9,9 @@ connect to SSH. `portable-pty` provides the desktop process transport and
 
 ## Terminal text size
 
-Use **−** and **+** above the terminal for half-point adjustments, or
-**Ctrl+−** and **Ctrl++** for whole points. Click the point value or press
-**Ctrl+0** to return to the last saved size. **Set Default** saves the current
+Use **−** and **+** above the terminal for half-point adjustments. Click the
+point value to return to the last saved size. In **App** mode, **Ctrl+−**
+and **Ctrl++** adjust whole points and **Ctrl+0** restores the saved size. **Set Default** saves the current
 size (6–72 pt) for future launches on this device. The initial size is 10.5 pt.
 The grid and cursor use the same cell measurements as the text.
 
@@ -31,9 +31,15 @@ cargo run --manifest-path clients/slint/Cargo.toml
 
 The client uses the shell from `SHELL` (or `cmd.exe` on Windows) and
 `TERM=xterm-256color`. The terminal view draws ANSI colors, common text styles,
-inverse video and the cursor. Shift+PageUp and Shift+PageDown move through the
-parser's bounded scrollback without sending those keys to the foreground
-program. Click the terminal area to focus keyboard input.
+inverse video and the cursor. Click the terminal area to focus keyboard input.
+
+The **CLI** button shows the default keyboard mode. Modified navigation
+keys, function keys, Ctrl combinations and Alt combinations go to the
+program. Click **CLI** to switch to **App** for local zoom shortcuts and
+Shift+PageUp or Shift+PageDown scrollback. On the alternate screen the
+program still receives those page keys. Click **App** to switch back.
+A browser or operating system may reserve shortcuts before the client
+receives them.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
 password connection form. Enter the server's SHA256 host-key fingerprint from

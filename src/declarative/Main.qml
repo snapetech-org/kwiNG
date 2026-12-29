@@ -404,7 +404,7 @@ Kirigami.ApplicationWindow {
              paneActions?.resizeUp, paneActions?.resizeDown].includes(action) && (root.currentTab?.paneCount ?? 0) < 2)
             return KI18n.i18nc("@info:status", "Requires more than one pane");
         if (action === findNextAction || action === findPreviousAction)
-            return KI18n.i18nc("@info:status", "Enter a search in the Find bar first");
+            return KI18n.i18nc("@info:status", "Focus the Find bar and enter a search first");
         return KI18n.i18nc("@info:status", "Unavailable in this context");
     }
 
@@ -468,6 +468,14 @@ Kirigami.ApplicationWindow {
         if (tabOrganizer.showing) return organizeTabsAction;
         if (settingsView.configViewItem) return settingsAction;
         return null;
+    }
+
+    // A local drag has its own Escape shortcut until it ends.
+    Binding {
+        target: root.terminal
+        property: "escapeShortcutEnabled"
+        when: !!root.terminal && sessionTabs.localDragActive
+        value: true
     }
 
     Binding {
@@ -1687,7 +1695,7 @@ Kirigami.ApplicationWindow {
         objectName: "findNextAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_next"
-        enabled: root.terminalActionsEnabled && root.findVisible && (findBarLoader.item?.text.length ?? 0) > 0
+        enabled: root.terminalActionsEnabled && root.findVisible && findBarLoader.item?.activeFocus && (findBarLoader.item?.text.length ?? 0) > 0
 
         onTriggered: root.search(true)
     }
@@ -1698,7 +1706,7 @@ Kirigami.ApplicationWindow {
         objectName: "findPreviousAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "edit_find_prev"
-        enabled: root.terminalActionsEnabled && root.findVisible && (findBarLoader.item?.text.length ?? 0) > 0
+        enabled: root.terminalActionsEnabled && root.findVisible && findBarLoader.item?.activeFocus && (findBarLoader.item?.text.length ?? 0) > 0
 
         onTriggered: root.search(false)
     }

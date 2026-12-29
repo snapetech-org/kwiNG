@@ -42,14 +42,20 @@ void TmuxPaneView::keyPressEvent(QKeyEvent *event)
     if (release) {
         m_control->disarmDirect();
         Q_EMIT inputReleased();
-    } else {
-        m_control->directKey(m_id, *event);
+    } else if (!m_control->directKey(m_id, *event)) {
+        const int key = event->key();
+        if (key != Qt::Key_Control && key != Qt::Key_Alt && key != Qt::Key_Shift && key != Qt::Key_Meta
+            && key != Qt::Key_AltGr && !(key >= Qt::Key_Dead_Grave && key <= Qt::Key_Dead_Horn)) {
+            Q_EMIT inputRejected();
+        }
     }
     event->accept();
 }
 void TmuxPaneView::inputMethodEvent(QInputMethodEvent *event)
 {
-    if(inputFocused()&&!event->commitString().isEmpty())m_control->directText(m_id,event->commitString());
+    if (inputFocused() && !event->commitString().isEmpty() && !m_control->directText(m_id, event->commitString())) {
+        Q_EMIT inputRejected();
+    }
     event->accept();
 }
 void TmuxPaneView::focusOutEvent(QFocusEvent *event)

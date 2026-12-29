@@ -28,6 +28,7 @@ GridLayout {
     property bool showStatusIcons: true
     property string renameShortcut: ""
     readonly property int count: tabBar.count
+    readonly property bool localDragActive: dragHelper.local
     readonly property bool reversed: !vertical && tabBar.mirrored
     readonly property Item selectedButton: tabBar.currentItem
     readonly property int currentIndex: sessions.currentIndex

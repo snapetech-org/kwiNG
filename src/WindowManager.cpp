@@ -169,7 +169,7 @@ QString relation(const QKeySequence &a,const QKeySequence &b)
         return QStringLiteral("prefix");
     return {};
 }
-QString terminalRoute(const QKeySequence &key)
+QString terminalRoute(const QKeySequence &key, int mode)
 {
     if (key.isEmpty()) return {};
     const auto first = key[0];
@@ -177,6 +177,19 @@ QString terminalRoute(const QKeySequence &key)
     const auto code = first.key();
     if (code == Qt::Key_Menu || (code == Qt::Key_F10 && modifiers == Qt::ShiftModifier))
         return i18n("Terminal context menu");
+    if (first == QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_C))
+        return i18n("Copy selection. With no selection, no interrupt is sent.");
+    if (code == Qt::Key_F3 && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier))
+        return i18n("Find next or previous only while a populated Find bar has focus. Otherwise this is terminal input.");
+    if (TerminalView::protectsKey(first, mode)) {
+        if (key.count() > 1)
+            return i18n("The terminal receives the first key. This chord cannot start while the terminal has focus.");
+        if (first == QKeyCombination(Qt::ControlModifier, Qt::Key_C))
+            return i18n("Sent to the foreground program. In keyboard selection mode this copies and exits selection.");
+        if (modifiers.testFlag(Qt::AltModifier))
+            return i18n("The terminal receives this Alt combination before tab shortcuts and automatic button mnemonics.");
+        return i18n("The terminal receives this key before application shortcuts.");
+    }
     if (modifiers == Qt::ControlModifier) {
         switch(code) {
         case Qt::Key_C: return i18n("Interrupt foreground process");
@@ -250,8 +263,13 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
             const auto conflict=relation(inspect,binding.key);
             if(!conflict.isEmpty())add(conflict,binding.key.toString(QKeySequence::NativeText),binding.label,i18n("Inspected sequence"));
         }
-        const auto route=terminalRoute(inspect);
-        if(!route.isEmpty())add(QStringLiteral("terminal"),inspect.toString(QKeySequence::NativeText),i18n("Terminal or shell"),route);
+        const auto route=terminalRoute(inspect, m_settings->shortcutMode());
+        if (!route.isEmpty()) {
+            add(QStringLiteral("terminal"), inspect.toString(QKeySequence::NativeText), i18n("Terminal or shell"), route);
+        } else {
+            add(QStringLiteral("application"), inspect.toString(QKeySequence::NativeText), i18n("Application shortcuts allowed"),
+                i18n("Enabled actions or a chord prefix can claim this key. Otherwise the focused terminal receives it."));
+        }
         return result;
     }
     for(qsizetype i=0;i<bindings.size();++i){
@@ -261,7 +279,7 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
             const auto conflict=relation(a.key,b.key);
             if(!conflict.isEmpty())add(conflict,a.key.toString(QKeySequence::NativeText),a.label,b.label);
         }
-        const auto route=terminalRoute(a.key);
+        const auto route=terminalRoute(a.key, m_settings->shortcutMode());
         if(!route.isEmpty() && !(a.id.endsWith(QStringLiteral("/hamburger_menu")) && route==i18n("Terminal context menu")))
             add(QStringLiteral("terminal"),a.key.toString(QKeySequence::NativeText),a.label,route);
     }

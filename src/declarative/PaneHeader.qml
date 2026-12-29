@@ -137,6 +137,7 @@ Controls.ToolBar {
 
         Controls.ToolButton {
             id: maximizeButton
+            Kirigami.MnemonicData.enabled: false
 
             objectName: "paneMaximizeButton"
             text: root.tab && root.tab.maximized ? KI18n.i18nc("@action:button", "Restore Panes") : KI18n.i18nc("@action:button", "Maximize Pane")
@@ -166,6 +167,7 @@ Controls.ToolBar {
 
         Controls.ToolButton {
             id: menuButton
+            Kirigami.MnemonicData.enabled: false
 
             objectName: "paneMenuButton"
             text: KI18n.i18nc("@action:button", "Pane Options")
@@ -186,6 +188,7 @@ Controls.ToolBar {
         }
 
         Controls.ToolButton {
+            Kirigami.MnemonicData.enabled: false
             objectName: "paneCloseButton"
             enabled: !!root.tab && (!root.tab.pinned || root.tab.paneCount > 1)
             Accessible.description: enabled ? "" : KI18n.i18nc("@info", "Unpin this tab before closing it.")

@@ -368,7 +368,7 @@ void KwiPartPluginTest::overrideKey(QKeyEvent *, bool &override)
     override = m_allowTerminalShortcut;
 }
 
-// The host can reserve a shortcut or let the terminal receive it as input.
+// Protected keys bypass host actions. The host still negotiates other shortcuts.
 void KwiPartPluginTest::hostShortcutNegotiation()
 {
     QTemporaryDir directory{QDir{QDir::tempPath()}.canonicalPath() + QStringLiteral("/kpartplugintest-XXXXXX")};
@@ -385,7 +385,7 @@ void KwiPartPluginTest::hostShortcutNegotiation()
     terminal->startProgram(QStringLiteral("/bin/sh"),
                            {QStringLiteral("sh"),
                             QStringLiteral("-c"),
-                            QStringLiteral("stty raw -echo; : > \"$2\"; dd bs=1 count=1 of=\"$1\" 2>/dev/null; exec sleep 30"),
+                            QStringLiteral("stty raw -echo; : > \"$2\"; dd bs=1 count=15 of=\"$1\" 2>/dev/null; exec sleep 30"),
                             QStringLiteral("keyboard-host"),
                             output,
                             ready});
@@ -394,7 +394,9 @@ void KwiPartPluginTest::hostShortcutNegotiation()
     QTRY_VERIFY(QFile::exists(ready));
     QVERIFY(connect(part, SIGNAL(overrideShortcut(QKeyEvent *, bool &)), this, SLOT(overrideKey(QKeyEvent *, bool &)), Qt::DirectConnection));
     QAction action{&host};
-    action.setShortcuts({QKeySequence{Qt::CTRL | Qt::Key_K}, QKeySequence{Qt::CTRL | Qt::Key_L}});
+    action.setShortcuts({QKeySequence{Qt::CTRL | Qt::Key_K}, QKeySequence{Qt::CTRL | Qt::Key_L},
+                         QKeySequence{Qt::CTRL | Qt::Key_C}, QKeySequence{Qt::ALT | Qt::Key_C},
+                         QKeySequence{Qt::Key_F3}, QKeySequence{Qt::SHIFT | Qt::Key_F3}, QKeySequence{Qt::META | Qt::Key_K}});
     host.addAction(&action);
     QSignalSpy triggered{&action, &QAction::triggered};
     host.resize(700, 400);
@@ -420,6 +422,12 @@ void KwiPartPluginTest::hostShortcutNegotiation()
     focus->setFocus();
     m_allowTerminalShortcut = false;
     QTest::keyClick(focus, Qt::Key_K, Qt::ControlModifier);
+    QTest::keyClick(focus, Qt::Key_C, Qt::AltModifier);
+    QTest::keyClick(focus, Qt::Key_F3);
+    QTest::keyClick(focus, Qt::Key_F3, Qt::ShiftModifier);
+    QTest::keyClick(focus, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(triggered.size(), 0);
+    QTest::keyClick(focus, Qt::Key_K, Qt::MetaModifier);
     QTRY_COMPARE(triggered.size(), 1);
 
     m_allowTerminalShortcut = true;
@@ -429,7 +437,7 @@ void KwiPartPluginTest::hostShortcutNegotiation()
 
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
     };
-    QTRY_COMPARE(received(), QByteArray(1, '\x0c'));
+    QTRY_COMPARE(received(), QByteArray::fromHex("0b1b631b4f521b5b31333b327e030c"));
     QCOMPARE(triggered.size(), 1);
 }
 

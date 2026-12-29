@@ -197,6 +197,7 @@ private Q_SLOTS:
     void privatePaneAutomation();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
+    void terminalShortcutPriority();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
     void movesPaneToTabBar_data();
@@ -1275,6 +1276,59 @@ void WindowManagerTest::privatePaneAutomation()
     QVERIFY(fixture.manager.focusSession(privateSession->id()));
 }
 
+void WindowManagerTest::terminalShortcutPriority()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    QVERIFY(model->splitPane(model->currentSession(), Qt::RightEdge, {}, QStringLiteral("Transfer test")));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QPointer<TerminalSession> current = model->currentSession();
+    QTRY_COMPARE(current->state(), Session::State::Running);
+    const auto check = [&] {
+        QCOMPARE(model->count(), 2);
+        QCOMPARE(model->currentIndex(), 1);
+        QCOMPARE(model->currentTab()->paneCount(), 2);
+        QCOMPARE(model->currentSession(), current.data());
+        QVERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    };
+    for (const bool toolbar : {false, true}) {
+        fixture.settings.setShowKeyToolBar(toolbar);
+        if (toolbar) {
+            current->feed("\x1b[?1049h");
+        }
+        QTest::qWait(80);
+        for (int key = Qt::Key_A; key <= Qt::Key_Z; ++key) {
+            QTest::keyClick(window, Qt::Key(key), Qt::AltModifier);
+        }
+        QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_1, Qt::AltModifier);
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_PageUp, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::AltModifier);
+        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::qWait(200); // Include delayed ToolButton.animateClick activation.
+        check();
+        QVERIFY(current);
+    }
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
+    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+    QTRY_COMPARE(model->currentIndex(), 0);
+    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
+    QVERIFY(QMetaObject::invokeMethod(window, "showFind"));
+    QTest::keyClick(window, Qt::Key_A);
+    auto *next = window->findChild<QObject *>(QStringLiteral("findNextAction"));
+    QVERIFY(next);
+    QTRY_VERIFY(next->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "focusTerminal"));
+    QTRY_VERIFY(!next->property("enabled").toBool());
+}
+
 void WindowManagerTest::shortcutRouteDiagnostics()
 {
     Windows fixture;
@@ -2306,6 +2360,9 @@ void WindowManagerTest::splitPreservesDialogFocus()
     QVERIFY(QTest::qWaitForWindowActive(window));
     auto *model = fixture.manager.sessions(window);
     auto *target = model->currentSession();
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    // Rename is deliberately an application-priority shortcut.
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::AltModifier);
     auto *dialog = window->findChild<QObject *>(QStringLiteral("renameDialog"));
     QVERIFY(dialog);

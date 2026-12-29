@@ -93,6 +93,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::windowTitleFromApplicationChanged,
                                 &TerminalPreferences::cursorStyleChanged,
                                 &TerminalPreferences::cursorBlinkingChanged,
+                                &TerminalPreferences::shortcutModeChanged,
                                 &TerminalPreferences::openNewInstancesInTabsChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmMultilinePasteChanged,

@@ -23,6 +23,7 @@ public:
     void paint(QPainter *painter) override;
     bool hasImage() const;
 Q_SIGNALS:
+    void inputRejected();
     void controlChanged();
     void paneIdChanged();
     void imageChanged();

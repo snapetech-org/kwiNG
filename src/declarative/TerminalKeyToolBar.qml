@@ -45,6 +45,7 @@ Controls.ToolBar {
                         {label: i18nc("Keyboard shortcut", "Ctrl+D"), accessibleLabel: i18nc("@info:accessibility", "Control+D"), key: Qt.Key_D, modifiers: Qt.ControlModifier},
                     ]
                     delegate: Controls.ToolButton {
+                        Kirigami.MnemonicData.enabled: false
                         required property var modelData
 
                         enabled: root.terminal !== null
@@ -67,6 +68,7 @@ Controls.ToolBar {
         }
 
         Controls.ToolButton {
+            Kirigami.MnemonicData.enabled: false
             enabled: root.terminal !== null
             focusPolicy: Qt.TabFocus
             icon.name: "input-keyboard-virtual"

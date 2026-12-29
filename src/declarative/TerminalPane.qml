@@ -58,5 +58,6 @@ TerminalComponents.Terminal {
     view.cursorBlinking: settings ? settings.cursorBlinking : false
     view.confirmMultilinePaste: settings ? settings.confirmMultilinePaste : true
     view.copyOnSelect: settings ? settings.copyOnSelect : false
+    view.shortcutMode: settings ? settings.shortcutMode : 0
     view.requireCtrlForLinks: settings ? settings.requireCtrlForLinks : true
 }

@@ -12,6 +12,7 @@ FocusScope {
     property TerminalSession session: null
     property string hostError
     property bool findVisible: false
+    readonly property bool canFindNext: findVisible && findBar.activeFocus && findBar.text.length > 0
     readonly property alias terminalView: pane.view
 
     function showFind(): void {

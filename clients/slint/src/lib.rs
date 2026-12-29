@@ -3,6 +3,7 @@
 slint::include_modules!();
 
 mod appearance;
+mod input;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;
@@ -152,13 +153,12 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     });
     let literal = send.clone();
     window.on_send_text(move |text| literal(text.as_str().as_bytes()));
-    window.on_send_key(move |text, control, alt, shift| {
-        if shift
+    window.on_send_key(move |text, name, control, alt, shift| {
+        if matches!(name.as_str(), "history-up" | "history-down")
             && !key_alternate_screen.load(Ordering::Relaxed)
-            && (text.as_str() == "page-up" || text.as_str() == "page-down")
         {
             let page = key_page_rows.load(Ordering::Relaxed).max(1);
-            if text.as_str() == "page-up" {
+            if name.as_str() == "history-up" {
                 let limit = key_scrollback_limit.load(Ordering::Relaxed);
                 update_atomic_usize(&key_scrollback_offset, |offset| {
                     offset.saturating_add(page).min(limit)
@@ -168,10 +168,12 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             }
             return;
         }
-        let bytes = terminal_key_bytes(
+        let bytes = input::encode(
             text.as_str(),
+            name.as_str(),
             control,
             alt,
+            shift,
             key_application_cursor.load(Ordering::Relaxed),
         );
         send(&bytes);
@@ -572,79 +574,18 @@ fn update_atomic_usize(value: &std::sync::atomic::AtomicUsize, update: impl Fn(u
     }
 }
 
-fn terminal_key_bytes(text: &str, control: bool, alt: bool, application_cursor: bool) -> Vec<u8> {
-    let special = match text {
-        "enter" => "\r",
-        "backspace" => "\u{7f}",
-        "tab" => "\t",
-        "escape" => "\u{1b}",
-        "up" => {
-            if application_cursor {
-                "\u{1b}OA"
-            } else {
-                "\u{1b}[A"
-            }
-        }
-        "down" => {
-            if application_cursor {
-                "\u{1b}OB"
-            } else {
-                "\u{1b}[B"
-            }
-        }
-        "left" => {
-            if application_cursor {
-                "\u{1b}OD"
-            } else {
-                "\u{1b}[D"
-            }
-        }
-        "right" => {
-            if application_cursor {
-                "\u{1b}OC"
-            } else {
-                "\u{1b}[C"
-            }
-        }
-        "home" => "\u{1b}[H",
-        "end" => "\u{1b}[F",
-        "page-up" => "\u{1b}[5~",
-        "page-down" => "\u{1b}[6~",
-        "delete" => "\u{1b}[3~",
-        "insert" => "\u{1b}[2~",
-        _ => text,
-    };
-    let mut bytes = Vec::with_capacity(special.len() + usize::from(alt));
-    if alt {
-        bytes.push(0x1b);
-    }
-    if control && special.len() == 1 {
-        let byte = special.as_bytes()[0].to_ascii_uppercase();
-        bytes.push(match byte {
-            b' ' | b'2' => 0,
-            b'@'..=b'_' => byte & 0x1f,
-            b'?' | b'8' => 0x7f,
-            b'3'..=b'7' => byte - b'3' + 0x1b,
-            _ => special.as_bytes()[0],
-        });
-    } else {
-        bytes.extend_from_slice(special.as_bytes());
-    }
-    bytes
-}
-
 #[cfg(test)]
 mod input_tests {
-    use super::terminal_key_bytes;
+    use super::input::encode;
 
     #[test]
     fn control_and_alt_reach_the_foreground_process() {
         for (text, byte) in [("c", 3), ("C", 3), (" ", 0), ("@", 0), ("?", 127), ("[", 27), ("7", 31)] {
-            assert_eq!(terminal_key_bytes(text, true, false, false), vec![byte]);
-            assert_eq!(terminal_key_bytes(text, true, true, false), vec![27, byte]);
+            assert_eq!(encode(text, "", true, false, false, false), vec![byte]);
+            assert_eq!(encode(text, "", true, true, false, false), vec![27, byte]);
         }
-        assert_eq!(terminal_key_bytes("up", false, false, true), b"\x1bOA");
-        assert_eq!(terminal_key_bytes("enter", false, false, false), b"\r");
+        assert_eq!(encode("", "up", false, false, false, true), b"\x1bOA");
+        assert_eq!(encode("", "enter", false, false, false, false), b"\r");
     }
 }
 
@@ -770,22 +711,26 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let key_scrollback_offset = Rc::clone(&scrollback_offset);
     let key_scrollback_limit = Rc::clone(&scrollback_limit);
     let key_page_rows = Rc::clone(&page_rows);
-    window.on_send_key(move |text, control, alt, shift| {
-        if shift
-            && !key_alternate_screen.get()
-            && (text.as_str() == "page-up" || text.as_str() == "page-down")
-        {
+    window.on_send_key(move |text, name, control, alt, shift| {
+        if matches!(name.as_str(), "history-up" | "history-down") && !key_alternate_screen.get() {
             let page = key_page_rows.get().max(1);
             let limit = key_scrollback_limit.get();
             let current = key_scrollback_offset.get();
-            key_scrollback_offset.set(if text.as_str() == "page-up" {
+            key_scrollback_offset.set(if name.as_str() == "history-up" {
                 current.saturating_add(page).min(limit)
             } else {
                 current.saturating_sub(page)
             });
             return;
         }
-        let bytes = terminal_key_bytes(text.as_str(), control, alt, key_application_cursor.get());
+        let bytes = input::encode(
+            text.as_str(),
+            name.as_str(),
+            control,
+            alt,
+            shift,
+            key_application_cursor.get(),
+        );
         send(&bytes);
     });
 

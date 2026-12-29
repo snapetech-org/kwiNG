@@ -148,6 +148,34 @@ SettingsPage {
         }
 
         Forms.FormGroup {
+            title: KI18n.i18nc("@title:group", "Keyboard input")
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "When the terminal has focus") + root.lockSuffix(root.appSettings.isShortcutModeImmutable)
+                subtitle: mode.currentIndex === 0
+                    ? KI18n.i18nc("@info", "Send typing, Ctrl keys, Alt combinations, function keys, navigation and close shortcuts to the program. Keep Copy, Paste, Find, New Tab and keyboard access to the toolbar.")
+                    : mode.currentIndex === 1
+                    ? KI18n.i18nc("@info", "Send application shortcuts to the terminal too. Copy and the context menu stay available. Tap Alt or use the menu button to reach application actions.")
+                    : KI18n.i18nc("@info", "Allow tab, pane, zoom and history shortcuts, including close, quit and reset. Ctrl+C and Alt letters stay protected.")
+
+                contentItem: Controls.ComboBox {
+                    id: mode
+                    objectName: "terminalShortcutModeSetting"
+                    Layout.fillWidth: true
+                    enabled: !root.appSettings.isShortcutModeImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShortcutModeImmutable)
+                    model: [KI18n.i18nc("@item:inlistbox", "Prefer terminal input"),
+                            KI18n.i18nc("@item:inlistbox", "Pass through application shortcuts"),
+                            KI18n.i18nc("@item:inlistbox", "Prefer application shortcuts")]
+                    currentIndex: root.appSettings.shortcutMode
+                    onActivated: index => {
+                        root.appSettings.shortcutMode = index;
+                        root.appSettings.saveChanges();
+                    }
+                }
+            }
+        }
+
+        Forms.FormGroup {
             title: KI18n.i18nc("@title:group", "Confirmations")
 
             Forms.FormEntry {

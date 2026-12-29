@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QFont>
 #include <QInputMethodEvent>
+#include <QKeyEvent>
 #include <QList>
 #include <QPoint>
 #include <QPointF>
@@ -206,6 +207,8 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      *
      * Link activation emits linkActivated(). It does not open the URL itself.
      */
+    Q_PROPERTY(int shortcutMode MEMBER m_shortcutMode NOTIFY shortcutModeChanged)
+    Q_PROPERTY(bool escapeShortcutEnabled MEMBER m_escapeShortcutEnabled NOTIFY escapeShortcutEnabledChanged)
     Q_PROPERTY(bool requireCtrlForLinks READ requireCtrlForLinks WRITE setRequireCtrlForLinks NOTIFY requireCtrlForLinksChanged)
 
     /*!
@@ -312,6 +315,10 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
     Q_PROPERTY(QRectF selectionCursorRectangle READ selectionCursorRectangle NOTIFY keyboardSelectionChanged)
 
 public:
+    enum ShortcutMode { TerminalFirst = 0, PassThrough = 1, ApplicationFirst = 2 };
+    [[nodiscard]] static bool protectsKey(QKeyCombination key, int mode);
+    [[nodiscard]] bool reservesShortcut(const QKeyEvent &key) const;
+
     explicit TerminalView(QQuickItem *parent = nullptr);
     ~TerminalView() override;
 
@@ -508,6 +515,8 @@ Q_SIGNALS:
     void paddingChanged();
     void confirmMultilinePasteChanged();
     void copyOnSelectChanged();
+    void shortcutModeChanged();
+    void escapeShortcutEnabledChanged();
     void requireCtrlForLinksChanged();
     void selectionChanged();
     void searchStatusChanged();
@@ -546,6 +555,7 @@ Q_SIGNALS:
 
 protected:
     void itemChange(ItemChange change, const ItemChangeData &data) override;
+    bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void updatePolish() override;
     QSGNode *updatePaintNode(QSGNode *node, UpdatePaintNodeData *) override;
@@ -677,6 +687,8 @@ private:
 
     bool m_confirmMultilinePaste{true};
     bool m_copyOnSelect{false};
+    int m_shortcutMode{TerminalFirst};
+    bool m_escapeShortcutEnabled{false};
     bool m_requireCtrlForLinks{true};
 
     bool m_keyboardSelectionMode{false};

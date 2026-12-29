@@ -283,6 +283,73 @@ void TerminalView::itemChange(ItemChange change, const ItemChangeData &data)
     }
 }
 
+bool TerminalView::protectsKey(QKeyCombination key, int mode)
+{
+    const auto mods = key.keyboardModifiers();
+    const auto code = key.key();
+    // The desktop style also generates shortcuts for inline banners.
+    if (key == QKeyCombination(Qt::ControlModifier, Qt::Key_C) || mods.testFlag(Qt::GroupSwitchModifier)
+        || (mods == Qt::AltModifier && code >= Qt::Key_Space && code <= 0x10ffff && !(code >= Qt::Key_0 && code <= Qt::Key_9))) {
+        return true;
+    }
+    if (mode == ApplicationFirst || code == Qt::Key_Menu || key == QKeyCombination(Qt::ShiftModifier, Qt::Key_F10)) {
+        return false;
+    }
+    if (mode == PassThrough) {
+        return true;
+    }
+    // Reserve typing, modifiers used by readline, navigation and function
+    // keys even on the normal screen. A remote program may never switch screens.
+    if (mods.testFlag(Qt::MetaModifier) || key == QKeyCombination(Qt::ShiftModifier, Qt::Key_Insert)) {
+        return false;
+    }
+    if (mods == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        // Keep explicit application commands accessible while typing.
+        switch (code) {
+        case Qt::Key_C:
+        case Qt::Key_D:
+        case Qt::Key_F:
+        case Qt::Key_M:
+        case Qt::Key_N:
+        case Qt::Key_O:
+        case Qt::Key_P:
+        case Qt::Key_S:
+        case Qt::Key_T:
+        case Qt::Key_V:
+        case Qt::Key_Comma:
+        case Qt::Key_Insert:
+        case Qt::Key_F1:
+        case Qt::Key_F6:
+        case Qt::Key_F7:
+        case Qt::Key_F11:
+            return false;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+bool TerminalView::reservesShortcut(const QKeyEvent &key) const
+{
+    if (m_escapeShortcutEnabled && key.keyCombination() == QKeyCombination(Qt::Key_Escape)) {
+        return false;
+    }
+    return hasActiveFocus() && protectsKey(key.keyCombination(), m_shortcutMode);
+}
+
+bool TerminalView::event(QEvent *event)
+{
+    // Claim the first stroke before Qt matches a shortcut or a chord.
+    // Leave both presses and releases to the negotiated terminal protocol.
+    if (event->type() == QEvent::ShortcutOverride && reservesShortcut(*static_cast<QKeyEvent *>(event))) {
+        event->accept();
+        return true;
+    }
+
+    return QQuickItem::event(event);
+}
+
 bool TerminalView::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange) {
@@ -1260,7 +1327,7 @@ void TerminalView::setRequireCtrlForLinks(bool required)
 
 bool TerminalView::linkActivationAllowed(Qt::KeyboardModifiers modifiers) const
 {
-    if (modifiers.testFlag(Qt::AltModifier)) {
+    if (modifiers.testFlag(Qt::AltModifier) || (m_shortcutMode != ApplicationFirst && shouldReportMouse(modifiers))) {
         return false;
     }
 
@@ -1652,6 +1719,16 @@ void TerminalView::keyPressEvent(QKeyEvent *event)
         return;
     }
 
+    // A disabled Copy action must never fall through to legacy ETX. Also
+    // handle hosts without a Copy action. Do not register a release here.
+    if (event->keyCombination() == QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_C)) {
+        if (hasSelection()) {
+            copy();
+        }
+        event->accept();
+        return;
+    }
+
     if (event->key() == Qt::Key_Control || event->key() == Qt::Key_Shift || event->key() == Qt::Key_Alt) {
         updateHoveredLink(m_hoverPosition, event->modifiers());
     }
@@ -1924,6 +2001,12 @@ void TerminalView::mousePressEvent(QMouseEvent *event)
     updateHoveredLink(event->position(), event->modifiers());
     const QPoint pressedCell{cellAt(event->position())};
 
+    if (m_shortcutMode != ApplicationFirst && reportMouse(event, false, false)) {
+        m_session->terminal()->cancelSelectionGesture();
+        event->accept();
+        return;
+    }
+
     if (event->button() == Qt::LeftButton && event->modifiers().testFlag(Qt::AltModifier) && !m_selectionRectangle && !m_hoveredLink.isEmpty()) {
         m_session->terminal()->cancelSelectionGesture();
         m_mousePressConsumed = true;
@@ -1963,7 +2046,7 @@ void TerminalView::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    if (reportMouse(event, false, false)) {
+    if (m_shortcutMode == ApplicationFirst && reportMouse(event, false, false)) {
         m_session->terminal()->cancelSelectionGesture();
         event->accept();
 
@@ -2169,7 +2252,7 @@ void TerminalView::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    if (event->modifiers().testFlag(Qt::ControlModifier)) {
+    if (event->modifiers().testFlag(Qt::ControlModifier) && (m_shortcutMode == ApplicationFirst || !shouldReportMouse(event->modifiers()))) {
         m_wheelAngleRemainder = {};
         m_wheelPixelRemainder = {};
         const int steps{accumulateWheelSteps(event->angleDelta().y(), 120, m_zoomWheelRemainder)};

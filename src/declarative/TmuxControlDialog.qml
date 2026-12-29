@@ -174,6 +174,9 @@ Controls.Dialog {
                             color: "black"
                             TmuxPaneView {
                                 id: paneView
+                                onInputRejected: {
+                                    dialog.feedback = KI18n.i18nc("@info", "tmux could not send this input. Check the pane and connection before retrying.")
+                                }
                                 releaseWithF12: releaseSettings.useF12
                                 onInputReleased: if (releaseButton.enabled) releaseButton.forceActiveFocus(Qt.ShortcutFocusReason)
                                 anchors.fill: parent
@@ -440,6 +443,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: dialog.feedback.length > 0
             text: dialog.feedback
+            onTextChanged: if (text.length > 0) Accessible.announce(text, Accessible.Assertive)
             wrapMode: Text.WordWrap
         }
         Item { Layout.fillHeight: true; visible: !mux.active }
