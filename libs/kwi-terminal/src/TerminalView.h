@@ -171,6 +171,7 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * to show through. This property does not request compositor blur.
      */
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
+    Q_PROPERTY(bool backgroundImageVisible READ backgroundImageVisible WRITE setBackgroundImageVisible NOTIFY backgroundImageVisibleChanged)
     /*!
      * \qmlproperty real TerminalView::padding
      * The logical margin in pixels around the terminal grid on all sides. The
@@ -361,6 +362,8 @@ public:
     [[nodiscard]] QColor backgroundColor() const;
     [[nodiscard]] qreal backgroundOpacity() const;
     void setBackgroundOpacity(qreal opacity);
+    [[nodiscard]] bool backgroundImageVisible() const;
+    void setBackgroundImageVisible(bool visible);
     [[nodiscard]] qreal padding() const;
     void setPadding(qreal padding);
     [[nodiscard]] QVariantList paddingMargins() const;
@@ -555,6 +558,7 @@ Q_SIGNALS:
     void appearanceChanged();
     void colorsChanged();
     void backgroundOpacityChanged();
+    void backgroundImageVisibleChanged();
     void paddingChanged();
     void confirmMultilinePasteChanged();
     void copyOnSelectChanged();
@@ -708,6 +712,7 @@ private:
     qreal m_zoom{0};
     qreal m_pointSize{0};
     qreal m_backgroundOpacity{1};
+    bool m_backgroundImageVisible{false};
     qreal m_padding{DefaultPadding};
     QMarginsF m_customPadding{};
     bool m_hasCustomPadding{false};

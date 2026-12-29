@@ -626,9 +626,84 @@ SettingsPage {
                 }
             }
 
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label", "Background image:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetBackgroundImageSource"
+                    Layout.fillWidth: true
+                    text: root.editor.backgroundImageSource
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Absolute path to a local image")
+                    onTextEdited: root.editor.backgroundImageSource = text
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:slider", "Background image opacity:")
+
+                contentItem: RowLayout {
+                    Controls.Slider {
+                        objectName: "presetBackgroundImageOpacity"
+                        Layout.fillWidth: true
+                        from: 0
+                        to: 100
+                        stepSize: 1
+                        value: Math.round(root.editor.backgroundImageOpacity * 100)
+                        onMoved: root.editor.backgroundImageOpacity = value / 100
+                    }
+
+                    Controls.Label {
+                        text: KI18n.i18nc("@label", "%1%", Math.round(root.editor.backgroundImageOpacity * 100))
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Image scaling:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetBackgroundImageStretchMode"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Fill"), value: "fill"},
+                        {label: KI18n.i18nc("@item", "Uniform"), value: "uniform"},
+                        {label: KI18n.i18nc("@item", "Uniform to fill"), value: "uniformToFill"},
+                        {label: KI18n.i18nc("@item", "Original size"), value: "none"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.backgroundImageStretchMode))
+                    onActivated: index => root.editor.backgroundImageStretchMode = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Image alignment:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetBackgroundImageAlignment"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Center"), value: "center"},
+                        {label: KI18n.i18nc("@item", "Top left"), value: "topLeft"},
+                        {label: KI18n.i18nc("@item", "Top"), value: "top"},
+                        {label: KI18n.i18nc("@item", "Top right"), value: "topRight"},
+                        {label: KI18n.i18nc("@item", "Left"), value: "left"},
+                        {label: KI18n.i18nc("@item", "Right"), value: "right"},
+                        {label: KI18n.i18nc("@item", "Bottom left"), value: "bottomLeft"},
+                        {label: KI18n.i18nc("@item", "Bottom"), value: "bottom"},
+                        {label: KI18n.i18nc("@item", "Bottom right"), value: "bottomRight"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.backgroundImageAlignment))
+                    onActivated: index => root.editor.backgroundImageAlignment = model[index].value
+                }
+            }
+
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave color schemes, font family and size, weight, features, axes, opacity, padding, and scrollbar visibility at Application default to follow application settings. Padding accepts one value, horizontal and vertical values, or left, top, right, bottom values (0–64). Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave color schemes, font family and size, weight, features, axes, opacity, padding, and scrollbar visibility at Application default to follow application settings. Padding accepts one value, horizontal and vertical values, or left, top, right, bottom values (0–64). Font sizes are 6–48 pt, or 0 to follow the application. Background images use local paths; every device needs access to the image file for preset sync. Missing fonts, images, or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1255,7 +1330,11 @@ SettingsPage {
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
                            transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused"),
                            transferReview.review.padding || KI18n.i18nc("@info", "Application padding"),
-                           transferReview.review.scrollbarState || KI18n.i18nc("@info", "Application scrollbar visibility")].join(" · ")
+                           transferReview.review.scrollbarState || KI18n.i18nc("@info", "Application scrollbar visibility"),
+                           transferReview.review.backgroundImageSource || KI18n.i18nc("@info", "No background image"),
+                           KI18n.i18nc("@info", "%1% image opacity", Math.round(transferReview.review.backgroundImageOpacity * 100)),
+                           transferReview.review.backgroundImageStretchMode,
+                           transferReview.review.backgroundImageAlignment].join(" · ")
                         : [transferReview.review.colorScheme || KI18n.i18nc("@info", "Application color scheme"),
                            transferReview.review.lightColorScheme
                                ? KI18n.i18nc("@info", "Light: %1", root.presetColorSchemeName(transferReview.review.lightColorScheme))
@@ -1271,7 +1350,11 @@ SettingsPage {
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
                            transferReview.review.unfocusedBackgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% unfocused opacity", Math.round(transferReview.review.unfocusedBackgroundOpacity * 100)) : KI18n.i18nc("@info", "Unfocused opacity follows focused"),
                            transferReview.review.padding || KI18n.i18nc("@info", "Application padding"),
-                           transferReview.review.scrollbarState || KI18n.i18nc("@info", "Application scrollbar visibility")].join(" · ")
+                           transferReview.review.scrollbarState || KI18n.i18nc("@info", "Application scrollbar visibility"),
+                           transferReview.review.backgroundImageSource || KI18n.i18nc("@info", "No background image"),
+                           KI18n.i18nc("@info", "%1% image opacity", Math.round(transferReview.review.backgroundImageOpacity * 100)),
+                           transferReview.review.backgroundImageStretchMode,
+                           transferReview.review.backgroundImageAlignment].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

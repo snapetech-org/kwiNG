@@ -28,6 +28,7 @@ public:
         QFont font;
         qreal devicePixelRatio{1};
         qreal backgroundOpacity{1};
+        bool backgroundImageVisible{false};
         bool focused{false};
         bool cursorBlinkVisible{true};
         bool textBlinkVisible{true};

@@ -70,6 +70,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                                 QStringLiteral("MANY=a=b"),
                                                 QStringLiteral("LITERAL=$HOME"),
                                                 QStringLiteral("ONE=last")}};
+    const TerminalBackgroundImage backgroundImage{QDir(QDir::tempPath()).filePath(QStringLiteral("kwing-profile.png")), 0.4,
+                                                   QStringLiteral("bottomRight"), QStringLiteral("uniform")};
     QVERIFY(presets.savePreset(QStringLiteral("Shell"),
                                recipe,
                                true,
@@ -87,7 +89,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                {{QStringLiteral("wght"), 750.0}, {QStringLiteral("wdth"), 95.0}},
                                0.65,
                                QStringLiteral("2, 4"),
-                               QStringLiteral("always")));
+                               QStringLiteral("always"),
+                               backgroundImage));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -104,8 +107,9 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->unfocusedBackgroundOpacity, 0.65);
     QCOMPARE(loaded->padding, QStringLiteral("2, 4, 2, 4"));
     QCOMPARE(loaded->scrollbarState, QStringLiteral("always"));
+    QCOMPARE(loaded->backgroundImage, backgroundImage);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 7);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 8);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
@@ -113,6 +117,10 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedBackgroundOpacity")).toDouble(), 0.65);
     QCOMPARE(portableReview.value(QStringLiteral("padding")).toString(), QStringLiteral("2, 4, 2, 4"));
     QCOMPARE(portableReview.value(QStringLiteral("scrollbarState")).toString(), QStringLiteral("always"));
+    QCOMPARE(portableReview.value(QStringLiteral("backgroundImageSource")).toString(), backgroundImage.source);
+    QCOMPARE(portableReview.value(QStringLiteral("backgroundImageOpacity")).toDouble(), 0.4);
+    QCOMPARE(portableReview.value(QStringLiteral("backgroundImageAlignment")).toString(), QStringLiteral("bottomRight"));
+    QCOMPARE(portableReview.value(QStringLiteral("backgroundImageStretchMode")).toString(), QStringLiteral("uniform"));
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));

@@ -15,10 +15,14 @@ and compares theme color formats across iTerm2, kitty, Ghostty, and Alacritty.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
-opacity, four-edge window padding, and scrollbar visibility are imported,
-stored in presets and portable sync, and applied in the pane renderer. Acrylic,
-profile background images, retro/shader effects, text intensity style, and the
-remaining appearance settings are still explicit migration gaps.
+opacity, four-edge window padding, scrollbar visibility, and focused profile
+background image source, opacity, scaling, and alignment are imported, stored in
+presets and portable sync, and applied in the pane renderer. Relative image
+paths resolve beside the imported settings file; portable sync carries local
+path references, so each device needs access to the image file. Unfocused image
+overrides, the `desktopWallpaper` and
+`ms-appdata` source forms, acrylic, retro/shader effects, text intensity style,
+and the remaining appearance settings are still explicit migration gaps.
 
 The durable comparison method and evidence fields are in
 [`full-scope-plan.md`](full-scope-plan.md#3-how-to-establish-parity-and-then-outperform).

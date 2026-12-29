@@ -627,6 +627,20 @@ void TerminalView::setBackgroundOpacity(qreal opacity)
     Q_EMIT backgroundOpacityChanged();
 }
 
+bool TerminalView::backgroundImageVisible() const
+{
+    return m_backgroundImageVisible;
+}
+
+void TerminalView::setBackgroundImageVisible(bool visible)
+{
+    if (m_backgroundImageVisible == visible)
+        return;
+    m_backgroundImageVisible = visible;
+    update();
+    Q_EMIT backgroundImageVisibleChanged();
+}
+
 qreal TerminalView::padding() const
 {
     return m_padding;
@@ -1056,6 +1070,7 @@ QSGNode *TerminalView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     GhosttyQt::Quick::TerminalNode::Options options;
     options.rect = boundingRect();
     options.backgroundOpacity = m_backgroundOpacity;
+    options.backgroundImageVisible = m_backgroundImageVisible;
     options.font = m_font;
     options.devicePixelRatio = window()->effectiveDevicePixelRatio();
     // Align the painted origin without changing the grid's logical size.

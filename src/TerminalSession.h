@@ -12,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantMap>
 #include <ProcessLaunch.h>
 #include <QUuid>
@@ -50,6 +51,10 @@ class TerminalSession final : public Session
     Q_PROPERTY(qreal presetUnfocusedBackgroundOpacity READ presetUnfocusedBackgroundOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetPadding READ presetPadding NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetScrollbarState READ presetScrollbarState NOTIFY currentPresetChanged)
+    Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
+    Q_PROPERTY(qreal presetBackgroundImageOpacity READ presetBackgroundImageOpacity NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetBackgroundImageStretchMode READ presetBackgroundImageStretchMode NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetBackgroundImageAlignment READ presetBackgroundImageAlignment NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool attention READ attention WRITE setAttention NOTIFY attentionChanged)
@@ -143,6 +148,10 @@ public:
     [[nodiscard]] qreal presetUnfocusedBackgroundOpacity() const;
     [[nodiscard]] QString presetPadding() const;
     [[nodiscard]] QString presetScrollbarState() const;
+    [[nodiscard]] QUrl presetBackgroundImageSource() const;
+    [[nodiscard]] qreal presetBackgroundImageOpacity() const;
+    [[nodiscard]] QString presetBackgroundImageStretchMode() const;
+    [[nodiscard]] QString presetBackgroundImageAlignment() const;
     [[nodiscard]] bool backgroundTransparencySuppressed() const;
     Q_INVOKABLE void toggleBackgroundTransparency();
     [[nodiscard]] QString presetPath() const;

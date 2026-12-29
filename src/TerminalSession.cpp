@@ -845,6 +845,30 @@ QString TerminalSession::presetScrollbarState() const
     return m_preset.scrollbarState;
 }
 
+QUrl TerminalSession::presetBackgroundImageSource() const
+{
+    const QString source{m_preset.backgroundImage.source};
+    if (source.isEmpty() || source == QLatin1String("desktopWallpaper"))
+        return {};
+    const QUrl url{source};
+    return url.isLocalFile() ? url : QUrl::fromLocalFile(source);
+}
+
+qreal TerminalSession::presetBackgroundImageOpacity() const
+{
+    return m_preset.backgroundImage.opacity;
+}
+
+QString TerminalSession::presetBackgroundImageStretchMode() const
+{
+    return m_preset.backgroundImage.stretchMode;
+}
+
+QString TerminalSession::presetBackgroundImageAlignment() const
+{
+    return m_preset.backgroundImage.alignment;
+}
+
 bool TerminalSession::backgroundTransparencySuppressed() const
 {
     return m_backgroundTransparencySuppressed;
@@ -910,7 +934,8 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
                        || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
                        || !qFuzzyCompare(m_preset.unfocusedBackgroundOpacity + 2, preset.unfocusedBackgroundOpacity + 2)
-                       || m_preset.padding != preset.padding || m_preset.scrollbarState != preset.scrollbarState};
+                       || m_preset.padding != preset.padding || m_preset.scrollbarState != preset.scrollbarState
+                       || m_preset.backgroundImage != preset.backgroundImage};
     m_preset = std::move(preset);
 
     if (changed) {

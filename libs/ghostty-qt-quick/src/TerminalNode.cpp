@@ -890,7 +890,7 @@ public:
 
                 if (isDefault) {
                     color = frame.background;
-                    color.setAlphaF(qBound(qreal(0), options.backgroundOpacity, qreal(1)));
+                    color.setAlphaF(options.backgroundImageVisible ? 0 : qBound(qreal(0), options.backgroundOpacity, qreal(1)));
                 }
 
                 const QRectF cellRect(column * cw, 0, cw, ch);
@@ -991,7 +991,7 @@ public:
                 }
 
                 const bool pixelAligned{glyph.scale == 1};
-                const bool subpixel{pixelAligned && options.backgroundOpacity == 1 && frame.background.alpha() == 255};
+                const bool subpixel{pixelAligned && !options.backgroundImageVisible && options.backgroundOpacity == 1 && frame.background.alpha() == 255};
                 const auto image = atlas->glyph(glyph.font, glyph.index, subpixel);
                 const qreal scale{glyph.scale / options.devicePixelRatio};
                 const QPointF topLeft{QPointF(begin * cw, 0) + glyph.baseline / options.devicePixelRatio + image.bearing * scale};
@@ -1216,7 +1216,8 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
     const bool appearanceChanged = fontChanged || terminalChanged || frame.foreground != d->frame.foreground || frame.background != d->frame.background
         || frame.cursorColor != d->frame.cursorColor || frame.cursorTextColor != d->frame.cursorTextColor
         || frame.selectionForeground != d->frame.selectionForeground || frame.selectionBackground != d->frame.selectionBackground
-        || options.backgroundOpacity != d->options.backgroundOpacity || options.searchForeground != d->options.searchForeground
+        || options.backgroundOpacity != d->options.backgroundOpacity || options.backgroundImageVisible != d->options.backgroundImageVisible
+        || options.searchForeground != d->options.searchForeground
         || options.searchBackground != d->options.searchBackground;
     const bool cursorChanged = frame.cursor != d->frame.cursor || frame.cursorStyle != d->frame.cursorStyle || frame.cursorVisible != d->frame.cursorVisible
         || frame.cursorBlinking != d->frame.cursorBlinking || frame.cursorWideTail != d->frame.cursorWideTail || options.focused != d->options.focused
@@ -1259,7 +1260,7 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         clearChildren(d->padding);
         const QRectF &rect = options.rect;
         QColor background{frame.background};
-        background.setAlphaF(qBound(qreal(0), options.backgroundOpacity, qreal(1)));
+        background.setAlphaF(options.backgroundImageVisible ? 0 : qBound(qreal(0), options.backgroundOpacity, qreal(1)));
         QVector<ColorQuad> padding;
 
         if (grid.isEmpty()) {

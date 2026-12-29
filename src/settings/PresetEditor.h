@@ -4,6 +4,7 @@
 #pragma once
 
 #include "LaunchSettings.h"
+#include "TerminalPresets.h"
 
 #include <QObject>
 #include <QString>
@@ -15,8 +16,6 @@
 
 namespace Kwi
 {
-class TerminalPresets;
-
 class PresetEditor final : public QObject
 {
     Q_OBJECT
@@ -44,6 +43,10 @@ class PresetEditor final : public QObject
     Q_PROPERTY(qreal unfocusedBackgroundOpacity READ unfocusedBackgroundOpacity WRITE setUnfocusedBackgroundOpacity NOTIFY changed)
     Q_PROPERTY(QString padding READ padding WRITE setPadding NOTIFY changed)
     Q_PROPERTY(QString scrollbarState READ scrollbarState WRITE setScrollbarState NOTIFY changed)
+    Q_PROPERTY(QString backgroundImageSource READ backgroundImageSource WRITE setBackgroundImageSource NOTIFY changed)
+    Q_PROPERTY(qreal backgroundImageOpacity READ backgroundImageOpacity WRITE setBackgroundImageOpacity NOTIFY changed)
+    Q_PROPERTY(QString backgroundImageStretchMode READ backgroundImageStretchMode WRITE setBackgroundImageStretchMode NOTIFY changed)
+    Q_PROPERTY(QString backgroundImageAlignment READ backgroundImageAlignment WRITE setBackgroundImageAlignment NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -74,6 +77,10 @@ public:
     [[nodiscard]] qreal unfocusedBackgroundOpacity() const;
     [[nodiscard]] QString padding() const;
     [[nodiscard]] QString scrollbarState() const;
+    [[nodiscard]] QString backgroundImageSource() const;
+    [[nodiscard]] qreal backgroundImageOpacity() const;
+    [[nodiscard]] QString backgroundImageStretchMode() const;
+    [[nodiscard]] QString backgroundImageAlignment() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -100,6 +107,10 @@ public:
     void setUnfocusedBackgroundOpacity(qreal newBackgroundOpacity);
     void setPadding(const QString &padding);
     void setScrollbarState(const QString &state);
+    void setBackgroundImageSource(const QString &source);
+    void setBackgroundImageOpacity(qreal opacity);
+    void setBackgroundImageStretchMode(const QString &mode);
+    void setBackgroundImageAlignment(const QString &alignment);
     Q_INVOKABLE void setDirectoryUrl(const QUrl &url);
 
     [[nodiscard]] Q_INVOKABLE QString environmentVariableError(int index, const QString &variableName, const QString &value) const;
@@ -169,6 +180,8 @@ private:
     QString m_savedPadding{};
     QString m_scrollbarState{};
     QString m_savedScrollbarState{};
+    TerminalBackgroundImage m_backgroundImage{};
+    TerminalBackgroundImage m_savedBackgroundImage{};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

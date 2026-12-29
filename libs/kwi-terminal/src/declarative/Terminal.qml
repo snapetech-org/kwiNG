@@ -58,6 +58,15 @@ FocusScope {
     */
     property bool visualBell: true
 
+    /*! The local profile background image, if any. */
+    property url backgroundImageSource: ""
+    /*! Opacity applied to the profile background image. */
+    property real backgroundImageOpacity: 1
+    /*! Windows Terminal compatible image scaling mode. */
+    property string backgroundImageStretchMode: "uniformToFill"
+    /*! Windows Terminal compatible image alignment. */
+    property string backgroundImageAlignment: "center"
+
     // Announce only the transition from no visible graphics to graphics. The
     // accessible description reports count changes without repeating an
     // announcement while scrolling among graphic placements.
@@ -97,12 +106,33 @@ FocusScope {
         translationDomain: "kwi-terminal"
     }
 
+    Image {
+        id: backgroundImage
+
+        anchors.fill: parent
+        source: root.backgroundImageSource
+        opacity: root.backgroundImageOpacity
+        asynchronous: true
+        cache: true
+        fillMode: root.backgroundImageStretchMode === "none" ? Image.Pad
+            : root.backgroundImageStretchMode === "fill" ? Image.Stretch
+            : root.backgroundImageStretchMode === "uniform" ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+        horizontalAlignment: root.backgroundImageAlignment.endsWith("Left") || root.backgroundImageAlignment === "left"
+            ? Image.AlignLeft : root.backgroundImageAlignment.endsWith("Right") || root.backgroundImageAlignment === "right"
+                ? Image.AlignRight : Image.AlignHCenter
+        verticalAlignment: root.backgroundImageAlignment.startsWith("top") || root.backgroundImageAlignment === "top"
+            ? Image.AlignTop : root.backgroundImageAlignment.startsWith("bottom") || root.backgroundImageAlignment === "bottom"
+                ? Image.AlignBottom : Image.AlignVCenter
+        Accessible.ignored: true
+    }
+
     TerminalView {
         id: terminal
 
         objectName: "terminalView"
         anchors.fill: parent
         anchors.rightMargin: scrollbar.width
+        backgroundImageVisible: backgroundImage.status === Image.Ready && root.backgroundImageOpacity > 0
         focus: true
         Accessible.role: Accessible.EditableText
         Accessible.name: session ? translations.i18nc("@info:accessibility", "Terminal: %1", (session.applicationTitle || session.launchedProgramName)) : translations.i18nc("@info:accessibility", "Terminal")

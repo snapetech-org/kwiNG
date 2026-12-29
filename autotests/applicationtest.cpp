@@ -534,6 +534,10 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QTemporaryDir source;
     QVERIFY(source.isValid());
     const auto marker = source.filePath(QStringLiteral("must-not-run"));
+    QImage profileImage{2, 2, QImage::Format_ARGB32};
+    profileImage.fill(QColor{QStringLiteral("#356a91")});
+    const auto backgroundImagePath = source.filePath(QStringLiteral("background.png"));
+    QVERIFY(profileImage.save(backgroundImagePath));
     QJsonObject palette{{QStringLiteral("name"), QStringLiteral("Review Palette")},
                         {QStringLiteral("foreground"), QStringLiteral("#eeeeee")},
                         {QStringLiteral("background"), QStringLiteral("#111111")},
@@ -581,6 +585,10 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                                              {QStringLiteral("features"), QJsonObject{{QStringLiteral("liga"), 0}, {QStringLiteral("ss01"), 1}}},
                                              {QStringLiteral("axes"), QJsonObject{{QStringLiteral("wght"), 650}, {QStringLiteral("wdth"), 95}}}}},
         {QStringLiteral("opacity"), 78},
+        {QStringLiteral("backgroundImage"), QStringLiteral("background.png")},
+        {QStringLiteral("backgroundImageOpacity"), 0.35},
+        {QStringLiteral("backgroundImageAlignment"), QStringLiteral("bottomRight")},
+        {QStringLiteral("backgroundImageStretchMode"), QStringLiteral("uniformToFill")},
         {QStringLiteral("padding"), QStringLiteral("1, 2, 3, 4")},
         {QStringLiteral("scrollbarState"), QStringLiteral("hidden")},
         {QStringLiteral("colorScheme"),
@@ -657,6 +665,10 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->fontAxes.value(QStringLiteral("wght")).toDouble(), 650.0);
     QCOMPARE(imported->backgroundOpacity, 0.78);
     QCOMPARE(imported->unfocusedBackgroundOpacity, 0.5);
+    QCOMPARE(imported->backgroundImage.source, backgroundImagePath);
+    QCOMPARE(imported->backgroundImage.opacity, 0.35);
+    QCOMPARE(imported->backgroundImage.alignment, QStringLiteral("bottomRight"));
+    QCOMPARE(imported->backgroundImage.stretchMode, QStringLiteral("uniformToFill"));
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
@@ -672,6 +684,18 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *scrollbarState = page->findChild<QObject *>(QStringLiteral("presetScrollbarState"));
     QVERIFY(scrollbarState);
     QCOMPARE(scrollbarState->property("currentIndex").toInt(), 2);
+    auto *backgroundImageSource = page->findChild<QObject *>(QStringLiteral("presetBackgroundImageSource"));
+    QVERIFY(backgroundImageSource);
+    QCOMPARE(backgroundImageSource->property("text").toString(), backgroundImagePath);
+    auto *backgroundImageOpacity = page->findChild<QObject *>(QStringLiteral("presetBackgroundImageOpacity"));
+    QVERIFY(backgroundImageOpacity);
+    QCOMPARE(backgroundImageOpacity->property("value").toInt(), 35);
+    auto *backgroundImageStretchMode = page->findChild<QObject *>(QStringLiteral("presetBackgroundImageStretchMode"));
+    QVERIFY(backgroundImageStretchMode);
+    QCOMPARE(backgroundImageStretchMode->property("currentIndex").toInt(), 2);
+    auto *backgroundImageAlignment = page->findChild<QObject *>(QStringLiteral("presetBackgroundImageAlignment"));
+    QVERIFY(backgroundImageAlignment);
+    QCOMPARE(backgroundImageAlignment->property("currentIndex").toInt(), 8);
     QVERIFY(fixture.palettes.schemeData(imported->darkColorScheme).value(QStringLiteral("foreground")).value<QColor>().isValid());
     QVERIFY(imported->unfocusedLightColorScheme.startsWith(QStringLiteral("user:")));
     QVERIFY(imported->unfocusedDarkColorScheme.startsWith(QStringLiteral("user:")));

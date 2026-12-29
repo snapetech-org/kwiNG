@@ -19,6 +19,15 @@ namespace Kwi
 {
 class TerminalSettings;
 
+struct TerminalBackgroundImage {
+    QString source{};
+    qreal opacity{1};
+    QString alignment{QStringLiteral("center")};
+    QString stretchMode{QStringLiteral("uniformToFill")};
+
+    friend bool operator==(const TerminalBackgroundImage &, const TerminalBackgroundImage &) = default;
+};
+
 struct TerminalPreset {
     QString id{};
     QString name{};
@@ -39,6 +48,7 @@ struct TerminalPreset {
     qreal unfocusedBackgroundOpacity{-1};
     QString padding{};
     QString scrollbarState{};
+    TerminalBackgroundImage backgroundImage{};
     bool editable{false};
 };
 
@@ -71,14 +81,14 @@ public:
                     const QString &unfocusedColorScheme = {}, const QString &unfocusedLightColorScheme = {},
                     const QString &unfocusedDarkColorScheme = {}, int fontWeight = 0, const QVariantMap &fontFeatures = {},
                     const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1, const QString &padding = {},
-                    const QString &scrollbarState = {});
+                    const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {});
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
                       const QString &unfocusedColorScheme = {}, const QString &unfocusedLightColorScheme = {},
                       const QString &unfocusedDarkColorScheme = {}, int fontWeight = 0, const QVariantMap &fontFeatures = {},
                       const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1, const QString &padding = {},
-                      const QString &scrollbarState = {});
+                      const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {});
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;
