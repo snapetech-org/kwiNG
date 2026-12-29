@@ -311,7 +311,7 @@ void ApplicationTest::actionPicker()
     QCOMPARE(sessions->count(), 2);
 }
 
-// Plain terminal text bypasses deferred actions; the first shortcut initializes and replays them.
+// Terminal text and IME commits bypass deferred actions until the first shortcut.
 void ApplicationTest::actionPickerFirstInput()
 {
     ApplicationFixture fixture;
@@ -342,6 +342,26 @@ void ApplicationTest::actionPickerFirstInput()
                 return true;
         }
         return false;
+    }());
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    const QString composedText{QStringLiteral("é")};
+    QInputMethodEvent preedit{composedText, {}};
+    QCoreApplication::sendEvent(window, &preedit);
+    QVERIFY(!paneActionsLoader->property("active").toBool());
+    QVERIFY(!paneActionsLoader->property("item").value<QObject *>());
+
+    QInputMethodEvent commit;
+    commit.setCommitString(composedText);
+    QCoreApplication::sendEvent(window, &commit);
+    QTRY_VERIFY([&] {
+        QByteArray output;
+        for (const auto &arguments : outputSpy) {
+            if (arguments.size() == 1)
+                output += arguments.constFirst().toByteArray();
+        }
+        return output.contains(composedText.toUtf8());
     }());
     QVERIFY(!paneActionsLoader->property("active").toBool());
     QVERIFY(!paneActionsLoader->property("item").value<QObject *>());

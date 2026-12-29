@@ -908,10 +908,11 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
 {
     bool initializeFromInput{false};
     bool focusedTerminalTextInput{false};
+    const auto *window = qobject_cast<QQuickWindow *>(watched);
+    const auto *terminal = window ? qobject_cast<TerminalView *>(window->activeFocusItem()) : nullptr;
+    const bool focusedTerminalInputMethod = terminal && event->type() == QEvent::InputMethod;
     if (event->type() == QEvent::KeyPress) {
         const auto *keyEvent = static_cast<const QKeyEvent *>(event);
-        const auto *window = qobject_cast<QQuickWindow *>(watched);
-        const auto *terminal = window ? qobject_cast<TerminalView *>(window->activeFocusItem()) : nullptr;
         const auto actionModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
         focusedTerminalTextInput = terminal && !keyEvent->text().isEmpty() && (keyEvent->modifiers() & actionModifiers) == Qt::NoModifier;
     }
@@ -925,7 +926,7 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchBegin:
     case QEvent::TabletPress:
     case QEvent::InputMethod:
-        initializeFromInput = !m_actionDefinitionsLoaded;
+        initializeFromInput = !m_actionDefinitionsLoaded && !focusedTerminalInputMethod;
         break;
     default:
         break;
