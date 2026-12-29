@@ -28,13 +28,14 @@ what the Slint tree actually implements.
 | Linux desktop | Hosted Ubuntu build lane; Slint Winit uses X11/Wayland | KDE, GNOME, other Wayland compositors, X11, Flatpak, accessibility, IME, packaging and install/upgrade checks. |
 | Windows | Hosted desktop build lane | Native input, fonts, credential store, screen readers, installer/portable packaging, upgrade and rollback. |
 | macOS | Hosted desktop build lane | arm64 and supported Intel builds, keychain, VoiceOver, native input/menu behavior, signed and notarized package. |
-| FreeBSD and other BSDs | No build qualification | Confirm Slint/Winit and PTY dependencies, build on native BSD CI or hardware, then qualify input, accessibility and packages. |
+| FreeBSD and other BSDs | FreeBSD 15.2 build passed; NetBSD 11.1 is blocked in dependency setup because the VM omits the X11 release sets; OpenBSD is gated behind NetBSD | Install NetBSD X11 sets in CI, get NetBSD and OpenBSD builds passing, then qualify input, accessibility and packages. |
 | Android | Native SSH UI/transport and masked touch keyboard input; hosted unsigned arm64 APK build lane | Physical device, Android network behavior, secure credential storage, TalkBack, split-screen, rotation, offline behavior and Play package. |
 | iOS | Native SSH UI/transport and masked touch keyboard input; hosted unsigned simulator build lane | Physical-device build, Keychain, VoiceOver, touch/keyboard/rotation behavior, signing, archive and App Store package. |
 | Browser | WebAssembly client uses an authenticated WSS gateway; browser and gateway builds are in hosted CI | Qualify end-to-end sessions and deployment, browser storage/clipboard policy, reconnect handling, keyboard and screen-reader surface, CSP and hosted deployment. |
-| Samsung Tizen | No package or device run | Tizen web-app wrapper, remote-control navigation, network permissions, signed package, emulator and supported physical TV qualification. |
-| LG webOS | No package or device run | webOS app wrapper, remote-control navigation, network permissions, package and device qualification across supported web engines. |
-| Amazon Fire TV / Vega | No package or device run | Confirm a supported web-app route or a separate Vega shell, remote-control navigation, package/store requirements and Fire TV device qualification. |
+| Samsung Tizen | No package or device run; Samsung documents a WebAssembly TV app container from Tizen 5.5 | Tizen WGT wrapper and signing, remote navigation and text entry, gateway policy, emulator and supported physical TV qualification. |
+| LG webOS | Local `.ipk` built with LG webOS CLI 3.2.6 from the WebAssembly build; no TV install or run | Hosted package artifact, minimum engine decision, remote navigation and text entry, gateway policy, and device qualification across supported web engines. |
+| Amazon Fire TV (Fire OS) | Android arm64 debug APK lane; Fire OS installation not qualified | Remote-control navigation, Fire OS install and lifecycle qualification, and signed Appstore package. |
+| Amazon Fire TV (Vega OS) | No package or device run; Vega's React Native WebView can load packaged HTML | Vega WebView wrapper and VPKG, remote navigation and text entry, gateway policy, and physical Fire TV qualification. |
 
 ## Completion rule
 

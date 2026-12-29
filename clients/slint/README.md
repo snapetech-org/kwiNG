@@ -79,8 +79,9 @@ cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 ```
 
 Successful **Slint clients** workflow runs upload the Linux, Windows and macOS
-desktop executable, WebAssembly site, Android debug APK and unsigned iOS
-simulator app, and Linux gateway executable as 14-day GitHub Actions artifacts.
+desktop executable, WebAssembly site, Android debug APK, unsigned iOS
+simulator app, webOS TV package and Linux gateway executable as 14-day GitHub
+Actions artifacts.
 The mobile artifacts are for device qualification; signed store packages are
 not produced by this workflow. The gateway artifact is an unsigned server
 binary and still needs an operator-managed TLS proxy and deployment.
@@ -92,18 +93,26 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Linux desktop | Slint Winit, X11 or Wayland | Local PTY |
 | Windows desktop | Slint Winit | ConPTY through `portable-pty` |
 | macOS desktop | Slint Winit | Local PTY |
-| BSD desktop | Hosted FreeBSD, NetBSD and OpenBSD VM build lanes; compositor and device qualification pending | Local PTY build qualification pending |
+| BSD desktop | FreeBSD 15.2 hosted build passed; NetBSD and OpenBSD build qualification is pending | Local PTY, compositor and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
-| Samsung/LG TVs and Amazon Vega | Vendor packaging and input support unqualified | Not implemented |
+| Samsung Tizen TV | Slint WebAssembly browser build; Samsung's WebAssembly TV app path starts at Tizen 5.5 | WGT package, D-pad and text-entry behavior, signing, and TV qualification pending |
+| LG webOS TV | Local IPK generated with the official webOS CLI from the Slint WebAssembly build | Hosted artifact, supported-engine baseline, D-pad and text-entry behavior, and TV qualification pending |
+| Amazon Fire TV (Fire OS) | Android arm64 debug APK build; Fire OS installation is unqualified | Remote-control navigation, Fire OS qualification, and signed Appstore package pending |
+| Amazon Fire TV (Vega OS) | Vega WebView can host web content, including a packaged HTML entry point | React Native WebView wrapper, package, D-pad and text-entry behavior, and Fire TV qualification pending |
 
 Slint supports desktop, mobile, and WebAssembly applications, but that does not
 make the terminal transport, app-store packaging, or remote-control behavior
-automatic. Samsung documents WebAssembly support on Tizen 5.5 and newer; each
-TV target still needs packaging, remote navigation, authentication, and device
-qualification. Amazon Vega’s documented app frameworks are React Native and
-web apps, so Slint does not currently provide a direct Vega target.
+automatic. Samsung documents a WebAssembly TV app container from Tizen 5.5;
+LG ships different Chromium versions by webOS TV generation; and Amazon's Vega
+WebView is a React Native component that can load packaged HTML. These are
+routes for embedding the shared WebAssembly UI, not qualified kwiNG TV apps.
+Each still needs a vendor package, remote navigation and text entry, secure
+gateway use, and real-device qualification. See Samsung's
+[WebAssembly TV guide](https://developer.samsung.com/smarttv/develop/extension-libraries/webassembly/overview.html),
+LG's [web engine matrix](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine),
+and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/overview-of-webview).
 
 This client is an initial transport and UI slice, not feature parity with the
 existing Qt/KDE application. Its native SSH path currently supports password
