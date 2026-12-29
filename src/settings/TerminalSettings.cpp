@@ -110,6 +110,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::restoreLastLayoutOnStartupChanged,
                                 &TerminalPreferences::confirmCloseRunningChanged,
                                 &TerminalPreferences::confirmCloseAllTabsChanged,
+                                &TerminalPreferences::alwaysOnTopChanged,
                                 &TerminalPreferences::confirmMultilinePasteChanged,
                                 &TerminalPreferences::copyOnSelectChanged,
                                 &TerminalPreferences::visualBellChanged,

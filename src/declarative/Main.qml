@@ -587,6 +587,7 @@ Kirigami.ApplicationWindow {
 
     function actionKeywords(action): string {
         if (action === focusModeAction) return KI18n.i18nc("@info:keywords", "focus zen hide chrome titlebar tabs distraction minimal view");
+        if (action === alwaysOnTopAction) return KI18n.i18nc("@info:keywords", "always on top keep above floating overlay window stack");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
@@ -756,7 +757,7 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Window and tabs"), [newWindowAction, quickTerminalAction, newTabAction, duplicateTabAction, closeTabAction,
                 renameTabAction, organizeTabsAction, nextTabAction, previousTabAction, lastUsedTabAction, workspacesAction,
                 previousWorkspaceAction, moveTabLeftAction,
-                moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction,
+                moveTabRightAction, detachTabAction, searchTabsAction, searchPanesAction, fullscreenAction, alwaysOnTopAction,
                 autoHideTabBarAction, focusModeAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
@@ -2129,6 +2130,22 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: alwaysOnTopAction
+
+        objectName: "alwaysOnTopAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.window"
+        AC.ActionCollection.action: "always_on_top"
+        text: KI18n.i18nc("@action", "Always on Top")
+        checkable: true
+        checked: root.appSettings.alwaysOnTop
+
+        onTriggered: {
+            root.appSettings.alwaysOnTop = checked;
+            root.appSettings.save();
+        }
+    }
+
+    Kirigami.Action {
         id: zoomInAction
 
         objectName: "zoomInAction"
@@ -2481,6 +2498,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: toggleRetroEffectAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: fullscreenAction }
+        Controls.MenuItem { action: alwaysOnTopAction }
         Controls.MenuItem { action: autoHideTabBarAction }
         Controls.MenuItem { action: focusModeAction }
         Controls.MenuSeparator {}
@@ -2709,7 +2727,7 @@ Kirigami.ApplicationWindow {
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "View")
                 actions: [zoomInAction, zoomOutAction, resetZoomAction, toggleBackgroundOpacityAction, toggleRetroEffectAction, menuSeparator,
-                          fullscreenAction, autoHideTabBarAction, focusModeAction, menuSeparator,
+                          fullscreenAction, alwaysOnTopAction, autoHideTabBarAction, focusModeAction, menuSeparator,
                           sessionDetailsAction, localSystemAction]
             }
 

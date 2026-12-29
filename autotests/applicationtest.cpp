@@ -643,6 +643,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("newTabPosition"), QStringLiteral("afterLastTab")},
         {QStringLiteral("showTabsFullscreen"), true},
         {QStringLiteral("confirmCloseAllTabs"), false},
+        {QStringLiteral("alwaysOnTop"), true},
         {QStringLiteral("profiles"),
          QJsonObject{{QStringLiteral("defaults"), QJsonObject{{QStringLiteral("experimental"),
                                            QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}},
@@ -692,6 +693,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("newTabPosition")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("showTabsFullscreen")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("confirmCloseAllTabs")).toInt(), 0);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("alwaysOnTop")).toInt(), 1);
     QVERIFY(review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList()
                 .contains(QStringLiteral("experimental.unmappedWindowEffect")));
     const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
@@ -722,6 +724,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *confirmCloseAllTabsSetting = page->findChild<QObject *>(QStringLiteral("presetImportConfirmCloseAllTabs"));
     QVERIFY(confirmCloseAllTabsSetting && confirmCloseAllTabsSetting->property("visible").toBool());
     QVERIFY(!confirmCloseAllTabsSetting->property("checked").toBool());
+    auto *alwaysOnTopSetting = page->findChild<QObject *>(QStringLiteral("presetImportAlwaysOnTop"));
+    QVERIFY(alwaysOnTopSetting && alwaysOnTopSetting->property("visible").toBool());
+    QVERIFY(!alwaysOnTopSetting->property("checked").toBool());
     const auto originalPalette = fixture.settings.colorScheme();
     appearance->setProperty("checked", true);
     windowImageSetting->setProperty("checked", true);
@@ -729,6 +734,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     newTabPositionSetting->setProperty("checked", true);
     showTabsFullscreenSetting->setProperty("checked", true);
     confirmCloseAllTabsSetting->setProperty("checked", true);
+    alwaysOnTopSetting->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset")));
     QVERIFY(fixture.settings.profileBackgroundImageAcrossWindow());
@@ -736,6 +742,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(fixture.settings.newTabPosition(), TerminalSettings::AtEnd);
     QVERIFY(fixture.settings.showTabsFullscreen());
     QVERIFY(!fixture.settings.confirmCloseAllTabs());
+    QVERIFY(fixture.settings.alwaysOnTop());
     const auto imported = fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"));
     QVERIFY(imported->launch.command.isEmpty());
     QVERIFY(imported->colorScheme.isEmpty());

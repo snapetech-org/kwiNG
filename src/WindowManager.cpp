@@ -84,6 +84,7 @@ public:
         connect(settings, &TerminalSettings::backgroundBlurChanged, this, &WindowContext::updateBlur);
         connect(settings, &TerminalSettings::useDesktopWallpaperChanged, this, &WindowContext::updateBlur);
         connect(settings, &TerminalSettings::backgroundOpacityChanged, this, &WindowContext::updateBlur);
+        connect(settings, &TerminalSettings::alwaysOnTopChanged, this, &WindowContext::updateAlwaysOnTop);
     }
 
     ~WindowContext() override
@@ -106,6 +107,13 @@ public:
                                                  && !sharedSettings->useDesktopWallpaper());
         }
         window->update();
+    }
+
+    void updateAlwaysOnTop()
+    {
+        if (window) {
+            window->setFlag(Qt::WindowStaysOnTopHint, sharedSettings->alwaysOnTop());
+        }
     }
 
     QRegion profileBlurRegion;
@@ -1062,6 +1070,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     context->window->QObject::setParent(context);
     context->window->installEventFilter(context);
+    context->updateAlwaysOnTop();
     context->normalGeometry = context->window->geometry();
 
     // HACK: Union assumes Quick tab bars are immutable (KDE bug 527467).

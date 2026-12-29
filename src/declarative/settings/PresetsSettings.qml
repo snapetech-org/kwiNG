@@ -1339,6 +1339,7 @@ SettingsPage {
             includeNewTabPosition.checked = false;
             includeShowTabsFullscreen.checked = false;
             includeConfirmCloseAllTabs.checked = false;
+            includeAlwaysOnTop.checked = false;
             message = "";
         }
         function openImport(file: url, profileId: string): void {
@@ -1492,7 +1493,7 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeConfirmCloseAllTabs.checked) {
+                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked || includeConfirmCloseAllTabs.checked || includeAlwaysOnTop.checked) {
                         if (includeWindowImage.checked)
                             root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
                         if (includeTabWidthMode.checked)
@@ -1503,6 +1504,8 @@ SettingsPage {
                             root.appSettings.showTabsFullscreen = review.showTabsFullscreen === 1;
                         if (includeConfirmCloseAllTabs.checked)
                             root.appSettings.confirmCloseAllTabs = review.confirmCloseAllTabs === 1;
+                        if (includeAlwaysOnTop.checked)
+                            root.appSettings.alwaysOnTop = review.alwaysOnTop === 1;
                         root.appSettings.save();
                     }
                     root.editor.load(nameField.text.trim());
@@ -1758,6 +1761,24 @@ SettingsPage {
                     text: transferReview.review.confirmCloseAllTabs === 1
                         ? KI18n.i18nc("@info", "Windows Terminal confirms when closing a window with multiple tabs")
                         : KI18n.i18nc("@info", "Windows Terminal does not confirm when closing a window with multiple tabs")
+                }
+                Controls.CheckBox {
+                    id: includeAlwaysOnTop
+                    objectName: "presetImportAlwaysOnTop"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.alwaysOnTop >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide always-on-top mode")
+                    Accessible.description: transferReview.review.alwaysOnTop === 1
+                        ? KI18n.i18nc("@info:accessibility", "The source keeps terminal windows above other windows. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source does not keep terminal windows above other windows. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.alwaysOnTop >= 0
+                    text: transferReview.review.alwaysOnTop === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal windows stay on top")
+                        : KI18n.i18nc("@info", "Windows Terminal windows use normal stacking order")
                 }
                 Controls.Label {
                     Layout.fillWidth: true

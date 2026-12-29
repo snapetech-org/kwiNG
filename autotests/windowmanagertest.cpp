@@ -149,6 +149,7 @@ private Q_SLOTS:
     void newTabPositionBehavior();
     void tabVisibilityInFullscreen();
     void multiTabCloseConfirmationDialog();
+    void alwaysOnTopPreferenceAppliesToWindows();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -311,6 +312,25 @@ void WindowManagerTest::multiTabCloseConfirmationDialog()
     QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
     QTRY_VERIFY(!fixture.settings.confirmCloseAllTabs());
     QTRY_COMPARE(model->count(), 0);
+}
+
+void WindowManagerTest::alwaysOnTopPreferenceAppliesToWindows()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    QVERIFY(!window->flags().testFlag(Qt::WindowStaysOnTopHint));
+
+    fixture.settings.setAlwaysOnTop(true);
+    QTRY_VERIFY(window->flags().testFlag(Qt::WindowStaysOnTopHint));
+
+    auto *secondWindow = fixture.manager.launch({.launch = {}, .presetName = QStringLiteral("Transfer test")});
+    QVERIFY(secondWindow);
+    QTRY_VERIFY(secondWindow->flags().testFlag(Qt::WindowStaysOnTopHint));
+
+    fixture.settings.setAlwaysOnTop(false);
+    QTRY_VERIFY(!window->flags().testFlag(Qt::WindowStaysOnTopHint));
+    QTRY_VERIFY(!secondWindow->flags().testFlag(Qt::WindowStaysOnTopHint));
 }
 
 void WindowManagerTest::workflowDialogs()

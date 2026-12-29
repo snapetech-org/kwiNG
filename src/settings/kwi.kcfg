@@ -185,6 +185,9 @@
         <entry name="confirmCloseAllTabs" key="ConfirmCloseAllTabs" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="alwaysOnTop" key="AlwaysOnTop" type="Bool">
+            <default>false</default>
+        </entry>
         <entry name="confirmMultilinePaste" key="ConfirmMultilinePaste" type="Bool">
             <default>true</default>
         </entry>

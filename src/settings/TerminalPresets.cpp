@@ -708,6 +708,7 @@ struct Import {
     int newTabPosition{1};
     int showTabsFullscreen{0};
     int confirmCloseAllTabs{1};
+    int alwaysOnTop{0};
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -997,6 +998,13 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         else if (!confirmCloseAllTabsValue.isUndefined()) {
             result.confirmCloseAllTabs = -1;
             result.omittedFields.append(QStringLiteral("confirmCloseAllTabs (expected true or false)"));
+        }
+        const auto alwaysOnTopValue = document->object().value(QStringLiteral("alwaysOnTop"));
+        if (alwaysOnTopValue.isBool())
+            result.alwaysOnTop = alwaysOnTopValue.toBool() ? 1 : 0;
+        else if (!alwaysOnTopValue.isUndefined()) {
+            result.alwaysOnTop = -1;
+            result.omittedFields.append(QStringLiteral("alwaysOnTop (expected true or false)"));
         }
         const auto name = raw.value(QStringLiteral("name"));
         if (!name.isString())
@@ -2749,6 +2757,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("newTabPosition"), imported->newTabPosition);
     review.insert(QStringLiteral("showTabsFullscreen"), imported->showTabsFullscreen);
     review.insert(QStringLiteral("confirmCloseAllTabs"), imported->confirmCloseAllTabs);
+    review.insert(QStringLiteral("alwaysOnTop"), imported->alwaysOnTop);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
     if (!imported->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);

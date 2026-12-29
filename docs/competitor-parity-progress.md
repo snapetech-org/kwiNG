@@ -1383,3 +1383,15 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `application-windowsTerminalPresetImportReview`,
   `sessionmodel-confirmMultipleTabsBeforeClose`, and
   `windowmanager-multiTabCloseConfirmationDialog` passed with Qt offscreen.
+
+## December 29 continuation: Windows Terminal always-on-top mode
+
+- Added a shared, persistent topmost preference, a View/action-palette toggle,
+  and native window-hint updates for existing and newly created terminal
+  windows.
+- Reviewed Windows Terminal import validates `alwaysOnTop`, shows the false
+  default when absent, and applies an explicitly selected value only after the
+  chosen profile imports successfully against the reviewed source revision.
+- The full headless build passed. `terminalpresetstest`,
+  `terminalsettingstest`, `application-windowsTerminalPresetImportReview`, and
+  `windowmanager-alwaysOnTopPreferenceAppliesToWindows` passed with Qt offscreen.

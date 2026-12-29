@@ -53,6 +53,8 @@ The root `showTabsFullscreen` boolean is preserved as an explicitly reviewed
 app-wide visibility choice.
 The root `confirmCloseAllTabs` boolean is preserved as an explicitly reviewed
 app-wide close-confirmation choice.
+The root `alwaysOnTop` boolean drives a persistent, shared topmost-window
+preference with a live View action.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files, custom pixel shaders, and the remaining appearance
@@ -558,6 +560,18 @@ running-command confirmation remains independently configurable. Reviewed
 Windows Terminal import validates the root boolean, offers the documented true
 default when it is absent, and applies the selected value only after the
 profile import succeeds against the reviewed file revision.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
+
+## Implementation slice: Windows Terminal always-on-top mode
+
+Windows Terminal's root `alwaysOnTop` setting keeps terminal windows above
+other desktop windows and can be toggled by an action. kwiNG stores the
+preference and applies the native topmost hint to existing and newly created
+terminal windows; **View → Always on Top** and the action palette toggle it for
+all kwiNG windows. Reviewed import validates the root boolean, shows the
+documented false default when absent, and applies an opt-in choice only after
+the selected profile imports successfully against the reviewed file revision.
+Platform window managers may apply their own stacking policy.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
 
 ## Implementation slice: Windows Terminal profile icons

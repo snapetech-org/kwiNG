@@ -37,6 +37,7 @@ private Q_SLOTS:
     void newTabPositionPersistsAndTracksDefaults();
     void showTabsFullscreenPersistsAndTracksDefaults();
     void confirmCloseAllTabsPersistsAndTracksDefaults();
+    void alwaysOnTopPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -258,6 +259,28 @@ void TerminalSettingsTest::confirmCloseAllTabsPersistsAndTracksDefaults()
     QVERIFY(reopened.canResetBehavior());
     reopened.resetBehaviorDefaults();
     QVERIFY(reopened.confirmCloseAllTabs());
+    QVERIFY(!reopened.canResetBehavior());
+}
+
+void TerminalSettingsTest::alwaysOnTopPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(!settings.alwaysOnTop());
+        QSignalSpy changed{&settings, &TerminalPreferences::alwaysOnTopChanged};
+        settings.setAlwaysOnTop(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Behavior")).readEntry("AlwaysOnTop", false), true);
+
+    TerminalSettings reopened;
+    QVERIFY(reopened.alwaysOnTop());
+    QVERIFY(reopened.canResetBehavior());
+    reopened.resetBehaviorDefaults();
+    QVERIFY(!reopened.alwaysOnTop());
     QVERIFY(!reopened.canResetBehavior());
 }
 
