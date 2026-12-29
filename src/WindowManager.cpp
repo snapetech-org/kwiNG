@@ -54,6 +54,7 @@
 #include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QProcess>
 #include <QRegion>
 #include <QSaveFile>
@@ -574,6 +575,83 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
     return result;
 }
 
+bool WindowManager::captureNextKeyEvent(QQuickWindow *window)
+{
+    if (!window || !window->isVisible()) {
+        return false;
+    }
+    if (m_keyEventCaptureWindow == window) {
+        return true;
+    }
+    if (m_keyEventCaptureWindow) {
+        m_keyEventCaptureWindow->removeEventFilter(this);
+        Q_EMIT keyboardEventCaptureStateChanged(m_keyEventCaptureWindow, false);
+    }
+    m_keyEventCaptureWindow = window;
+    m_keyEventCaptureWindow->installEventFilter(this);
+    Q_EMIT keyboardEventCaptureStateChanged(window, true);
+    return true;
+}
+
+bool WindowManager::cancelKeyEventCapture(QQuickWindow *window)
+{
+    if (!window || m_keyEventCaptureWindow != window) {
+        return false;
+    }
+    window->removeEventFilter(this);
+    m_keyEventCaptureWindow.clear();
+    Q_EMIT keyboardEventCaptureStateChanged(window, false);
+    return true;
+}
+
+bool WindowManager::eventFilter(QObject *watched, QEvent *event)
+{
+    auto *window = qobject_cast<QQuickWindow *>(watched);
+    if (!window || window != m_keyEventCaptureWindow) {
+        return QObject::eventFilter(watched, event);
+    }
+    if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::WindowBlocked) {
+        cancelKeyEventCapture(window);
+        return QObject::eventFilter(watched, event);
+    }
+    if (event->type() != QEvent::KeyPress) {
+        return QObject::eventFilter(watched, event);
+    }
+
+    auto *key = static_cast<QKeyEvent *>(event);
+    const bool modifierKey{key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control || key->key() == Qt::Key_Alt
+                           || key->key() == Qt::Key_Meta || key->key() == Qt::Key_AltGr};
+    if (modifierKey) {
+        return QObject::eventFilter(watched, event);
+    }
+
+    QVariantMap details;
+    details.insert(QStringLiteral("key"), QKeySequence{key->keyCombination()}.toString(QKeySequence::PortableText));
+    details.insert(QStringLiteral("qtKey"), key->key());
+    details.insert(QStringLiteral("modifiers"), static_cast<int>(key->modifiers().toInt()));
+    details.insert(QStringLiteral("nativeScanCode"), key->nativeScanCode());
+    details.insert(QStringLiteral("nativeVirtualKey"), key->nativeVirtualKey());
+    details.insert(QStringLiteral("nativeModifiers"), key->nativeModifiers());
+    details.insert(QStringLiteral("autoRepeat"), key->isAutoRepeat());
+    details.insert(QStringLiteral("count"), key->count());
+    details.insert(QStringLiteral("timestamp"), key->timestamp());
+
+    QStringList codePoints;
+    for (const uint codePoint : key->text().toUcs4()) {
+        codePoints.push_back(QStringLiteral("U+%1").arg(codePoint, codePoint <= 0xffff ? 4 : 6, 16, QLatin1Char('0')).toUpper());
+        if (codePoints.size() == 8) {
+            break;
+        }
+    }
+    details.insert(QStringLiteral("textCodePoints"), codePoints.join(QLatin1Char(' ')));
+
+    m_keyEventCaptureWindow->removeEventFilter(this);
+    m_keyEventCaptureWindow.clear();
+    Q_EMIT keyboardEventCaptureStateChanged(window, false);
+    Q_EMIT keyboardEventCaptured(window, details);
+    return true; // One-shot capture deliberately consumes this key to avoid side effects.
+}
+
 WindowManager::WindowManager(TerminalSettings *settings,
                              TerminalPresets *presets,
                              TerminalPaletteModel *palettes,
@@ -645,6 +723,9 @@ TabModel *WindowManager::profileSyncModel()
 
 WindowManager::~WindowManager()
 {
+    if (m_keyEventCaptureWindow) {
+        cancelKeyEventCapture(m_keyEventCaptureWindow);
+    }
     m_workspaceSetRecoveryTimer.stop();
     removeWorkspaceSetRecoverySnapshot();
     clearDrag();

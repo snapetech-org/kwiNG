@@ -20,6 +20,8 @@ Kirigami.Page {
     property var pendingEdits: ({})
     property var diagnostics: []
     property bool rebuilding: false
+    property bool captureArmed: false
+    property string lastKeyEventDetails: ""
 
     objectName: "keyboardSettings"
     title: editor.title
@@ -57,6 +59,27 @@ Kirigami.Page {
         function onRowsInserted(): void { root.updateDiagnostics(); }
         function onRowsRemoved(): void { root.updateDiagnostics(); }
     }
+    Connections {
+        target: root.windowManager
+        function onKeyboardEventCaptureStateChanged(window, armed): void {
+            if (window === root.Window.window)
+                root.captureArmed = armed;
+        }
+        function onKeyboardEventCaptured(window, event): void {
+            if (window !== root.Window.window)
+                return;
+            const hex = value => "0x" + Number(value).toString(16).toUpperCase();
+            root.lastKeyEventDetails = [
+                KI18n.i18nc("@info", "Key: %1", event.key.length ? event.key : KI18n.i18nc("@info", "Unmapped")),
+                KI18n.i18nc("@info", "Qt key code: %1", hex(event.qtKey)),
+                KI18n.i18nc("@info", "Native scan code: %1", hex(event.nativeScanCode)),
+                KI18n.i18nc("@info", "Native virtual key: %1", hex(event.nativeVirtualKey)),
+                KI18n.i18nc("@info", "Native modifiers: %1", hex(event.nativeModifiers)),
+                KI18n.i18nc("@info", "Text code points: %1", event.textCodePoints.length ? event.textCodePoints : KI18n.i18nc("@info", "none")),
+                KI18n.i18nc("@info", "Auto-repeat: %1 · count: %2 · timestamp: %3", event.autoRepeat ? KI18n.i18nc("@info", "yes") : KI18n.i18nc("@info", "no"), event.count, event.timestamp),
+            ].join("\n");
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -85,6 +108,38 @@ Kirigami.Page {
                     root.appSettings.keyModeTimeoutMs = value;
                     root.appSettings.saveChanges();
                 }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.smallSpacing
+            Controls.Button {
+                objectName: "captureKeyEventButton"
+                text: root.captureArmed
+                    ? KI18n.i18nc("@action:button", "Cancel key capture")
+                    : KI18n.i18nc("@action:button", "Capture one key event")
+                onClicked: {
+                    const captureWindow = root.Window.window;
+                    if (root.captureArmed)
+                        root.windowManager.cancelKeyEventCapture(captureWindow);
+                    else
+                        root.windowManager.captureNextKeyEvent(captureWindow);
+                }
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Capture and consume one non-modifier key press, showing Qt and native key codes without sending the key to the terminal or triggering an application shortcut.")
+            }
+            Controls.Label {
+                objectName: "keyEventCaptureStatus"
+                Layout.fillWidth: true
+                text: root.captureArmed
+                    ? KI18n.i18nc("@info", "Press a non-modifier key. The captured press will be consumed.")
+                    : root.lastKeyEventDetails.length
+                        ? root.lastKeyEventDetails
+                        : KI18n.i18nc("@info", "No key captured. Captures are temporary and are not saved.")
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+                Accessible.description: KI18n.i18nc("@info:accessibility", "The one-shot key diagnostic displays physical scan and virtual codes, Qt key identity, modifiers and Unicode code points. It does not retain literal text.")
             }
         }
         RowLayout {

@@ -15,8 +15,9 @@ and compares theme color formats across iTerm2, kitty, Ghostty, and Alacritty.
 The keyboard comparison checks WezTerm timed key tables and leader assignments,
 kitty multi-key and custom modes, Zellij's separately scoped named modes, and
 Windows Terminal's action/keybinding separation. kwiNG now includes timed,
-editable built-in Pane and Tab shortcut modes; arbitrary user-created tables,
-profile-scoped input maps, and physical-key/IME qualification remain open.
+editable built-in Pane and Tab shortcut modes plus a one-shot native key event
+inspector; arbitrary user-created tables, profile-scoped input maps, and
+physical-key/IME qualification remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -242,6 +243,20 @@ qualification remain open. [WezTerm key bindings](https://wezterm.org/config/key
 [kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 [Zellij modes](https://zellij.dev/documentation/keybindings-modes),
 [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions).
+
+## Implementation slice: one-shot key diagnostics
+
+WezTerm's `debug_key_events` and kitty's `--debug-input` expose key identity to
+help explain mapping behavior. kwiNG's Keyboard settings can capture one
+non-modifier key press from the settings window and consume it before any
+application shortcut or terminal receives it. The temporary report shows the
+portable Qt key sequence, Qt key code, native scan code, native virtual key,
+native modifier mask, repeat/count/timestamp fields and Unicode code points;
+it never shows literal typed text and is not saved. This inspects the event at
+kwiNG's Qt window boundary. Key releases, raw platform-specific route ownership,
+compositor/global shortcut internals, and terminal protocol bytes remain outside
+this diagnostic. [WezTerm key bindings](https://wezterm.org/config/keys.html),
+[kitty mapping diagnostics](https://sw.kovidgoyal.net/kitty/mapping/).
 
 ## Implementation slice: clipboard history
 

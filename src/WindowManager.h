@@ -23,6 +23,7 @@
 
 class QAbstractItemModel;
 class QAction;
+class QEvent;
 class QQuickItem;
 class QQmlApplicationEngine;
 class QLockFile;
@@ -114,6 +115,8 @@ public:
     Q_INVOKABLE QVariantList shortcutDiagnostics(QAbstractItemModel *model, const QString &probe = {}) const;
     Q_INVOKABLE QVariantMap pendingShortcutEdits(QAbstractItemModel *model) const;
     Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
+    Q_INVOKABLE bool captureNextKeyEvent(QQuickWindow *window);
+    Q_INVOKABLE bool cancelKeyEventCapture(QQuickWindow *window);
 
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
@@ -136,8 +139,11 @@ Q_SIGNALS:
     void presetActionsChanged();
     void quickTerminalShortcutChanged();
     void automationSessionsChanged();
+    void keyboardEventCaptureStateChanged(QQuickWindow *window, bool armed);
+    void keyboardEventCaptured(QQuickWindow *window, const QVariantMap &event);
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     class WindowContext;
     [[nodiscard]] WindowContext *createWindow();
     void initializeWindow(WindowContext *context);
@@ -172,6 +178,7 @@ private:
     QList<WindowContext *> m_windows{};
     QPointer<QQuickWindow> m_activeWindow{};
     QPointer<QQuickWindow> m_quickWindow{};
+    QPointer<QQuickWindow> m_keyEventCaptureWindow{};
     QAction *m_quickTerminalShortcutAction{};
     QVariantMap m_lastProgress{};
     QTimer m_workspaceSetRecoveryTimer{};

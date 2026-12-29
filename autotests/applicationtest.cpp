@@ -28,6 +28,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
+#include <QSignalSpy>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -508,6 +509,8 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("keyboard")))));
     auto *page = window->findChild<QObject *>(QStringLiteral("keyboardSettings"));
     QTRY_VERIFY(page);
+    auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
     auto *probe = window->findChild<QObject *>(QStringLiteral("shortcutRouteProbe"));
     QVERIFY(probe);
     probe->setProperty("text", QStringLiteral("Ctrl+B, C"));
@@ -516,8 +519,35 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     for (const auto &entry : page->property("diagnostics").toList())
         sawMultiplexer = sawMultiplexer || entry.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("multiplexer");
     QVERIFY(sawMultiplexer);
-    auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
-    QVERIFY(dialog);
+    auto *captureButton = window->findChild<QObject *>(QStringLiteral("captureKeyEventButton"));
+    auto *captureStatus = window->findChild<QObject *>(QStringLiteral("keyEventCaptureStatus"));
+    QVERIFY(captureButton);
+    QVERIFY(captureStatus);
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    QCOMPARE(sessions->count(), 1);
+    QSignalSpy captured{&fixture.windows, &WindowManager::keyboardEventCaptured};
+    QVERIFY(QMetaObject::invokeMethod(captureButton, "clicked"));
+    QTRY_VERIFY(page->property("captureArmed").toBool());
+    QTest::keyClick(dialog, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_VERIFY(!page->property("captureArmed").toBool());
+    QCOMPARE(captured.count(), 1);
+    const QVariantMap capturedDetails = captured.takeFirst().at(1).toMap();
+    QVERIFY(capturedDetails.contains(QStringLiteral("nativeScanCode")));
+    QVERIFY(!capturedDetails.contains(QStringLiteral("text")));
+    QVERIFY(!page->property("lastKeyEventDetails").toString().isEmpty());
+    QTRY_VERIFY(captureStatus->property("text").toString().contains(QStringLiteral("Native scan code")));
+    QTRY_VERIFY(captureStatus->property("text").toString().contains(QStringLiteral("Ctrl+Shift+T")));
+    QCOMPARE(sessions->count(), 1); // The captured key did not run the new-tab shortcut.
+
+    QVERIFY(QMetaObject::invokeMethod(captureButton, "clicked"));
+    QTRY_VERIFY(page->property("captureArmed").toBool());
+    QTest::keyPress(dialog, Qt::Key_Shift);
+    QTRY_VERIFY(page->property("captureArmed").toBool());
+    QVERIFY(QMetaObject::invokeMethod(captureButton, "clicked"));
+    QTRY_VERIFY(!page->property("captureArmed").toBool());
+    QTest::keyRelease(dialog, Qt::Key_Shift);
+    QCOMPARE(captured.count(), 0);
     QVERIFY(dialog->close());
 }
 
