@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-// Run with slint-ui 1.19.1 on NODE_PATH and SLINT_BACKEND=headless.
+// Install matching slint-ui and slint-ui-dev 1.19.1 packages on NODE_PATH.
+// Select the development binary for its headless backend.
+process.env.SLINT_BACKEND ??= "headless";
+process.env.SLINT_LIVE_PREVIEW ??= "";
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const slint = require("slint-ui");
@@ -12,6 +15,27 @@ window.ssh_supported = true;
 window.send_text = text => events.push(["literal", text]);
 window.send_key = (...args) => events.push(args);
 window.disconnect_session = () => events.push("disconnect");
+
+// Use the same key constants as the client, including non-printable keys.
+const keyModule = slint.loadSource(`export component TestKeys inherits Window {
+    out property <string> ctrl: Key.Control;
+    out property <string> meta: Key.Meta;
+    out property <string> alt: Key.Alt;
+    out property <string> shift: Key.Shift;
+    out property <string> left: Key.LeftArrow;
+    out property <string> page: Key.PageUp;
+    out property <string> f3: Key.F3;
+    out property <string> tab: Key.Tab;
+}`, "test-keys.slint");
+const keys = new keyModule.TestKeys();
+
+function chord(modifiers, text) {
+    for (const modifier of modifiers)
+        window.window.dispatchEvent({ type: "key-pressed", text: modifier });
+    key(text);
+    for (const modifier of modifiers.slice().reverse())
+        window.window.dispatchEvent({ type: "key-released", text: modifier });
+}
 
 function click(x, y) {
     for (const type of ["pointer-moved", "pointer-pressed", "pointer-released"]) {
@@ -45,6 +69,32 @@ try {
     wheel(90);
     assert.equal(window.history_offset, 0);
     window.alternate_screen = false;
+    for (const letter of "abcdefghijklmnopqrstuvwxyz") {
+        chord([keys.ctrl], letter);
+        assert.deepEqual(events.splice(0), [[letter, "", true, false, false]]);
+    }
+    chord([keys.alt], "c");
+    chord([keys.ctrl, keys.alt], "c");
+    chord([keys.ctrl], keys.tab);
+    chord([keys.shift], keys.left);
+    chord([keys.shift], keys.page);
+    chord([], keys.f3);
+    chord([keys.ctrl], "0");
+    assert.deepEqual(events.splice(0), [
+        ["c", "", false, true, false],
+        ["c", "", true, true, false],
+        [keys.tab, "tab", true, false, false],
+        [keys.left, "left", false, false, true],
+        [keys.page, "page-up", false, false, true],
+        [keys.f3, "f3", false, false, false],
+        ["0", "", true, false, false],
+    ]);
+
+    window.macos = true;
+    chord([keys.meta], "c");
+    chord([keys.ctrl], "c");
+    assert.deepEqual(events.splice(0), [["c", "", true, false, false]]);
+    window.macos = false;
     click(927, 24);
     wheel(90);
     assert.equal(window.history_offset, 0);
@@ -81,7 +131,15 @@ try {
     window.window.logicalSize = { width: 360, height: 680 };
     click(155, 104);
     key("enter");
-    assert.deepEqual(events, [["literal", "enter"]]);
+    assert.deepEqual(events.splice(0), [["literal", "enter"]]);
+    chord([keys.ctrl], "c");
+    chord([keys.ctrl], keys.left);
+    chord([keys.shift], keys.tab);
+    assert.deepEqual(events, [
+        ["c", "", true, false, false],
+        [keys.left, "left", true, false, false],
+        [keys.tab, "tab", false, false, true],
+    ]);
 } finally {
     window.hide();
 }

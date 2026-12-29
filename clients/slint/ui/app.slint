@@ -62,6 +62,7 @@ export component MainWindow inherits Window {
     in-out property <string> session-title: "Local shell";
     in-out property <bool> ssh-supported: false;
     in-out property <bool> gateway-supported: false;
+    in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
     in-out property <bool> connection-panel-visible: false;
     in-out property <string> ssh-host: "";
@@ -155,6 +156,11 @@ export component MainWindow inherits Window {
         if (value == Key.F23) { return "f23"; }
         if (value == Key.F24) { return "f24"; }
         return "";
+    }
+
+    // Slint exposes physical Control as meta on macOS.
+    pure function terminal-control(modifiers: KeyboardModifiers) -> bool {
+        return root.macos ? modifiers.meta : modifiers.control;
     }
 
     function route-key(value: string, control: bool, alt: bool, shift: bool) {
@@ -421,10 +427,11 @@ export component MainWindow inherits Window {
                         key-pressed(event) => {
                             if (root.modal-active) { return accept; }
                             // Leave ordinary typing and IME commits to the text field.
-                            if (event.modifiers.control || event.modifiers.alt
+                            if (root.macos && event.modifiers.control) { return reject; }
+                            if (root.terminal-control(event.modifiers) || event.modifiers.alt
                                 || (event.text != Key.Return && !root.key-name(event.text).is-empty)
                                 || (event.text == Key.Return && event.modifiers.shift)) {
-                                root.route-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                                root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
                                 accept
                             } else {
                                 reject
@@ -507,7 +514,8 @@ export component MainWindow inherits Window {
                         min-height: 0px;
                         focus-on-click: true;
                         key-pressed(event) => {
-                            root.route-key(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                            if (root.macos && event.modifiers.control) { return reject; }
+                            root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
                             accept
                         }
                         terminal-view := ScrollView {

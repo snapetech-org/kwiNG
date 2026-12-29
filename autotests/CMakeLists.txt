@@ -89,7 +89,8 @@ if(BUILD_APP)
     add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalTabIcons missingTabIconTheme)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible
+        terminalShortcutPriority shortcutRouteDiagnostics splitPreservesDialogFocus)
 
     if(KWI_EMBEDDED_CLOUD_WEB)
         kwi_add_application_test(cloudwebtest kwi-ui Qt6::Widgets Qt6::WebEngineQuick KF6::I18nQml)

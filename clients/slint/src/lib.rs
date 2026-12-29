@@ -10,6 +10,7 @@ pub mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
+    window.set_macos(cfg!(target_os = "macos"));
     window.set_default_font_pt(appearance::load());
     window.on_save_font(appearance::save);
     window.set_status("Starting local shell…".into());

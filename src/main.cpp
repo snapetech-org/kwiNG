@@ -311,6 +311,11 @@ int main(int argc, char **argv)
     qputenv("QSG_ATLAS_WIDTH", "512");
     qputenv("QSG_ATLAS_HEIGHT", "512");
 
+#ifdef Q_OS_MACOS
+    // The terminal protocol and tmux both require physical Control. Standard
+    // Qt editing shortcuts in text fields still use Command.
+    QCoreApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
+#endif
     QQuickWindow::setDefaultAlphaBuffer(true);
     traceStartup("quick-defaults");
 #ifdef KWI_EMBEDDED_CLOUD_WEB
