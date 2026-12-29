@@ -147,14 +147,19 @@ gateway use, and real-device qualification. See Samsung's
 LG's [web engine matrix](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine),
 and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/overview-of-webview).
 
+The native terminal surface exposes the visible text viewport to screen readers
+as a single accessible text value. This makes the current output readable, but
+does not yet provide semantic terminal ranges, selection actions, or qualified
+screen-reader behavior on each native platform.
+
 This client is an initial transport and UI slice, not feature parity with the
-existing Qt/KDE application. Its native SSH path currently supports password
-authentication after an exact host-key fingerprint match; it has no key or
-agent flow, stored known-host database, keyboard-interactive/MFA, gateway,
-settings, tabs, panes, terminal selection, search or complete terminal
-accessibility features. It also does not include the existing libghostty-vt
-engine. These areas need to move behind portable session and UI interfaces
-before this client can replace the Linux application.
+existing Qt/KDE application. Its native SSH path supports password
+authentication after an exact host-key fingerprint match and saves verified
+host pins, but it has no key or agent authentication, keyboard-interactive/MFA,
+settings, tabs, panes, terminal selection, or search. The browser path uses the
+separately hosted SSH gateway described above. The client also does not include
+the existing libghostty-vt engine. These areas need to move behind portable
+session and UI interfaces before this client can replace the Linux application.
 
 Slint’s current WebAssembly backend renders into a canvas and does not expose
 its UI to browser screen readers, so the web canvas build needs an accessibility

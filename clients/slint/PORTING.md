@@ -18,7 +18,7 @@ what the Slint tree actually implements.
 | Configuration | No profile or settings store | Port versioned profiles, themes, key bindings, searchable settings, import/export and safe migration. |
 | Security | SSH rejects a server key unless its SHA256 fingerprint matches the value entered by the user; successful connections save host, port and verified pin in app-private config or browser local storage; password input is masked and cleared after each attempt | Add native keychain/keystore integration for credentials, private-session controls, reviewed clipboard and bounded local storage. |
 | Tools and workflows | No action catalog or operation UI | Port the discoverable action model, reviewed runbooks, snippets, files, system tools, collaboration and applicable integrations from the full-scope backlog. |
-| Accessibility | Slint accessibility feature enabled in native builds | Port semantic terminal ranges and actions; qualify keyboard-only use and screen readers on each native OS. Web canvas accessibility needs a separate accessible interaction surface. |
+| Accessibility | Native terminal surfaces expose the visible text viewport as one accessible text value; Slint accessibility is enabled for native builds | Add semantic terminal ranges and actions; qualify keyboard-only use and screen readers on each native OS. Web canvas accessibility needs a separate accessible interaction surface. |
 | Localization | No translated client UI | Connect the existing translation sources, preserve stable action IDs and qualify layout expansion, RTL and platform input methods. |
 
 ## Platform gates

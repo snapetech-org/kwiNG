@@ -58,6 +58,7 @@ export component MainWindow inherits Window {
     background: #11151b;
 
     in-out property <[TerminalRow]> terminal-rows: [];
+    in-out property <string> terminal-accessible-text: "";
     in-out property <string> status: "";
     in-out property <string> session-title: "Local shell";
     in-out property <bool> ssh-supported: false;
@@ -530,6 +531,9 @@ export component MainWindow inherits Window {
                         min-width: 0px;
                         min-height: 0px;
                         focus-on-click: true;
+                        accessible-role: text;
+                        accessible-label: "Terminal output";
+                        accessible-value: root.terminal-accessible-text;
                         key-pressed(event) => {
                             if (root.macos && event.modifiers.control) { return reject; }
                             root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
@@ -555,6 +559,7 @@ export component MainWindow inherits Window {
                                             height: root.cell-height;
                                             background: segment.background;
                                             Text {
+                                                accessible-role: none;
                                                 x: 0px;
                                                 y: 0px;
                                                 width: parent.width;

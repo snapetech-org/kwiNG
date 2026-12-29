@@ -276,6 +276,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             window.set_session_active(false);
             window.set_input_error("".into());
             window.set_terminal_rows(Default::default());
+            window.set_terminal_accessible_text("".into());
             window.set_session_title("No session".into());
             window.set_status("Session disconnected".into());
         }
@@ -388,6 +389,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
             changed |= scrolled;
             if changed {
+                window.set_terminal_accessible_text(terminal_accessible_text(parser.screen()).into());
                 window.set_terminal_rows(
                     std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
                         .into(),
@@ -503,6 +505,28 @@ fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
     rows
 }
 
+fn terminal_accessible_text(screen: &vt100::Screen) -> String {
+    let (row_count, column_count) = screen.size();
+    let mut text = String::with_capacity(usize::from(row_count.get()) * 80);
+    for row in 0..row_count.get() {
+        let mut line = String::new();
+        for column in 0..column_count.get() {
+            let Some(cell) = screen.cell(row, column) else {
+                continue;
+            };
+            if cell.is_wide_continuation() {
+                continue;
+            }
+            line.push_str(if cell.has_contents() { cell.contents() } else { " " });
+        }
+        text.push_str(line.trim_end());
+        if row + 1 < row_count.get() {
+            text.push('\n');
+        }
+    }
+    text
+}
+
 fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
     use slint::Color;
 
@@ -567,7 +591,8 @@ fn update_history(window: &MainWindow, parser: &mut vt100::Parser) -> (usize, us
 
 #[cfg(test)]
 mod input_tests {
-    use super::input::encode;
+    use super::{input::encode, terminal_accessible_text};
+    use std::num::NonZeroU16;
 
     #[test]
     fn control_and_alt_reach_the_foreground_process() {
@@ -577,6 +602,17 @@ mod input_tests {
         }
         assert_eq!(encode("", "up", false, false, false, true), b"\x1bOA");
         assert_eq!(encode("", "enter", false, false, false, false), b"\r");
+    }
+
+    #[test]
+    fn accessible_terminal_text_keeps_lines_and_wide_glyphs_without_padding() {
+        let mut parser = vt100::Parser::new(
+            NonZeroU16::new(2).unwrap(),
+            NonZeroU16::new(8).unwrap(),
+            100,
+        );
+        parser.process("hello\r\n界".as_bytes());
+        assert_eq!(terminal_accessible_text(parser.screen()), "hello\n界");
     }
 }
 
@@ -1080,6 +1116,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             changed |= scrolled;
 
             if changed {
+                window.set_terminal_accessible_text(terminal_accessible_text(parser.screen()).into());
                 window.set_terminal_rows(
                     std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen()))).into(),
                 );
