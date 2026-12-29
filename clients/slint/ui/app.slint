@@ -59,6 +59,7 @@ export component MainWindow inherits Window {
     in-out property <string> status: "";
     in-out property <string> session-title: "Local shell";
     in-out property <bool> ssh-supported: false;
+    in-out property <bool> mobile-input-supported: false;
     in-out property <bool> connection-panel-visible: false;
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
@@ -154,7 +155,7 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { vertical-stretch: 1; }
                     Text {
-                        text: "More transports";
+                        text: "Remote access";
                         color: #9aa6b4;
                         font-size: 12px;
                     }
@@ -201,7 +202,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     LineEdit {
-                        visible: root.ssh-supported;
+                        visible: root.mobile-input-supported;
                         height: 40px;
                         input-type: password;
                         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
@@ -269,37 +270,66 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    HorizontalLayout {
-                        visible: root.ssh-supported;
-                        height: 38px;
-                        spacing: 5px;
-                        Button {
-                            text: "Esc";
-                            clicked => { root.send-key("escape", false, false, false); }
+                    ScrollView {
+                        visible: root.mobile-input-supported;
+                        height: 50px;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        HorizontalLayout {
+                            spacing: 3px;
+                            Button {
+                                text: "Esc";
+                                width: 36px;
+                                height: 40px;
+                                clicked => { root.send-key("escape", false, false, false); }
+                            }
+                            Button {
+                                text: "Tab";
+                                width: 36px;
+                                height: 40px;
+                                clicked => { root.send-key("tab", false, false, false); }
+                            }
+                            Button {
+                                text: "Ctrl+C";
+                                width: 48px;
+                                height: 40px;
+                                clicked => { root.send-key("c", true, false, false); }
+                            }
+                            Button {
+                                text: "Ctrl+D";
+                                width: 48px;
+                                height: 40px;
+                                clicked => { root.send-key("d", true, false, false); }
+                            }
+                            Button {
+                                text: "↑";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Up arrow";
+                                clicked => { root.send-key("up", false, false, false); }
+                            }
+                            Button {
+                                text: "↓";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Down arrow";
+                                clicked => { root.send-key("down", false, false, false); }
+                            }
+                            Button {
+                                text: "←";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Left arrow";
+                                clicked => { root.send-key("left", false, false, false); }
+                            }
+                            Button {
+                                text: "→";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Right arrow";
+                                clicked => { root.send-key("right", false, false, false); }
+                            }
                         }
-                        Button {
-                            text: "Tab";
-                            clicked => { root.send-key("tab", false, false, false); }
-                        }
-                        Button {
-                            text: "Ctrl+C";
-                            clicked => { root.send-key("c", true, false, false); }
-                        }
-                        Button {
-                            text: "Ctrl+D";
-                            clicked => { root.send-key("d", true, false, false); }
-                        }
-                        Button {
-                            text: "↑";
-                            accessible-label: "Up arrow";
-                            clicked => { root.send-key("up", false, false, false); }
-                        }
-                        Button {
-                            text: "↓";
-                            accessible-label: "Down arrow";
-                            clicked => { root.send-key("down", false, false, false); }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
                     }
                     FocusScope {
                         focus-on-click: true;
@@ -407,7 +437,7 @@ export component MainWindow inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Text {
-                    text: "Slint client foundation";
+                    text: "kwiNG terminal";
                     color: #738091;
                     font-size: 11px;
                     vertical-alignment: center;

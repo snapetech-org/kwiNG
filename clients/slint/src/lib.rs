@@ -12,6 +12,9 @@ pub fn run() {
     #[cfg(not(target_arch = "wasm32"))]
     window.set_ssh_supported(true);
 
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    window.set_mobile_input_supported(true);
+
     #[cfg(target_arch = "wasm32")]
     window.set_ssh_supported(false);
 

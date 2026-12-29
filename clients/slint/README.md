@@ -29,9 +29,9 @@ OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
 after each attempt and is not saved. Key-agent, private-key, keyboard-
 interactive and browser gateway connections are not implemented yet.
-On native builds, the terminal also has a tap-to-type field for touch keyboards.
-It masks text as it is entered and sends characters immediately; a small key
-strip supplies Escape, Tab, Ctrl+C, Ctrl+D and arrow-up/down.
+On Android and iOS builds, the terminal also has a tap-to-type field for touch
+keyboards. It masks text as it is entered and sends characters immediately; a
+small key strip supplies Escape, Tab, Ctrl+C, Ctrl+D and all four arrow keys.
 
 The other build entry points are:
 
@@ -54,6 +54,11 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 cd clients/slint/ios && xcodegen generate
 xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
+
+Successful **Slint clients** workflow runs upload the Linux, Windows and macOS
+desktop executable, WebAssembly site, Android debug APK and unsigned iOS
+simulator app as 14-day GitHub Actions artifacts. The mobile artifacts are for
+device qualification; signed store packages are not produced by this workflow.
 
 ## Current platform status
 

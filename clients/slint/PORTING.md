@@ -25,12 +25,12 @@ what the Slint tree actually implements.
 
 | Platform | Current evidence | Still required |
 | --- | --- | --- |
-| Linux desktop | Local native `cargo check` passed with the SSH transport; Slint Winit uses X11/Wayland | Hosted cross-platform revision build, KDE, GNOME, other Wayland compositors, X11, Flatpak, accessibility, IME, packaging and install/upgrade checks. |
-| Windows | Hosted desktop build is in the CI matrix; SSH transport revision has not run there yet | Native input, fonts, credential store, screen readers, installer/portable packaging, upgrade and rollback. |
-| macOS | Hosted desktop build is in the CI matrix; SSH transport revision has not run there yet | arm64 and supported Intel builds, keychain, VoiceOver, native input/menu behavior, signed and notarized package. |
+| Linux desktop | Hosted Ubuntu build lane; Slint Winit uses X11/Wayland | KDE, GNOME, other Wayland compositors, X11, Flatpak, accessibility, IME, packaging and install/upgrade checks. |
+| Windows | Hosted desktop build lane | Native input, fonts, credential store, screen readers, installer/portable packaging, upgrade and rollback. |
+| macOS | Hosted desktop build lane | arm64 and supported Intel builds, keychain, VoiceOver, native input/menu behavior, signed and notarized package. |
 | FreeBSD and other BSDs | No build qualification | Confirm Slint/Winit and PTY dependencies, build on native BSD CI or hardware, then qualify input, accessibility and packages. |
-| Android | Native SSH UI/transport and masked touch keyboard input are implemented; current dependency change still needs the hosted APK build | Physical device, Android network behavior, secure credential storage, TalkBack, split-screen, rotation, offline behavior and Play package. |
-| iOS | Native SSH UI/transport and masked touch keyboard input are implemented; current dependency change still needs the hosted simulator build | Physical-device build, Keychain, VoiceOver, touch/keyboard/rotation behavior, signing, archive and App Store package. |
+| Android | Native SSH UI/transport and masked touch keyboard input; hosted unsigned arm64 APK build lane | Physical device, Android network behavior, secure credential storage, TalkBack, split-screen, rotation, offline behavior and Play package. |
+| iOS | Native SSH UI/transport and masked touch keyboard input; hosted unsigned simulator build lane | Physical-device build, Keychain, VoiceOver, touch/keyboard/rotation behavior, signing, archive and App Store package. |
 | Browser | Local WebAssembly check passed; no authenticated session transport | A working authenticated WSS gateway, browser storage/clipboard policy, reconnect handling, keyboard and screen-reader surface, CSP and hosted deployment. |
 | Samsung Tizen | No package or device run | Tizen web-app wrapper, remote-control navigation, network permissions, signed package, emulator and supported physical TV qualification. |
 | LG webOS | No package or device run | webOS app wrapper, remote-control navigation, network permissions, package and device qualification across supported web engines. |
