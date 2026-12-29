@@ -249,6 +249,8 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
         request.expected_fingerprint,
         request.password,
         AuthenticationMethod::PasswordOnly,
+        None,
+        None,
         request.rows.clamp(1, 100),
         request.columns.clamp(2, 240),
     ) {
