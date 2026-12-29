@@ -80,11 +80,13 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * fixed-width font size. Assign zero to restore that behavior. Reading this
      * property returns the effective base size.
      *
-     * Nonzero values are clamped to 6 through 48 points. Non-finite values are ignored.
+     * Nonzero values are clamped to 6 through 72 points. Non-finite values are ignored.
      *
      * \sa zoomIn(), zoomOut(), resetZoom()
      */
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY fontChanged)
+    //! The displayed point size including the active session's temporary zoom.
+    Q_PROPERTY(qreal effectiveFontPointSize READ effectiveFontPointSize NOTIFY fontChanged)
     /*!
      * \qmlproperty var TerminalView::fontFeatures
      * OpenType features to override in the terminal font. Each key is a
@@ -320,6 +322,7 @@ public:
     void setFontFamily(const QString &family);
     [[nodiscard]] qreal fontPointSize() const;
     void setFontPointSize(qreal size);
+    [[nodiscard]] qreal effectiveFontPointSize() const;
     [[nodiscard]] QVariantMap fontFeatures() const;
     void setFontFeatures(const QVariantMap &features);
     /*!

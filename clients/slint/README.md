@@ -7,6 +7,19 @@ Desktop builds start a local PTY; native desktop, Android and iOS builds can
 connect to SSH. `portable-pty` provides the desktop process transport and
 `vt100` maintains the current terminal screen.
 
+## Terminal text size
+
+Use **−** and **+** above the terminal for half-point adjustments, or
+**Ctrl+−** and **Ctrl++** for whole points. Click the point value or press
+**Ctrl+0** to return to the last saved size. **Set Default** saves the current
+size (6–72 pt) for future launches on this device. The initial size is 10.5 pt.
+The grid and cursor use the same cell measurements as the text.
+
+The Slint preference is separate from the Qt desktop configuration. It lives
+in the user's configuration directory (app storage on mobile) or browser
+local storage. If storage is unavailable, zoom still works and the control
+offers to retry saving.
+
 ## Build and run
 
 Install Rust 1.95 or newer and the native build prerequisites for Slint’s Winit

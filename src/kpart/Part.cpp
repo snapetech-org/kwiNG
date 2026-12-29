@@ -1424,6 +1424,26 @@ void Part::contextMenu(QPoint position, const QUrl &link)
         tabContextMenu(position, nullptr);
     })->setObjectName(QStringLiteral("tabBarOptionsAction"));
     menu->addSeparator();
+    if (auto *page = activeWidget()) {
+        auto *view = page->terminalView();
+        auto *font = menu->addMenu(i18ndc("kwi", "@title:menu", "Font Size"));
+        font->setObjectName(QStringLiteral("fontSizeMenu"));
+        font->addAction(i18ndc("kwi", "@action", "Zoom In"), view, &TerminalView::zoomIn);
+        font->addAction(i18ndc("kwi", "@action", "Zoom Out"), view, &TerminalView::zoomOut);
+        font->addAction(i18ndc("kwi", "@action", "Reset Zoom"), view, &TerminalView::resetZoom);
+        font->addSeparator();
+        font->addAction(i18ndc("kwi", "@action", "Default Font Size…"), this, [this] {
+            showSettings();
+        });
+        auto *save = font->addAction(i18ndc("kwi", "@action", "Use Current Font Size as Default"), this, [this, target = QPointer<TerminalView>(view)] {
+            if (target && !m_settings->saveFontSize(target->effectiveFontPointSize())) {
+                KMessageBox::error(widget()->window(), i18ndc("kwi", "@info", "Could not save the default font size. Check your configuration file permissions."));
+            }
+        });
+        save->setObjectName(QStringLiteral("saveFontSizeAction"));
+        save->setEnabled(!m_settings->fontSizeLocked()
+                         && (m_settings->followsSystemFontSize() || view->effectiveFontPointSize() != m_settings->fontPointSize()));
+    }
     add("options_configure");
     add("terminal-help");
 

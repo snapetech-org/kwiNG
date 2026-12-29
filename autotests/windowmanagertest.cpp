@@ -182,6 +182,7 @@ public:
 private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
+    void defaultFontSize();
     void tabContextMenu();
     void bellIndicators();
     void bellBurst_data();
@@ -213,6 +214,100 @@ private Q_SLOTS:
     void applicationMenuStaysVisible();
     void splitPreservesDialogFocus();
 };
+
+void WindowManagerTest::defaultFontSize()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *sessions = fixture.manager.sessions(window);
+    const auto activeView = [&] {
+        return view(fixture.manager, sessions->currentTab()->paneForSession(sessions->currentSession()));
+    };
+    auto *first = activeView();
+    QVERIFY(first);
+    QVERIFY(fixture.settings.useSystemFont());
+    auto *open = window->findChild<QObject *>(QStringLiteral("defaultFontSizeAction"));
+    auto *configuration = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(open && configuration);
+    QTRY_VERIFY(open->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(open, "trigger"));
+    QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    auto *dialog = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QTRY_VERIFY(findVisualItem(dialog->contentItem(), QStringLiteral("fontSizeSetting")));
+    auto *size = findVisualItem(dialog->contentItem(), QStringLiteral("fontSizeSetting"));
+    QTRY_VERIFY(size->isEnabled());
+    QVERIFY(fixture.settings.saveFontSize(15.0));
+    QTRY_COMPARE(size->property("value").toInt(), 150);
+    size->forceActiveFocus();
+    QTest::keyClick(dialog, Qt::Key_Up);
+    QTRY_COMPARE(first->fontPointSize(), 15.5);
+    QVERIFY(fixture.settings.useSystemFont());
+    auto *reset = findVisualItem(dialog->contentItem(), QStringLiteral("resetFontSizeButton"));
+    QVERIFY(reset && reset->isEnabled());
+    QVERIFY(QMetaObject::invokeMethod(reset, "click"));
+    QTRY_VERIFY(fixture.settings.followsSystemFontSize());
+    QVERIFY(fixture.settings.saveFontSize(15.5));
+    QVERIFY(dialog->close());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+
+    first->zoomIn();
+    QCOMPARE(first->effectiveFontPointSize(), 16.5);
+    sessions->newTab();
+    QTRY_VERIFY(activeView() && activeView() != first);
+    auto *second = activeView();
+    QCOMPARE(second->effectiveFontPointSize(), 15.5);
+    second->zoomOut();
+    sessions->setCurrentIndex(0);
+    QTRY_COMPARE(activeView(), first);
+    auto *save = window->findChild<QObject *>(QStringLiteral("saveFontSizeAction"));
+    QVERIFY(save && save->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(save, "trigger"));
+    QTRY_COMPARE(fixture.settings.fontPointSize(), 16.5);
+    QCOMPARE(first->effectiveFontPointSize(), 16.5);
+    QCOMPARE(second->effectiveFontPointSize(), 14.5);
+    second->resetZoom();
+    QCOMPARE(second->effectiveFontPointSize(), 16.5);
+    QVERIFY(sessions->splitPane(Qt::RightEdge));
+    QTRY_VERIFY(activeView() && activeView() != first);
+    QCOMPARE(activeView()->effectiveFontPointSize(), 16.5);
+
+    QTRY_VERIFY(!configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("behavior"))));
+    QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    auto *behavior = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(behavior);
+    QTRY_VERIFY(findVisualItem(behavior->contentItem(), QStringLiteral("useCurrentGridButton")));
+    auto *copy = findVisualItem(behavior->contentItem(), QStringLiteral("useCurrentGridButton"));
+    QTRY_VERIFY(copy->isVisible() && copy->isEnabled());
+    const auto grid = sessions->currentSession()->gridSize();
+    QVERIFY(QMetaObject::invokeMethod(copy, "click"));
+    QVERIFY(fixture.settings.useCustomWindowSize());
+    QCOMPARE(fixture.settings.windowColumns(), grid.width());
+    QCOMPARE(fixture.settings.windowRows(), grid.height());
+    QVERIFY(behavior->close());
+
+    fixture.settings.setAutoHideTabBar(true);
+    fixture.settings.setShowKeyToolBar(true);
+    QVERIFY(fixture.settings.saveWindowGrid(48, 16));
+    auto *next = fixture.manager.launch({.launch = {}, .presetName = QStringLiteral("Transfer test")});
+    QVERIFY(next && next != window);
+    QVERIFY(QTest::qWaitForWindowExposed(next));
+    auto *other = fixture.manager.sessions(next);
+    auto *fresh = view(fixture.manager, other->currentTab()->paneForSession(other->currentSession()));
+    QVERIFY(fresh);
+    QCOMPARE(fresh->effectiveFontPointSize(), 16.5);
+    QSizeF requested;
+    QVERIFY(QMetaObject::invokeMethod(next, "initialWindowSize", Q_RETURN_ARG(QSizeF, requested)));
+    const QSize actual = next->size();
+    if (actual.width() > next->minimumWidth() && actual.height() > next->minimumHeight()
+        && actual.width() >= requested.width() && actual.height() >= requested.height()) {
+        QTRY_COMPARE(other->currentSession()->gridSize(), QSize(48, 16));
+    }
+    TerminalSettings reloaded;
+    QCOMPARE(reloaded.fontPointSize(), 16.5);
+}
 
 void WindowManagerTest::tabContextMenu()
 {

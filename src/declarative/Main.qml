@@ -322,6 +322,9 @@ Kirigami.ApplicationWindow {
     property var recentPaletteActions: []
 
     function actionKeywords(action): string {
+        if (action === defaultFontSizeAction || action === saveFontSizeAction || action === resetZoomAction)
+            return KI18n.i18nc("@info:keywords", "appearance terminal text font size points zoom default new windows tabs panes");
+        if (action === settingsAction) return KI18n.i18nc("@info:keywords", "preferences appearance behavior default window size rows columns grid font");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === saveOutputAction || action === saveSelectedOutputAction || action === printSelectionAction) return KI18n.i18nc("@info:keywords", "save export output selected text transcript JSONL timestamp");
         if (action === recordingsAction) return KI18n.i18nc("@info:keywords", "capture replay transcript playback log");
@@ -359,6 +362,10 @@ Kirigami.ApplicationWindow {
         if (!action) return "";
         if (action.enabled) return "";
         if (!root.currentSession || !root.currentTab) return KI18n.i18nc("@info:status", "Open a terminal pane first");
+        if (action === saveFontSizeAction && root.appSettings.fontSizeLocked)
+            return KI18n.i18nc("@info", "The default font size is locked by configuration.");
+        if (action === saveFontSizeAction && !root.appSettings.followsSystemFontSize && root.terminal?.effectiveFontPointSize === root.appSettings.fontPointSize)
+            return KI18n.i18nc("@info", "This size is already the default.");
         if ((action === closeTabAction || (action === paneActions?.close && root.currentTab.paneCount === 1)) && root.currentTab.pinned)
             return KI18n.i18nc("@info", "Unpin this tab before closing it.");
         if (action === moveTabLeftAction || action === moveTabRightAction)
@@ -510,6 +517,8 @@ Kirigami.ApplicationWindow {
             [paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
             [groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
             [privatePaneAction, KI18n.i18nc("@info", "Private workspace panes are excluded from cross-pane tools, automated capture and layout saving. Enabling privacy discards marks, captured output and the timeline and revokes sharing. It leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
+            [defaultFontSizeAction, KI18n.i18nc("@info", "Choose the default font size for windows, tabs and panes in Appearance. Keep the system font family or choose your own. Use System Size follows desktop size changes again."), "workspace-tools.md#font-and-window-size"],
+            [saveFontSizeAction, KI18n.i18nc("@info", "Save the active pane’s displayed size as the default. Zoom is temporary until you save it. Reset Zoom returns a pane to the saved size."), "workspace-tools.md#font-and-window-size"],
             [settingsAction, KI18n.i18nc("@info", "Use appearance, behavior, presets and keyboard settings to tailor the terminal. Search actions and configured shortcuts with Find an Action, and pin frequently used actions with Alt+P or the bookmark button. In Keyboard settings, inspect exact and prefix conflicts or likely terminal shortcuts before saving; external bindings may not be known."), "workspace-tools.md#keyboard-and-accessibility"]
         ];
         const helpDialog = workflowHelpDialog.load();
@@ -567,7 +576,7 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Terminal"), [copyAction, pasteAction, pasteSelectionAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, scrollLineUpAction, scrollLineDownAction, scrollPageUpAction, scrollPageDownAction,
-                zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
+                zoomInAction, zoomOutAction, resetZoomAction, defaultFontSizeAction, saveFontSizeAction, saveOutputAction, saveSelectedOutputAction, printSelectionAction,
                 clearHistoryAction, resetTerminalAction, previousPromptAction, nextPromptAction,
                 copyCommandOutputAction, openDirectoryAction, openLinkChooserAction, monitorActivityAction,
                 monitorSilenceAction, sessionDetailsAction, draftAction, runMacrosAction, sshAction, sshAgentAction, credentialVaultAction, managedTunnelAction, paneHistoryAction, privatePaneAction, activityOnceAction, silenceOnceAction, groupInputAction, consoleToolsAction, recordingsAction, commandTimelineAction, paneMarksAction, localFilesAction, remoteFilesAction, outputWatchesAction, workflowTransferAction, teamTransferAction, projectToolsAction, sessionShareAction, localSystemAction, remoteSystemAction]],
@@ -619,10 +628,14 @@ Kirigami.ApplicationWindow {
     }
 
     function initialWindowSize(): size {
+        if (!workspace.activePane)
+            return Qt.size(root.width, root.height);
         terminalToolBar.contentItem.ensurePolished();
+        terminalMessages.ensurePolished();
         const terminalSize = workspace.activePane.sizeForGrid(root.appSettings.windowColumns, root.appSettings.windowRows);
         return Qt.size(terminalSize.width + (root.tabsOnLeft && root.tabBarVisible ? sideTabRail.width : 0),
-                       terminalSize.height + terminalToolBar.implicitHeight);
+                       terminalSize.height + terminalToolBar.height + terminalMessages.height
+                           + (terminalKeyToolBarLoader.active ? terminalKeyToolBarLoader.implicitHeight : 0));
     }
 
     function focusTerminal(): void {
@@ -1847,6 +1860,34 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: defaultFontSizeAction
+        objectName: "defaultFontSizeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "default_font_size"
+        enabled: root.terminalActionsEnabled
+        onTriggered: root.openSettings("appearance")
+    }
+
+    Kirigami.Action {
+        id: saveFontSizeAction
+        objectName: "saveFontSizeAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "save_font_size"
+        enabled: root.terminalActionsEnabled && !root.appSettings.fontSizeLocked
+            && (root.appSettings.followsSystemFontSize || root.terminal.effectiveFontPointSize !== root.appSettings.fontPointSize)
+
+        onTriggered: {
+            const points = root.terminal.effectiveFontPointSize;
+            if (root.appSettings.saveFontSize(points)) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Default font size saved: %1 pt", points.toLocaleString(Qt.locale(), 'f', 1)));
+            } else {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Could not save the default font size. Check your configuration file permissions."));
+            }
+            root.focusTerminal();
+        }
+    }
+
+    Kirigami.Action {
         id: autoHideTabBarAction
 
         objectName: "autoHideTabBarAction"
@@ -2160,6 +2201,8 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: zoomInAction }
         Controls.MenuItem { action: zoomOutAction }
         Controls.MenuItem { action: resetZoomAction }
+        Controls.MenuItem { action: defaultFontSizeAction }
+        Controls.MenuItem { action: saveFontSizeAction }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: fullscreenAction }
         Controls.MenuItem { action: autoHideTabBarAction }
@@ -2384,7 +2427,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "View")
-                actions: [zoomInAction, zoomOutAction, resetZoomAction, menuSeparator,
+                actions: [zoomInAction, zoomOutAction, resetZoomAction, defaultFontSizeAction, saveFontSizeAction, menuSeparator,
                           fullscreenAction, autoHideTabBarAction, menuSeparator,
                           sessionDetailsAction, localSystemAction]
             }
@@ -2531,7 +2574,10 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Behavior")
                 icon.name: "preferences-system"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "BehaviorSettings")
-                initialProperties: () => ({ appSettings: root.appSettings })
+                initialProperties: () => ({
+                    appSettings: root.appSettings,
+                    currentGrid: Qt.binding(() => root.currentSession?.gridSize ?? Qt.size(0, 0))
+                })
             },
 
             Settings.ConfigurationModule {
@@ -3207,7 +3253,7 @@ Kirigami.ApplicationWindow {
                             onUrlRequested: url => root.desktopIntegration.openUrl(url)
                         }
 
-                        onObjectAdded: (index, object) => terminalMenu.insertMenu(terminalMenu.count - 6, object)
+                        onObjectAdded: (index, object) => terminalMenu.insertMenu(terminalMenu.count - 7, object)
                         onObjectRemoved: (index, object) => terminalMenu.removeMenu(object)
                     }
 
@@ -3231,18 +3277,21 @@ Kirigami.ApplicationWindow {
                         height: visible ? implicitHeight : 0
                     }
 
-                    Controls.MenuSeparator {
-                        visible: configureMenuItem.visible
+                    Controls.MenuSeparator {}
+
+                    Controls.Menu {
+                        title: KI18n.i18nc("@title:menu", "Font Size")
+                        Controls.MenuItem { action: zoomInAction }
+                        Controls.MenuItem { action: zoomOutAction }
+                        Controls.MenuItem { action: resetZoomAction }
+                        Controls.MenuSeparator {}
+                        Controls.MenuItem { action: defaultFontSizeAction }
+                        Controls.MenuItem { action: saveFontSizeAction }
                     }
 
                     Controls.MenuItem {
-                        id: configureMenuItem
-
                         objectName: "contextConfigureAction"
                         action: settingsAction
-                        visible: !root.tabBarVisible && !root.tabsOnLeft
-                        enabled: visible && action.enabled
-                        height: visible ? implicitHeight : 0
                     }
                 }
             }
@@ -3955,6 +4004,9 @@ Kirigami.ApplicationWindow {
                             KI18n.i18nc("@info", "Foreground process: %1", session.foregroundCommandName),
                             KI18n.i18nc("@info", "Local process ID: %1", session.processId),
                             KI18n.i18nc("@info", "Grid: %1 × %2", session.gridSize.width, session.gridSize.height),
+                            KI18n.i18nc("@info", "Font: %1, %2 pt (default %3 pt)", root.appSettings.fontFamily,
+                                (root.terminal?.effectiveFontPointSize ?? root.appSettings.fontPointSize).toLocaleString(Qt.locale(), 'f', 1),
+                                root.appSettings.fontPointSize.toLocaleString(Qt.locale(), 'f', 1)),
                             KI18n.i18nc("@info", "Scrollback limit: %1 lines", session.scrollbackLines),
                             KI18n.i18nc("@info", "Input: %1", session.readOnly ? KI18n.i18nc("@info", "Read-only") : KI18n.i18nc("@info", "Enabled")),
                             KI18n.i18nc("@info", "SSH metadata describes the local client process, not verified remote identity.")

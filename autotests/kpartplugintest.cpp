@@ -35,6 +35,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBrowser>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <cerrno>
@@ -54,6 +55,7 @@ private Q_SLOTS:
     void multipleInstancesAndChildTeardown();
     void tabStatusOverlay();
     void tabMenuAndLiteralTitle();
+    void fontSizeMenu();
     void callerOwnedPty();
     void hostShortcutNegotiation();
     void overrideKey(QKeyEvent *, bool &override);
@@ -149,6 +151,37 @@ void KwiPartPluginTest::multipleInstancesAndChildTeardown()
     delete second;
     QTRY_VERIFY_WITH_TIMEOUT(kill(pid_t(secondPid), 0) < 0 && errno == ESRCH, 3000);
     m_children.removeAll(secondPid);
+}
+
+void KwiPartPluginTest::fontSizeMenu()
+{
+    const auto openMenu = [](KParts::ReadOnlyPart *part) -> QMenu * {
+        auto *widget = part->widget();
+        widget->show();
+        auto *terminal = widget->findChild<QWidget *>(QStringLiteral("kwiPartTerminal"));
+        if (!terminal || !QTest::qWaitForWindowExposed(widget)
+            || !QMetaObject::invokeMethod(terminal, "contextMenuRequested", Q_ARG(QPoint, QPoint(20, 20)), Q_ARG(QUrl, QUrl{}))) {
+            return nullptr;
+        }
+        return widget->findChild<QMenu *>(QStringLiteral("fontSizeMenu"));
+    };
+    auto *part = createPart();
+    QVERIFY(part);
+    auto *font = openMenu(part);
+    QVERIFY(font);
+    auto *save = font->findChild<QAction *>(QStringLiteral("saveFontSizeAction"));
+    QVERIFY(save && save->isEnabled());
+    font->actions().first()->trigger();
+    save->trigger();
+    delete part;
+
+    // A fresh host reads the saved point size and starts without any zoom.
+    auto *fresh = createPart();
+    QVERIFY(fresh);
+    auto *reopened = openMenu(fresh);
+    QVERIFY(reopened);
+    auto *again = reopened->findChild<QAction *>(QStringLiteral("saveFontSizeAction"));
+    QVERIFY(again && !again->isEnabled());
 }
 
 void KwiPartPluginTest::tabMenuAndLiteralTitle()

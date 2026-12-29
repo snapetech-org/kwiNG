@@ -47,7 +47,7 @@ TerminalComponents.Terminal {
         view.inlineGraphicsDescription
     ].filter(text => text.length > 0).join(" ")
     view.fontFamily: settings && !settings.useSystemFont ? settings.fontFamily : ""
-    view.fontPointSize: settings && !settings.useSystemFont ? settings.fontPointSize : 0
+    view.fontPointSize: settings && !settings.followsSystemFontSize ? settings.fontPointSize : 0
     view.fontFeatures: settings ? settings.terminalFont.features : ({})
     view.colorScheme: settings ? settings.colorScheme : "system"
     view.boldFontEnabled: !settings || settings.boldTextStyle !== AppSettings.BrightColors

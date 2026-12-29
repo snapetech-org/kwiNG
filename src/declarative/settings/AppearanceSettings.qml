@@ -18,9 +18,14 @@ SettingsPage {
     required property AppSettings appSettings
     required property ColorSchemeModel terminalPalettes
     property bool showWindowSettings: true
+    property bool fontSaveFailed: false
     property bool desktopWallpaperAvailable: false
     property bool desktopWallpaperReady: false
     property Kirigami.Action autoHideTabBarAction: null
+
+    function storeFontSize(points: real): void {
+        root.fontSaveFailed = !root.appSettings.saveFontSize(points);
+    }
 
     objectName: "appearanceSettings"
     title: KI18n.i18nc("@title:window", "Appearance")
@@ -29,7 +34,7 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetAppearanceDefaults();
-        root.appSettings.save();
+        root.fontSaveFailed = !root.appSettings.save();
 
         if (root.showWindowSettings) {
             WindowColorSchemes.currentIndex = 0;
@@ -38,10 +43,13 @@ SettingsPage {
 
     header: Kirigami.InlineMessage {
         visible: text.length > 0
-        text: TextFormatting.plainTextToHtml(root.terminalPalettes.errorString)
+        readonly property string message: root.fontSaveFailed
+            ? KI18n.i18nc("@info", "Could not save appearance settings. Check that your configuration file is writable.")
+            : root.terminalPalettes.errorString
+        text: TextFormatting.plainTextToHtml(message)
         Accessible.role: Accessible.StatusBar
-        Accessible.name: root.terminalPalettes.errorString
-        onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.terminalPalettes.errorString, Accessible.Polite)
+        Accessible.name: message
+        onTextChanged: if (visible && this.text.length > 0) Accessible.announce(message, Accessible.Polite)
         type: Kirigami.MessageType.Error
     }
 
@@ -50,23 +58,74 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Text")
 
             Forms.FormEntry {
+                id: sizeEntry
+
+                title: KI18n.i18nc("@label:spinbox", "Default font size (pt):") + root.lockSuffix(root.appSettings.fontSizeLocked)
+                subtitle: root.appSettings.followsSystemFontSize
+                    ? KI18n.i18nc("@info", "Following the system size. Enter a size for new windows, tabs and panes.")
+                    : KI18n.i18nc("@info", "Applies to new windows, tabs and panes. Reset Zoom returns to this size.")
+
+                contentItem: RowLayout {
+                    Kirigami.FormData.buddyFor: fontSize
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Controls.SpinBox {
+                        id: fontSize
+
+                        objectName: "fontSizeSetting"
+                        enabled: !root.appSettings.fontSizeLocked
+                        Accessible.name: KI18n.i18nc("@label:spinbox", "Default font size in points")
+                        Accessible.description: enabled ? sizeEntry.subtitle : root.lockedSettingDescription(true)
+                        editable: true
+                        from: 60
+                        to: 720
+                        stepSize: 5
+                        value: Math.round(root.appSettings.fontPointSize * 10)
+                        textFromValue: (value, locale) => Number(value / 10).toLocaleString(locale, 'f', 1)
+                        valueFromText: (text, locale) => {
+                            const points = Number.fromLocaleString(locale, text);
+                            return Number.isFinite(points) ? Math.round(points * 10) : fontSize.value;
+                        }
+
+                        validator: DoubleValidator {
+                            bottom: fontSize.from / 10
+                            top: fontSize.to / 10
+                            decimals: 1
+                            notation: DoubleValidator.StandardNotation
+                            locale: fontSize.locale.name
+                        }
+
+                        onValueModified: root.storeFontSize(value / 10)
+                    }
+
+                    Controls.Button {
+                        objectName: "resetFontSizeButton"
+                        text: KI18n.i18nc("@action:button", "Use System Size")
+                        enabled: !root.appSettings.fontSizeLocked && !root.appSettings.followsSystemFontSize
+                        Accessible.description: KI18n.i18nc("@info:accessibility", "Follow the desktop font size without changing the font family.")
+                        onClicked: root.storeFontSize(0)
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "systemFontSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Use system fixed-width font") + root.lockSuffix(root.appSettings.isUseSystemFontImmutable)
+                    text: KI18n.i18nc("@option:check", "Use system fixed-width font family") + root.lockSuffix(root.appSettings.isUseSystemFontImmutable)
                     enabled: !root.appSettings.isUseSystemFontImmutable
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isUseSystemFontImmutable)
                     checked: root.appSettings.useSystemFont
 
                     onToggled: {
                         root.appSettings.useSystemFont = checked;
-                        root.appSettings.save();
+                        root.fontSaveFailed = !root.appSettings.save();
                     }
                 }
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Font:") + root.lockSuffix(root.appSettings.isFontFamilyImmutable)
+                title: KI18n.i18nc("@label:listbox", "Font family:") + root.lockSuffix(root.appSettings.isFontFamilyImmutable)
 
                 contentItem: RowLayout {
                     Kirigami.FormData.buddyFor: fontSelector
@@ -95,7 +154,7 @@ SettingsPage {
 
                         onActivated: index => {
                             root.appSettings.fontFamily = root.appSettings.fixedWidthFonts[index];
-                            root.appSettings.save();
+                            root.fontSaveFailed = !root.appSettings.save();
                         }
 
                         FontInfo {
@@ -134,44 +193,6 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.boldTextStyle = index;
-                        root.appSettings.save();
-                    }
-                }
-            }
-
-            Forms.FormEntry {
-                title: KI18n.i18nc("@label:spinbox", "Size (pt):") + root.lockSuffix(root.appSettings.isFontPointSizeImmutable)
-                enabled: !root.appSettings.useSystemFont && !root.appSettings.isFontPointSizeImmutable
-
-                contentItem: Controls.SpinBox {
-                    id: fontSize
-
-                    objectName: "fontSizeSetting"
-                    Accessible.description: root.appSettings.isFontPointSizeImmutable
-                        ? root.lockedSettingDescription(true)
-                        : root.appSettings.useSystemFont
-                            ? root.appSettings.isUseSystemFontImmutable
-                                ? root.lockedSettingDescription(true)
-                                : KI18n.i18nc("@info:accessibility", "Turn off the system fixed-width font option to change the font size.")
-                            : ""
-                    editable: true
-                    from: 60
-                    to: 480
-                    stepSize: 5
-                    value: Math.round(root.appSettings.fontPointSize * 10)
-                    textFromValue: (value, locale) => Number(value / 10).toLocaleString(locale, 'f', 1)
-                    valueFromText: (text, locale) => Math.round(Number.fromLocaleString(locale, text) * 10)
-
-                    validator: DoubleValidator {
-                        bottom: 6
-                        top: 48
-                        decimals: 1
-                        notation: DoubleValidator.StandardNotation
-                        locale: fontSize.locale.name
-                    }
-
-                    onValueModified: {
-                        root.appSettings.fontPointSize = value / 10;
                         root.appSettings.save();
                     }
                 }
@@ -416,11 +437,13 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "autoHideScrollBarSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Hide when no scrollback buffer")
-                    enabled: root.appSettings.showScrollBar
-                    Accessible.description: !root.appSettings.showScrollBar
-                        ? KI18n.i18nc("@info:accessibility", "Show the scrollbar to change when it is hidden.")
-                        : ""
+                    text: KI18n.i18nc("@option:check", "Hide when no scrollback buffer") + root.lockSuffix(root.appSettings.isAutoHideScrollBarImmutable)
+                    enabled: root.appSettings.showScrollBar && !root.appSettings.isAutoHideScrollBarImmutable
+                    Accessible.description: root.appSettings.isAutoHideScrollBarImmutable
+                        ? root.lockedSettingDescription(true)
+                        : !root.appSettings.showScrollBar
+                            ? KI18n.i18nc("@info:accessibility", "Show the scrollbar to change when it is hidden.")
+                            : ""
                     checked: root.appSettings.autoHideScrollBar
 
                     onToggled: {
@@ -534,15 +557,15 @@ SettingsPage {
         }
 
         Forms.FormGroup {
-            title: KI18n.i18nc("@title:group", "KeyToolBar")
+            title: KI18n.i18nc("@title:group", "On-screen keys")
 
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "showKeyToolBarSetting"
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@option:check", "Always show KeyToolBar") + root.lockSuffix(root.appSettings.isShowKeyToolBarSettingImmutable)
-                    enabled: !root.appSettings.isShowKeyToolBarSettingImmutable
-                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowKeyToolBarSettingImmutable)
+                    text: KI18n.i18nc("@option:check", "Always show the on-screen keys") + root.lockSuffix(root.appSettings.isShowKeyToolBarImmutable)
+                    enabled: !root.appSettings.isShowKeyToolBarImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowKeyToolBarImmutable)
                     checked: root.appSettings.showKeyToolBar
 
                     onToggled: {
@@ -572,7 +595,14 @@ SettingsPage {
             placeholderText: KI18n.i18nc("@info:placeholder %1 is a list of OpenType font features", "e.g. %1", "ss01, calt=0")
             Accessible.name: KI18n.i18nc("@label:textbox", "Font options")
 
-            onAccepted: saveOptions.trigger()
+            onAccepted: if (saveOptions.enabled) saveOptions.trigger()
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !saveOptions.enabled
+            type: Kirigami.MessageType.Error
+            text: KI18n.i18nc("@info", "Use four-character OpenType tags separated by commas, such as liga=0, ss01.")
         }
 
         footer: PromptDialogFooter {
@@ -597,7 +627,7 @@ SettingsPage {
 
         onAccepted: {
             root.appSettings.fontOptions = fontOptionsField.text.trim();
-            root.appSettings.save();
+            root.fontSaveFailed = !root.appSettings.save();
         }
     }
 

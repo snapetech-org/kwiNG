@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 slint::include_modules!();
 
+mod appearance;
+
 #[cfg(not(target_arch = "wasm32"))]
 mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
+    window.set_default_font_pt(appearance::load());
+    window.on_save_font(appearance::save);
     window.set_status("Starting local shell…".into());
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -36,6 +40,22 @@ pub fn run() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn terminal_grid(window: &MainWindow) -> (u16, u16) {
+    let width = window.get_viewport_width();
+    let height = window.get_viewport_height();
+    if width <= 0.0 || height <= 0.0 {
+        // The native surface may not have received its first layout yet.
+        return (28, 96);
+    }
+    appearance::grid(
+        width,
+        height,
+        window.get_cell_width(),
+        window.get_cell_height(),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use session::spawn_local_shell;
@@ -46,10 +66,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    let initial_size = terminal_grid(window);
     let initial_transport: Option<Box<dyn session::SessionTransport>> = {
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
-            match spawn_local_shell(28, 96) {
+            match spawn_local_shell(initial_size.0, initial_size.1) {
                 Ok(transport) => Some(transport),
                 Err(error) => {
                     window.set_status(format!("Could not start local shell: {error}").into());
@@ -99,7 +120,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let key_scrollback_offset = Arc::clone(&scrollback_offset);
     let scrollback_limit = Arc::new(AtomicUsize::new(0));
     let key_scrollback_limit = Arc::clone(&scrollback_limit);
-    let page_rows = Arc::new(AtomicUsize::new(28));
+    let page_rows = Arc::new(AtomicUsize::new(usize::from(initial_size.0)));
     let key_page_rows = Arc::clone(&page_rows);
     let key_transport = Arc::clone(&transport);
     window.on_send_key(move |text, control, alt, shift| {
@@ -152,14 +173,15 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             let host = host.to_string();
             let username = username.to_string();
             let label = format!("SSH · {username}@{host}:{port}");
+            let (rows, cols) = terminal_grid(&window);
             match spawn_ssh_session(
                 host,
                 port,
                 username,
                 expected_fingerprint.to_string(),
                 password.to_string(),
-                28,
-                96,
+                rows,
+                cols,
             ) {
                 Ok(next_transport) => {
                     if let Ok(mut current) = connect_transport.lock() {
@@ -205,8 +227,8 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
 
     let weak_window = window.as_weak();
     let mut parser = vt100::Parser::new(
-        NonZeroU16::new(28).expect("nonzero terminal rows"),
-        NonZeroU16::new(96).expect("nonzero terminal columns"),
+        NonZeroU16::new(initial_size.0).expect("nonzero terminal rows"),
+        NonZeroU16::new(initial_size.1).expect("nonzero terminal columns"),
         10_000,
     );
     let resize_transport = Arc::clone(&transport);
@@ -217,18 +239,15 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_page_rows = Arc::clone(&page_rows);
     let timer_session_label = Arc::clone(&session_label);
     let mut previous_state = None;
-    let mut previous_size = (28_u16, 96_u16);
+    let mut previous_size = initial_size;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(24),
         move || {
+            let mut changed = false;
             if let Some(window) = weak_window.upgrade() {
-                let window_width = window.get_viewport_width();
-                let window_height = window.get_viewport_height();
-                let sidebar = if window_width >= 720.0 { 220.0 } else { 0.0 };
-                let cols = ((window_width - sidebar - 56.0) / 8.4).clamp(20.0, 240.0) as u16;
-                let rows = ((window_height - 96.0) / 18.0).clamp(8.0, 100.0) as u16;
+                let (rows, cols) = terminal_grid(&window);
                 if (rows, cols) != previous_size {
                     let resized = resize_transport
                         .lock()
@@ -244,11 +263,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                             NonZeroU16::new(cols).expect("clamped terminal columns"),
                         );
                         previous_size = (rows, cols);
+                        changed = true;
                     }
                 }
             }
 
-            let mut changed = false;
             let mut current_state = None;
             if let Ok(mut transport) = transport.lock() {
                 if let Some(transport) = transport.as_mut() {
@@ -520,6 +539,9 @@ pub fn start_web() {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
+    if let Some(path) = app.internal_data_path() {
+        let _ = appearance::DATA_DIR.set(path);
+    }
     if let Err(error) = slint::android::init(app) {
         eprintln!("failed to initialize Slint for Android: {error}");
         return;

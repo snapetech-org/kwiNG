@@ -11,6 +11,7 @@ kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities
 
 ## What kwiNG adds
 
+- A [default terminal font size](docs/workspace-tools.md#font-and-window-size) independent of the system font family. Use **View → Default Font Size…** or save the active pane’s zoom.
 - A left sidebar with horizontal tab labels and Screen-aware title formatting.
 - A traditional menu bar, with Kwi’s application menu available as an alternative.
 - Chocula for the window and a terminal palette that follows the window colors by default.

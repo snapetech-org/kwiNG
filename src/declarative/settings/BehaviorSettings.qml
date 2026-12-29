@@ -13,6 +13,10 @@ SettingsPage {
 
     required property AppSettings appSettings
     property bool showWindowSettings: true
+    property size currentGrid: Qt.size(0, 0)
+    property bool gridSaveFailed: false
+    readonly property bool gridLocked: appSettings.isWindowColumnsImmutable || appSettings.isWindowRowsImmutable
+        || (!appSettings.useCustomWindowSize && appSettings.isUseCustomWindowSizeImmutable)
 
     objectName: "behaviorSettings"
     title: KI18n.i18nc("@title:window", "Behavior")
@@ -21,7 +25,7 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetBehaviorDefaults();
-        root.appSettings.save();
+        root.gridSaveFailed = !root.appSettings.save();
     }
 
     Forms.Form {
@@ -49,6 +53,10 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                subtitle: root.appSettings.useCustomWindowSize
+                    ? KI18n.i18nc("@info", "New windows use the default font and this grid, within the available screen space.")
+                    : KI18n.i18nc("@info", "New windows remember the last window size.")
+
                 contentItem: Controls.CheckBox {
                     objectName: "useCustomWindowSizeSetting"
                     Layout.fillWidth: true
@@ -59,7 +67,7 @@ SettingsPage {
 
                     onToggled: {
                         root.appSettings.useCustomWindowSize = checked;
-                        root.appSettings.save();
+                        root.gridSaveFailed = !root.appSettings.save();
                     }
                 }
             }
@@ -82,7 +90,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.windowColumns = value;
-                        root.appSettings.save();
+                        root.gridSaveFailed = !root.appSettings.save();
                     }
                 }
             }
@@ -105,8 +113,35 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.windowRows = value;
-                        root.appSettings.save();
+                        root.gridSaveFailed = !root.appSettings.save();
                     }
+                }
+            }
+
+            Forms.FormEntry {
+                visible: root.currentGrid.width >= 2 && root.currentGrid.height >= 1
+                title: KI18n.i18nc("@label", "Active pane: %1 × %2", root.currentGrid.width, root.currentGrid.height)
+                subtitle: root.gridLocked ? root.lockedSettingDescription(true)
+                    : root.currentGrid.width > 999 || root.currentGrid.height > 999
+                        ? KI18n.i18nc("@info", "The maximum is 999 columns and 999 rows.")
+                        : KI18n.i18nc("@info", "Use this pane’s columns and rows for new windows.")
+
+                contentItem: Controls.Button {
+                    objectName: "useCurrentGridButton"
+                    text: KI18n.i18nc("@action:button", "Use Current Grid")
+                    enabled: !root.gridLocked && root.currentGrid.width <= 999 && root.currentGrid.height <= 999
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Start new windows with %1 columns and %2 rows.", root.currentGrid.width, root.currentGrid.height)
+                    onClicked: root.gridSaveFailed = !root.appSettings.saveWindowGrid(root.currentGrid.width, root.currentGrid.height)
+                }
+            }
+
+            Forms.FormEntry {
+                fullWidth: true
+                visible: root.gridSaveFailed
+                contentItem: Controls.Label {
+                    text: KI18n.i18nc("@info", "Could not save the window size. Check that your configuration file is writable.")
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.AlertMessage
                 }
             }
         }

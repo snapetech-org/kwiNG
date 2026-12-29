@@ -224,12 +224,22 @@ FocusScope {
 
         property string text: ""
 
+        function showDimensions(): void {
+            if (!root.session || !root.visible)
+                return;
+            text = translations.i18nc("@info:tooltip", "%1 × %2 · %3 pt", root.session.gridSize.width, root.session.gridSize.height,
+                                     terminal.effectiveFontPointSize.toLocaleString(Qt.locale(), 'f', 1));
+            sizeHintClearTimer.restart();
+        }
+
+        readonly property real displayedPoints: terminal.effectiveFontPointSize
+        onDisplayedPointsChanged: showDimensions()
+
         Connections {
             target: root.session
 
             function onGridSizeChanged(): void {
-                sizeHint.text = translations.i18nc("@info:tooltip", "Size: %1 × %2", session.gridSize.width, session.gridSize.height);
-                sizeHintClearTimer.restart();
+                sizeHint.showDimensions();
             }
         }
 

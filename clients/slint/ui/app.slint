@@ -66,8 +66,29 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-user: "";
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
-    out property <length> viewport-width: self.width;
-    out property <length> viewport-height: self.height;
+    in-out property <float> default-font-pt: 10.5;
+    in-out property <float> font-pt: root.default-font-pt;
+    private property <length> terminal-font: root.font-pt * 96px / 72;
+    private property <bool> save-failed: false;
+    out property <length> viewport-width: terminal-view.visible-width;
+    out property <length> viewport-height: terminal-view.visible-height;
+    out property <length> cell-width: glyph-probe.preferred-width / 10;
+    out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
+    callback save-font(float) -> bool;
+
+    glyph-probe := Text {
+        visible: false;
+        text: "MMMMMMMMMM";
+        font-family: "monospace";
+        font-size: root.terminal-font;
+    }
+
+    function zoom(step: float) {
+        root.font-pt = clamp(root.font-pt + step, 6, 72);
+        root.save-failed = false;
+        terminal-area.focus();
+    }
+
     callback send-key(string, bool, bool, bool);
     callback connect-ssh(string, string, string, string, string);
     callback disconnect-session();
@@ -83,9 +104,9 @@ export component MainWindow inherits Window {
             height: 48px;
             background: #1a2029;
             HorizontalLayout {
-                padding-left: 18px;
-                padding-right: 18px;
-                spacing: 12px;
+                padding-left: root.width >= 720px ? 18px : 6px;
+                padding-right: root.width >= 720px ? 18px : 6px;
+                spacing: root.width >= 720px ? 12px : 4px;
                 Text {
                     text: "kwiNG";
                     color: #e6edf3;
@@ -93,31 +114,28 @@ export component MainWindow inherits Window {
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                Text {
+                if root.width >= 720px: Text {
                     text: "Cross-platform client · Slint";
                     color: #8b98a8;
                     font-size: 13px;
                     vertical-alignment: center;
-                    visible: root.width >= 720px;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: "SESSION";
+                if root.width >= 720px: Text {
+                    text: "SESSION";
                     color: #75d39b;
                     font-size: 11px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                    Button {
-                        text: "Connect SSH";
-                        visible: root.ssh-supported;
-                        clicked => { root.connection-panel-visible = true; }
-                    }
-                    Button {
-                        text: "Disconnect";
-                        visible: root.ssh-supported;
-                        clicked => { root.disconnect-session(); }
-                    }
+                if root.ssh-supported: Button {
+                    text: "Connect SSH";
+                    clicked => { root.connection-panel-visible = true; }
+                }
+                if root.ssh-supported: Button {
+                    text: "Disconnect";
+                    clicked => { root.disconnect-session(); }
+                }
             }
         }
 
@@ -126,7 +144,9 @@ export component MainWindow inherits Window {
 
             Rectangle {
                 width: root.width >= 720px ? 220px : 0px;
+                min-height: 0px;
                 visible: root.width >= 720px;
+                clip: true;
                 background: #171c24;
                 VerticalLayout {
                     padding: 16px;
@@ -174,6 +194,9 @@ export component MainWindow inherits Window {
             }
 
             Rectangle {
+                min-width: 0px;
+                min-height: 0px;
+                clip: true;
                 background: #0d1117;
                 border-color: #29323d;
                 border-width: 1px;
@@ -185,25 +208,54 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             padding-left: 14px;
                             padding-right: 14px;
-                            Text {
-                                text: "~";
-                                color: #92a0b1;
-                                font-family: "monospace";
-                                font-size: 13px;
-                                vertical-alignment: center;
+                            spacing: 4px;
+                            Button {
+                                text: "−";
+                                width: 34px;
+                                accessible-label: "Decrease terminal font size";
+                                enabled: root.font-pt > 6;
+                                clicked => { root.zoom(-0.5); }
+                            }
+                            Button {
+                                text: root.font-pt + " pt";
+                                width: 68px;
+                                accessible-label: "Reset zoom to " + root.default-font-pt + " points";
+                                clicked => { root.zoom(root.default-font-pt - root.font-pt); }
+                            }
+                            Button {
+                                text: "+";
+                                width: 34px;
+                                accessible-label: "Increase terminal font size";
+                                enabled: root.font-pt < 72;
+                                clicked => { root.zoom(0.5); }
+                            }
+                            Button {
+                                text: root.save-failed ? "Retry Save" : root.font-pt == root.default-font-pt ? "Default" : "Set Default";
+                                enabled: root.font-pt != root.default-font-pt;
+                                accessible-label: "Use " + root.font-pt + " points as the default font size";
+                                clicked => {
+                                    root.save-failed = !root.save-font(root.font-pt);
+                                    if (!root.save-failed) {
+                                        root.default-font-pt = root.font-pt;
+                                    }
+                                    terminal-area.focus();
+                                }
                             }
                             Rectangle { horizontal-stretch: 1; }
-                            Text {
-                                text: "Shift+PageUp/PageDown scrolls history · Ctrl+C cancels the foreground process";
-                                color: #738091;
+                            if root.width >= 880px: Text {
+                                text: root.width >= 1100px
+                                    ? "Ctrl+C cancels the foreground process · Shift+PageUp/PageDown scrolls history"
+                                    : "Shift+PageUp/PageDown scrolls history";
+                                color: #92a0b1;
                                 font-size: 11px;
                                 vertical-alignment: center;
                             }
                         }
                     }
                     LineEdit {
+                        min-width: 0px;
                         visible: root.mobile-input-supported;
-                        height: 40px;
+                        height: root.mobile-input-supported ? 40px : 0px;
                         input-type: password;
                         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
                         placeholder-text: "Tap to type · characters go directly to the terminal";
@@ -271,8 +323,9 @@ export component MainWindow inherits Window {
                         }
                     }
                     ScrollView {
+                        min-width: 0px;
                         visible: root.mobile-input-supported;
-                        height: 50px;
+                        height: root.mobile-input-supported ? 50px : 0px;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         HorizontalLayout {
@@ -331,10 +384,18 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    FocusScope {
+                    terminal-area := FocusScope {
+                        min-width: 0px;
+                        min-height: 0px;
                         focus-on-click: true;
                         key-pressed(event) => {
-                            if (event.text == Key.Return) {
+                            if (event.modifiers.control && !event.modifiers.alt && (event.text == "+" || event.text == "=")) {
+                                root.zoom(1);
+                            } else if (event.modifiers.control && !event.modifiers.alt && event.text == "-") {
+                                root.zoom(-1);
+                            } else if (event.modifiers.control && !event.modifiers.alt && event.text == "0") {
+                                root.zoom(root.default-font-pt - root.font-pt);
+                            } else if (event.text == Key.Return) {
                                 root.send-key("enter", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
                             } else if (event.text == Key.Backspace) {
                                 root.send-key("backspace", event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
@@ -367,12 +428,14 @@ export component MainWindow inherits Window {
                             }
                             accept
                         }
-                        ScrollView {
+                        terminal-view := ScrollView {
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                             VerticalLayout {
                                 spacing: 0px;
                                 for row in root.terminal-rows: Rectangle {
-                                    width: row.columns * 8.4px;
-                                    height: 18px;
+                                    width: row.columns * root.cell-width;
+                                    height: root.cell-height;
                                     background: transparent;
                                     HorizontalLayout {
                                         x: 0px;
@@ -381,8 +444,8 @@ export component MainWindow inherits Window {
                                         height: parent.height;
                                         spacing: 0px;
                                         for segment in row.segments: Rectangle {
-                                            width: segment.columns * 8.4px;
-                                            height: 18px;
+                                            width: segment.columns * root.cell-width;
+                                            height: root.cell-height;
                                             background: segment.background;
                                             Text {
                                                 x: 0px;
@@ -392,7 +455,7 @@ export component MainWindow inherits Window {
                                                 text: segment.text;
                                                 color: segment.foreground;
                                                 font-family: "monospace";
-                                                font-size: 14px;
+                                                font-size: root.terminal-font;
                                                 font-weight: segment.bold ? 700 : 400;
                                                 font-italic: segment.italic;
                                                 opacity: segment.dim ? 0.7 : 1;
@@ -409,7 +472,7 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                     if row.cursor-visible: Rectangle {
-                                        x: row.cursor-column * 8.4px;
+                                        x: row.cursor-column * root.cell-width;
                                         y: 1px;
                                         width: 2px;
                                         height: parent.height - 2px;
@@ -430,14 +493,15 @@ export component MainWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 12px;
                 Text {
-                    text: root.status;
+                    text: root.save-failed ? "Could not save the font size" : root.status;
+                    overflow: elide;
                     color: #91a0b1;
                     font-size: 11px;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: "kwiNG terminal";
+                if root.width >= 600px: Text {
+                    text: "Default: " + root.default-font-pt + " pt";
                     color: #738091;
                     font-size: 11px;
                     vertical-alignment: center;

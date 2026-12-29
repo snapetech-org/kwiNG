@@ -199,6 +199,7 @@ private Q_SLOTS:
     void shiftClickWithoutAnchor();
     void keyboardSelectionFollowsOutput();
     void keyboardSelectionDoesNotSendInput();
+    void fontSizeAndZoom();
     void paddingUpdatesLayoutAndClamps();
 };
 
@@ -1162,6 +1163,42 @@ void TerminalInputTest::keyboardSelectionDoesNotSendInput()
     }
     fixture.session.feed("\x1b[5n");
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+}
+
+void TerminalInputTest::fontSizeAndZoom()
+{
+    InputFixture fixture;
+    auto &view = fixture.view;
+    view.setFontPointSize(13.5);
+    QSignalSpy changed(&view, &TerminalView::fontChanged);
+    view.zoomIn();
+    QCOMPARE(view.fontPointSize(), 13.5);
+    QCOMPARE(view.effectiveFontPointSize(), 14.5);
+    QVERIFY(!changed.isEmpty());
+    const auto grid = view.sizeForGrid(80, 24);
+    view.setFontPointSize(view.effectiveFontPointSize());
+    QCOMPARE(fixture.session.zoomOffset(), 0.0);
+    QCOMPARE(view.effectiveFontPointSize(), 14.5);
+    QCOMPARE(view.sizeForGrid(80, 24), grid);
+
+    view.zoomOut();
+    view.setFontPointSize(20);
+    QCOMPARE(view.effectiveFontPointSize(), 13.5);
+    view.resetZoom();
+    QCOMPARE(view.effectiveFontPointSize(), 20.0);
+    view.setFontPointSize(71.5);
+    view.zoomIn();
+    QCOMPARE(view.effectiveFontPointSize(), 72.0);
+    view.setFontPointSize(72);
+    QCOMPARE(view.effectiveFontPointSize(), 72.0);
+    view.zoomOut();
+    QCOMPARE(view.effectiveFontPointSize(), 71.0);
+    view.resetZoom();
+    view.setFontPointSize(6);
+    view.zoomOut();
+    QCOMPARE(view.effectiveFontPointSize(), 6.0);
+    view.zoomIn();
+    QCOMPARE(view.effectiveFontPointSize(), 7.0);
 }
 
 // Padding shifts cell geometry, updates sizeForGrid, clamps out-of-range values, and ignores non-finite input.

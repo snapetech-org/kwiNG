@@ -11,6 +11,7 @@ For a guide to keyboard use and assistive technology, see
 
 ## Contents
 
+- [Font and window size](#font-and-window-size)
 - [Search and pane privacy](#search-and-pane-privacy)
 - [Workspace layouts](#workspace-layouts)
 - [Runbooks and shortcut conflicts](#runbooks-and-shortcut-conflicts)
@@ -40,13 +41,34 @@ For a guide to keyboard use and assistive technology, see
 | --- | --- |
 | File | Open tabs and windows, choose presets, manage workspaces and layouts, browse local files, save output, or close a tab. |
 | Edit | Copy, paste, draft commands, select text, toggle read-only mode, or search history. |
-| View | Change zoom, full screen, or tab bar visibility, and inspect session or local system details. |
+| View | Set the default font size, change zoom, full screen, or tab bar visibility, and inspect session or local system details. |
 | Tabs | Find, organize, move, or detach tabs. |
 | Panes | Split, find, resize, or detach panes, group input, or turn on private mode. |
 | Output | Review recordings, prompts, marks, and watches, monitor activity, clear history, or reset the terminal. |
 | Tools | Connect over SSH, manage tunnels, inspect remote files and systems, or use console, project, sharing, and workflow tools. |
 | Settings | Configure the terminal, notifications, SSH key agent, or credential vault. |
 | Help | Open Getting Started or workspace tools help, report an issue, or view About. |
+
+## Font and window size
+
+Choose **View → Default Font Size…** or **Settings → Appearance → Text**.
+Enter a size between 6 and 72 points. The arrows step by half a point and you
+can type one decimal place. The preview and unzoomed terminals update immediately.
+The size is saved for new windows, tabs and splits, including after a restart.
+The system fixed-width family and size are independent. **Use System Size**
+restores desktop size tracking and keeps your font family and OpenType options.
+
+To try a size in one pane, use **Zoom In**, **Zoom Out** or Ctrl+mouse wheel.
+The overlay shows the grid and point size. Choose **View → Use Current Font
+Size as Default** to keep it. Other zoomed panes keep their displayed size.
+**Reset Zoom** (Ctrl+0) returns the active pane to the default. Right-click
+the terminal for the **Font Size** submenu, or search for “font” in **Find an Action**.
+
+In **Settings → Behavior → Windows**, choose **Use Current Grid** to copy
+the active pane’s columns and rows, or enter your own dimensions. These apply
+to new windows at the default font size, subject to the minimum window size
+and available screen area. Turn off **Use custom size for new windows** to
+restore the last window size instead.
 
 ## Search and pane privacy
 

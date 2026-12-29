@@ -331,6 +331,7 @@ void TerminalView::changeSession(Session *newSession)
     m_session = newSession;
     m_hadSelection = hasSelection();
     m_selectionTextDirty = false;
+    const auto previousZoom = m_zoom;
     m_zoom = m_session ? m_session->zoomOffset() : 0;
     m_frame = {};
     if (hadInlineGraphics) {
@@ -392,6 +393,7 @@ void TerminalView::changeSession(Session *newSession)
         connect(m_session->events(), &SessionEvents::zoomChanged, this, [this] {
             m_zoom = m_session->zoomOffset();
             updateMetrics();
+            Q_EMIT fontChanged();
         });
 
         reloadColors();
@@ -400,6 +402,9 @@ void TerminalView::changeSession(Session *newSession)
         update();
     }
 
+    if (previousZoom != m_zoom) {
+        Q_EMIT fontChanged();
+    }
     Q_EMIT sessionChanged();
 
     if (hadColors) {
@@ -446,7 +451,12 @@ qreal TerminalView::fontPointSize() const
 
     const QFont systemFont{QFontDatabase::systemFont(QFontDatabase::FixedFont)};
 
-    return systemFont.pointSizeF() > 0 ? systemFont.pointSizeF() : QFontInfo(systemFont).pointSizeF();
+    return qBound(6.0, systemFont.pointSizeF() > 0 ? systemFont.pointSizeF() : QFontInfo(systemFont).pointSizeF(), 72.0);
+}
+
+qreal TerminalView::effectiveFontPointSize() const
+{
+    return qBound(6.0, fontPointSize() + m_zoom, 72.0);
 }
 
 void TerminalView::setFontPointSize(qreal size)
@@ -455,13 +465,20 @@ void TerminalView::setFontPointSize(qreal size)
         return;
     }
 
-    size = size == 0 ? 0 : qBound(6.0, size, 48.0);
+    size = size == 0 ? 0 : qBound(6.0, size, 72.0);
 
     if (m_pointSize == size) {
         return;
     }
 
+    const auto displayed = effectiveFontPointSize();
     m_pointSize = size;
+    // Keep a zoomed pane at its chosen size. Promoting zoom to the default
+    // must not apply the offset twice or briefly reflow the running shell.
+    if (m_session && m_zoom != 0 && displayed - fontPointSize() != m_zoom) {
+        m_session->setZoomOffset(displayed - fontPointSize());
+        return;
+    }
     updateMetrics();
 
     Q_EMIT fontChanged();
@@ -805,7 +822,7 @@ void TerminalView::updateMetrics(bool force)
 {
     QFont font=m_fontFamily.isEmpty()?QFontDatabase::systemFont(QFontDatabase::FixedFont):QFont(m_fontFamily);
     font.setStyleHint(QFont::Monospace,font.styleStrategy());
-    font.setPointSizeF(qBound(6.0,fontPointSize()+m_zoom,72.0));
+    font.setPointSizeF(effectiveFontPointSize());
 
     for (const auto &[name, value] : std::as_const(m_fontFeatures).asKeyValueRange()) {
         const auto tag = QFont::Tag::fromString(name);

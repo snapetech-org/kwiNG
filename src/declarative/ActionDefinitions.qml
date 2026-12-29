@@ -118,6 +118,8 @@ AC.ActionCollectionManager {
         AC.StandardActionData { standardAction: AC.StandardActionData.ZoomIn; defaultAlternateShortcut: "Ctrl+=" }
         AC.StandardActionData { standardAction: AC.StandardActionData.ZoomOut }
         AC.ActionData { name: "reset_zoom"; text: KI18n.i18nc("@action", "Reset Zoom"); icon.name: "zoom-original"; defaultShortcut: "Ctrl+0" }
+        AC.ActionData { name: "default_font_size"; text: KI18n.i18nc("@action", "Default Font Size…"); icon.name: "preferences-desktop-font" }
+        AC.ActionData { name: "save_font_size"; text: KI18n.i18nc("@action", "Use Current Font Size as Default"); icon.name: "document-save" }
         AC.ActionData { name: "scroll_line_up"; text: KI18n.i18nc("@action", "Scroll Up One Line"); icon.name: "go-up"; defaultShortcut: "Shift+Up" }
         AC.ActionData { name: "scroll_line_down"; text: KI18n.i18nc("@action", "Scroll Down One Line"); icon.name: "go-down"; defaultShortcut: "Shift+Down" }
         AC.ActionData { name: "scroll_page_up"; text: KI18n.i18nc("@action", "Scroll Up One Page"); icon.name: "go-up"; defaultShortcut: "Shift+PgUp" }

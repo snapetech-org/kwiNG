@@ -24,6 +24,8 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(bool useSystemFont READ useSystemFont WRITE setUseSystemFont NOTIFY useSystemFontChanged)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontFamilyChanged)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY fontPointSizeChanged)
+    Q_PROPERTY(bool followsSystemFontSize READ followsSystemFontSize NOTIFY fontPointSizeChanged)
+    Q_PROPERTY(bool fontSizeLocked READ fontSizeLocked NOTIFY useSystemFontChanged)
     Q_PROPERTY(QFont terminalFont READ terminalFont NOTIFY terminalFontChanged)
     Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY colorSchemeChanged)
     Q_PROPERTY(qreal backgroundOpacity READ backgroundOpacity WRITE setBackgroundOpacity NOTIFY backgroundOpacityChanged)
@@ -42,6 +44,8 @@ public:
 
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
+    [[nodiscard]] bool followsSystemFontSize() const;
+    [[nodiscard]] bool fontSizeLocked() const;
     [[nodiscard]] QFont terminalFont() const;
     [[nodiscard]] qreal backgroundOpacity() const;
     [[nodiscard]] int scrollbackLines() const;
@@ -64,6 +68,8 @@ public:
     // -1 removes the line limit. Other negative values disable history.
     void setScrollbackLines(int value);
 
+    Q_INVOKABLE bool saveFontSize(qreal points);
+    Q_INVOKABLE bool saveWindowGrid(int columns, int rows);
     Q_INVOKABLE void resetAppearanceDefaults();
     Q_INVOKABLE void resetTerminalDefaults();
     Q_INVOKABLE void resetBehaviorDefaults();

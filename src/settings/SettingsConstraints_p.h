@@ -9,7 +9,7 @@
 namespace Kwi::SettingsConstraints
 {
 inline constexpr qreal MinimumFontPointSize{6.0};
-inline constexpr qreal MaximumFontPointSize{48.0};
+inline constexpr qreal MaximumFontPointSize{72.0};
 inline constexpr int MinimumPadding{0};
 inline constexpr int MaximumPadding{64};
 inline constexpr int MaximumScrollbackLines{100000};
