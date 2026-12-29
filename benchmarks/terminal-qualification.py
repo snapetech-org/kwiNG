@@ -106,7 +106,105 @@ def startup_trace_elapsed_ms(output, phase):
     return measurement["ms"]
 
 
-def run(adapter, template, workload, count, timeout, attributable, profile=False, trace_startup=False):
+def startup_trace_duration_ms(output, phase):
+    phases = startup_trace_phases(output)
+    measurement = phases.get(phase)
+    if measurement is None or measurement["kind"] != "duration":
+        raise ValueError(f"expected one duration startup trace for {phase}, found {measurement!r}")
+    return measurement["ms"]
+
+
+def prompt_worker(marker):
+    if os.name != "posix" or not sys.stdout.isatty():
+        (marker / "error").write_text("interactive prompt worker requires a POSIX terminal")
+        return 2
+
+    import errno
+    import pty
+    import select
+    import signal
+
+    prompt = b"KWI_FIRST_PROMPT_READY>"
+    started = time.monotonic_ns()
+    (marker / "started").write_text(str(started))
+    environment = os.environ.copy()
+    environment["PS1"] = prompt.decode("ascii")
+    environment.pop("ENV", None)
+    environment.pop("BASH_ENV", None)
+
+    try:
+        child, terminal = pty.fork()
+    except OSError as error:
+        (marker / "error").write_text(f"could not create interactive shell terminal: {error}")
+        return 2
+    if child == 0:
+        try:
+            os.execve("/bin/sh", ["sh", "-i"], environment)
+        except OSError:
+            os._exit(127)
+
+    os.set_blocking(terminal, False)
+    pending = bytearray()
+    prompt_seen = False
+    prompt_ns = None
+    forwarded = 0
+    child_exited = False
+    deadline = time.monotonic() + 8
+    try:
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([terminal], [], [], 0.05)
+            if readable:
+                try:
+                    data = os.read(terminal, 4096)
+                except BlockingIOError:
+                    data = b""
+                except OSError as error:
+                    if error.errno == errno.EIO:
+                        data = b""
+                    else:
+                        raise
+                if data:
+                    sys.stdout.buffer.write(data)
+                    sys.stdout.buffer.flush()
+                    forwarded += len(data)
+                    if not prompt_seen:
+                        pending.extend(data)
+                        if prompt in pending:
+                            prompt_seen = True
+                            prompt_ns = time.monotonic_ns()
+                            os.write(terminal, b"exit\n")
+                        elif len(pending) >= len(prompt):
+                            del pending[:-len(prompt) + 1]
+                elif child_exited:
+                    break
+
+            waited, _ = os.waitpid(child, os.WNOHANG)
+            if waited == child:
+                child_exited = True
+                if not readable:
+                    break
+    finally:
+        if not child_exited:
+            try:
+                os.kill(child, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                os.waitpid(child, 0)
+            except ChildProcessError:
+                pass
+        os.close(terminal)
+
+    if not prompt_seen or prompt_ns is None:
+        (marker / "error").write_text("interactive shell did not emit its controlled prompt")
+        return 2
+    result = {"writer_ns": prompt_ns - started, "bytes": forwarded}
+    (marker / "result.tmp").write_text(json.dumps(result))
+    (marker / "result.tmp").replace(marker / "result.json")
+    return 0
+
+
+def run(adapter, template, workload, count, timeout, attributable, profile=False, trace_startup=False, trace_prompt=False):
     try:
         import psutil
     except ImportError:
@@ -121,10 +219,12 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
         args=expand(template, child)
         before=time.monotonic_ns()
         environment = None
-        trace_file = tempfile.TemporaryFile(mode="w+t", encoding="utf-8") if trace_startup else None
-        if trace_startup:
+        trace_file = tempfile.TemporaryFile(mode="w+t", encoding="utf-8") if trace_startup or trace_prompt else None
+        if trace_startup or trace_prompt:
             environment = os.environ.copy()
             environment["KWI_STARTUP_TRACE"] = "1"
+        if trace_prompt:
+            environment["KWI_FIRST_PROMPT_TRACE"] = "1"
         try:
             proc=subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=trace_file if trace_file is not None else subprocess.DEVNULL,
@@ -139,6 +239,8 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
         try:
             while time.monotonic()<deadline:
                 if (marker/"error").exists():
+                    if trace_file is not None:
+                        trace_file.close()
                     return {"status":"invalid","reason":(marker/"error").read_text()}
                 if (marker/"started").exists() and start is None:
                     try: start=int((marker/"started").read_text())
@@ -194,7 +296,10 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
                     except subprocess.TimeoutExpired: proc.kill();proc.wait()
             if trace_file is not None:
                 trace_file.flush()
-        if result is None or start is None: return {"status":"timeout","reason":"no terminal workload completion"}
+        if result is None or start is None:
+            if trace_file is not None:
+                trace_file.close()
+            return {"status":"timeout","reason":"no terminal workload completion"}
         if result["writer_ns"]<=0: return {"status":"invalid","reason":"invalid monotonic interval"}
         row = {"status":"ok","startup_to_child_ms":(start-before)/1e6,"writer_ms":result["writer_ns"]/1e6,
                 "writer_mib_s":result["bytes"]/1048576/(result["writer_ns"]/1e9),
@@ -208,6 +313,12 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
             try:
                 row["startup_phases"] = startup_trace_phases(trace_output)
                 row["first_frame_ms"] = startup_trace_elapsed_ms(trace_output, "first-frame")
+                if trace_prompt:
+                    row["first_prompt_ms"] = startup_trace_elapsed_ms(trace_output, "first-prompt")
+                    prompt_to_frame_ms = startup_trace_duration_ms(trace_output, "first-prompt-to-frame")
+                    if row["first_prompt_ms"] <= 0 or prompt_to_frame_ms <= 0:
+                        raise ValueError("first prompt and prompt-to-frame timings must be positive")
+                    row["first_prompt_to_frame_ms"] = prompt_to_frame_ms
             except ValueError as error:
                 return {"status":"invalid","reason":str(error)}
         if profile:
@@ -219,6 +330,8 @@ def run(adapter, template, workload, count, timeout, attributable, profile=False
 
 def main():
     if len(sys.argv)>1 and sys.argv[1]=="--worker":
+        marker=Path(sys.argv[2])
+        if sys.argv[3]=="prompt": return prompt_worker(marker)
         return worker(sys.argv[2],sys.argv[3],int(sys.argv[4]))
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apps",nargs="+",default=["kwing","kitty","alacritty","wezterm","konsole","gnome-terminal","xterm"])

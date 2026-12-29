@@ -14,6 +14,7 @@ on:
       - 'src/settings/PresetEditor.*'
       - 'src/Session.*'
       - 'src/TerminalSession.*'
+      - 'src/main.cpp'
       - 'libs/**'
       - '.github/workflows/comparative-benchmark.yml'
   workflow_dispatch:
@@ -69,6 +70,13 @@ jobs:
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
             python benchmarks/terminal-qualification.py --apps kwing --repeats 3 --lines 100000 --profile-phases --trace-startup --out evidence/kwing-phases.json
+      - name: Qualify interactive shell prompt and next app frame
+        run: |
+          mkdir -m 700 /tmp/kwing-prompt-runtime
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
+            XDG_RUNTIME_DIR=/tmp/kwing-prompt-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb \
+            python benchmarks/prompt-startup-qualification.py \
+              --binary /usr/bin/kwing --repeats 30 --timeout 15 --out evidence/prompt-startup.json
       - name: Exercise ten actual tabs with nine concurrent writers and PNG frames
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \

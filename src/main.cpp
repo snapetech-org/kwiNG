@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "DesktopIntegration.h"
+#include "TabModel.h"
 #include "TerminalAutomation.h"
+#include "TerminalSession.h"
 #include "WindowManager.h"
 #include "WorkflowStore.h"
 #include "kwi-config.h"
@@ -49,6 +51,7 @@
 #include <QDBusReply>
 #endif
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -672,10 +675,48 @@ int main(int argc, char **argv)
         Qt::DirectConnection);
 #endif
 
-    if (!windows.launch(initialOptions)) {
+    auto *initialWindow = windows.launch(initialOptions);
+    if (!initialWindow) {
         return 1;
     }
     traceStartup("initial-window-and-session-ready");
+
+    const QByteArray promptTraceSetting{qgetenv("KWI_FIRST_PROMPT_TRACE")};
+    const bool promptTracing{startupTracing && !promptTraceSetting.isEmpty() && promptTraceSetting != "0"};
+    if (promptTracing) {
+        auto *model = windows.sessions(initialWindow);
+        auto *session = model ? model->currentSession() : nullptr;
+        if (session) {
+            struct PromptTraceState {
+                const QByteArray marker{"KWI_FIRST_PROMPT_READY>"};
+                QByteArray pendingOutput;
+                QElapsedTimer timer;
+                bool observed{false};
+                bool frameLogged{false};
+            };
+            const auto promptState{std::make_shared<PromptTraceState>()};
+            QObject::connect(session, &Kwi::Session::outputChunkReceived, &app, [promptState, &traceStartup](const QByteArray &bytes) {
+                if (promptState->observed) {
+                    return;
+                }
+                promptState->pendingOutput.append(bytes);
+                if (promptState->pendingOutput.contains(promptState->marker)) {
+                    promptState->observed = true;
+                    promptState->timer.start();
+                    traceStartup("first-prompt");
+                } else if (promptState->pendingOutput.size() >= promptState->marker.size()) {
+                    promptState->pendingOutput.remove(0, promptState->pendingOutput.size() - promptState->marker.size() + 1);
+                }
+            });
+            QObject::connect(initialWindow, &QQuickWindow::frameSwapped, &app, [promptState] {
+                if (!promptState->observed || promptState->frameLogged) {
+                    return;
+                }
+                promptState->frameLogged = true;
+                Kwi::StartupTrace::duration("first-prompt-to-frame", promptState->timer.nsecsElapsed());
+            });
+        }
+    }
 
     bool firstFrameLogged{false};
     if (startupTracing) {
