@@ -791,7 +791,8 @@ SettingsPage {
 
         objectName: "importPaletteDialog"
         title: KI18n.i18nc("@title:window", "Import Color Scheme")
-        nameFilters: [KI18n.i18nc("@item:inlistbox", "Konsole Color Schemes (*.colorscheme)")]
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "Terminal Color Schemes (*.colorscheme *.itermcolors *.conf *.toml)"),
+                      KI18n.i18nc("@item:inlistbox", "All Files (*)")]
         fileMode: FileDialog.OpenFile
 
         onAccepted: root.terminalPalettes.importScheme(selectedFile)

@@ -16,13 +16,16 @@
 #include <QGuiApplication>
 #include <QList>
 #include <QPalette>
-#include <QTemporaryFile>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTemporaryFile>
 #include <QUuid>
 #include <QVariant>
+#include <QXmlStreamReader>
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 
@@ -38,6 +41,265 @@ QString schemeDirectory()
 QString userDirectory()
 {
     return schemeDirectory() + QStringLiteral("/user");
+}
+
+struct ImportedScheme {
+    QString format{};
+    QColor foreground{};
+    QColor background{};
+    QColor selectionForeground{};
+    QColor selectionBackground{};
+    QColor boldForeground{};
+    QColor cursor{};
+    QColor cursorText{};
+    std::array<QColor, 16> ansi{};
+    std::array<bool, 16> hasAnsi{};
+};
+
+QColor importedColor(QString value)
+{
+    value = value.trimmed();
+    if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"'))) {
+        value = value.sliced(1, value.size() - 2);
+    }
+    const QColor color{value};
+    return color.isValid() && color.alpha() == 255 ? color : QColor{};
+}
+
+bool setImportedColor(ImportedScheme &scheme, QString key, const QString &rawValue, int ansiIndex = -1)
+{
+    const QColor color{importedColor(rawValue)};
+    if (!color.isValid())
+        return false;
+    key = key.toLower();
+    if (ansiIndex >= 0) {
+        if (ansiIndex < int(scheme.ansi.size())) {
+            scheme.ansi[ansiIndex] = color;
+            scheme.hasAnsi[ansiIndex] = true;
+        }
+        return true;
+    }
+    if (key == QLatin1String("foreground") || key == QLatin1String("foreground-color"))
+        scheme.foreground = color;
+    else if (key == QLatin1String("background") || key == QLatin1String("background-color"))
+        scheme.background = color;
+    else if (key == QLatin1String("selection-foreground") || key == QLatin1String("selection_foreground"))
+        scheme.selectionForeground = color;
+    else if (key == QLatin1String("selection-background") || key == QLatin1String("selection_background"))
+        scheme.selectionBackground = color;
+    else if (key == QLatin1String("cursor-color") || key == QLatin1String("cursor"))
+        scheme.cursor = color;
+    else if (key == QLatin1String("cursor-text") || key == QLatin1String("cursor_text_color"))
+        scheme.cursorText = color;
+    else if (key == QLatin1String("bold-color") || key == QLatin1String("bright_foreground"))
+        scheme.boldForeground = color;
+    return true;
+}
+
+bool readPlistValue(QXmlStreamReader &reader, QVariant &value)
+{
+    const QString element{reader.name().toString()};
+    if (element == QLatin1String("dict")) {
+        QVariantMap map;
+        while (reader.readNextStartElement()) {
+            if (reader.name() != QLatin1String("key"))
+                return false;
+            const QString key{reader.readElementText()};
+            if (key.isEmpty() || !reader.readNextStartElement())
+                return false;
+            QVariant child;
+            if (!readPlistValue(reader, child))
+                return false;
+            map.insert(key, child);
+        }
+        value = map;
+        return !reader.hasError();
+    }
+    if (element == QLatin1String("string") || element == QLatin1String("real") || element == QLatin1String("integer")) {
+        value = reader.readElementText();
+        return !reader.hasError();
+    }
+    if (element == QLatin1String("true") || element == QLatin1String("false")) {
+        value = element == QLatin1String("true");
+        reader.skipCurrentElement();
+        return !reader.hasError();
+    }
+    return false;
+}
+
+QColor itermColor(const QVariant &value)
+{
+    const auto components = value.toMap();
+    if (components.isEmpty())
+        return {};
+    const auto component = [&components](const QString &key, double &result) {
+        bool ok = false;
+        result = components.value(key).toString().toDouble(&ok);
+        return ok && result >= 0.0 && result <= 1.0;
+    };
+    double red = 0.0;
+    double green = 0.0;
+    double blue = 0.0;
+    double alpha = 1.0;
+    if (!component(QStringLiteral("Red Component"), red) || !component(QStringLiteral("Green Component"), green)
+        || !component(QStringLiteral("Blue Component"), blue))
+        return {};
+    if (components.contains(QStringLiteral("Alpha Component")) && (!component(QStringLiteral("Alpha Component"), alpha) || alpha != 1.0))
+        return {};
+    return QColor::fromRgbF(red, green, blue, alpha);
+}
+
+bool parseItermScheme(const QByteArray &bytes, ImportedScheme &scheme)
+{
+    const auto lowerBytes = bytes.toLower();
+    if (lowerBytes.contains("<!doctype") || lowerBytes.contains("<!entity"))
+        return false;
+    QXmlStreamReader reader{bytes};
+    while (!reader.atEnd() && !reader.isStartElement()) {
+        if (reader.readNext() == QXmlStreamReader::DTD)
+            return false;
+    }
+    if (!reader.isStartElement() || reader.name() != QLatin1String("plist") || !reader.readNextStartElement() || reader.name() != QLatin1String("dict"))
+        return false;
+    QVariant root;
+    if (!readPlistValue(reader, root))
+        return false;
+    while (!reader.atEnd()) {
+        if (reader.readNext() == QXmlStreamReader::StartElement || reader.tokenType() == QXmlStreamReader::DTD)
+            return false;
+    }
+    if (reader.hasError())
+        return false;
+
+    const auto colors = root.toMap();
+    scheme.format = QStringLiteral("iTerm2");
+    for (int index = 0; index < 16; ++index) {
+        const QColor color{itermColor(colors.value(QStringLiteral("Ansi %1 Color").arg(index)))};
+        if (color.isValid()) {
+            scheme.ansi[index] = color;
+            scheme.hasAnsi[index] = true;
+        }
+    }
+    const auto set = [&colors, &scheme](const QString &source, const QString &target) {
+        const QColor color{itermColor(colors.value(source))};
+        if (!colors.contains(source))
+            return true;
+        if (!color.isValid())
+            return false;
+        return setImportedColor(scheme, target, color.name(QColor::HexRgb));
+    };
+    return set(QStringLiteral("Foreground Color"), QStringLiteral("foreground")) && set(QStringLiteral("Background Color"), QStringLiteral("background"))
+        && set(QStringLiteral("Selected Text Color"), QStringLiteral("selection-foreground"))
+        && set(QStringLiteral("Selection Color"), QStringLiteral("selection-background")) && set(QStringLiteral("Bold Color"), QStringLiteral("bold-color"))
+        && set(QStringLiteral("Cursor Color"), QStringLiteral("cursor-color")) && set(QStringLiteral("Cursor Text Color"), QStringLiteral("cursor-text"));
+}
+
+int ansiNameIndex(QString key)
+{
+    key = key.toLower();
+    if (key == QLatin1String("black"))
+        return 0;
+    if (key == QLatin1String("red"))
+        return 1;
+    if (key == QLatin1String("green"))
+        return 2;
+    if (key == QLatin1String("yellow"))
+        return 3;
+    if (key == QLatin1String("blue"))
+        return 4;
+    if (key == QLatin1String("magenta") || key == QLatin1String("purple"))
+        return 5;
+    if (key == QLatin1String("cyan"))
+        return 6;
+    if (key == QLatin1String("white"))
+        return 7;
+    return -1;
+}
+
+bool parseTextScheme(const QByteArray &bytes, const QString &extension, ImportedScheme &scheme)
+{
+    const QString text{QString::fromUtf8(bytes)};
+    if (text.toUtf8() != bytes)
+        return false;
+    const bool alacritty = extension.compare(QLatin1String("toml"), Qt::CaseInsensitive) == 0;
+    const bool ghostty = !alacritty && text.contains(QRegularExpression(QStringLiteral("(?m)^\\s*[A-Za-z0-9_-]+\\s*=")));
+    scheme.format = alacritty ? QStringLiteral("Alacritty") : ghostty ? QStringLiteral("Ghostty") : QStringLiteral("kitty");
+    QString section;
+    const QRegularExpression assignment{QStringLiteral("^([A-Za-z_]+)\\s*=\\s*\"([^\"]+)\"\\s*(?:#.*)?$")};
+    const QRegularExpression kittyPair{QStringLiteral("^([A-Za-z0-9_]+)\\s+(#[0-9A-Fa-f]{6}|[A-Za-z]+)\\s*$")};
+    const QRegularExpression ghosttyPalette{QStringLiteral("^([0-9]{1,3})\\s*=\\s*(#[0-9A-Fa-f]{6}|[A-Za-z]+)(?:\\s+#.*)?$")};
+    for (QString line : text.split(QLatin1Char('\n'))) {
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+            continue;
+        if (alacritty && line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+            section = line.sliced(1, line.size() - 2).trimmed().toLower();
+            continue;
+        }
+        if (alacritty) {
+            const auto match = assignment.match(line);
+            if (!match.hasMatch())
+                continue;
+            const QString key{match.captured(1).toLower()};
+            if (section == QLatin1String("colors.primary")) {
+                if (key == QLatin1String("foreground") || key == QLatin1String("background") || key == QLatin1String("bright_foreground")) {
+                    if (!setImportedColor(scheme, key, match.captured(2)))
+                        return false;
+                }
+            } else if (section == QLatin1String("colors.normal") || section == QLatin1String("colors.bright")) {
+                const int index = ansiNameIndex(key);
+                if (index >= 0 && !setImportedColor(scheme, key, match.captured(2), index + (section == QLatin1String("colors.bright") ? 8 : 0)))
+                    return false;
+            } else if (section == QLatin1String("colors.selection") || section == QLatin1String("colors.cursor")) {
+                if (key == QLatin1String("text") || key == QLatin1String("background") || key == QLatin1String("cursor")) {
+                    const QString mapped = section == QLatin1String("colors.selection")
+                        ? (key == QLatin1String("text") ? QStringLiteral("selection-foreground") : QStringLiteral("selection-background"))
+                        : (key == QLatin1String("text") ? QStringLiteral("cursor-text") : QStringLiteral("cursor-color"));
+                    if (!setImportedColor(scheme, mapped, match.captured(2)))
+                        return false;
+                }
+            }
+            continue;
+        }
+        if (ghostty) {
+            const qsizetype separator = line.indexOf(QLatin1Char('='));
+            if (separator < 1)
+                continue;
+            const QString key{line.first(separator).trimmed().toLower()};
+            const QString value{line.sliced(separator + 1).trimmed()};
+            if (key == QLatin1String("palette")) {
+                const auto match = ghosttyPalette.match(value);
+                if (!match.hasMatch())
+                    return false;
+                bool ok = false;
+                const int index = match.captured(1).toInt(&ok);
+                if (!ok || index > 255 || (index < 16 && !setImportedColor(scheme, {}, match.captured(2), index)))
+                    return false;
+            } else if (key == QLatin1String("foreground") || key == QLatin1String("background") || key == QLatin1String("selection-foreground")
+                       || key == QLatin1String("selection-background") || key == QLatin1String("cursor-color") || key == QLatin1String("cursor-text")
+                       || key == QLatin1String("bold-color")) {
+                if (!setImportedColor(scheme, key, value))
+                    return false;
+            }
+            continue;
+        }
+        const auto match = kittyPair.match(line);
+        if (!match.hasMatch())
+            continue;
+        const QString key{match.captured(1).toLower()};
+        const auto paletteMatch = QRegularExpression(QStringLiteral("^color([0-9]{1,3})$")).match(key);
+        if (paletteMatch.hasMatch()) {
+            bool ok = false;
+            const int index = paletteMatch.captured(1).toInt(&ok);
+            if (!ok || index > 255 || (index < 16 && !setImportedColor(scheme, {}, match.captured(2), index)))
+                return false;
+        } else if (key == QLatin1String("foreground") || key == QLatin1String("background") || key == QLatin1String("selection_foreground")
+                   || key == QLatin1String("selection_background") || key == QLatin1String("cursor") || key == QLatin1String("cursor_text_color")) {
+            if (!setImportedColor(scheme, key, match.captured(2)))
+                return false;
+        }
+    }
+    return true;
 }
 }
 
@@ -179,7 +441,7 @@ QVariantList TerminalPaletteModel::entries() const
 bool TerminalPaletteModel::importScheme(const QUrl &url)
 {
     if (!url.isLocalFile()) {
-        setError(i18nc("@info", "Choose a local Konsole color scheme file."));
+        setError(i18nc("@info", "Choose a local terminal color scheme file."));
 
         return false;
     }
@@ -192,41 +454,91 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
         return false;
     }
 
-    const auto palette = loadTerminalPaletteFile(source.filePath(), QGuiApplication::palette());
+    if (source.suffix().compare(QLatin1String("colorscheme"), Qt::CaseInsensitive) == 0) {
+        const auto palette = loadTerminalPaletteFile(source.filePath(), QGuiApplication::palette());
+        if (!palette) {
+            setError(i18nc("@info", "This file does not contain a valid terminal color scheme."));
+            return false;
+        }
+        if (!validateName({}, palette->description.trimmed()))
+            return false;
+        const QString filename{QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".colorscheme")};
+        if (!QDir{}.mkpath(userDirectory())) {
+            setError(i18nc("@info", "The color scheme directory could not be created."));
+            return false;
+        }
+        const KConfig sourceConfig{source.filePath(), KConfig::SimpleConfig};
+        const std::unique_ptr<KConfig> target{sourceConfig.copyTo(userDirectory() + QLatin1Char('/') + filename)};
+        KConfigGroup(target.get(), QStringLiteral("General")).writeEntry("Description", palette->description.trimmed());
+        if (!syncConfig(*target)) {
+            setError(i18nc("@info", "The imported color scheme could not be saved."));
+            return false;
+        }
+        refresh();
+        m_settings->setColorScheme(QStringLiteral("user:") + filename);
+        m_settings->save();
+        clearError();
+        return true;
+    }
 
-    if (!palette) {
-        setError(i18nc("@info", "This file does not contain a valid terminal color scheme."));
-
+    QFile input{source.filePath()};
+    if (!input.open(QIODevice::ReadOnly)) {
+        setError(i18nc("@info", "The color scheme could not be read."));
+        return false;
+    }
+    const QByteArray bytes{input.readAll()};
+    ImportedScheme imported;
+    const bool parsed = source.suffix().compare(QLatin1String("itermcolors"), Qt::CaseInsensitive) == 0 ? parseItermScheme(bytes, imported)
+                                                                                                        : parseTextScheme(bytes, source.suffix(), imported);
+    if (!parsed || !imported.foreground.isValid() || !imported.background.isValid()
+        || std::any_of(imported.hasAnsi.cbegin(), imported.hasAnsi.cbegin() + 8, [](bool present) {
+               return !present;
+           })) {
+        setError(i18nc("@info",
+                       "The file must define opaque foreground and background colors and all eight standard terminal colors. Supported formats are Konsole, "
+                       "iTerm2, kitty, Ghostty, and Alacritty."));
         return false;
     }
 
-    if (!validateName({}, palette->description.trimmed())) {
-        return false;
+    QVariantList ansi;
+    ansi.reserve(16);
+    for (int index = 0; index < 16; ++index) {
+        if (!imported.hasAnsi[index])
+            imported.ansi[index] = imported.ansi[index % 8];
+        ansi.append(imported.ansi[index]);
     }
-
-    const QString filename{QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".colorscheme")};
-
-    if (!QDir{}.mkpath(userDirectory())) {
-        setError(i18nc("@info", "The color scheme directory could not be created."));
-
-        return false;
+    const auto appPalette = QGuiApplication::palette();
+    const QColor selectionForeground =
+        imported.selectionForeground.isValid() ? imported.selectionForeground : appPalette.color(QPalette::Active, QPalette::HighlightedText);
+    const QColor selectionBackground =
+        imported.selectionBackground.isValid() ? imported.selectionBackground : appPalette.color(QPalette::Active, QPalette::Highlight);
+    QString baseName{source.completeBaseName()};
+    if (baseName.isEmpty())
+        baseName = source.fileName();
+    baseName = i18nc("@item color scheme", "%1: %2", imported.format, baseName).left(80).trimmed();
+    QString name{baseName};
+    for (int suffix = 2; std::ranges::any_of(entries(),
+                                             [&name](const QVariant &entry) {
+                                                 return entry.toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0;
+                                             });
+         ++suffix) {
+        const auto postfix = QStringLiteral(" %1").arg(suffix);
+        name = baseName.left(80 - postfix.size()).trimmed() + postfix;
     }
-
-    const KConfig sourceConfig{source.filePath(), KConfig::SimpleConfig};
-    const std::unique_ptr<KConfig> target{sourceConfig.copyTo(userDirectory() + QLatin1Char('/') + filename)};
-    KConfigGroup(target.get(), QStringLiteral("General")).writeEntry("Description", palette->description.trimmed());
-
-    if (!syncConfig(*target)) {
-        setError(i18nc("@info", "The imported color scheme could not be saved."));
-
+    if (!saveScheme({},
+                    name,
+                    imported.foreground,
+                    imported.background,
+                    selectionForeground,
+                    selectionBackground,
+                    ansi,
+                    imported.boldForeground,
+                    false,
+                    {},
+                    imported.cursor,
+                    imported.cursorText))
         return false;
-    }
-
-    refresh();
-    m_settings->setColorScheme(QStringLiteral("user:") + filename);
-    m_settings->save();
     clearError();
-
     return true;
 }
 

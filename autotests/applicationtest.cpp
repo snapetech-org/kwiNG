@@ -105,7 +105,120 @@ private Q_SLOTS:
     void groupInputKeyboardBroadcastReview();
     void keyboardRouteInspectorLayers();
     void windowsTerminalPresetImportReview();
+    void terminalThemeImport_data();
+    void terminalThemeImport();
 };
+
+void ApplicationTest::terminalThemeImport_data()
+{
+    QTest::addColumn<QString>("fileName");
+    QTest::addColumn<QByteArray>("contents");
+    QTest::addColumn<bool>("expectedImport");
+
+    const QStringList ansi{QStringLiteral("#000000"),
+                           QStringLiteral("#800000"),
+                           QStringLiteral("#008000"),
+                           QStringLiteral("#808000"),
+                           QStringLiteral("#000080"),
+                           QStringLiteral("#800080"),
+                           QStringLiteral("#008080"),
+                           QStringLiteral("#c0c0c0"),
+                           QStringLiteral("#808080"),
+                           QStringLiteral("#ff0000"),
+                           QStringLiteral("#00ff00"),
+                           QStringLiteral("#ffff00"),
+                           QStringLiteral("#0000ff"),
+                           QStringLiteral("#ff00ff"),
+                           QStringLiteral("#00ffff"),
+                           QStringLiteral("#ffffff")};
+    QString kitty{QStringLiteral("foreground #dddddd\nbackground #111111\nselection_foreground #222222\nselection_background #333333\ncursor #eeeeee\n")};
+    for (int index = 0; index < 8; ++index)
+        kitty += QStringLiteral("color%1 %2\n").arg(index).arg(ansi.at(index));
+    QTest::newRow("kitty base palette") << QStringLiteral("kitty.conf") << kitty.toUtf8() << true;
+
+    QString ghostty{
+        QStringLiteral("foreground = #dddddd\nbackground = #111111\nselection-foreground = #222222\nselection-background = #333333\ncursor-color = #eeeeee\n")};
+    for (int index = 0; index < ansi.size(); ++index)
+        ghostty += QStringLiteral("palette = %1=%2\n").arg(index).arg(ansi.at(index));
+    QTest::newRow("Ghostty theme") << QStringLiteral("Ghostty Theme") << ghostty.toUtf8() << true;
+
+    QString alacritty{QStringLiteral("[colors.primary]\nforeground = \"#dddddd\"\nbackground = \"#111111\"\nbright_foreground = \"#eeeeee\"\n")};
+    const QStringList names{QStringLiteral("black"),
+                            QStringLiteral("red"),
+                            QStringLiteral("green"),
+                            QStringLiteral("yellow"),
+                            QStringLiteral("blue"),
+                            QStringLiteral("magenta"),
+                            QStringLiteral("cyan"),
+                            QStringLiteral("white")};
+    alacritty += QStringLiteral("[colors.normal]\n");
+    for (int index = 0; index < 8; ++index)
+        alacritty += QStringLiteral("%1 = \"%2\"\n").arg(names.at(index), ansi.at(index));
+    alacritty += QStringLiteral("[colors.bright]\n");
+    for (int index = 0; index < 8; ++index)
+        alacritty += QStringLiteral("%1 = \"%2\"\n").arg(names.at(index), ansi.at(index + 8));
+    alacritty +=
+        QStringLiteral("[colors.selection]\ntext = \"#222222\"\nbackground = \"#333333\"\n[colors.cursor]\ntext = \"#111111\"\ncursor = \"#eeeeee\"\n");
+    QTest::newRow("Alacritty TOML") << QStringLiteral("alacritty.toml") << alacritty.toUtf8() << true;
+
+    const auto itermColor = [](const QString &key, const QColor &color) {
+        return QStringLiteral(
+                   "<key>%1</key><dict><key>Color Space</key><string>sRGB</string><key>Red Component</key><real>%2</real>"
+                   "<key>Green Component</key><real>%3</real><key>Blue Component</key><real>%4</real>"
+                   "<key>Alpha Component</key><real>1.0</real></dict>")
+            .arg(key, QString::number(color.redF(), 'f', 6), QString::number(color.greenF(), 'f', 6), QString::number(color.blueF(), 'f', 6));
+    };
+    QString iterm{QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>")};
+    iterm += itermColor(QStringLiteral("Foreground Color"), QColor{QStringLiteral("#dddddd")});
+    iterm += itermColor(QStringLiteral("Background Color"), QColor{QStringLiteral("#111111")});
+    iterm += itermColor(QStringLiteral("Selection Color"), QColor{QStringLiteral("#333333")});
+    iterm += itermColor(QStringLiteral("Selected Text Color"), QColor{QStringLiteral("#222222")});
+    iterm += itermColor(QStringLiteral("Cursor Color"), QColor{QStringLiteral("#eeeeee")});
+    for (int index = 0; index < ansi.size(); ++index)
+        iterm += itermColor(QStringLiteral("Ansi %1 Color").arg(index), QColor{ansi.at(index)});
+    iterm += QStringLiteral("</dict></plist>");
+    QTest::newRow("iTerm2 plist") << QStringLiteral("theme.itermcolors") << iterm.toUtf8() << true;
+
+    QTest::newRow("incomplete palette") << QStringLiteral("incomplete.conf") << QByteArrayLiteral("foreground #ffffff\nbackground #000000\ncolor0 #000000\n")
+                                        << false;
+    QTest::newRow("unsafe iTerm plist") << QStringLiteral("unsafe.itermcolors")
+                                        << QByteArrayLiteral("<!DOCTYPE plist [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><plist><dict></dict></plist>") << false;
+}
+
+void ApplicationTest::terminalThemeImport()
+{
+    QFETCH(QString, fileName);
+    QFETCH(QByteArray, contents);
+    QFETCH(bool, expectedImport);
+
+    ApplicationFixture fixture;
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    QFile file{source.filePath(fileName)};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(contents), contents.size());
+    file.close();
+
+    const QString originalScheme{fixture.settings.colorScheme()};
+    QCOMPARE(fixture.palettes.importScheme(QUrl::fromLocalFile(file.fileName())), expectedImport);
+    if (!expectedImport) {
+        QCOMPARE(fixture.settings.colorScheme(), originalScheme);
+        return;
+    }
+    QVERIFY(fixture.settings.colorScheme().startsWith(QStringLiteral("user:")));
+    const auto data = fixture.palettes.schemeData(fixture.settings.colorScheme());
+    QCOMPARE(data.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#dddddd")});
+    QCOMPARE(data.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#111111")});
+    QCOMPARE(data.value(QStringLiteral("selectionForeground")).value<QColor>(), QColor{QStringLiteral("#222222")});
+    QCOMPARE(data.value(QStringLiteral("selectionBackground")).value<QColor>(), QColor{QStringLiteral("#333333")});
+    QCOMPARE(data.value(QStringLiteral("ansi")).toList().size(), 16);
+    QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor{QStringLiteral("#000000")});
+    if (fileName == QLatin1String("kitty.conf")) {
+        QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(8).value<QColor>(), QColor{QStringLiteral("#000000")});
+    } else {
+        QCOMPARE(data.value(QStringLiteral("ansi")).toList().at(15).value<QColor>(), QColor{QStringLiteral("#ffffff")});
+    }
+}
 
 void ApplicationTest::pastePreview_data()
 {
