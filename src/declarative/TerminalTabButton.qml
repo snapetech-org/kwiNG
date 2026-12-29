@@ -124,6 +124,29 @@ Controls.TabButton {
             height: control.height - control.topInset - control.bottomInset - control.topPadding - control.bottomPadding
             spacing: Kirigami.Units.smallSpacing
 
+            Image {
+                objectName: "terminalTabProfileImage" + control.index
+                visible: control.session?.presetIconIsImage ?? false
+                source: visible ? control.session.presetIcon : ""
+                sourceSize.width: Kirigami.Units.iconSizes.small
+                sourceSize.height: Kirigami.Units.iconSizes.small
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                fillMode: Image.PreserveAspectFit
+                Accessible.ignored: true
+            }
+
+            Controls.Label {
+                objectName: "terminalTabProfileEmoji" + control.index
+                visible: (control.session?.presetIcon?.length ?? 0) > 0 && !(control.session?.presetIconIsImage ?? false)
+                text: visible ? control.session.presetIcon : ""
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                Accessible.ignored: true
+            }
+
             Kirigami.Icon {
                 objectName: "terminalTabIcon" + control.index
                 visible: control.sidebar || (control.showStatusIcons && control.statusIcon.length > 0)

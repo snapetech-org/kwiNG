@@ -144,6 +144,8 @@ bool PresetEditor::suppressApplicationTitle() const { return m_suppressApplicati
 
 bool PresetEditor::hidden() const { return m_hidden; }
 
+QString PresetEditor::icon() const { return m_icon; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -200,6 +202,7 @@ bool PresetEditor::isDirty() const
         || m_unfocusedCursorShape != m_savedUnfocusedCursorShape || m_unfocusedCursorHeight != m_savedUnfocusedCursorHeight
         || m_tabColor != m_savedTabColor
         || m_tabTitle != m_savedTabTitle || m_suppressApplicationTitle != m_savedSuppressApplicationTitle || m_hidden != m_savedHidden
+        || m_icon != m_savedIcon
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -564,6 +567,14 @@ void PresetEditor::setHidden(bool hidden)
     Q_EMIT changed();
 }
 
+void PresetEditor::setIcon(const QString &icon)
+{
+    if (m_icon == icon)
+        return;
+    m_icon = icon;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -718,6 +729,8 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedSuppressApplicationTitle = m_suppressApplicationTitle;
     m_hidden = preset->hidden;
     m_savedHidden = m_hidden;
+    m_icon = preset->icon;
+    m_savedIcon = m_icon;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -844,7 +857,8 @@ bool PresetEditor::save()
                                                                    m_tabColor,
                                                                    m_tabTitle,
                                                                    m_suppressApplicationTitle,
-                                                                   m_hidden)
+                                                                   m_hidden,
+                                                                   m_icon)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -874,7 +888,8 @@ bool PresetEditor::save()
                                                                  m_tabColor,
                                                                  m_tabTitle,
                                                                  m_suppressApplicationTitle,
-                                                                 m_hidden)};
+                                                                 m_hidden,
+                                                                 m_icon)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

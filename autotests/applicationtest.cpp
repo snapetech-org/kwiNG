@@ -603,6 +603,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("tabTitle"), QStringLiteral("Reviewed shell title")},
         {QStringLiteral("suppressApplicationTitle"), true},
         {QStringLiteral("hidden"), true},
+        {QStringLiteral("icon"), QStringLiteral("🧭")},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -621,6 +622,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
     const QJsonObject builtInProfile{{QStringLiteral("guid"), QStringLiteral("{33333333-3333-3333-3333-333333333333}")},
                                      {QStringLiteral("name"), QStringLiteral("Windows Built-in")},
+                                     {QStringLiteral("icon"), QStringLiteral("icons/shell.png")},
                                      {QStringLiteral("colorScheme"), QStringLiteral("Campbell Powershell")}};
     const QJsonObject builtInPairProfile{
         {QStringLiteral("guid"), QStringLiteral("{44444444-4444-4444-4444-444444444444}")},
@@ -666,6 +668,11 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabTitle")).toString(), QStringLiteral("Reviewed shell title"));
     QVERIFY(review->property("review").toMap().value(QStringLiteral("suppressApplicationTitle")).toBool());
     QVERIFY(review->property("review").toMap().value(QStringLiteral("hidden")).toBool());
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("🧭"));
+    const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
+        fileUrl, QStringLiteral("{33333333-3333-3333-3333-333333333333}"));
+    QCOMPARE(imageIconReview.value(QStringLiteral("icon")).toString(), source.filePath(QStringLiteral("icons/shell.png")));
+    QVERIFY(imageIconReview.value(QStringLiteral("iconIsImage")).toBool());
     QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
@@ -713,6 +720,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->tabTitle, QStringLiteral("Reviewed shell title"));
     QVERIFY(imported->suppressApplicationTitle);
     QVERIFY(imported->hidden);
+    QCOMPARE(imported->icon, QStringLiteral("🧭"));
     const auto visiblePresetEntries = fixture.presets.visibleEntries();
     QVERIFY(std::none_of(visiblePresetEntries.cbegin(), visiblePresetEntries.cend(), [](const QVariant &entry) {
         return entry.toMap().value(QStringLiteral("name")).toString() == QLatin1String("Reviewed Windows Preset");
@@ -748,6 +756,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *hiddenPreset = page->findChild<QObject *>(QStringLiteral("presetHidden"));
     QVERIFY(hiddenPreset);
     QVERIFY(hiddenPreset->property("checked").toBool());
+    auto *profileIcon = page->findChild<QObject *>(QStringLiteral("presetProfileIcon"));
+    QVERIFY(profileIcon);
+    QCOMPARE(profileIcon->property("text").toString(), QStringLiteral("🧭"));
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));

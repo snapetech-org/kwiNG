@@ -2004,6 +2004,7 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     auto *editor = fixture.manager.presetEditorFor(model);
     QVERIFY(editor->load(QStringLiteral("Transfer test")));
     editor->setHidden(true);
+    editor->setIcon(QStringLiteral("🧭"));
     QVERIFY(editor->save());
 
     const auto visibleEntries = fixture.presets.visibleEntries();
@@ -2016,6 +2017,23 @@ void WindowManagerTest::hiddenPresetsRemainExplicitlyLaunchable()
     explicitLaunch.presetName = QStringLiteral("Transfer test");
     QCOMPARE(fixture.manager.launch(explicitLaunch), window);
     QCOMPARE(model->currentSession()->currentPresetName(), QStringLiteral("Transfer test"));
+    QCOMPARE(model->currentSession()->presetIcon(), QStringLiteral("🧭"));
+    QVERIFY(!model->currentSession()->presetIconIsImage());
+    const auto hasTabEmoji = [window] {
+        for (int index = 0; index < 4; ++index) {
+            const auto *label = findVisualItem(window->contentItem(), QStringLiteral("terminalTabProfileEmoji%1").arg(index));
+            if (label && label->property("text").toString() == QStringLiteral("🧭") && label->isVisible())
+                return true;
+        }
+        return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasTabEmoji(), 5000);
+
+    editor->setHidden(false);
+    QVERIFY(editor->save());
+    QObject *launchAction = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((launchAction = window->findChild<QObject *>(QStringLiteral("launchPreset_Transfer test"))) != nullptr, 5000);
+    QCOMPARE(launchAction->property("text").toString(), QStringLiteral("🧭 Transfer test"));
 }
 
 // Missing or closed split targets leave existing tabs and processes unchanged.

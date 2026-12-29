@@ -32,11 +32,12 @@ per pane. Imports without explicit values use Windows Terminal's bar shape and
 stored in local and portable presets and sync schema v12, editable in preset
 settings, and displayed as a slim color marker on the tab. `tabTitle` and
 `suppressApplicationTitle` are reviewed and preserved through local presets,
-portable files, and ProfileSync schema v14; they set a profile's initial tab
+portable files, and ProfileSync schema v15; they set a profile's initial tab
 title and optionally keep the profile title when the program changes its own
-title. The `hidden` flag is also preserved in schema v14 and removes that
+title. The `hidden` flag is preserved in schema v15 and removes that
 preset from new-session menus while keeping it editable and explicitly
-launchable. The `desktopWallpaper` source resolves through
+launchable. Profile `icon` values preserve local images and emoji through
+schema v15 and appear on tabs and launch menus. The `desktopWallpaper` source resolves through
 KDE Plasma's per-screen wallpaper catalog for focused and unfocused profiles.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
@@ -443,7 +444,7 @@ and migrates older appearance documents with an empty tab color.
 `tabTitle` supplies a profile's initial title. `suppressApplicationTitle`
 keeps that profile title when the terminal program sends title changes. kwiNG
 reviews both settings during profile import and carries them through local
-preset storage, portable export/import, and ProfileSync schema v14. Preset
+preset storage, portable export/import, and ProfileSync schema v15. Preset
 settings expose both values; the tab and window title paths honor the profile
 policy while still allowing an explicit user custom title. Profiles imported
 from older preset versions receive an empty title and the default unsuppressed
@@ -458,8 +459,20 @@ launches; the default continues to inherit the preset policy.
 
 Windows Terminal's profile `hidden` flag removes a profile from the profile
 list while keeping it in settings. kwiNG carries this value through reviewed
-import, local preset storage, portable files, and ProfileSync schema v14. Hidden
+import, local preset storage, portable files, and ProfileSync schema v15. Hidden
 presets remain available in preset management and explicit launches, while new
 session menus and the action palette omit them. The preset editor lets users
 change visibility after import.
 [Windows Terminal profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-settings)
+
+## Implementation slice: Windows Terminal profile icons
+
+Windows Terminal profile icons accept a local image path or an emoji and are
+shown in tabs, the new-tab dropdown, jumplist, and tab switcher. kwiNG imports
+local image paths (including adjacent `ms-appdata` assets) and emoji, retains
+them in local presets, portable files, and ProfileSync schema v15, and exposes
+the value in preset settings. Image icons render in tabs and launch menus;
+emoji render as text. Built-in `ms-appx` stock icon resources remain unsupported
+because Windows Terminal documents those paths as internal implementation
+details. [Windows Terminal profile settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-settings),
+[Windows Terminal profile appearance](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance)

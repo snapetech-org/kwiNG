@@ -155,6 +155,32 @@ bool validWindowsTerminalTabTitle(const QString &title)
     });
 }
 
+bool validWindowsTerminalIcon(const QString &icon)
+{
+    if (icon.size() > 4096 || std::any_of(icon.cbegin(), icon.cend(), [](QChar character) {
+            return character.category() == QChar::Other_Control || character.isNull() || character.isNonCharacter();
+        })) {
+        return false;
+    }
+    const bool windowsAbsolute{icon.size() > 2 && icon.at(1) == QLatin1Char(':')
+                               && (icon.at(2) == QLatin1Char('\\') || icon.at(2) == QLatin1Char('/'))};
+    const QString scheme{QUrl(icon).scheme().toLower()};
+    return windowsAbsolute || scheme.isEmpty() || scheme == QLatin1String("file") || scheme == QLatin1String("ms-appdata");
+}
+
+bool windowsTerminalIconUsesImage(const QString &icon)
+{
+    if (icon.isEmpty())
+        return false;
+    const QUrl url{icon};
+    const bool windowsAbsolute{icon.size() > 2 && icon.at(1) == QLatin1Char(':')
+                               && (icon.at(2) == QLatin1Char('\\') || icon.at(2) == QLatin1Char('/'))};
+    const QString suffix{QFileInfo(icon).suffix().toLower()};
+    return url.isLocalFile() || url.scheme() == QLatin1String("ms-appdata") || windowsAbsolute || QDir::isAbsolutePath(icon)
+        || icon.contains(QLatin1Char('/')) || icon.contains(QLatin1Char('\\'))
+        || QStringList{QStringLiteral("png"), QStringLiteral("gif"), QStringLiteral("ico"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("svg")}.contains(suffix);
+}
+
 std::optional<QString> resolveWindowsTerminalAppDataImage(const QString &source, const QString &settingsPath)
 {
     const QUrl url{source};
@@ -260,7 +286,7 @@ std::optional<TerminalPreset> readPreset(const QString &path)
     const KConfigGroup general{&config, QStringLiteral("General")};
 
     const int version{general.readEntry("Version", 0)};
-    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 14)) {
+    if (general.readEntry("Format", QString{}) != QLatin1String("KwiLaunchPreset") || (version < 1 || version > 15)) {
         return {};
     }
 
@@ -341,7 +367,11 @@ std::optional<TerminalPreset> readPreset(const QString &path)
         }
         if (version >= 14)
             preset.hidden = appearance.readEntry("Hidden", false);
+        if (version >= 15)
+            preset.icon = appearance.readEntry("Icon", QString{});
         if (!validWindowsTerminalTabColor(preset.tabColor) || !validWindowsTerminalTabTitle(preset.tabTitle))
+            return {};
+        if (!validWindowsTerminalIcon(preset.icon))
             return {};
         const auto normalized = normalizedPadding(preset.padding);
         if (!normalized)
@@ -416,7 +446,8 @@ bool writePreset(const QString &path,
                  const QString &tabColor = {},
                  const QString &tabTitle = {},
                  bool suppressApplicationTitle = false,
-                 bool hidden = false)
+                 bool hidden = false,
+                 const QString &icon = {})
 {
     if (QFileInfo(path).isSymLink() || (QFileInfo::exists(path) && !QFileInfo(path).isFile())
         || !validAppearance(colorScheme,
@@ -442,7 +473,7 @@ bool writePreset(const QString &path,
                             cursorHeight,
                             unfocusedCursorShape,
                             unfocusedCursorHeight)
-        || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle))
+        || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle) || !validWindowsTerminalIcon(icon))
         return false;
     QTemporaryFile scratch;
     if (!scratch.open() || !scratch.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
@@ -452,7 +483,7 @@ bool writePreset(const QString &path,
     KConfig config{scratchPath, KConfig::SimpleConfig};
     KConfigGroup general{&config, QStringLiteral("General")};
     general.writeEntry("Format", QStringLiteral("KwiLaunchPreset"));
-    general.writeEntry("Version", 14);
+    general.writeEntry("Version", 15);
     general.writeEntry("Name", name);
     KConfigGroup values{&config, QStringLiteral("Launch")};
     values.writeEntry("Command", launch.command);
@@ -498,6 +529,7 @@ bool writePreset(const QString &path,
     appearance.writeEntry("TabTitle", tabTitle);
     appearance.writeEntry("SuppressApplicationTitle", suppressApplicationTitle);
     appearance.writeEntry("Hidden", hidden);
+    appearance.writeEntry("Icon", icon);
 
     if (!syncConfig(config))
         return false;
@@ -636,6 +668,7 @@ struct Import {
     QString tabTitle;
     bool suppressApplicationTitle{false};
     bool hidden{false};
+    QString icon;
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -1071,6 +1104,35 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
             else
                 result.omittedFields.append(QStringLiteral("hidden (expected true or false)"));
         }
+        const auto icon = profile.value(QStringLiteral("icon"));
+        if (!icon.isUndefined()) {
+            if (!icon.isString() || !validWindowsTerminalIcon(icon.toString())) {
+                result.omittedFields.append(QStringLiteral("icon (expected an emoji or a local image path)"));
+            } else if (!windowsTerminalIconUsesImage(icon.toString())) {
+                result.icon = icon.toString();
+            } else {
+                const QString source{icon.toString()};
+                const QUrl iconUrl{source};
+                const bool windowsAbsolute{source.size() > 2 && source.at(1) == QLatin1Char(':')
+                                           && (source.at(2) == QLatin1Char('\\') || source.at(2) == QLatin1Char('/'))};
+                if (iconUrl.scheme() == QLatin1String("ms-appdata")) {
+                    if (const auto resolved = resolveWindowsTerminalAppDataImage(source, settingsPath))
+                        result.icon = *resolved;
+                    else
+                        result.omittedFields.append(QStringLiteral("icon (ms-appdata image is missing beside settings.json)"));
+                } else if (iconUrl.isLocalFile()) {
+                    result.icon = iconUrl.toLocalFile();
+                } else if (windowsAbsolute || QDir::isAbsolutePath(source)) {
+                    result.icon = source;
+                } else if (!iconUrl.scheme().isEmpty()) {
+                    result.omittedFields.append(QStringLiteral("icon (only local images and emoji are supported)"));
+                } else if (!settingsPath.isEmpty()) {
+                    result.icon = QFileInfo(QDir(QFileInfo(settingsPath).absolutePath()).filePath(source)).absoluteFilePath();
+                } else {
+                    result.omittedFields.append(QStringLiteral("icon (relative image path has no settings file base)"));
+                }
+            }
+        }
         const auto backgroundImage = profile.value(QStringLiteral("backgroundImage"));
         if (!backgroundImage.isUndefined()) {
             if (!backgroundImage.isString()) {
@@ -1373,8 +1435,7 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
                 && it.key() != QLatin1String("features") && it.key() != QLatin1String("axes"))
                 result.omittedFields.append(QStringLiteral("font.%1").arg(it.key()));
         }
-        for (const auto &key :
-             {QStringLiteral("useAcrylic"), QStringLiteral("environment"), QStringLiteral("icon"), QStringLiteral("hidden")}) {
+        for (const auto &key : {QStringLiteral("useAcrylic"), QStringLiteral("environment")}) {
             if (profile.contains(key) && key != QLatin1String("environment"))
                 result.omittedFields.append(key);
         }
@@ -1428,7 +1489,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     const auto object = QJsonDocument::fromJson(bytes).object();
     if (object.value(QStringLiteral("format")).toString() == QLatin1String("kwiNG-launch-preset")) {
         const int version{object.value(QStringLiteral("version")).toInt()};
-        if (version < 1 || version > 14) return std::nullopt;
+        if (version < 1 || version > 15) return std::nullopt;
         Import result;
         result.name = object.value(QStringLiteral("name")).toString();
         const auto launch = object.value(QStringLiteral("launch")).toObject();
@@ -1573,6 +1634,12 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
                     return std::nullopt;
                 result.hidden = hiddenValue.toBool();
             }
+            if (version >= 15) {
+                const auto iconValue = appearance.value(QStringLiteral("icon"));
+                if (!iconValue.isString() || !validWindowsTerminalIcon(iconValue.toString()))
+                    return std::nullopt;
+                result.icon = iconValue.toString();
+            }
             if (!validAppearance(result.colorScheme,
                                  result.fontFamily,
                                  result.fontPointSize,
@@ -1639,6 +1706,7 @@ std::optional<Import> decodeImport(const QByteArray &bytes)
     result.tabTitle = preset->tabTitle;
     result.suppressApplicationTitle = preset->suppressApplicationTitle;
     result.hidden = preset->hidden;
+    result.icon = preset->icon;
     result.backgroundImage = preset->backgroundImage;
     result.unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     result.unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -1783,6 +1851,7 @@ struct AppearanceSettings {
     QString tabTitle;
     bool suppressApplicationTitle{false};
     bool hidden{false};
+    QString icon;
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -1813,6 +1882,7 @@ AppearanceSettings selectedAppearance(const TerminalPreset &source, bool include
                                         source.tabTitle,
                                         source.suppressApplicationTitle,
                                         source.hidden,
+                                        source.icon,
                                         source.backgroundImage,
                                         source.unfocusedBackgroundImageOverride,
                                         source.unfocusedBackgroundImage}
@@ -1846,7 +1916,8 @@ QByteArray portable(const QString &name,
                     const QString &tabColor = {},
                     const QString &tabTitle = {},
                     bool suppressApplicationTitle = false,
-                    bool hidden = false)
+                    bool hidden = false,
+                    const QString &icon = {})
 {
     const QJsonObject launchObject{{QStringLiteral("command"), QJsonArray::fromStringList(launch.command)},
                                    {QStringLiteral("directoryMode"), static_cast<int>(launch.directoryMode)},
@@ -1885,8 +1956,9 @@ QByteArray portable(const QString &name,
                                        {QStringLiteral("tabColor"), tabColor},
                                        {QStringLiteral("tabTitle"), tabTitle},
                                        {QStringLiteral("suppressApplicationTitle"), suppressApplicationTitle},
-                                       {QStringLiteral("hidden"), hidden}};
-    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 14},
+                                       {QStringLiteral("hidden"), hidden},
+                                       {QStringLiteral("icon"), icon}};
+    return QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("kwiNG-launch-preset")}, {QStringLiteral("version"), 15},
                                      {QStringLiteral("name"), name}, {QStringLiteral("launch"), launchObject},
                                      {QStringLiteral("appearance"), appearanceObject}})
         .toJson(QJsonDocument::Indented);
@@ -1970,6 +2042,8 @@ QVariantList TerminalPresets::entries() const
                                   {QStringLiteral("label"),
                                    entry.id == m_settings->defaultDefaultPresetValue() ? i18nc("@item:inlistbox terminal preset", "System Shell") : entry.name},
                                   {QStringLiteral("path"), entry.path},
+                                  {QStringLiteral("icon"), entry.icon},
+                                  {QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(entry.icon)},
                                   {QStringLiteral("hidden"), entry.hidden},
                                   {QStringLiteral("editable"), entry.editable}});
     }
@@ -2089,7 +2163,8 @@ bool TerminalPresets::savePreset(const QString &name,
                                  const QString &tabColor,
                                  const QString &tabTitle,
                                  bool suppressApplicationTitle,
-                                 bool hidden)
+                                 bool hidden,
+                                 const QString &icon)
 {
     if (!validName(name) || name == builtinPresetName()) {
         // i18n: System Shell is the reserved storage identifier and must remain untranslated.
@@ -2122,7 +2197,7 @@ bool TerminalPresets::savePreset(const QString &name,
                             cursorHeight,
                             unfocusedCursorShape,
                             unfocusedCursorHeight)
-        || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle)) {
+        || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle) || !validWindowsTerminalIcon(icon)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -2174,7 +2249,8 @@ bool TerminalPresets::savePreset(const QString &name,
                      tabColor,
                      tabTitle,
                      suppressApplicationTitle,
-                     hidden)) {
+                     hidden,
+                     icon)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -2213,7 +2289,8 @@ bool TerminalPresets::updatePreset(const QString &name,
                                    const QString &tabColor,
                                    const QString &tabTitle,
                                    bool suppressApplicationTitle,
-                                   bool hidden)
+                                   bool hidden,
+                                   const QString &icon)
 {
     QLockFile lock(QDir(userDirectory()).filePath(QStringLiteral(".presets.lock")));
     if (!lock.tryLock(0))
@@ -2251,7 +2328,7 @@ bool TerminalPresets::updatePreset(const QString &name,
                             cursorHeight,
                             unfocusedCursorShape,
                             unfocusedCursorHeight)
-        || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle)) {
+        || !validWindowsTerminalTabColor(tabColor) || !validWindowsTerminalTabTitle(tabTitle) || !validWindowsTerminalIcon(icon)) {
         if (error.isEmpty())
             error = i18n("Choose valid terminal appearance settings.");
         return setError(error);
@@ -2286,7 +2363,8 @@ bool TerminalPresets::updatePreset(const QString &name,
                      tabColor,
                      tabTitle,
                      suppressApplicationTitle,
-                     hidden)) {
+                     hidden,
+                     icon)) {
         return setError(i18n("The terminal preset could not be saved."));
     }
 
@@ -2371,6 +2449,10 @@ QVariantMap TerminalPresets::reviewPresetImport(const QUrl &url) const
                           incoming->tabTitle,
                           incoming->suppressApplicationTitle,
                           incoming->hidden);
+    review.insert(QStringLiteral("icon"), incoming->icon);
+    review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
+    if (!incoming->icon.isEmpty())
+        review.insert(QStringLiteral("hasAppearance"), true);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -2402,6 +2484,10 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
                           imported->unfocusedBackgroundImageOverride, imported->unfocusedBackgroundImage, imported->intenseTextStyle,
                           imported->cursorShape, imported->cursorHeight, imported->unfocusedCursorShape, imported->unfocusedCursorHeight,
                           imported->tabColor, imported->tabTitle, imported->suppressApplicationTitle, imported->hidden);
+    review.insert(QStringLiteral("icon"), imported->icon);
+    review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
+    if (!imported->icon.isEmpty())
+        review.insert(QStringLiteral("hasAppearance"), true);
     review.insert(QStringLiteral("windowsTerminalSchemeNames"), imported->windowsTerminalSchemeNames);
     if (!imported->windowsTerminalSchemeNames.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
@@ -2452,6 +2538,7 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                                     appearance ? imported->tabTitle : QString{},
                                     appearance && imported->suppressApplicationTitle,
                                     appearance && imported->hidden,
+                                    appearance ? imported->icon : QString{},
                                     appearance ? imported->backgroundImage : TerminalBackgroundImage{},
                                     appearance && imported->unfocusedBackgroundImageOverride,
                                     appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
@@ -2484,7 +2571,8 @@ bool TerminalPresets::importReviewedPreset(const QUrl &url,
                       visual.tabColor,
                       visual.tabTitle,
                       visual.suppressApplicationTitle,
-                      visual.hidden);
+                      visual.hidden,
+                      visual.icon);
 }
 bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                                                            const QString &revision,
@@ -2538,7 +2626,8 @@ bool TerminalPresets::importReviewedWindowsTerminalProfile(const QUrl &url,
                       appearance ? imported->tabColor : QString{},
                       appearance ? imported->tabTitle : QString{},
                       appearance && imported->suppressApplicationTitle,
-                      appearance && imported->hidden);
+                      appearance && imported->hidden,
+                      appearance ? imported->icon : QString{});
 }
 QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance) const
 {
@@ -2582,6 +2671,10 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                           visual.tabTitle,
                           visual.suppressApplicationTitle,
                           visual.hidden);
+    review.insert(QStringLiteral("icon"), visual.icon);
+    review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(visual.icon));
+    if (!visual.icon.isEmpty())
+        review.insert(QStringLiteral("hasAppearance"), true);
     review.insert(QStringLiteral("revision"),
                   hash(portable(name,
                                 launch,
@@ -2611,7 +2704,8 @@ QVariantMap TerminalPresets::reviewPresetExport(const QString &name, bool comman
                                 visual.tabColor,
                                 visual.tabTitle,
                                 visual.suppressApplicationTitle,
-                                visual.hidden)));
+                                visual.hidden,
+                                visual.icon)));
     return review;
 }
 QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bool directory, bool container, bool appearance) const
@@ -2648,7 +2742,8 @@ QByteArray TerminalPresets::portablePreset(const QString &name, bool command, bo
                     visual.tabColor,
                     visual.tabTitle,
                     visual.suppressApplicationTitle,
-                    visual.hidden);
+                    visual.hidden,
+                    visual.icon);
 }
 QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
 {
@@ -2694,6 +2789,10 @@ QVariantMap TerminalPresets::reviewPortablePreset(const QByteArray &bytes) const
                           incoming->tabTitle,
                           incoming->suppressApplicationTitle,
                           incoming->hidden);
+    review.insert(QStringLiteral("icon"), incoming->icon);
+    review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(incoming->icon));
+    if (!incoming->icon.isEmpty())
+        review.insert(QStringLiteral("hasAppearance"), true);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(incoming->name).has_value());
     return review;
@@ -2738,6 +2837,7 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                                     appearance ? imported->tabTitle : QString{},
                                     appearance && imported->suppressApplicationTitle,
                                     appearance && imported->hidden,
+                                    appearance ? imported->icon : QString{},
                                     appearance ? imported->backgroundImage : TerminalBackgroundImage{},
                                     appearance && imported->unfocusedBackgroundImageOverride,
                                     appearance ? imported->unfocusedBackgroundImage : TerminalBackgroundImage{}};
@@ -2770,7 +2870,8 @@ bool TerminalPresets::importPortablePreset(const QByteArray &bytes,
                       visual.tabColor,
                       visual.tabTitle,
                       visual.suppressApplicationTitle,
-                      visual.hidden);
+                      visual.hidden,
+                      visual.icon);
 }
 
 bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &expected, const QByteArray &incoming)
@@ -2816,6 +2917,7 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                             decoded->unfocusedCursorHeight)
         || !validWindowsTerminalTabColor(decoded->tabColor)
         || !validWindowsTerminalTabTitle(decoded->tabTitle)
+        || !validWindowsTerminalIcon(decoded->icon)
         || !writePreset(current->path,
                         name,
                         launch,
@@ -2845,7 +2947,8 @@ bool TerminalPresets::applySyncedPreset(const QString &name, const QByteArray &e
                         decoded->tabColor,
                         decoded->tabTitle,
                         decoded->suppressApplicationTitle,
-                        decoded->hidden))
+                        decoded->hidden,
+                        decoded->icon))
         return false;
     refresh();
     return true;
@@ -2865,7 +2968,7 @@ bool TerminalPresets::exportPreset(const QString &name, const QUrl &url, const Q
                                 visual.fontFeatures, visual.fontAxes, visual.unfocusedBackgroundOpacity, visual.padding, visual.scrollbarState,
                                 visual.backgroundImage, visual.unfocusedBackgroundImageOverride, visual.unfocusedBackgroundImage, visual.intenseTextStyle,
                                 visual.cursorShape, visual.cursorHeight, visual.unfocusedCursorShape, visual.unfocusedCursorHeight, visual.tabColor,
-                                visual.tabTitle, visual.suppressApplicationTitle, visual.hidden);
+                                visual.tabTitle, visual.suppressApplicationTitle, visual.hidden, visual.icon);
     if (revision.isEmpty() || hash(bytes) != revision) return setError(i18n("The preset changed. Review the export again."));
     const QFileInfo info(url.toLocalFile());
     if (!url.isLocalFile() || !url.host().isEmpty() || !info.isAbsolute() || info.exists() || info.isSymLink()

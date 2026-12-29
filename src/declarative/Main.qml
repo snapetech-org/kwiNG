@@ -133,6 +133,8 @@ Kirigami.ApplicationWindow {
             required property var modelData
 
             objectName: "launchPreset_" + modelData.name
+            text: modelData.icon && !modelData.iconIsImage ? modelData.icon + " " + modelData.name : modelData.name
+            icon.source: modelData.iconIsImage ? modelData.icon : ""
             readonly property string paletteId: "preset:" + modelData.id
             AC.ActionCollection.collection: "io.github.snapetech_org.kwing.presets." + modelData.id
             AC.ActionCollection.action: "new_tab_with_preset"

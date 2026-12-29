@@ -885,6 +885,19 @@ bool TerminalSession::presetSuppressApplicationTitle() const
     return m_preset.suppressApplicationTitle;
 }
 
+QString TerminalSession::presetIcon() const
+{
+    return m_preset.icon;
+}
+
+bool TerminalSession::presetIconIsImage() const
+{
+    const QString icon{m_preset.icon.toLower()};
+    return icon.contains(QLatin1Char('/')) || icon.contains(QLatin1Char('\\')) || icon.endsWith(QLatin1String(".png"))
+        || icon.endsWith(QLatin1String(".gif")) || icon.endsWith(QLatin1String(".ico")) || icon.endsWith(QLatin1String(".jpg"))
+        || icon.endsWith(QLatin1String(".jpeg")) || icon.endsWith(QLatin1String(".svg"));
+}
+
 bool TerminalSession::suppressApplicationTitle() const
 {
     return m_suppressApplicationTitleOverride.value_or(m_preset.suppressApplicationTitle);

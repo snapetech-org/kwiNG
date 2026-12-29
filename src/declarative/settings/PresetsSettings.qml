@@ -553,6 +553,18 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Profile icon:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetProfileIcon"
+                    Layout.fillWidth: true
+                    text: root.editor.icon
+                    placeholderText: KI18n.i18nc("@info:placeholder", "Image path or emoji")
+                    onTextEdited: root.editor.icon = text
+                }
+            }
+
+            Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "presetSuppressApplicationTitle"
                     text: KI18n.i18nc("@option:check", "Keep the profile title when the terminal program changes it")
@@ -1566,6 +1578,7 @@ SettingsPage {
                            transferReview.review.tabTitle ? KI18n.i18nc("@info", "Initial tab title: %1", transferReview.review.tabTitle) : KI18n.i18nc("@info", "Initial tab title follows the terminal"),
                            transferReview.review.suppressApplicationTitle ? KI18n.i18nc("@info", "Profile title stays fixed") : KI18n.i18nc("@info", "Terminal title changes are allowed"),
                            transferReview.review.hidden ? KI18n.i18nc("@info", "Hidden from new session menus") : KI18n.i18nc("@info", "Shown in new session menus"),
+                           transferReview.review.icon ? KI18n.i18nc("@info", "Profile icon: %1", transferReview.review.icon) : KI18n.i18nc("@info", "No profile icon"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1598,6 +1611,7 @@ SettingsPage {
                            transferReview.review.tabTitle ? KI18n.i18nc("@info", "Initial tab title: %1", transferReview.review.tabTitle) : KI18n.i18nc("@info", "Initial tab title follows the terminal"),
                            transferReview.review.suppressApplicationTitle ? KI18n.i18nc("@info", "Profile title stays fixed") : KI18n.i18nc("@info", "Terminal title changes are allowed"),
                            transferReview.review.hidden ? KI18n.i18nc("@info", "Hidden from new session menus") : KI18n.i18nc("@info", "Shown in new session menus"),
+                           transferReview.review.icon ? KI18n.i18nc("@info", "Profile icon: %1", transferReview.review.icon) : KI18n.i18nc("@info", "No profile icon"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
