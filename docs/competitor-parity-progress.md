@@ -1611,7 +1611,7 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   spread is too large for a throughput conclusion. Retain it as a local
   process/RSS baseline only; K01 remains open.
 
-### December 28 headless first-input measurement
+### December 28–29 headless first-input measurement
 
 - The first hosted probe compared `613f1ac` with `0a9fae2` in 30 randomized
   adjacent pairs and reported first-input change **-4.22%** (95% interval
@@ -1639,9 +1639,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `kwi` with executable output `kwing`. The target is corrected in both source
   builds. The next dispatch built both binaries but install failed because its
   target list omitted `kwi-terminalplugin`, a required install artifact. Both
-  builds now include that plugin target. A fresh immutable hosted comparison of
-  `613f1ac` and `0a9fae2` is pending. K01 remains open along with first-prompt,
-  multi-pane, idle and native hardware qualification.
+  builds now include that plugin target. The corrected workflow passed hosted
+  run `52444983309` on commit `3267b6f`; both builds installed successfully,
+  all 17 analysis checks passed, and all 60 first-input records were valid.
+  Across 30 first-input pairs, median QTest-event-to-PTY-echo time changed from
+  **47.455 ms** to **45.753 ms**, with paired median percent change
+  **-7.04%** (95% bootstrap interval **[-20.76%, -1.71%]**). This is a
+  statistically supported improvement for this controlled first-input probe,
+  but its point estimate does not reach the plan's 10% bar. Across 120 pairs,
+  launch-to-child changed **+0.84%** (95% interval **[+0.25%, +1.84%]**) and
+  trace-enabled first-frame changed **+0.15%** (**[-0.45%, +1.01%]**); neither
+  is a qualifying improvement. The retained evidence is
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/hosted-paired-first-input-613f-to-0a9fae2-20261229/paired-startup-evidence/paired-startup.json`.
+  K01 remains open along with first-prompt, multi-pane, idle and native
+  hardware qualification.
 - After rebasing on the integrated `464bada0` head, rebuilding all targets
   exposed test-order state leakage: the font-size test saved unrelated tour
   state before the workflow-dialog test. The workflow-dialog fixture now persists its explicit
