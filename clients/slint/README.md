@@ -59,8 +59,10 @@ and focuses the port field so you can correct it before attempting a connection.
 After a successful connection, the host, port and verified fingerprint are saved
 in the app's private configuration directory or browser local storage. Use
 **Use saved host key** on the next connection. Passwords and gateway tokens are
-never stored. Key-agent, private-key and keyboard-interactive authentication
-are not implemented yet.
+never stored. The Connect SSH form can save and load named connection profiles
+with the host, port, user, pin and optional HTTPS gateway URL. Profile files are
+versioned and exclude passwords and gateway tokens. Key-agent, private-key and
+keyboard-interactive authentication are not implemented yet.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both

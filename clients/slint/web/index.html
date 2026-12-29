@@ -112,6 +112,7 @@
       #kwing-terminal-input-panel input,
       #kwing-terminal-input-panel button,
       #kwing-connection-panel input,
+      #kwing-connection-panel select,
       #kwing-connection-panel button,
       #kwing-disconnect-panel button {
         min-height: 38px;
@@ -209,6 +210,7 @@
       #kwing-connection-panel .connection-fields > label { flex-basis: 100%; }
       #kwing-connection-panel #kwing-ssh-port { flex-basis: 6rem; }
       #kwing-connection-panel #kwing-ssh-user { flex-basis: 12rem; }
+      #kwing-connection-panel select { width: 100%; }
       #kwing-connection-status { min-height: 1.4em; color: #e7bf79; }
       #kwing-connection-panel :focus-visible,
       #kwing-terminal-search :focus-visible,
@@ -264,6 +266,15 @@
       <p>Use a SHA256 host-key fingerprint from a trusted channel or load a saved host key. The SSH password is sent after the host key matches and is not saved.</p>
       <p>Browser access requires a trusted HTTPS gateway. The gateway receives the SSH password to open the connection.</p>
       <div class="connection-fields">
+        <label for="kwing-connection-profile">Saved SSH connection profile
+          <select id="kwing-connection-profile"><option value="">Saved connection profiles</option></select>
+        </label>
+        <label for="kwing-profile-name">Profile name
+          <input id="kwing-profile-name" type="text" maxlength="80" autocomplete="off" />
+        </label>
+        <button id="kwing-save-profile" type="button">Save profile</button>
+        <button id="kwing-remove-profile" type="button" disabled>Remove profile</button>
+        <p>Profiles save connection details only. Passwords and gateway tokens are not stored.</p>
         <label for="kwing-gateway-url">HTTPS gateway URL
           <input id="kwing-gateway-url" type="url" autocomplete="url" placeholder="https://gateway.example" />
         </label>

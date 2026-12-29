@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 SnapeTech contributors
 // SPDX-License-Identifier: GPL-3.0-only
-import { Button, CheckBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 
 component PasswordInput inherits Rectangle {
     in-out property <string> text: "";
@@ -137,6 +137,13 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
     in-out property <string> gateway-url: "";
+    in-out property <[string]> saved-profiles: [];
+    in-out property <string> saved-profile-json: "[]";
+    in-out property <string> selected-profile: "";
+    in-out property <string> profile-name: "";
+    callback load-profile(string);
+    callback save-profile(string, string, string, string, string, string);
+    callback remove-profile(string);
     in-out property <string> gateway-token: "";
     in-out property <float> default-font-pt: 10.5;
     in-out property <float> font-pt: root.default-font-pt;
@@ -978,6 +985,44 @@ export component MainWindow inherits Window {
                         font-size: 12px;
                         wrap: word-wrap;
                         max-height: 48px;
+                    }
+                    ComboBox {
+                        model: root.saved-profiles;
+                        current-value: root.selected-profile;
+                        enabled: root.saved-profiles.length > 0;
+                        accessible-label: "Saved SSH connection profiles";
+                        selected(value) => {
+                            root.selected-profile = value;
+                            root.load-profile(value);
+                        }
+                    }
+                    LineEdit {
+                        text <=> root.profile-name;
+                        placeholder-text: "Profile name";
+                        accessible-label: "Connection profile name";
+                        height: 42px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button {
+                            text: "Save profile";
+                            enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty && !root.ssh-fingerprint.is-empty;
+                            clicked => {
+                                root.save-profile(root.profile-name, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.gateway-url);
+                            }
+                        }
+                        Button {
+                            text: "Remove profile";
+                            enabled: !root.selected-profile.is-empty;
+                            clicked => { root.remove-profile(root.selected-profile); }
+                        }
+                    }
+                    Text {
+                        text: "Profiles save connection details only. Passwords and gateway tokens are not stored.";
+                        color: #a9b5c3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        max-height: 36px;
                     }
                     Text {
                         visible: root.gateway-supported;

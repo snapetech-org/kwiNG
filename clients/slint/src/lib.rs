@@ -5,6 +5,7 @@ slint::include_modules!();
 mod appearance;
 mod host_keys;
 mod input;
+mod profiles;
 mod terminal_search;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
@@ -42,6 +43,8 @@ pub fn run() {
         }
     });
     window.set_status("Starting local shell…".into());
+    refresh_saved_profiles(&window);
+    install_profile_callbacks(&window);
 
     #[cfg(not(target_arch = "wasm32"))]
     window.set_ssh_supported(true);
@@ -70,6 +73,79 @@ pub fn run() {
     if let Err(error) = window.run() {
         eprintln!("kwiNG Slint client stopped: {error}");
     }
+}
+
+fn refresh_saved_profiles(window: &MainWindow) {
+    let profiles = profiles::list();
+    let names = profiles
+        .iter()
+        .map(|profile| profile.name.clone().into())
+        .collect::<Vec<slint::SharedString>>();
+    let profile_json = serde_json::to_string(&profiles).unwrap_or_else(|_| "[]".to_owned());
+    window.set_saved_profile_json(profile_json.into());
+    window.set_saved_profiles(std::rc::Rc::new(slint::VecModel::from(names)).into());
+}
+
+fn install_profile_callbacks(window: &MainWindow) {
+    let load_window = window.as_weak();
+    window.on_load_profile(move |name| {
+        let Some(window) = load_window.upgrade() else { return };
+        let Some(profile) = profiles::find(name.as_str()) else {
+            window.set_status("Saved connection profile was not found.".into());
+            return;
+        };
+        window.set_selected_profile(profile.name.clone().into());
+        window.set_profile_name(profile.name.into());
+        window.set_ssh_host(profile.host.into());
+        window.set_ssh_port(profile.port.to_string().into());
+        window.set_ssh_user(profile.username.into());
+        window.set_ssh_fingerprint(profile.fingerprint.into());
+        window.set_gateway_url(profile.gateway_url.into());
+        window.set_status("Loaded saved connection profile. Enter the password to connect.".into());
+    });
+
+    let save_window = window.as_weak();
+    window.on_save_profile(move |name, host, port, username, fingerprint, gateway_url| {
+        let Some(window) = save_window.upgrade() else { return };
+        let Ok(port) = port.as_str().trim().parse::<u16>() else {
+            window.set_status("Enter a valid SSH port before saving the profile.".into());
+            return;
+        };
+        let profile = profiles::Profile {
+            name: name.to_string(),
+            host: host.to_string(),
+            port,
+            username: username.to_string(),
+            fingerprint: fingerprint.to_string(),
+            gateway_url: gateway_url.to_string(),
+        };
+        match profiles::save(profile.clone()) {
+            Ok(()) => {
+                refresh_saved_profiles(&window);
+                window.set_selected_profile(profile.name.clone().into());
+                window.set_profile_name(profile.name.into());
+                window.set_status("Saved connection profile. Passwords and gateway tokens are never stored.".into());
+            }
+            Err(error) => window.set_status(error.into()),
+        }
+    });
+
+    let remove_window = window.as_weak();
+    window.on_remove_profile(move |name| {
+        let Some(window) = remove_window.upgrade() else { return };
+        match profiles::remove(name.as_str()) {
+            Ok(true) => {
+                refresh_saved_profiles(&window);
+                if window.get_selected_profile() == name {
+                    window.set_selected_profile("".into());
+                    window.set_profile_name("".into());
+                }
+                window.set_status("Removed saved connection profile.".into());
+            }
+            Ok(false) => window.set_status("Saved connection profile was not found.".into()),
+            Err(error) => window.set_status(error.into()),
+        }
+    });
 }
 
 fn update_review(window: &MainWindow, parser: &mut vt100::Parser) {

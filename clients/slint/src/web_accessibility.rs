@@ -183,6 +183,17 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
                 }
             });
         }
+        const profileSelect = document.getElementById("kwing-connection-profile");
+        if (profileSelect) profileSelect.addEventListener("change", () => dispatch("profile-load", { name: profileSelect.value }));
+        button("kwing-save-profile", () => dispatch("profile-save", {
+            name: value("kwing-profile-name"),
+            host: value("kwing-ssh-host"),
+            port: value("kwing-ssh-port"),
+            username: value("kwing-ssh-user"),
+            fingerprint: value("kwing-ssh-fingerprint"),
+            gatewayUrl: value("kwing-gateway-url"),
+        }));
+        button("kwing-remove-profile", () => dispatch("profile-remove", { name: value("kwing-connection-profile") }));
         for (const id of ["kwing-gateway-url", "kwing-ssh-host", "kwing-ssh-port", "kwing-ssh-user", "kwing-ssh-fingerprint"]) {
             const input = document.getElementById(id);
             if (input) input.addEventListener("input", event => dispatch("field-update", {
@@ -210,12 +221,12 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
 
-    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible, searchQuery, searchStatus) {
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, reviewVisible, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl, searchVisible, searchQuery, searchStatus, profilesJson = "[]", selectedProfile = "") {
         const panel = document.getElementById("kwing-connection-panel");
         const disconnectPanel = document.getElementById("kwing-disconnect-panel");
         const wasPanelVisible = panel && panel.dataset.visible === "true";
@@ -235,6 +246,29 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const searchInput = document.getElementById("kwing-search-query");
         const searchStatusElement = document.getElementById("kwing-search-status");
         const sessionStatusElement = document.getElementById("kwing-session-status");
+        const profileSelect = document.getElementById("kwing-connection-profile");
+        const removeProfile = document.getElementById("kwing-remove-profile");
+        const profileChanged = panel && panel.dataset.profile !== selectedProfile;
+        if (profileSelect && profileSelect.dataset.profiles !== profilesJson) {
+            let profiles = [];
+            try { profiles = JSON.parse(profilesJson); } catch { profiles = []; }
+            while (profileSelect.firstChild) profileSelect.removeChild(profileSelect.firstChild);
+            const empty = document.createElement("option");
+            empty.value = "";
+            empty.textContent = "Saved connection profiles";
+            profileSelect.appendChild(empty);
+            for (const profile of profiles) {
+                if (!profile || typeof profile.name !== "string") continue;
+                const option = document.createElement("option");
+                option.value = profile.name;
+                option.textContent = profile.name;
+                profileSelect.appendChild(option);
+            }
+            profileSelect.dataset.profiles = profilesJson;
+        }
+        if (profileSelect && profileSelect.value !== selectedProfile) profileSelect.value = selectedProfile;
+        if (removeProfile) removeProfile.disabled = !selectedProfile;
+        if (panel) panel.dataset.profile = selectedProfile;
         if (backdrop) backdrop.hidden = !modalVisible;
         if (controls) controls.inert = modalVisible;
         if (canvas) canvas.inert = modalVisible;
@@ -280,15 +314,18 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         if (panel) {
             panel.hidden = !panelVisible;
             panel.dataset.visible = panelVisible ? "true" : "false";
-            if (panelVisible && !wasPanelVisible) {
-                setValue("kwing-gateway-url", gatewayUrl);
-                setValue("kwing-ssh-host", host);
-                setValue("kwing-ssh-port", port);
-                setValue("kwing-ssh-user", username);
-                setValue("kwing-ssh-fingerprint", fingerprint);
+            if (panelVisible && (!wasPanelVisible || profileChanged)) {
+                if (selectedProfile || !wasPanelVisible) {
+                    setValue("kwing-gateway-url", gatewayUrl);
+                    setValue("kwing-ssh-host", host);
+                    setValue("kwing-ssh-port", port);
+                    setValue("kwing-ssh-user", username);
+                    setValue("kwing-ssh-fingerprint", fingerprint);
+                }
+                setValue("kwing-profile-name", selectedProfile);
                 setValue("kwing-gateway-token", "");
                 setValue("kwing-ssh-password", "");
-                focus("kwing-ssh-host");
+                if (!wasPanelVisible) focus("kwing-ssh-host");
             } else if (!panelVisible && wasPanelVisible) {
                 setValue("kwing-gateway-token", "");
                 setValue("kwing-ssh-password", "");
@@ -491,6 +528,8 @@ extern "C" {
         search_visible: bool,
         search_query: &str,
         search_status: &str,
+        profiles_json: &str,
+        selected_profile: &str,
     );
 
     #[wasm_bindgen(js_name = setSavedHostKey)]
@@ -612,6 +651,41 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     bool_field("shift"),
                 );
             }
+            "kwing-connection-profile-load" => {
+                if let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into())
+                    && let Ok(name) = js_sys::Reflect::get(&detail, &"name".into())
+                    && let Some(name) = name.as_string()
+                {
+                    window.invoke_load_profile(name.into());
+                }
+            }
+            "kwing-connection-profile-save" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                window.invoke_save_profile(
+                    field("name").into(),
+                    field("host").into(),
+                    field("port").into(),
+                    field("username").into(),
+                    field("fingerprint").into(),
+                    field("gatewayUrl").into(),
+                );
+            }
+            "kwing-connection-profile-remove" => {
+                if let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into())
+                    && let Ok(name) = js_sys::Reflect::get(&detail, &"name".into())
+                    && let Some(name) = name.as_string()
+                {
+                    window.invoke_remove_profile(name.into());
+                }
+            }
             "kwing-connection-field-update" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
                     return;
@@ -728,5 +802,7 @@ pub fn sync_connection_controls(window: &super::MainWindow) {
         window.get_search_visible(),
         window.get_search_query().as_str(),
         window.get_search_status().as_str(),
+        window.get_saved_profile_json().as_str(),
+        window.get_selected_profile().as_str(),
     );
 }

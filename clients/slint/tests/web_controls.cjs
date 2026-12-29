@@ -40,6 +40,9 @@ class Element {
     focus() { document.activeElement = this; }
     select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
     querySelectorAll() { return this.children; }
+    get firstChild() { return this.children[0] ?? null; }
+    removeChild(child) { this.children = this.children.filter(item => item !== child); }
+    appendChild(child) { this.children.push(child); }
 }
 
 const ids = [
@@ -61,6 +64,7 @@ const ids = [
     "kwing-close-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab",
     "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up",
     "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right",
+    "kwing-connection-profile", "kwing-profile-name", "kwing-save-profile", "kwing-remove-profile",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -75,6 +79,7 @@ elements["kwing-disconnect-panel"].children = [
 const document = {
     activeElement: null,
     getElementById: id => elements[id] ?? null,
+    createElement: tag => new Element(tag),
 };
 const windowListeners = new Map();
 const window = {
@@ -93,6 +98,9 @@ const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
 assert.match(html, /id="kwing-open-terminal-input"/);
 assert.match(html, /id="kwing-terminal-input" type="password"/);
 assert.match(html, /aria-label="Terminal keyboard input"/);
+assert.match(html, /id="kwing-connection-profile"/);
+assert.match(html, /id="kwing-save-profile"/);
+assert.match(html, /Passwords and gateway tokens are not stored/);
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
 assert.ok(match, "inline browser bridge found");
 const script = match[1].replace(/\bexport function /g, "function ");
@@ -100,7 +108,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key", "profile-load", "profile-save", "profile-remove"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -116,12 +124,29 @@ assert.equal(elements["kwing-modal-backdrop"].hidden, false);
 assert.equal(elements.canvas.inert, true);
 assert.equal(document.activeElement, elements["kwing-ssh-host"]);
 assert.equal(elements["kwing-ssh-fingerprint"].value, "SHA256:key");
+const savedProfiles = JSON.stringify([{ name: "production" }]);
+context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "", savedProfiles, "");
+assert.deepEqual(elements["kwing-connection-profile"].children.map(option => option.value), ["", "production"]);
+elements["kwing-connection-profile"].value = "production";
+elements["kwing-connection-profile"].dispatchEvent(new TestEvent("change"));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-load"))), { name: "production" });
+context.updateConnectionControls(true, false, false, false, false, "Ready", false, "SSH · user@host:22", "prod.example", "2200", "deploy", "SHA256:key", "https://gateway.example", false, "", "", savedProfiles, "production");
+assert.equal(elements["kwing-ssh-host"].value, "prod.example");
+assert.equal(elements["kwing-profile-name"].value, "production");
 elements["kwing-ssh-host"].value = "shell.example";
 elements["kwing-ssh-port"].value = "2222";
 elements["kwing-ssh-port"].dispatchEvent(new TestEvent("input", { target: elements["kwing-ssh-port"] }));
 assert.deepEqual(JSON.parse(JSON.stringify(actions.get("field-update"))), { field: "kwing-ssh-port", value: "2222" });
 elements["kwing-ssh-user"].value = "keith";
 elements["kwing-ssh-fingerprint"].value = "SHA256:trusted";
+elements["kwing-profile-name"].value = "production";
+elements["kwing-save-profile"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-save"))), {
+    name: "production", host: "shell.example", port: "2222", username: "keith",
+    fingerprint: "SHA256:trusted", gatewayUrl: "https://gateway.example",
+});
+elements["kwing-remove-profile"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("profile-remove"))), { name: "production" });
 elements["kwing-gateway-token"].value = "temporary-token";
 elements["kwing-ssh-password"].value = "temporary-password";
 elements["kwing-connection-panel"].dispatchEvent(new TestEvent("submit"));
