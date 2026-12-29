@@ -68,6 +68,7 @@ QVariantMap TerminalAutomation::GetCapabilities() const
          QVariantMap{{QStringLiteral("schemaVersion"), 1},
                      {QStringLiteral("encoding"), QStringLiteral("JSON")},
                      {QStringLiteral("listSessions"), QStringLiteral("kwing --list-sessions")},
+                     {QStringLiteral("watchSessions"), QStringLiteral("kwing --watch-sessions")},
                      {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")}}},
         {QStringLiteral("events"),
          QVariantMap{{QStringLiteral("subscriptions"), true},
