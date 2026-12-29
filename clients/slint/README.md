@@ -58,13 +58,16 @@ connection attempt and clear when the form closes or the attempt starts; they
 are never included in a profile. Enter the server's SHA256
 host-key fingerprint from a trusted channel; the client checks it before
 authentication. For an OpenSSH server, an administrator can read it on that server with
-`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
-after each attempt and is not saved. An invalid port keeps the form open
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password field is
+cleared after each attempt. An invalid port keeps the form open
 and focuses the port field so you can correct it before attempting a connection.
 After a successful connection, the host, port and verified fingerprint are saved
 in the app's private configuration directory or browser local storage. Use
 **Use saved host key** on the next connection. Passwords and gateway tokens are
-never stored. The Connect SSH form can save and load named connection profiles
+never included in profiles. Native apps can optionally remember an SSH password
+after a successful connection in the platform credential store, load it for a
+later connection, or forget it. Browser passwords and gateway tokens remain
+in memory only. The Connect SSH form can save and load named connection profiles
 with the host, port, user, pin and optional HTTPS gateway URL. Profile files are
 versioned and exclude passwords and gateway tokens. **Export profile JSON**
 fills the JSON field; **Copy profile JSON** copies it to the clipboard. Paste it

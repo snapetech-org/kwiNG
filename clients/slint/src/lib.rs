@@ -3,6 +3,8 @@
 slint::include_modules!();
 
 mod appearance;
+#[cfg(not(target_arch = "wasm32"))]
+mod credentials;
 mod host_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;

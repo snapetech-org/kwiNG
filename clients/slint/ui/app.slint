@@ -152,6 +152,9 @@ export component MainWindow inherits Window {
     in-out property <string> ssh-user: "";
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
+    in-out property <bool> remember-ssh-password: false;
+    callback load-ssh-password(string, string, string);
+    callback forget-ssh-password(string, string, string);
     in property <bool> ssh-agent-supported: false;
     in-out property <bool> use-ssh-agent: false;
     changed use-ssh-agent => {
@@ -159,6 +162,7 @@ export component MainWindow inherits Window {
             root.use-ssh-keyboard-interactive = false;
             root.use-ssh-private-key = false;
             root.ssh-password = "";
+            root.remember-ssh-password = false;
         }
     }
     in property <bool> ssh-keyboard-interactive-supported: false;
@@ -168,6 +172,7 @@ export component MainWindow inherits Window {
             root.use-ssh-agent = false;
             root.use-ssh-private-key = false;
             root.ssh-password = "";
+            root.remember-ssh-password = false;
         }
     }
     in property <bool> ssh-private-key-supported: false;
@@ -181,6 +186,7 @@ export component MainWindow inherits Window {
             root.use-ssh-agent = false;
             root.use-ssh-keyboard-interactive = false;
             root.ssh-password = "";
+            root.remember-ssh-password = false;
         } else {
             root.ssh-private-key-passphrase = "";
         }
@@ -434,7 +440,7 @@ export component MainWindow inherits Window {
         );
     }
 
-    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string);
+    callback connect-ssh(string, string, string, string, string, string, string, bool, bool, bool, string, bool);
     callback submit-ssh-authentication(string);
     callback cancel-ssh-authentication();
     callback disconnect-session();
@@ -1331,7 +1337,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     Text {
-                        text: "Profiles save connection details only. Passwords and gateway tokens are not stored.";
+                        text: "Profiles and exported JSON never contain passwords or tokens. Remembered SSH passwords use the device credential store.";
                         color: #a9b5c3;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -1487,6 +1493,30 @@ export component MainWindow inherits Window {
                         text <=> root.ssh-password;
                         input-label: "SSH password";
                     }
+                    CheckBox {
+                        visible: root.ssh-supported && !root.gateway-supported
+                            && !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
+                        text: "Remember after a successful connection";
+                        checked <=> root.remember-ssh-password;
+                        accessible-label: "Remember SSH password in the device credential store after a successful connection";
+                    }
+                    HorizontalLayout {
+                        visible: root.ssh-supported && !root.gateway-supported
+                            && !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
+                        spacing: 8px;
+                        Button {
+                            text: "Load saved password";
+                            enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty;
+                            accessible-label: "Load the saved SSH password for this host and user";
+                            clicked => { root.load-ssh-password(root.ssh-host, root.ssh-port, root.ssh-user); }
+                        }
+                        Button {
+                            text: "Forget saved password";
+                            enabled: !root.ssh-host.is-empty && !root.ssh-user.is-empty;
+                            accessible-label: "Forget the saved SSH password for this host and user";
+                            clicked => { root.forget-ssh-password(root.ssh-host, root.ssh-port, root.ssh-user); }
+                        }
+                    }
                     replace-session := CheckBox {
                         visible: root.session-active;
                         text: "Replace the current session";
@@ -1508,7 +1538,7 @@ export component MainWindow inherits Window {
                             text: "Connect";
                             enabled: !root.connecting && (!root.session-active || replace-session.checked) && (!root.use-ssh-private-key || root.ssh-private-key-selected);
                             clicked => {
-                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase);
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password, root.use-ssh-agent, root.use-ssh-keyboard-interactive, root.use-ssh-private-key, root.ssh-private-key-passphrase, root.remember-ssh-password);
                                 root.ssh-private-key-passphrase = "";
                                 root.use-ssh-private-key = false;
                                 root.ssh-private-key-selected = false;

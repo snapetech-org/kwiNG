@@ -158,12 +158,20 @@ impl NativeWorkspace {
     }
 }
 
-type PendingSession = (
-    Box<dyn SessionTransport>,
-    String,
-    Option<(String, u16, String)>,
-    i32,
-);
+struct RememberedPassword {
+    host: String,
+    port: u16,
+    username: String,
+    password: Zeroizing<String>,
+}
+
+struct PendingSession {
+    transport: Box<dyn SessionTransport>,
+    label: String,
+    known_host_pin: Option<(String, u16, String)>,
+    target: i32,
+    remembered_password: Option<RememberedPassword>,
+}
 
 pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
@@ -239,8 +247,8 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let close_pending = Rc::clone(&pending);
     let close_workspace = Rc::clone(&workspace);
     window.window().on_close_requested(move || {
-        if let Some((mut candidate, _, _, _)) = close_pending.borrow_mut().take() {
-            candidate.close();
+        if let Some(mut candidate) = close_pending.borrow_mut().take() {
+            candidate.transport.close();
         }
         for tab in close_workspace.borrow_mut().tabs_mut() {
             if let Some(mut transport) = tab.transport.take() {
@@ -496,7 +504,13 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             match spawn_local_shell(rows, cols) {
                 Ok(shell) => {
                     let id = local_workspace.borrow().active_id();
-                    *local_pending.borrow_mut() = Some((shell, "Local shell".to_owned(), None, id));
+                    *local_pending.borrow_mut() = Some(PendingSession {
+                        transport: shell,
+                        label: "Local shell".to_owned(),
+                        known_host_pin: None,
+                        target: id,
+                        remembered_password: None,
+                    });
                     window.set_connecting(true);
                 }
                 Err(error) => {
@@ -510,6 +524,67 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let connect_workspace = Rc::clone(&workspace);
     let connect_private_key = Rc::clone(&selected_private_key);
     let connect_window = window.as_weak();
+    let load_credential_window = window.as_weak();
+    window.on_load_ssh_password(move |host, port, username| {
+        let Some(window) = load_credential_window.upgrade() else {
+            return;
+        };
+        let port = port
+            .as_str()
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0);
+        let Some(port) = port else {
+            window.set_status("Enter a valid SSH port before loading a saved password.".into());
+            return;
+        };
+        window.set_ssh_password("".into());
+        match crate::credentials::load(host.as_str(), port, username.as_str()) {
+            Ok(Some(password)) => {
+                window.set_ssh_password(password.as_str().into());
+                window.set_remember_ssh_password(true);
+                window.set_status(
+                    "Loaded the saved SSH password from device credential storage.".into(),
+                );
+            }
+            Ok(None) => {
+                window.set_remember_ssh_password(false);
+                window.set_status("No saved SSH password for this host and user.".into());
+            }
+            Err(error) => {
+                window.set_remember_ssh_password(false);
+                window.set_status(format!("Could not read the saved SSH password: {error}").into());
+            }
+        }
+    });
+    let forget_credential_window = window.as_weak();
+    window.on_forget_ssh_password(move |host, port, username| {
+        let Some(window) = forget_credential_window.upgrade() else {
+            return;
+        };
+        let port = port
+            .as_str()
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0);
+        let Some(port) = port else {
+            window.set_status("Enter a valid SSH port before forgetting a saved password.".into());
+            return;
+        };
+        match crate::credentials::forget(host.as_str(), port, username.as_str()) {
+            Ok(()) => {
+                window.set_ssh_password("".into());
+                window.set_remember_ssh_password(false);
+                window.set_status(
+                    "Forgot the saved SSH password from device credential storage.".into(),
+                );
+            }
+            Err(error) => window
+                .set_status(format!("Could not forget the saved SSH password: {error}").into()),
+        }
+    });
     window.on_connect_ssh(
         move |gateway_url,
               gateway_token,
@@ -521,7 +596,8 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
               use_agent,
               use_keyboard_interactive,
               use_private_key,
-              private_key_passphrase| {
+              private_key_passphrase,
+              remember_password| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
@@ -563,6 +639,17 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             } else {
                 None
             };
+            let remembered_password = (remember_password
+                && !password.is_empty()
+                && !use_agent
+                && !use_keyboard_interactive
+                && !use_private_key)
+                .then(|| RememberedPassword {
+                    host: host.clone(),
+                    port,
+                    username: username.clone(),
+                    password: Zeroizing::new(password.to_string()),
+                });
             match spawn_ssh_session(
                 host.clone(),
                 port,
@@ -582,12 +669,13 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 cols,
             ) {
                 Ok(next) => {
-                    *connect_pending.borrow_mut() = Some((
-                        next,
+                    *connect_pending.borrow_mut() = Some(PendingSession {
+                        transport: next,
                         label,
-                        Some((host, port, expected_fingerprint)),
+                        known_host_pin: Some((host, port, expected_fingerprint)),
                         target,
-                    ));
+                        remembered_password,
+                    });
                     window.set_connecting(true);
                     window.set_ssh_password("".into());
                     window.set_ssh_private_key_passphrase("".into());
@@ -611,10 +699,11 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         let Some(window) = auth_window.upgrade() else {
             return;
         };
-        let submitted = auth_pending
-            .borrow_mut()
-            .as_mut()
-            .map(|(candidate, _, _, _)| candidate.respond_to_authentication(response.to_string()));
+        let submitted = auth_pending.borrow_mut().as_mut().map(|pending| {
+            pending
+                .transport
+                .respond_to_authentication(response.to_string())
+        });
         match submitted {
             Some(Ok(())) => {
                 window.set_authentication_response("".into());
@@ -638,8 +727,8 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let disconnect_workspace = Rc::clone(&workspace);
     let disconnect_window = window.as_weak();
     window.on_disconnect_session(move || {
-        if let Some((mut candidate, _, _, _)) = disconnect_pending.borrow_mut().take() {
-            candidate.close();
+        if let Some(mut candidate) = disconnect_pending.borrow_mut().take() {
+            candidate.transport.close();
             if let Some(window) = disconnect_window.upgrade() {
                 window.set_connecting(false);
                 window.set_input_error("Connection cancelled".into());
@@ -718,23 +807,46 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             let candidate_state = timer_pending
                 .borrow()
                 .as_ref()
-                .map(|(next, _, _, _)| next.state());
+                .map(|pending| pending.transport.state());
             if let Some(state) = candidate_state
                 && state != TransportState::Connecting
                 && !matches!(state, TransportState::AwaitingAuthentication(_))
-                && let Some((next, label, known_host_pin, target)) =
-                    timer_pending.borrow_mut().take()
+                && let Some(PendingSession {
+                    mut transport,
+                    label,
+                    known_host_pin,
+                    target,
+                    remembered_password,
+                }) = timer_pending.borrow_mut().take()
             {
                 window.set_connecting(false);
                 match state {
                     TransportState::Running => {
                         window.set_authentication_prompt_visible(false);
                         window.set_authentication_response("".into());
+                        if known_host_pin.is_some() {
+                            window.set_status("SSH connection established.".into());
+                        }
                         if let Some((host, port, fingerprint)) = known_host_pin {
                             let _ = host_keys::remember(&host, port, &fingerprint);
                         }
+                        if let Some(remembered) = remembered_password
+                            && let Err(error) = crate::credentials::save(
+                                &remembered.host,
+                                remembered.port,
+                                &remembered.username,
+                                &remembered.password,
+                            )
+                        {
+                            window.set_status(
+                                format!(
+                                    "SSH connected, but the password could not be saved: {error}"
+                                )
+                                .into(),
+                            );
+                        }
                         if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
-                            tab.reset(label, Some(next), (rows, cols));
+                            tab.reset(label, Some(transport), (rows, cols));
                             tabs_changed = true;
                             if target == previous_active_id {
                                 changed = true;
@@ -742,15 +854,13 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         }
                     }
                     TransportState::Failed(error) => {
-                        let mut next = next;
-                        next.close();
+                        transport.close();
                         window.set_authentication_prompt_visible(false);
                         window.set_authentication_response("".into());
                         window.set_input_error(error.into());
                     }
                     _ => {
-                        let mut next = next;
-                        next.close();
+                        transport.close();
                         window.set_input_error("New session closed during startup".into());
                     }
                 }
@@ -840,9 +950,10 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                     }
                 }
 
-                if let Some((candidate, _, _, target)) = timer_pending.borrow().as_ref()
-                    && *target == active_id
-                    && let TransportState::AwaitingAuthentication(prompt) = candidate.state()
+                if let Some(candidate) = timer_pending.borrow().as_ref()
+                    && candidate.target == active_id
+                    && let TransportState::AwaitingAuthentication(prompt) =
+                        candidate.transport.state()
                 {
                     active_state = Some(TransportState::AwaitingAuthentication(prompt));
                 }

@@ -424,7 +424,8 @@ pub fn run(window: &MainWindow) -> slint::Timer {
               use_agent,
               use_keyboard_interactive,
               use_private_key,
-              private_key_passphrase| {
+              private_key_passphrase,
+              _remember_password| {
             let Some(window) = connect_window.upgrade() else { return };
             window.set_ssh_password("".into());
             window.set_gateway_token("".into());
