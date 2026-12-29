@@ -646,6 +646,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                                            QJsonObject{{QStringLiteral("experimental"),
                                                         QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}}}}}},
                      {QStringLiteral("list"), QJsonArray{profile, builtInProfile, builtInPairProfile, defaultOverrideProfile, defaultProfile}}}},
+        {QStringLiteral("experimental"), QJsonObject{{QStringLiteral("useBackgroundImageForWindow"), true},
+                                                      {QStringLiteral("unmappedWindowEffect"), true}}},
         {QStringLiteral("schemes"), QJsonArray{palette}}};
     const auto filePath = source.filePath(QStringLiteral("settings.json"));
     QFile file{filePath};
@@ -681,6 +683,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedUseAcrylic")).toInt(), 0);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 0);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("profileBackgroundImageAcrossWindow")).toInt(), 1);
+    QVERIFY(review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList()
+                .contains(QStringLiteral("experimental.unmappedWindowEffect")));
     const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
         fileUrl, QStringLiteral("{33333333-3333-3333-3333-333333333333}"));
     QCOMPARE(imageIconReview.value(QStringLiteral("icon")).toString(), source.filePath(QStringLiteral("icons/shell.png")));
@@ -694,10 +699,15 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     nameField->setProperty("text", QStringLiteral("Reviewed Windows Preset"));
     auto *appearance = page->findChild<QObject *>(QStringLiteral("presetImportAppearance"));
     QVERIFY(appearance);
+    auto *windowImageSetting = page->findChild<QObject *>(QStringLiteral("presetImportWindowImageAcrossPanes"));
+    QVERIFY(windowImageSetting && windowImageSetting->property("visible").toBool());
+    QVERIFY(!windowImageSetting->property("checked").toBool());
     const auto originalPalette = fixture.settings.colorScheme();
     appearance->setProperty("checked", true);
+    windowImageSetting->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset")));
+    QVERIFY(fixture.settings.profileBackgroundImageAcrossWindow());
     const auto imported = fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"));
     QVERIFY(imported->launch.command.isEmpty());
     QVERIFY(imported->colorScheme.isEmpty());

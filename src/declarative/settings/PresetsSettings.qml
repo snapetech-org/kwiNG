@@ -1334,6 +1334,7 @@ SettingsPage {
             includeDirectory.checked = false;
             includeContainer.checked = false;
             includeAppearance.checked = false;
+            includeWindowImage.checked = false;
             message = "";
         }
         function openImport(file: url, profileId: string): void {
@@ -1487,6 +1488,10 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
+                    if (includeWindowImage.checked) {
+                        root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
+                        root.appSettings.save();
+                    }
                     root.editor.load(nameField.text.trim());
                     close();
                 } else {
@@ -1646,6 +1651,24 @@ SettingsPage {
                         : !enabled
                             ? KI18n.i18nc("@info:accessibility", "This preset follows the application appearance and has no overrides to include.")
                             : KI18n.i18nc("@info:accessibility", "Review the color scheme and font settings before including them.")
+                }
+                Controls.CheckBox {
+                    id: includeWindowImage
+                    objectName: "presetImportWindowImageAcrossPanes"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.profileBackgroundImageAcrossWindow >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide image-across-panes setting")
+                    Accessible.description: transferReview.review.profileBackgroundImageAcrossWindow === 1
+                        ? KI18n.i18nc("@info:accessibility", "The source setting is enabled. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source setting is disabled. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.profileBackgroundImageAcrossWindow >= 0
+                    text: transferReview.review.profileBackgroundImageAcrossWindow === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal image-across-panes setting: enabled")
+                        : KI18n.i18nc("@info", "Windows Terminal image-across-panes setting: disabled")
                 }
                 Controls.Label {
                     Layout.fillWidth: true

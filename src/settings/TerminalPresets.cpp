@@ -703,6 +703,7 @@ struct Import {
     int unfocusedUseAcrylic{-1};
     int retroTerminalEffect{-1};
     int unfocusedRetroTerminalEffect{-1};
+    int profileBackgroundImageAcrossWindow{-1};
     TerminalBackgroundImage backgroundImage;
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage;
@@ -929,6 +930,24 @@ std::optional<Import> decodeWindowsTerminalProfile(const QByteArray &bytes, cons
         result.intenseTextStyle = QStringLiteral("bright");
         result.cursorShape = QStringLiteral("bar");
         result.cursorHeight = 25;
+        const auto document = parseJsonc(bytes);
+        if (!document || !document->isObject())
+            return std::nullopt;
+        const auto rootExperimentalValue = document->object().value(QStringLiteral("experimental"));
+        if (!rootExperimentalValue.isUndefined() && !rootExperimentalValue.isNull() && !rootExperimentalValue.isObject()) {
+            result.omittedFields.append(QStringLiteral("experimental (unsupported root value)"));
+        } else {
+            const auto rootExperimental = rootExperimentalValue.toObject();
+            const auto windowImageValue = rootExperimental.value(QStringLiteral("useBackgroundImageForWindow"));
+            if (windowImageValue.isBool())
+                result.profileBackgroundImageAcrossWindow = windowImageValue.toBool() ? 1 : 0;
+            else if (!windowImageValue.isUndefined())
+                result.omittedFields.append(QStringLiteral("experimental.useBackgroundImageForWindow (expected true or false)"));
+            for (auto it = rootExperimental.begin(); it != rootExperimental.end(); ++it) {
+                if (it.key() != QLatin1String("useBackgroundImageForWindow"))
+                    result.omittedFields.append(QStringLiteral("experimental.%1").arg(it.key()));
+            }
+        }
         const auto name = raw.value(QStringLiteral("name"));
         if (!name.isString())
             return std::nullopt;
@@ -2675,6 +2694,7 @@ QVariantMap TerminalPresets::reviewWindowsTerminalProfile(const QUrl &url, const
     review.insert(QStringLiteral("unfocusedUseAcrylic"), imported->unfocusedUseAcrylic);
     review.insert(QStringLiteral("retroTerminalEffect"), imported->retroTerminalEffect);
     review.insert(QStringLiteral("unfocusedRetroTerminalEffect"), imported->unfocusedRetroTerminalEffect);
+    review.insert(QStringLiteral("profileBackgroundImageAcrossWindow"), imported->profileBackgroundImageAcrossWindow);
     review.insert(QStringLiteral("iconIsImage"), windowsTerminalIconUsesImage(imported->icon));
     if (!imported->icon.isEmpty())
         review.insert(QStringLiteral("hasAppearance"), true);
