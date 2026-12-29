@@ -235,6 +235,152 @@ void TabModelTest::recordingPrivacyAndReplay()
     player.setSpeed(2.0);QCOMPARE(player.speed(),2.0);
     player.setSpeed(17.0);QCOMPARE(player.speed(),2.0);
     player.seek(0);QTRY_VERIFY(!player.busy());QVERIFY(player.hasScreen());
+    QTemporaryDir castDir;
+    QVERIFY(castDir.isValid());
+    const auto castUrl=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("visual.cast")));
+    QVERIFY(!player.exportPortableRecording(id,castUrl,false));
+    QVERIFY(player.exportPortableRecording(id,castUrl,true));
+    QVERIFY(!player.exportPortableRecording(id,castUrl,true));
+    QFile castFile(castUrl.toLocalFile());
+    QVERIFY(castFile.open(QIODevice::ReadOnly));
+    const QByteArray castBytes=castFile.readAll();
+    const auto castHeader=QJsonDocument::fromJson(castBytes.left(castBytes.indexOf('\n'))).object();
+    QCOMPARE(castHeader.value(QStringLiteral("version")).toInt(),3);
+    QCOMPARE(castHeader.value(QStringLiteral("term")).toObject().value(QStringLiteral("cols")).toInt(),80);
+    QCOMPARE(castHeader.value(QStringLiteral("term")).toObject().value(QStringLiteral("rows")).toInt(),24);
+    QVERIFY(!castBytes.contains("NOT_RECORDED"));
+    castFile.close();
+    const auto castV2Url=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("visual-v2.cast")));
+    QVERIFY(player.exportPortableRecording(id,castV2Url,true,2));
+    QFile castV2File(castV2Url.toLocalFile());
+    QVERIFY(castV2File.open(QIODevice::ReadOnly));
+    const auto castV2Header=QJsonDocument::fromJson(castV2File.readLine()).object();
+    QCOMPARE(castV2Header.value(QStringLiteral("version")).toInt(),2);
+    QCOMPARE(castV2Header.value(QStringLiteral("width")).toInt(),80);
+    QCOMPARE(castV2Header.value(QStringLiteral("height")).toInt(),24);
+    castV2File.close();
+    const int beforeCastImport=RecordingStore::entries().size();
+    QVERIFY(!player.importPortableRecording(castUrl,false));
+    QVERIFY(player.importPortableRecording(castUrl,true));
+    QCOMPARE(RecordingStore::entries().size(),beforeCastImport+1);
+    QString importedId;
+    for(const auto &entry:RecordingStore::entries()){
+        const auto candidate=entry.toMap().value(QStringLiteral("id")).toString();
+        if(candidate!=id){importedId=candidate;break;}
+    }
+    QVERIFY(!importedId.isEmpty());
+    RecordingStore::Recording imported;
+    QVERIFY(RecordingStore::read(importedId,imported));
+    QVERIFY(!imported.wallClock);
+    QByteArray importedBytes;
+    for(const auto &event:imported.events)importedBytes+=event.output;
+    QVERIFY(importedBytes.contains("AFTER_RESUME"));
+    QVERIFY(!importedBytes.contains("NOT_RECORDED"));
+    QVERIFY(player.load(importedId));
+    player.seek(player.duration());
+    QTRY_VERIFY(!player.busy());
+    QVERIFY(player.text().contains(QStringLiteral("AFTER_RESUME")));
+
+    const auto sampleUrl=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("input-and-resize.cast")));
+    QFile sample(sampleUrl.toLocalFile());
+    QVERIFY(sample.open(QIODevice::WriteOnly));
+    const QByteArray sampleData="{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"PORTABLE_OK\\r\\n\"]\n[0.15,\"i\",\"INPUT_SECRET\"]\n[0.2,\"r\",\"90x30\"]\n[0.25,\"m\",\"chapter\"]\n";
+    QCOMPARE(sample.write(sampleData),qint64(sampleData.size()));
+    sample.close();
+    const int beforeSampleImport=RecordingStore::entries().size();
+    QVERIFY(player.importPortableRecording(sampleUrl,true));
+    QCOMPARE(RecordingStore::entries().size(),beforeSampleImport+1);
+    QString sampleId;
+    for(const auto &entry:RecordingStore::entries()){
+        const auto candidate=entry.toMap().value(QStringLiteral("id")).toString();
+        if(candidate!=id&&candidate!=importedId){sampleId=candidate;break;}
+    }
+    QVERIFY(!sampleId.isEmpty());
+    QVERIFY(RecordingStore::read(sampleId,imported));
+    QCOMPARE(imported.duration,qint64(250));
+    QVERIFY(std::any_of(imported.events.cbegin(),imported.events.cend(),[](const auto &event){return event.grid==QSize(90,30);}));
+    importedBytes.clear();
+    for(const auto &event:imported.events)importedBytes+=event.output;
+    QVERIFY(importedBytes.contains("PORTABLE_OK"));
+    QVERIFY(!importedBytes.contains("INPUT_SECRET"));
+    const auto v3Url=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("current-asciicast.cast")));
+    QFile v3File(v3Url.toLocalFile());
+    QVERIFY(v3File.open(QIODevice::WriteOnly));
+    const QByteArray v3Data="{\"version\":3,\"term\":{\"cols\":80,\"rows\":24}}\n# v3 comments are ignored\n[0.1,\"o\",\"V3_PORTABLE_OK\\r\\n\"]\n[0.05,\"i\",\"V3_INPUT_SECRET\"]\n[0.05,\"r\",\"96x32\"]\n[0.1,\"m\",\"chapter\"]\n[0.0,\"x\",\"0\"]\n";
+    QCOMPARE(v3File.write(v3Data),qint64(v3Data.size()));
+    v3File.close();
+    const int beforeV3Import=RecordingStore::entries().size();
+    QVERIFY(player.importPortableRecording(v3Url,true));
+    QCOMPARE(RecordingStore::entries().size(),beforeV3Import+1);
+    QString v3Id;
+    for(const auto &entry:RecordingStore::entries()){
+        const auto candidate=entry.toMap().value(QStringLiteral("id")).toString();
+        if(candidate!=id&&candidate!=importedId&&candidate!=sampleId){v3Id=candidate;break;}
+    }
+    QVERIFY(!v3Id.isEmpty());
+    QVERIFY(RecordingStore::read(v3Id,imported));
+    QCOMPARE(imported.duration,qint64(300));
+    QVERIFY(std::any_of(imported.events.cbegin(),imported.events.cend(),[](const auto &event){return event.grid==QSize(96,32);}));
+    QVERIFY(std::any_of(imported.events.cbegin(),imported.events.cend(),[](const auto &event){return event.marker&&event.markerLabel==QStringLiteral("chapter");}));
+    QVERIFY(std::any_of(imported.events.cbegin(),imported.events.cend(),[](const auto &event){return event.exitStatus==QStringLiteral("0");}));
+    importedBytes.clear();
+    for(const auto &event:imported.events)importedBytes+=event.output;
+    QVERIFY(importedBytes.contains("V3_PORTABLE_OK"));
+    QVERIFY(!importedBytes.contains("V3_INPUT_SECRET"));
+    QVERIFY(player.load(v3Id));
+    QCOMPARE(player.markers().size(),1);
+    QVERIFY(!player.markersTruncated());
+    QCOMPARE(player.markers().first().toMap().value(QStringLiteral("label")).toString(),QStringLiteral("chapter"));
+    player.seek(player.markers().first().toMap().value(QStringLiteral("time")).toLongLong());
+    QTRY_VERIFY(!player.busy());
+    const auto v3RoundTripUrl=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("v3-roundtrip.cast")));
+    QVERIFY(player.exportPortableRecording(v3Id,v3RoundTripUrl,true,3));
+    QFile v3RoundTrip(v3RoundTripUrl.toLocalFile());
+    QVERIFY(v3RoundTrip.open(QIODevice::ReadOnly));
+    const auto v3RoundTripBytes=v3RoundTrip.readAll();
+    QVERIFY(v3RoundTripBytes.contains("\"x\",\"0\""));
+    QVERIFY(v3RoundTripBytes.contains("\"m\",\"chapter\""));
+    const int beforeV2RoundTrip=RecordingStore::entries().size();
+    QVERIFY(player.importPortableRecording(castV2Url,true));
+    QCOMPARE(RecordingStore::entries().size(),beforeV2RoundTrip+1);
+    QString v2RoundTripId;
+    for(const auto &entry:RecordingStore::entries()){
+        const auto candidate=entry.toMap().value(QStringLiteral("id")).toString();
+        if(candidate!=id&&candidate!=importedId&&candidate!=sampleId&&candidate!=v3Id){v2RoundTripId=candidate;break;}
+    }
+    QVERIFY(!v2RoundTripId.isEmpty());
+    QVERIFY(RecordingStore::read(v2RoundTripId,imported));
+    importedBytes.clear();
+    for(const auto &event:imported.events)importedBytes+=event.output;
+    QVERIFY(importedBytes.contains("AFTER_RESUME"));
+    const auto badCastUrl=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("bad.cast")));
+    QFile badCast(badCastUrl.toLocalFile());
+    QVERIFY(badCast.open(QIODevice::WriteOnly));
+    const QByteArray badData="{\"version\":2,\"width\":80,\"height\":24}\n[0.2,\"o\",\"later\"]\n[0.1,\"o\",\"earlier\"]\n";
+    QCOMPARE(badCast.write(badData),qint64(badData.size()));
+    badCast.close();
+    const int beforeBadImport=RecordingStore::entries().size();
+    QVERIFY(!player.importPortableRecording(badCastUrl,true));
+    QCOMPARE(RecordingStore::entries().size(),beforeBadImport);
+    QVERIFY(RecordingStore::remove(importedId));
+    QVERIFY(RecordingStore::remove(sampleId));
+    QVERIFY(RecordingStore::remove(v3Id));
+    QVERIFY(RecordingStore::remove(v2RoundTripId));
+    RecordingStore::Writer splitUtf8Writer;
+    QVERIFY(splitUtf8Writer.start(QSize(80,24)));
+    QVERIFY(splitUtf8Writer.appendAt(1,QByteArray::fromHex("e2")));
+    QVERIFY(splitUtf8Writer.appendAt(2,QByteArray::fromHex("82ac")));
+    QVERIFY(splitUtf8Writer.finish());
+    const auto splitUtf8Id=splitUtf8Writer.id();
+    const auto splitUtf8Url=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("split-utf8.cast")));
+    QVERIFY(player.exportPortableRecording(splitUtf8Id,splitUtf8Url,true));
+    QFile splitUtf8File(splitUtf8Url.toLocalFile());
+    QVERIFY(splitUtf8File.open(QIODevice::ReadOnly));
+    QVERIFY(splitUtf8File.readLine().endsWith('\n'));
+    const auto splitUtf8Event=QJsonDocument::fromJson(splitUtf8File.readLine()).array();
+    QCOMPARE(splitUtf8Event.at(1).toString(),QStringLiteral("o"));
+    QCOMPARE(splitUtf8Event.at(2).toString(),QString::fromUtf8("€"));
+    QVERIFY(RecordingStore::remove(splitUtf8Id));
     player.clear();QVERIFY(!player.hasScreen());
     QVERIFY(RecordingStore::remove(id));
     QVERIFY(!session->startTimestampedLog(true)); // still private

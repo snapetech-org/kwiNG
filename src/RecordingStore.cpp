@@ -10,13 +10,46 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringDecoder>
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QStandardPaths>
 #include <QUuid>
 #include <ReplayBuffer.h>
+#include <cmath>
+
+namespace
+{
+enum class Utf8Status { Valid, Incomplete, Invalid };
+
+Utf8Status utf8Status(const QByteArray &bytes)
+{
+    const auto *data=reinterpret_cast<const unsigned char *>(bytes.constData());
+    qsizetype offset=0;
+    while(offset<bytes.size()){
+        const unsigned char lead=data[offset];
+        if(lead<=0x7f){++offset;continue;}
+        int length=0;
+        if(lead>=0xc2&&lead<=0xdf)length=2;
+        else if(lead>=0xe0&&lead<=0xef)length=3;
+        else if(lead>=0xf0&&lead<=0xf4)length=4;
+        else return Utf8Status::Invalid;
+        const qsizetype available=qMin<qsizetype>(length,bytes.size()-offset);
+        for(qsizetype index=1;index<available;++index){
+            const unsigned char byte=data[offset+index];
+            if(byte<0x80||byte>0xbf)return Utf8Status::Invalid;
+            if(index==1&&((lead==0xe0&&byte<0xa0)||(lead==0xed&&byte>0x9f)
+                          ||(lead==0xf0&&byte<0x90)||(lead==0xf4&&byte>0x8f)))return Utf8Status::Invalid;
+        }
+        if(available<length)return Utf8Status::Incomplete;
+        offset+=length;
+    }
+    return Utf8Status::Valid;
+}
+}
 
 namespace Kwi::RecordingStore
 {
@@ -81,6 +114,7 @@ QJsonObject lineObject(QFile &file)
     const auto doc = QJsonDocument::fromJson(line);
     return doc.isObject() ? doc.object() : QJsonObject{};
 }
+
 }
 
 QVariantList entries()
@@ -147,6 +181,19 @@ bool read(const QString &id, Recording &recording)
                 const auto utc=QDateTime::fromString(event.receivedUtc,Qt::ISODateWithMs);
                 if (!utc.isValid() || !event.receivedUtc.endsWith(u'Z'))return false;
             }
+        } else if (item.value(QStringLiteral("noop")).toBool()) {
+            event.noOp = true;
+            if(item.value(QStringLiteral("marker")).isString()){
+                event.marker=true;
+                event.markerLabel=item.value(QStringLiteral("marker")).toString();
+                if(event.markerLabel.size()>1024)return false;
+            }
+            if(item.value(QStringLiteral("exit")).isString()){
+                event.exitStatus=item.value(QStringLiteral("exit")).toString();
+                bool statusOk=false;
+                const int status=event.exitStatus.toInt(&statusOk);
+                if(!statusOk||status<0||status>255||event.marker)return false;
+            }
         } else {
             event.grid = parseGrid(item);
             event.reset = item.value(QStringLiteral("reset")).toBool();
@@ -210,6 +257,7 @@ bool Writer::startSegment(QSize grid)
         return false;
     }
     m_events = 0;
+    m_lastTime = 0;
     m_failed = false;
     m_reserved = true;
     reservedBytes += m_limit;
@@ -219,12 +267,14 @@ bool Writer::startSegment(QSize grid)
     return true;
 }
 
-bool Writer::event(const QVariantMap &fields)
+bool Writer::event(const QVariantMap &fields, std::optional<qint64> requestedTime)
 {
     if(!m_file||m_failed)return false;
+    qint64 eventTime=requestedTime.value_or(m_clock.elapsed());
+    if(eventTime<m_lastTime||eventTime>MaxDuration)return false;
     const auto encode=[&]() -> QByteArray {
         auto data=fields;
-        data.insert(QStringLiteral("t"),m_clock.elapsed());
+        data.insert(QStringLiteral("t"),eventTime);
         return QJsonDocument(QJsonObject::fromVariantMap(data)).toJson(QJsonDocument::Compact)+'\n';
     };
     auto line=encode();
@@ -235,13 +285,24 @@ bool Writer::event(const QVariantMap &fields)
         if(!finish())return false;
         ++m_segment;
         if(!startSegment(m_grid))return false;
+        if(!requestedTime)eventTime=m_clock.elapsed();
         line=encode();
         if(m_written+line.size()>m_limit)return false;
     }
     if(m_file->write(line)!=line.size()){
         m_failed=true;return false;
     }
-    m_written+=line.size();++m_events;
+    m_written+=line.size();++m_events;m_lastTime=eventTime;
+    return true;
+}
+
+bool Writer::appendAt(qint64 time,const QByteArray &bytes)
+{
+    if(bytes.isEmpty())return false;
+    for(qsizetype offset=0;offset<bytes.size();offset+=65536){
+        const auto chunk=bytes.mid(offset,65536);
+        if(!event({{QStringLiteral("b"),QString::fromLatin1(chunk.toBase64())}},time))return false;
+    }
     return true;
 }
 
@@ -262,6 +323,30 @@ bool Writer::resize(QSize grid)
 {
     if(!validGrid(grid)||!event({{QStringLiteral("columns"),grid.width()},{QStringLiteral("rows"),grid.height()}}))return false;
     m_grid=grid;return true;
+}
+
+bool Writer::resizeAt(qint64 time,QSize grid)
+{
+    if(!validGrid(grid)||!event({{QStringLiteral("columns"),grid.width()},{QStringLiteral("rows"),grid.height()}},time))return false;
+    m_grid=grid;return true;
+}
+
+bool Writer::markAt(qint64 time)
+{
+    return event({{QStringLiteral("noop"),true}},time);
+}
+
+bool Writer::markerAt(qint64 time,const QString &label)
+{
+    return label.size()<=1024&&event({{QStringLiteral("noop"),true},{QStringLiteral("marker"),label}},time);
+}
+
+bool Writer::exitAt(qint64 time,const QString &status)
+{
+    bool statusOk=false;
+    const int numericStatus=status.toInt(&statusOk);
+    return statusOk&&numericStatus>=0&&numericStatus<=255
+        &&event({{QStringLiteral("noop"),true},{QStringLiteral("exit"),status}},time);
 }
 
 bool Writer::resume(QSize grid)
@@ -285,6 +370,18 @@ bool Writer::finish()
     if(ok)++m_savedSegments;
     return ok;
 }
+
+void Writer::abort()
+{
+    if(!m_file)return;
+    m_file->cancelWriting();
+    m_file.reset();
+    if(m_reserved){
+        reservedBytes-=m_limit;
+        --activeWriters;
+        m_reserved=false;
+    }
+}
 }
 
 namespace Kwi
@@ -298,6 +395,25 @@ RecordingPlayback::~RecordingPlayback() = default;
 
 QVariantList RecordingPlayback::entries() const { return RecordingStore::entries(); }
 bool RecordingPlayback::remove(const QString &id) { return RecordingStore::remove(id); }
+QVariantList RecordingPlayback::markers() const
+{
+    QVariantList result;
+    for(const auto &event:m_recording.events){
+        if(event.marker){
+            result.append(QVariantMap{{QStringLiteral("time"),event.time},{QStringLiteral("label"),event.markerLabel}});
+            if(result.size()>=256)break;
+        }
+    }
+    return result;
+}
+bool RecordingPlayback::markersTruncated() const
+{
+    int count=0;
+    for(const auto &event:m_recording.events){
+        if(event.marker&&++count>256)return true;
+    }
+    return false;
+}
 bool RecordingPlayback::exportLiveLog(const QString &id,const QUrl &destination,bool confirmed)
 {
     return exportLogSegments({id},destination,confirmed);
@@ -345,6 +461,183 @@ bool RecordingPlayback::exportLogSegments(const QStringList &ids,const QUrl &des
     if(!file.rename(filename))return false;
     file.setAutoRemove(false);
     return true;
+}
+
+bool RecordingPlayback::exportPortableRecording(const QString &id,const QUrl &destination,bool confirmed,int version)
+{
+    const auto filename=destination.toLocalFile();
+    const QFileInfo info(filename);
+    RecordingStore::Recording recording;
+    const auto validGrid=[](QSize grid){return grid.width()>=2&&grid.width()<=1000&&grid.height()>=1&&grid.height()<=500;};
+    if(!confirmed||(version!=2&&version!=3)||!destination.isLocalFile()||filename.isEmpty()||info.exists()||info.isSymLink()
+       ||!info.dir().exists()||!RecordingStore::read(id,recording)||recording.wallClock)return false;
+    QTemporaryFile file(info.dir().filePath(QStringLiteral(".kwing-cast-XXXXXX")));
+    if(!file.open()||!file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner))return false;
+    qint64 exportedBytes=0;
+    const auto write=[&](const QJsonDocument &document){
+        const QByteArray line=document.toJson(QJsonDocument::Compact)+'\n';
+        if(exportedBytes+line.size()>RecordingStore::MaxFileBytes)return false;
+        exportedBytes+=line.size();
+        return file.write(line)==line.size();
+    };
+    qint64 portableLastTime=0;
+    const auto writeEvent=[&](qint64 time,const QString &type,const QJsonValue &data){
+        if(time<portableLastTime)return false;
+        const double eventTime=version==2?double(time)/1000.0:double(time-portableLastTime)/1000.0;
+        if(!write(QJsonDocument(QJsonArray{eventTime,type,data})))return false;
+        portableLastTime=time;
+        return true;
+    };
+    const auto writeOutput=[&](qint64 time,const QByteArray &bytes){
+        if(::utf8Status(bytes)!=::Utf8Status::Valid)return false;
+        QStringDecoder decoder(QStringDecoder::Utf8);
+        const QString output=decoder.decode(bytes);
+        return !decoder.hasError()&&output.toUtf8()==bytes
+            &&writeEvent(time,QStringLiteral("o"),output);
+    };
+    QJsonObject header{{QStringLiteral("version"),version}};
+    if(version==2){
+        header.insert(QStringLiteral("width"),recording.initialGrid.width());
+        header.insert(QStringLiteral("height"),recording.initialGrid.height());
+    }else{
+        header.insert(QStringLiteral("term"),QJsonObject{{QStringLiteral("cols"),recording.initialGrid.width()},
+                                                          {QStringLiteral("rows"),recording.initialGrid.height()}});
+    }
+    if(!write(QJsonDocument(header)))return false;
+    QByteArray pendingOutput;
+    for(const auto &event:recording.events){
+        if(!event.output.isEmpty()){
+            pendingOutput+=event.output;
+            const auto status=::utf8Status(pendingOutput);
+            if(status==::Utf8Status::Invalid)return false;
+            if(status==::Utf8Status::Valid){
+                if(!writeOutput(event.time,pendingOutput))return false;
+                pendingOutput.clear();
+            }
+            continue;
+        }
+        if(!pendingOutput.isEmpty())return false;
+        if(event.exitStatus.size()>0){
+            if(version!=3||!writeEvent(event.time,QStringLiteral("x"),event.exitStatus))return false;
+        }else if(event.marker){
+            if(!writeEvent(event.time,QStringLiteral("m"),event.markerLabel))return false;
+        }else if(event.noOp){
+            if(!writeEvent(event.time,QStringLiteral("m"),QString{}))return false;
+        }else if(event.reset){
+            if(!writeEvent(event.time,QStringLiteral("o"),QStringLiteral("\u001b[2J\u001b[H")))return false;
+            if(validGrid(event.grid)){
+                const QString dimensions=QString::number(event.grid.width())+u'x'+QString::number(event.grid.height());
+                if(!writeEvent(event.time,QStringLiteral("r"),dimensions))return false;
+            }
+        }else if(validGrid(event.grid)){
+            const QString dimensions=QString::number(event.grid.width())+u'x'+QString::number(event.grid.height());
+            if(!writeEvent(event.time,QStringLiteral("r"),dimensions))return false;
+        }else{
+            return false;
+        }
+    }
+    if(!pendingOutput.isEmpty())return false;
+    if(!file.flush())return false;
+    file.close();
+    if(!file.rename(filename))return false;
+    file.setAutoRemove(false);
+    return true;
+}
+
+bool RecordingPlayback::importPortableRecording(const QUrl &source,bool confirmed)
+{
+    if(!confirmed||!source.isLocalFile())return false;
+    const auto filename=source.toLocalFile();
+    const QFileInfo info(filename);
+    QFile file(filename);
+    if(filename.isEmpty()||info.isSymLink()||!file.open(QIODevice::ReadOnly)||file.size()<1
+       ||file.size()>RecordingStore::MaxFileBytes)return false;
+    qint64 bytesRead=0;
+    const auto readLine=[&](QByteArray &line){
+        line=file.readLine(RecordingStore::MaxFileBytes+1);
+        if(line.isEmpty()||line.size()>RecordingStore::MaxFileBytes||(!line.endsWith('\n')&&!file.atEnd()))return false;
+        bytesRead+=line.size();
+        if(bytesRead>RecordingStore::MaxFileBytes)return false;
+        if(line.endsWith('\n'))line.chop(1);
+        if(line.endsWith('\r'))line.chop(1);
+        return !line.isEmpty();
+    };
+    QByteArray headerLine;
+    if(!readLine(headerLine))return false;
+    const auto headerDoc=QJsonDocument::fromJson(headerLine);
+    if(!headerDoc.isObject())return false;
+    const auto header=headerDoc.object();
+    const int version=header.value(QStringLiteral("version")).toInt(-1);
+    const auto validGrid=[](QSize grid){return grid.width()>=2&&grid.width()<=1000&&grid.height()>=1&&grid.height()<=500;};
+    QSize initialGrid;
+    if(version==2){
+        initialGrid={header.value(QStringLiteral("width")).toInt(),header.value(QStringLiteral("height")).toInt()};
+    }else if(version==3&&header.value(QStringLiteral("term")).isObject()){
+        const auto term=header.value(QStringLiteral("term")).toObject();
+        initialGrid={term.value(QStringLiteral("cols")).toInt(),term.value(QStringLiteral("rows")).toInt()};
+    }else{
+        return false;
+    }
+    if(!validGrid(initialGrid))return false;
+
+    RecordingStore::Writer writer;
+    if(!writer.start(initialGrid))return false;
+    bool valid=true;
+    qint64 lastTime=0;
+    double v3ElapsedSeconds=0.0;
+    while(!file.atEnd()&&valid){
+        QByteArray line;
+        if(!readLine(line)){valid=false;break;}
+        if(version==3&&line.startsWith('#'))continue;
+        const auto doc=QJsonDocument::fromJson(line);
+        if(!doc.isArray()){valid=false;break;}
+        const auto event=doc.array();
+        if(event.size()!=3||!event.at(0).isDouble()||!event.at(1).isString()) {valid=false;break;}
+        const double seconds=event.at(0).toDouble();
+        if(!std::isfinite(seconds)||seconds<0.0||seconds>double(RecordingStore::MaxDuration)/1000.0){valid=false;break;}
+        qint64 time{};
+        if(version==2){
+            time=qRound64(seconds*1000.0);
+        }else{
+            v3ElapsedSeconds+=seconds;
+            if(!std::isfinite(v3ElapsedSeconds)||v3ElapsedSeconds>double(RecordingStore::MaxDuration)/1000.0){valid=false;break;}
+            time=qRound64(v3ElapsedSeconds*1000.0);
+        }
+        if(time<lastTime){valid=false;break;}
+        lastTime=time;
+        const QString type=event.at(1).toString();
+        const QJsonValue data=event.at(2);
+        if(type==QStringLiteral("o")){
+            if(!data.isString()){valid=false;break;}
+            const QByteArray output=data.toString().toUtf8();
+            valid=output.isEmpty()?writer.markAt(time):writer.appendAt(time,output);
+        }else if(type==QStringLiteral("r")){
+            if(!data.isString()){valid=false;break;}
+            const QString dimensions=data.toString();
+            const qsizetype separator=dimensions.indexOf(u'x');
+            if(separator<1||separator!=dimensions.lastIndexOf(u'x')){valid=false;break;}
+            bool widthOk=false,heightOk=false;
+            const int width=dimensions.left(separator).toInt(&widthOk);
+            const int height=dimensions.mid(separator+1).toInt(&heightOk);
+            const QSize grid{width,height};
+            const QString canonicalDimensions=QString::number(width)+u'x'+QString::number(height);
+            if(!widthOk||!heightOk||!validGrid(grid)||dimensions!=canonicalDimensions){valid=false;break;}
+            valid=writer.resizeAt(time,grid);
+        }else if(type==QStringLiteral("m")){
+            if(!data.isString()){valid=false;break;}
+            valid=writer.markerAt(time,data.toString());
+        }else if(version==3&&type==QStringLiteral("x")){
+            if(!data.isString()){valid=false;break;}
+            valid=writer.exitAt(time,data.toString());
+        }else{
+            // Input, markers, and future event kinds never enter the terminal or
+            // the stored recording. A timestamp-only event keeps the replay timeline.
+            valid=writer.markAt(time);
+        }
+    }
+    if(valid&&writer.finish())return true;
+    writer.abort();
+    return false;
 }
 
 bool RecordingPlayback::load(const QString &id)
@@ -458,7 +751,7 @@ void RecordingPlayback::tick()
         if (event.reset) {
             m_terminal->reset();
         }
-        const bool valid = event.output.isEmpty() ? m_terminal->resize(event.grid.width(), event.grid.height()) : m_terminal->feed(event.output);
+        const bool valid = event.noOp || (event.output.isEmpty() ? m_terminal->resize(event.grid.width(), event.grid.height()) : m_terminal->feed(event.output));
         if (!valid) {
             clear();
             m_error = i18n("The recording contains output that could not be replayed.");

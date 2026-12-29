@@ -45,6 +45,35 @@ Controls.Dialog {
         }
         onRejected: reviewedIds = []
     }
+    Dialogs.FileDialog {
+        id: castSource
+        title: KI18n.i18nc("@title:window", "Import Portable asciicast Recording")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "asciicast v2 and v3 (*.cast)")]
+        onAccepted: {
+            const imported = player.importPortableRecording(selectedFile, true);
+            dialog.refresh();
+            dialog.message = imported
+                ? KI18n.i18nc("@info", "Portable recording imported for read-only replay. Captured input events were discarded.")
+                : KI18n.i18nc("@info", "Import failed. The file may be malformed, oversized, unsupported, or over the local storage limit.");
+        }
+    }
+    Dialogs.FileDialog {
+        id: castDestination
+        title: KI18n.i18nc("@title:window", "Export Portable Visual Recording")
+        fileMode: Dialogs.FileDialog.SaveFile
+        defaultSuffix: "cast"
+        nameFilters: [KI18n.i18nc("@item:inlistbox", "asciicast v2 or v3 (*.cast)")]
+        property string reviewedId: ""
+        property int reviewedVersion: 3
+        onAccepted: {
+            dialog.message = player.exportPortableRecording(reviewedId, selectedFile, true, reviewedVersion)
+                ? KI18n.i18nc("@info", "Portable asciicast v%1 visual recording exported. Review the file before sharing; terminal output can contain secrets.", reviewedVersion)
+                : KI18n.i18nc("@info", "Export failed. Choose a new filename and check the recording.");
+            reviewedId = "";
+        }
+        onRejected: reviewedId = ""
+    }
 
     function refresh(): void {
         player.clear();
@@ -77,6 +106,7 @@ Controls.Dialog {
         player.clear();
         records = [];
         logDestination.close(); logDestination.reviewedIds = [];
+        castSource.close(); castDestination.close(); castDestination.reviewedId = "";
         targetSession = null;
     }
 
@@ -164,6 +194,11 @@ Controls.Dialog {
             text: KI18n.i18nc("@info", "Read-only graphical viewport and accessible text; no process, links or clipboard effects. Resuming after a recording pause resets the replay screen.")
             wrapMode: Text.WordWrap
         }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Portable asciicast v2 and v3 files preserve visual output, resize events and timing. Captured input is discarded on import. Output may contain secrets; exported files are your responsibility to review before sharing.")
+            wrapMode: Text.WordWrap
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -182,6 +217,45 @@ Controls.Dialog {
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Refresh")
                 onClicked: dialog.refresh()
+            }
+            Controls.Button {
+                text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion") : KI18n.i18nc("@action:button", "Delete")
+                enabled: dialog.selectedId.length > 0
+                onClicked: {
+                    if (!dialog.confirmingDelete) {
+                        dialog.confirmingDelete = true;
+                        return;
+                    }
+                    const id = dialog.selectedId;
+                    player.clear();
+                    const ok = player.remove(id);
+                    dialog.refresh();
+                    dialog.message = ok ? KI18n.i18nc("@info", "Recording deleted.") : KI18n.i18nc("@info", "Could not delete the recording.");
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Import .cast…")
+                onClicked: castSource.open()
+            }
+            Controls.ComboBox {
+                id: castFormat
+                model: [KI18n.i18nc("@label", "asciicast v3"), KI18n.i18nc("@label", "asciicast v2")]
+                currentIndex: 0
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Portable recording export format")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Export .cast…")
+                enabled: listBox.currentIndex >= 0 && !dialog.records[listBox.currentIndex]?.wallClock
+                onClicked: {
+                    castDestination.reviewedId = dialog.selectedId;
+                    castDestination.reviewedVersion = castFormat.currentIndex === 1 ? 2 : 3;
+                    castDestination.open();
+                }
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Export Log…")
@@ -203,21 +277,6 @@ Controls.Dialog {
                 }
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.text: KI18n.i18nc("@info","Export the currently listed consecutive saved segments, not uncommitted live output. Elapsed time resets per segment.")
-            }
-            Controls.Button {
-                text: dialog.confirmingDelete ? KI18n.i18nc("@action:button", "Confirm Deletion") : KI18n.i18nc("@action:button", "Delete")
-                enabled: dialog.selectedId.length > 0
-                onClicked: {
-                    if (!dialog.confirmingDelete) {
-                        dialog.confirmingDelete = true;
-                        return;
-                    }
-                    const id = dialog.selectedId;
-                    player.clear();
-                    const ok = player.remove(id);
-                    dialog.refresh();
-                    dialog.message = ok ? KI18n.i18nc("@info", "Recording deleted.") : KI18n.i18nc("@info", "Could not delete the recording.");
-                }
             }
         }
 
@@ -288,6 +347,31 @@ Controls.Dialog {
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 2
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 2
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Loading recording")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: player.markers.length > 0
+            Controls.Label {
+                text: KI18n.i18nc("@label", "Recording markers")
+            }
+            Controls.ComboBox {
+                Layout.fillWidth: true
+                model: player.markers.map(marker => marker.label.length > 0
+                    ? marker.label + " · " + dialog.timeLabel(marker.time)
+                    : dialog.timeLabel(marker.time))
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Jump to marker…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Recording markers")
+                onActivated: {
+                    if (currentIndex >= 0 && currentIndex < player.markers.length)
+                        player.seek(player.markers[currentIndex].time);
+                }
+            }
+            Controls.Label {
+                visible: player.markersTruncated
+                text: KI18n.i18nc("@info", "Showing the first 256 markers.")
+                Accessible.name: text
             }
         }
 

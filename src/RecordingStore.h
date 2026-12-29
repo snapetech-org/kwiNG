@@ -17,6 +17,7 @@
 #include <QVector>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
+#include <optional>
 
 class QSaveFile;
 
@@ -35,7 +36,11 @@ struct Event {
     QByteArray output;
     QString receivedUtc;
     QSize grid;
+    QString markerLabel;
+    QString exitStatus;
     bool reset{};
+    bool noOp{};
+    bool marker{};
 };
 struct Recording {
     QSize initialGrid;
@@ -57,15 +62,21 @@ public:
     ~Writer();
     [[nodiscard]] bool start(QSize grid, bool wallClock = false, int segments = 1);
     [[nodiscard]] bool append(const QByteArray &bytes);
+    [[nodiscard]] bool appendAt(qint64 time, const QByteArray &bytes);
     [[nodiscard]] bool resize(QSize grid);
+    [[nodiscard]] bool resizeAt(qint64 time, QSize grid);
+    [[nodiscard]] bool markAt(qint64 time);
+    [[nodiscard]] bool markerAt(qint64 time, const QString &label);
+    [[nodiscard]] bool exitAt(qint64 time, const QString &status);
     [[nodiscard]] bool resume(QSize grid);
     [[nodiscard]] bool finish();
+    void abort();
     [[nodiscard]] const QString &id() const { return m_id; }
     [[nodiscard]] int segment() const { return m_segment; }
     [[nodiscard]] int savedSegments() const { return m_savedSegments; }
     [[nodiscard]] bool wallClock() const { return m_wallClock; }
 private:
-    bool event(const QVariantMap &fields);
+    bool event(const QVariantMap &fields, std::optional<qint64> time = std::nullopt);
     bool startSegment(QSize grid);
     std::unique_ptr<QSaveFile> m_file;
     QElapsedTimer m_clock;
@@ -74,6 +85,7 @@ private:
     int m_segment{},m_segments{1},m_savedSegments{};
     qint64 m_written{};
     qint64 m_limit{};
+    qint64 m_lastTime{};
     int m_events{};
     bool m_failed{};
     bool m_wallClock{};
@@ -94,6 +106,8 @@ class RecordingPlayback : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QVariantList markers READ markers NOTIFY changed)
+    Q_PROPERTY(bool markersTruncated READ markersTruncated NOTIFY changed)
 public:
     explicit RecordingPlayback(QObject *parent = nullptr);
     ~RecordingPlayback() override;
@@ -108,10 +122,14 @@ public:
     [[nodiscard]] bool busy() const { return m_busy; }
     [[nodiscard]] bool loaded() const { return m_terminal != nullptr; }
     [[nodiscard]] QString error() const { return m_error; }
+    [[nodiscard]] QVariantList markers() const;
+    [[nodiscard]] bool markersTruncated() const;
     Q_INVOKABLE QVariantList entries() const;
     Q_INVOKABLE bool remove(const QString &id);
     Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);
     Q_INVOKABLE bool exportLogSegments(const QStringList &ids,const QUrl &destination,bool confirmed);
+    Q_INVOKABLE bool exportPortableRecording(const QString &id, const QUrl &destination, bool confirmed, int version = 3);
+    Q_INVOKABLE bool importPortableRecording(const QUrl &source, bool confirmed);
     Q_INVOKABLE bool load(const QString &id);
     Q_INVOKABLE void seek(qint64 target);
     Q_INVOKABLE void setPlaying(bool enabled);

@@ -100,7 +100,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K17 | Attention | One-shot activity/silence, terminal-process exit and output watches; literal and bounded single-line regular-expression triggers with per-line, match-engine and per-batch limits; shell-reported next-failure and next-command-completion watches; per-event desktop notification filters and configurable focused-pane delivery; 100-entry per-window in-memory attention history with event type/time, arrow-key recency navigation, Enter-to-return, individual dismissal and private-mode clearing | Platform notification-delivery qualification and large-line/provider stress verification. |
 | K18 | Quick terminal | Reusable dedicated quick terminal, CLI summon, KDE Plasma global F12 shortcut with System Settings configuration, selectable active/pointer/primary display, configurable width/height and optional hide-on-focus-loss, screen-top X11 placement | Global shortcut integration on non-KDE desktops, Wayland compositor-specific dropdown/activation, workspace targeting, animation, focus edge cases and runtime qualification. |
 | K19 | Commands/results | OSC 133/633 command result timeline; elapsed time and status filters; label and command-text search; independently opt-in 4 KiB command text and 32 KiB output; copy or insert a captured command as an unsubmitted draft; reviewed setup for Bash/Zsh/Fish/PowerShell/Nushell/Elvish | Local PTY qualification passes Bash and PowerShell, including OSC 633 E escaping and native/error status attribution. Zsh/Fish need a host with those shells; Nushell/Elvish and multi-shell/OS coexistence are not qualified. Command ranges, cwd provenance and verified status provenance remain open. |
-| K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer | Full visual replay (colors/images), redaction, optional rotation policies, portable recordings and long-run tests. |
+| K20 | History/record/replay | Bounded recent extraction, consented local recording, quotas, pause/seek/play on isolated renderer, asciicast v2/v3 import and selectable v2/v3 export with output, resize, markers, v3 exit status and millisecond timing; imported input content is discarded | Long-recording indexed seek, consented redaction, recording rotation policy, cross-engine visual round trips and long-run tests. |
 | K21 | Marks/notes/highlights | Named tracked retained-grid bookmarks, in-memory notes, expiry and jump | Persistent logical-line marks across reflow, bounded pattern highlighting and renderer stress tests. |
 | K22 | Find | Literal recent cross-pane search | Full cancellable history search, regex budget, exact hit anchors, all windows and command filters. |
 | K23 | Selection/copy | Existing keyboard/mouse selection; quick-select labels for visible URLs, paths, file:line references, IPv4 addresses and hexadecimal IDs; individual-word picker; explicit single-target actions and ordered copy/insert batches of up to 64 with line, space, comma or JSON joining; opt-in per-window memory-only clipboard history, no implicit Enter | Build/runtime validation, wrapped-cell fidelity, batch limits/order, stale-frame handling, accessibility review, history privacy and richer copy formats. |
@@ -285,6 +285,25 @@ cancels outstanding invitations/drafts and stops transmission. Resume explicitly
 reviews the current viewport and never resumes retained-history transmission.
 Automated policy tests cover pause, revocation, independent grants, viewport-only
 resume, graphical playback and rate validation.
+
+Saved visual recordings import asciicast v2 and current v3 `.cast` files through
+the same bounded, read-only replay path, with selectable v2/v3 export. Output,
+resize events and timestamps use kwiNG's millisecond resolution; v2 absolute
+times and v3 relative intervals are converted without cumulative interval
+rounding. Marker labels remain navigable in replay (up to the first 256, with a
+visible truncation cue), and v3 exit status survives v3 export. Input and unknown event payloads are dropped while their timeline
+position is retained. Imports require supported versions, valid dimensions,
+monotonic bounded timestamps and an 8 MiB source limit, then use the existing
+local recording quota and atomic owner-only store. Exports omit host, shell and
+command metadata, refuse existing destinations, and cap output at 8 MiB. V2
+export refuses recordings containing v3 exit-status events because v2 cannot
+represent them. Adjacent output fragments that complete a UTF-8 code point are
+joined; invalid UTF-8 or a code point interrupted by a resize/marker is
+rejected. The controls warn that terminal output may contain secrets. Focused
+headless coverage checks v2/v3 import, both export formats, marker navigation,
+exit status, replay, resize timing, discarded input, malformed timing,
+confirmation and no-overwrite behavior. Indexed seek, export-time redaction and
+visual round trips across all image protocols remain open.
 
 ### Optional embedded vendor web console
 
