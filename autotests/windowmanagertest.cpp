@@ -650,7 +650,7 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
         "  has-session) [ \"$3\" = \"=parity-session\" ] ;;\n"
         "  list-sessions) printf 'parity-session|1|0\\n' ;;\n"
         "  list-panes) [ \"$4\" = \"=parity-session\" ] && printf '%%1|0|0|1\\n%%2|0|1|0\\n' ;;\n"
-        "  capture-pane) case \"$4\" in %1) printf 'KWI_TMUX_SESSION_PREVIEW\\n' ;; %2) printf 'KWI_TMUX_SECOND_PANE_PREVIEW\\n' ;; *) exit 2 ;; esac ;;\n"
+        "  capture-pane) case \"$4\" in %1) printf 'KWI_TMUX_SESSION_PREVIEW_%s\\n' \"$(date +%s%N)\" ;; %2) printf 'KWI_TMUX_SECOND_PANE_PREVIEW\\n' ;; *) exit 2 ;; esac ;;\n"
         "  attach-session) printf 'KWI_TMUX_ATTACH_REVIEWED\\r\\n'; exec /bin/cat ;;\n"
         "  *) exit 2 ;;\n"
         "esac\n");
@@ -724,8 +724,9 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
     };
     QTRY_VERIFY_WITH_TIMEOUT(hasDiscoveredSession(), 3000);
     auto *previewButton = dialog->findChild<QObject *>(QStringLiteral("previewWorkspaceMuxSession"));
+    auto *followButton = dialog->findChild<QObject *>(QStringLiteral("followWorkspaceMuxPane"));
     auto *previewText = dialog->findChild<QObject *>(QStringLiteral("workspaceMultiplexerSessionPreview"));
-    QVERIFY(previewButton && previewText);
+    QVERIFY(previewButton && followButton && previewText);
     const auto tmuxRows = probe->property("sessions").toList();
     int liveTmuxIndex = -1;
     for (qsizetype i = 0; i < tmuxRows.size(); ++i) {
@@ -742,6 +743,18 @@ void WindowManagerTest::workspacePlanMultiplexerReattach()
     QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
     QVERIFY(probe->property("previewText").toString().contains(QStringLiteral("KWI_TMUX_SESSION_PREVIEW")));
     QCOMPARE(previewText->property("text").toString(), probe->property("previewText").toString());
+    QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
+    QVERIFY(probe->property("previewText").toString().isEmpty());
+    QTRY_VERIFY(followButton->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(followButton, "click"));
+    QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewReady").toBool(), 3000);
+    const auto firstLivePreview = probe->property("previewText").toString();
+    QVERIFY(firstLivePreview.contains(QStringLiteral("KWI_TMUX_SESSION_PREVIEW")));
+    QTRY_VERIFY_WITH_TIMEOUT(probe->property("previewText").toString() != firstLivePreview, 3000);
+    QVERIFY(probe->property("previewLive").toBool());
+    QVERIFY(QMetaObject::invokeMethod(followButton, "click"));
+    QVERIFY(!probe->property("previewLive").toBool());
+    QVERIFY(!probe->property("previewText").toString().isEmpty());
     QVERIFY(QMetaObject::invokeMethod(previewButton, "click"));
     QVERIFY(probe->property("previewText").toString().isEmpty());
     QVERIFY(paneChoice->setProperty("currentIndex", 1));

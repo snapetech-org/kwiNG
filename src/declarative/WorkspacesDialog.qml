@@ -964,6 +964,17 @@ Controls.Dialog {
                         else muxProbe.previewTmuxPane(muxSessionBox.currentValue, muxPaneBox.currentValue);
                     }
                 }
+                Controls.Button {
+                    objectName: "followWorkspaceMuxPane"
+                    visible: !!dialog.selectedMuxRecord && !!dialog.selectedMuxPaneRecord
+                        && (muxProviderBox.currentValue !== "zellij" || !dialog.selectedMuxRecord.exited)
+                    enabled: !muxProbe.busy
+                    text: muxProbe.previewLive ? KI18n.i18nc("@action:button", "Stop Following Pane")
+                        : KI18n.i18nc("@action:button", "Follow Pane")
+                    Accessible.description: KI18n.i18nc("@info", "Refreshes a bounded read-only snapshot of the selected pane every half second. Output stays in memory and may contain sensitive text.")
+                    onClicked: muxProbe.setPreviewLive(!muxProbe.previewLive, muxProviderBox.currentValue,
+                                                       muxSessionBox.currentValue, muxPaneBox.currentValue)
+                }
                 Controls.Label {
                     Layout.fillWidth: true
                     visible: muxProviderBox.currentValue === "zellij" && !!(dialog.selectedMuxRecord && dialog.selectedMuxRecord.exited)

@@ -180,20 +180,22 @@ missing during preflight rejects the restore without adding panes. Attaching to
 tmux keeps its existing panes and processes. Zellij can restore an exited
 session's layout and commands; kwiNG leaves Zellij's default Enter confirmation
 in place and never passes `--force-run-commands`. A selected live tmux or Zellij
-session also offers a navigable list of its terminal panes and a user-triggered,
-read-only viewport snapshot capped at 16 KiB. The text stays in memory and
-clears when the selection changes or the dialog closes. tmux captures a pane's
-visible contents; Zellij lists panes across tabs and dumps the selected pane's
-viewport. This is a point-in-time view without live refresh or interactive
-input. Exited Zellij session screen previews remain unavailable. Portable
-workspace import remains data-only and cannot request a multiplexer command.
-Remote WezTerm mux domains, Screen reattachment, live pane streams, interactive
-cross-session preview and switching, mux server lifecycle management, and
-recovery from a session exit after preflight remain open K29 gaps. [tmux
-`list-panes` and `capture-pane`](https://github.com/tmux/tmux/blob/master/tmux.1),
-[Zellij list-panes and dump-screen](https://zellij.dev/documentation/cli-actions),
-[Zellij session manager](https://zellij.dev/documentation/session-manager-alias)
-and [WezTerm multiplexing](https://wezterm.org/multiplexing.html) document the
+session also offers a navigable list of its terminal panes, a user-triggered
+read-only viewport snapshot capped at 16 KiB, and an explicit **Follow Pane**
+mode that polls the selected viewport after each 500 ms interval. Output stays
+in memory, and pane or dialog changes stop follow and clear the preview. tmux
+captures a pane's visible contents; Zellij lists panes across tabs and dumps
+the selected pane's viewport. The live view does not send input. Exited Zellij
+session screen previews remain unavailable. Portable workspace import remains
+data-only and cannot request a multiplexer command. Remote WezTerm mux domains,
+Screen reattachment, native provider streaming, interactive cross-session
+preview and switching, mux server lifecycle management, and recovery from a
+session exit after preflight remain open K29 gaps. [tmux `list-panes` and
+`capture-pane`](https://github.com/tmux/tmux/blob/master/tmux.1), [Zellij
+list-panes and dump-screen](https://zellij.dev/documentation/cli-actions),
+[Zellij subscribe](https://zellij.dev/documentation/zellij-subscribe), [Zellij
+session manager](https://zellij.dev/documentation/session-manager-alias) and
+[WezTerm multiplexing](https://wezterm.org/multiplexing.html) document the
 provider behaviors behind these comparisons.
 
 ## Implementation slice: Sixel protocol boundaries

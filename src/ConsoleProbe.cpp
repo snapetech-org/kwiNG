@@ -16,8 +16,15 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
 {
     m_timeout.setSingleShot(true);
     m_timeout.setInterval(1500);
+    m_refreshTimer.setSingleShot(true);
+    m_refreshTimer.setInterval(500);
+    connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
+        if (m_previewLive && !m_busy) beginPreview(m_previewZellij, m_previewSession, m_previewPaneId);
+    });
     connect(&m_timeout, &QTimer::timeout, this, [this] {
         m_aborted = true;
+        m_refreshTimer.stop();
+        m_previewLive = false;
         m_message = m_tmuxPreviewProbe ? i18n("tmux preview timed out.")
             : m_zellijPreviewProbe ? i18n("Zellij preview timed out.")
             : m_panesProbe && m_zellijProbe ? i18n("Zellij pane discovery timed out.")
@@ -109,6 +116,13 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
                 : m_zellijProbe ? i18n("No Zellij session is reachable, or discovery failed.")
                                       : i18n("No tmux server is reachable, or discovery failed.");
         }
+        if (m_previewLive) {
+            if (!m_aborted && preview && code == 0 && status == QProcess::NormalExit) m_refreshTimer.start();
+            else {
+                m_refreshTimer.stop();
+                m_previewLive = false;
+            }
+        }
         m_bytes.clear();
         m_panesProbe = false;
         m_tmuxPreviewProbe = false;
@@ -120,6 +134,8 @@ ConsoleProbe::ConsoleProbe(QObject *parent) : QObject(parent)
         if (error == QProcess::FailedToStart) {
             m_timeout.stop();
             m_busy = false;
+            m_refreshTimer.stop();
+            m_previewLive = false;
             m_message = m_tmuxPreviewProbe ? i18n("Could not start the tmux preview.")
                 : m_zellijPreviewProbe ? i18n("Could not start the Zellij preview.")
                 : m_panesProbe && m_zellijProbe ? i18n("Could not start Zellij pane discovery.")
@@ -260,63 +276,78 @@ void ConsoleProbe::discoverZellijPanes(const QString &name)
 
 void ConsoleProbe::previewZellijPane(const QString &name, const QString &paneId)
 {
-    if (m_busy || m_process.state() != QProcess::NotRunning) return;
     clearPreview();
-    m_zellijProbe = true;
-    m_tmuxPreviewProbe = false;
-    m_zellijPreviewProbe = true;
-    m_message.clear();
-    m_bytes.clear();
-    m_aborted = false;
-    if (WorkflowStore::zellijCommand(name).isEmpty() || !QRegularExpression(QStringLiteral("^[0-9]+$")).match(paneId).hasMatch()) {
-        m_zellijPreviewProbe = false;
-        m_message = i18n("The Zellij session name is invalid.");
-        Q_EMIT changed();
-        return;
-    }
-    const auto binary = QStandardPaths::findExecutable(QStringLiteral("zellij"));
-    if (binary.isEmpty()) {
-        m_zellijPreviewProbe = false;
-        m_message = i18n("Zellij is not installed.");
-        Q_EMIT changed();
-        return;
-    }
-    m_busy = true;
-    m_process.setProgram(binary);
-    m_process.setArguments({QStringLiteral("--session"), name, QStringLiteral("action"), QStringLiteral("dump-screen"),
-                            QStringLiteral("--pane-id"), paneId});
-    m_timeout.setInterval(1000);
-    m_timeout.start();
-    m_process.start(QIODevice::ReadOnly);
-    Q_EMIT changed();
+    beginPreview(true, name, paneId);
 }
 
 void ConsoleProbe::previewTmuxPane(const QString &name, const QString &paneId)
 {
-    if (m_busy || m_process.state() != QProcess::NotRunning) return;
     clearPreview();
-    m_zellijProbe = false;
-    m_tmuxPreviewProbe = true;
-    m_zellijPreviewProbe = false;
-    m_message.clear();
-    m_bytes.clear();
-    m_aborted = false;
-    if (WorkflowStore::muxCommand(name, false).isEmpty() || !QRegularExpression(QStringLiteral("^%[0-9]+$")).match(paneId).hasMatch()) {
-        m_tmuxPreviewProbe = false;
-        m_message = i18n("The tmux session name is invalid.");
+    beginPreview(false, name, paneId);
+}
+
+void ConsoleProbe::setPreviewLive(bool enabled, const QString &provider, const QString &name, const QString &paneId)
+{
+    if (m_busy || m_process.state() != QProcess::NotRunning) return;
+    if (!enabled) {
+        m_refreshTimer.stop();
+        m_previewLive = false;
         Q_EMIT changed();
         return;
     }
-    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
+    if (provider != QLatin1String("tmux") && provider != QLatin1String("zellij")) return;
+    m_refreshTimer.stop();
+    m_previewText.clear();
+    m_previewReady = false;
+    m_previewLive = true;
+    beginPreview(provider == QLatin1String("zellij"), name, paneId);
+}
+
+void ConsoleProbe::beginPreview(bool zellij, const QString &name, const QString &paneId)
+{
+    if (m_busy || m_process.state() != QProcess::NotRunning) return;
+    m_zellijProbe = zellij;
+    m_panesProbe = false;
+    m_tmuxPreviewProbe = !zellij;
+    m_zellijPreviewProbe = zellij;
+    m_previewZellij = zellij;
+    m_previewSession = name;
+    m_previewPaneId = paneId;
+    m_message.clear();
+    m_bytes.clear();
+    m_aborted = false;
+    const bool validSession = zellij ? !WorkflowStore::zellijCommand(name).isEmpty()
+                                     : !WorkflowStore::muxCommand(name, false).isEmpty();
+    const bool validPane = zellij ? QRegularExpression(QStringLiteral("^[0-9]+$")).match(paneId).hasMatch()
+                                  : QRegularExpression(QStringLiteral("^%[0-9]+$")).match(paneId).hasMatch();
+    if (!validSession || !validPane) {
+        m_tmuxPreviewProbe = false;
+        m_zellijPreviewProbe = false;
+        m_previewLive = false;
+        m_refreshTimer.stop();
+        m_message = zellij ? i18n("The Zellij session or pane is invalid.") : i18n("The tmux session or pane is invalid.");
+        Q_EMIT changed();
+        return;
+    }
+    const auto program = zellij ? QStringLiteral("zellij") : QStringLiteral("tmux");
+    const auto binary = QStandardPaths::findExecutable(program);
     if (binary.isEmpty()) {
         m_tmuxPreviewProbe = false;
-        m_message = i18n("tmux is not installed.");
+        m_zellijPreviewProbe = false;
+        m_previewLive = false;
+        m_refreshTimer.stop();
+        m_message = zellij ? i18n("Zellij is not installed.") : i18n("tmux is not installed.");
         Q_EMIT changed();
         return;
     }
     m_busy = true;
     m_process.setProgram(binary);
-    m_process.setArguments({QStringLiteral("capture-pane"), QStringLiteral("-p"), QStringLiteral("-t"), paneId});
+    if (zellij) {
+        m_process.setArguments({QStringLiteral("--session"), name, QStringLiteral("action"), QStringLiteral("dump-screen"),
+                                QStringLiteral("--pane-id"), paneId});
+    } else {
+        m_process.setArguments({QStringLiteral("capture-pane"), QStringLiteral("-p"), QStringLiteral("-t"), paneId});
+    }
     m_timeout.setInterval(1000);
     m_timeout.start();
     m_process.start(QIODevice::ReadOnly);
@@ -325,6 +356,8 @@ void ConsoleProbe::previewTmuxPane(const QString &name, const QString &paneId)
 
 void ConsoleProbe::clearPreview()
 {
+    m_refreshTimer.stop();
+    m_previewLive = false;
     if ((m_tmuxPreviewProbe || m_zellijPreviewProbe) && m_busy) {
         m_aborted = true;
         m_process.kill();
@@ -338,6 +371,8 @@ void ConsoleProbe::clearPreview()
 void ConsoleProbe::cancel()
 {
     m_timeout.stop();
+    m_refreshTimer.stop();
+    m_previewLive = false;
     m_aborted = true;
     m_sessions.clear();
     m_zellijSessions.clear();
