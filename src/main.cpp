@@ -27,6 +27,9 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #ifdef KWI_EMBEDDED_CLOUD_WEB
 #include <QtWebEngineQuick>
 #endif
@@ -37,6 +40,12 @@
 #include <QString>
 #include <QStringList>
 #include <QUuid>
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
+#include <QDBusArgument>
+#include <QDBusInterface>
+#include <QDBusReply>
+#endif
+#include <cstdio>
 #include <optional>
 #include <utility>
 
@@ -103,6 +112,21 @@ namespace
     }
     if (parser.isSet(QStringLiteral("execute")) && (command.isEmpty() || command.constFirst().isEmpty())) {
         return i18n("-e requires a program.");
+    }
+
+    const bool listSessions{parser.isSet(QStringLiteral("list-sessions"))};
+    const bool focusSession{parser.isSet(QStringLiteral("focus-session"))};
+    if (listSessions || focusSession) {
+        if (listSessions && focusSession) {
+            return i18n("--list-sessions and --focus-session cannot be combined.");
+        }
+        if (!command.isEmpty() || parser.isSet(QStringLiteral("execute")) || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset"))
+            || parser.isSet(QStringLiteral("hold")) || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
+            || parser.isSet(QStringLiteral("summon")) || parser.isSet(QStringLiteral("split")) || parser.isSet(QStringLiteral("target"))
+            || parser.isSet(QStringLiteral("tab-title")) || parser.isSet(QStringLiteral("ssh-project")) || parser.isSet(QStringLiteral("wsl-project"))
+            || parser.isSet(QStringLiteral("container-project")) || parser.isSet(QStringLiteral("remote-workdir"))) {
+            return i18n("Automation queries cannot be combined with terminal launch options.");
+        }
     }
 
     if (parser.isSet(QStringLiteral("preset")) && parser.value(QStringLiteral("preset")).isEmpty()) {
@@ -199,6 +223,59 @@ void addInstalledQmlImportPath()
 
     return options;
 }
+
+void writeJson(const QJsonObject &object)
+{
+    const auto bytes = QJsonDocument{object}.toJson(QJsonDocument::Compact);
+    std::fwrite(bytes.constData(), 1, static_cast<size_t>(bytes.size()), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+}
+
+int runAutomationQuery(const QCommandLineParser &parser)
+{
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    Q_UNUSED(parser)
+    writeJson({{QStringLiteral("schemaVersion"), 1},
+               {QStringLiteral("ok"), false},
+               {QStringLiteral("code"), QStringLiteral("unsupported_platform")},
+               {QStringLiteral("message"), QStringLiteral("Session automation is not available on this platform yet.")}});
+    return 1;
+#else
+    QDBusInterface automation{QStringLiteral("io.github.snapetech_org.kwing"),
+                              QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
+                              QStringLiteral("io.github.snapetech_org.kwing.Automation1")};
+    if (parser.isSet(QStringLiteral("list-sessions"))) {
+        const QDBusReply<QVariantList> reply{automation.call(QStringLiteral("ListSessions"))};
+        if (!reply.isValid()) {
+            writeJson({{QStringLiteral("schemaVersion"), 1},
+                       {QStringLiteral("ok"), false},
+                       {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                       {QStringLiteral("message"), reply.error().message()}});
+            return 1;
+        }
+
+        QJsonArray sessions;
+        for (const auto &entry : reply.value()) {
+            const auto session = qdbus_cast<QVariantMap>(entry.value<QDBusArgument>());
+            sessions.append(QJsonObject::fromVariantMap(session));
+        }
+        writeJson({{QStringLiteral("schemaVersion"), 1}, {QStringLiteral("ok"), true}, {QStringLiteral("sessions"), sessions}});
+        return 0;
+    }
+
+    const QDBusReply<QVariantMap> reply{automation.call(QStringLiteral("FocusSessionResult"), parser.value(QStringLiteral("focus-session")))};
+    if (!reply.isValid()) {
+        writeJson({{QStringLiteral("schemaVersion"), 1},
+                   {QStringLiteral("ok"), false},
+                   {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                   {QStringLiteral("message"), reply.error().message()}});
+        return 1;
+    }
+    writeJson(QJsonObject::fromVariantMap(reply.value()));
+    return reply.value().value(QStringLiteral("ok")).toBool() ? 0 : 1;
+#endif
+}
 }
 
 int main(int argc, char **argv)
@@ -285,6 +362,10 @@ int main(int argc, char **argv)
     parser.addOption({QStringLiteral("target"),
                       i18n("Target the pane identified by %1.", QStringLiteral("KWI_SESSION_ID")),
                       i18nc("@info:shell command-line argument", "id")});
+    parser.addOption({QStringLiteral("list-sessions"), i18n("Print a versioned JSON snapshot of public panes and exit.")});
+    parser.addOption({QStringLiteral("focus-session"),
+                      i18n("Focus a pane by session ID and print the versioned JSON result."),
+                      i18nc("@info:shell command-line argument", "id")});
     parser.addOption(
         {{QStringLiteral("T"), QStringLiteral("tab-title")}, i18n("Set the initial tab title."), i18nc("@info:shell command-line argument", "title")});
     parser.addOption({{QStringLiteral("e"), QStringLiteral("execute")}, i18n("Run the specified program.")});
@@ -300,6 +381,10 @@ int main(int argc, char **argv)
 
     if (!error.isEmpty()) {
         QCommandLineParser::showMessageAndExit(QCommandLineParser::MessageType::Error, error + QLatin1Char{'\n'}, 2);
+    }
+
+    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session"))) {
+        return runAutomationQuery(parser);
     }
 
     auto initialOptions = launchOptions(parser, QDir::currentPath());

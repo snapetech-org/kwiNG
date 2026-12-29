@@ -103,6 +103,21 @@ busctl --user call "$service" "$path" "$interface" GetSessionsSnapshot
 busctl --user call "$service" "$path" "$interface" FocusSessionResult s "$KWI_SESSION_ID"
 ```
 
+The command line provides the same automation contract on desktops that export
+the D-Bus service:
+
+```sh
+kwing --list-sessions
+kwing --focus-session "$KWI_SESSION_ID"
+```
+
+Both commands print one compact JSON object with `schemaVersion: 1`. Listing
+returns `ok` and a `sessions` array with the same public fields as D-Bus. Focus
+returns the `FocusResult1` fields above. A successful query exits with status 0;
+an unavailable service, invalid ID, or unavailable pane emits a structured
+error result and exits with status 1. These query options cannot be combined
+with terminal launch options and do not start a terminal process.
+
 The session bus is for applications in the same desktop session. The returned
 fields describe pane positions, selection, and IDs.
 Programs that run inside a pane can use the terminal's existing OSC support for

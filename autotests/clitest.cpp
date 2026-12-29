@@ -11,6 +11,9 @@
 #include <QDBusReply>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QIODevice>
 #include <QObject>
 #include <QProcess>
@@ -293,6 +296,25 @@ void CliTest::splitWithoutInstance()
     QCOMPARE(m_primary.exitStatus(), QProcess::NormalExit);
     QCOMPARE(m_primary.exitCode(), 1);
     QVERIFY(!QFile::exists(output));
+
+    QProcess listClient;
+    prepare(listClient);
+    listClient.setArguments({QStringLiteral("--list-sessions")});
+    listClient.start();
+    QVERIFY2(listClient.waitForFinished(10000), qPrintable(listClient.errorString()));
+    QCOMPARE(listClient.exitCode(), 1);
+    const auto unavailableDocument = QJsonDocument::fromJson(listClient.readAllStandardOutput());
+    QVERIFY(unavailableDocument.isObject());
+    QCOMPARE(unavailableDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(unavailableDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
+
+    QProcess conflictingClient;
+    prepare(conflictingClient);
+    conflictingClient.setArguments({QStringLiteral("--list-sessions"), QStringLiteral("--execute"), QStringLiteral("/bin/true")});
+    conflictingClient.start();
+    QVERIFY2(conflictingClient.waitForFinished(10000), qPrintable(conflictingClient.errorString()));
+    QCOMPARE(conflictingClient.exitCode(), 2);
+    QVERIFY(conflictingClient.readAllStandardError().contains("cannot be combined"));
 }
 
 // Forwarded split requests to an existing instance preserve their target, arguments and caller directory.
@@ -329,12 +351,31 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(initial.value(QStringLiteral("selected")), QVariant{true});
     QCOMPARE(initial.size(), 5);
 
+    QProcess listClient;
+    prepare(listClient);
+    listClient.setArguments({QStringLiteral("--list-sessions")});
+    listClient.start();
+    QVERIFY2(listClient.waitForFinished(10000), qPrintable(listClient.errorString()));
+    QCOMPARE(listClient.exitCode(), 0);
+    const auto listDocument = QJsonDocument::fromJson(listClient.readAllStandardOutput());
+    QVERIFY(listDocument.isObject());
+    QCOMPARE(listDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QVERIFY(listDocument.object().value(QStringLiteral("ok")).toBool());
+    const auto cliSessions = listDocument.object().value(QStringLiteral("sessions")).toArray();
+    QCOMPARE(cliSessions.size(), 1);
+    QCOMPARE(cliSessions.at(0).toObject().value(QStringLiteral("sessionId")).toString(), target);
+
     const QDBusReply<QVariantMap> capabilities{automation.call(QStringLiteral("GetCapabilities"))};
     QVERIFY2(capabilities.isValid(), qPrintable(capabilities.error().message()));
     QCOMPARE(capabilities.value().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(capabilities.value().value(QStringLiteral("interface")).toString(), QStringLiteral("io.github.snapetech_org.kwing.Automation1"));
-    QCOMPARE(capabilities.value().value(QStringLiteral("authorization")).toMap().value(QStringLiteral("perOperationGrants")).toBool(), false);
-    QCOMPARE(capabilities.value().value(QStringLiteral("events")).toMap().value(QStringLiteral("subscriptions")).toBool(), false);
+    const auto authorization = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("authorization")).value<QDBusArgument>());
+    QCOMPARE(authorization.value(QStringLiteral("perOperationGrants")).toBool(), false);
+    const auto cliContract = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("cli")).value<QDBusArgument>());
+    QCOMPARE(cliContract.value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(cliContract.value(QStringLiteral("encoding")).toString(), QStringLiteral("JSON"));
+    const auto events = qdbus_cast<QVariantMap>(capabilities.value().value(QStringLiteral("events")).value<QDBusArgument>());
+    QCOMPARE(events.value(QStringLiteral("subscriptions")).toBool(), false);
     QSet<QString> operationNames;
     const auto operations = qdbus_cast<QVariantList>(capabilities.value().value(QStringLiteral("operations")).value<QDBusArgument>());
     for (const auto &entry : operations) {
@@ -355,6 +396,39 @@ void CliTest::forwardsSplitRequests()
     QCOMPARE(typedFocus.value().value(QStringLiteral("sessionId")).toString(), target);
     QVERIFY(typedFocus.value().value(QStringLiteral("paneSelected")).toBool());
     QVERIFY(typedFocus.value().value(QStringLiteral("windowActivationRequested")).toBool());
+
+    QProcess focusClient;
+    prepare(focusClient);
+    focusClient.setArguments({QStringLiteral("--focus-session"), target});
+    focusClient.start();
+    QVERIFY2(focusClient.waitForFinished(10000), qPrintable(focusClient.errorString()));
+    QCOMPARE(focusClient.exitCode(), 0);
+    const auto focusDocument = QJsonDocument::fromJson(focusClient.readAllStandardOutput());
+    QVERIFY(focusDocument.isObject());
+    QCOMPARE(focusDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(focusDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("focused"));
+    QCOMPARE(focusDocument.object().value(QStringLiteral("sessionId")).toString(), target);
+
+    QProcess invalidFocusClient;
+    prepare(invalidFocusClient);
+    invalidFocusClient.setArguments({QStringLiteral("--focus-session"), QStringLiteral("not-a-uuid")});
+    invalidFocusClient.start();
+    QVERIFY2(invalidFocusClient.waitForFinished(10000), qPrintable(invalidFocusClient.errorString()));
+    QCOMPARE(invalidFocusClient.exitCode(), 1);
+    const auto invalidFocusDocument = QJsonDocument::fromJson(invalidFocusClient.readAllStandardOutput());
+    QVERIFY(invalidFocusDocument.isObject());
+    QCOMPARE(invalidFocusDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));
+
+    QProcess unavailableFocusClient;
+    prepare(unavailableFocusClient);
+    unavailableFocusClient.setArguments({QStringLiteral("--focus-session"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
+    unavailableFocusClient.start();
+    QVERIFY2(unavailableFocusClient.waitForFinished(10000), qPrintable(unavailableFocusClient.errorString()));
+    QCOMPARE(unavailableFocusClient.exitCode(), 1);
+    const auto unavailableFocusDocument = QJsonDocument::fromJson(unavailableFocusClient.readAllStandardOutput());
+    QVERIFY(unavailableFocusDocument.isObject());
+    QCOMPARE(unavailableFocusDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("unavailable"));
+
     const QDBusReply<QVariantMap> invalidTypedFocus{automation.call(QStringLiteral("FocusSessionResult"), QStringLiteral("not-a-uuid"))};
     QVERIFY(invalidTypedFocus.isValid());
     QCOMPARE(invalidTypedFocus.value().value(QStringLiteral("code")).toString(), QStringLiteral("invalid_id"));

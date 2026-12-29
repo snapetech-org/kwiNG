@@ -39,25 +39,39 @@ void TerminalAutomation::exportOnSessionBus()
 
 QVariantMap TerminalAutomation::GetCapabilities() const
 {
-    return {{QStringLiteral("service"), QStringLiteral("io.github.snapetech_org.kwing")},
-            {QStringLiteral("interface"), QStringLiteral("io.github.snapetech_org.kwing.Automation1")},
-            {QStringLiteral("schemaVersion"), 1},
-            {QStringLiteral("transport"), QStringLiteral("D-Bus session bus")},
-            {QStringLiteral("scope"), QStringLiteral("current desktop user session; private panes are omitted")},
-            {QStringLiteral("authorization"), QVariantMap{{QStringLiteral("boundary"), QStringLiteral("session-bus clients in the current desktop user session")},
-                                                           {QStringLiteral("perOperationGrants"), false}}},
-            {QStringLiteral("events"), QVariantMap{{QStringLiteral("subscriptions"), false}}},
-            {QStringLiteral("sessionFields"), QStringList{QStringLiteral("sessionId:string"),
-                                                           QStringLiteral("windowIndex:int"),
-                                                           QStringLiteral("tabIndex:int"),
-                                                           QStringLiteral("paneIndex:int"),
-                                                           QStringLiteral("selected:bool")}},
-            {QStringLiteral("operations"), QVariantList{
-                 operation(QStringLiteral("GetCapabilities"), {}, QStringLiteral("a{sv}; schemaVersion=1"), QStringLiteral("read-only")),
-                 operation(QStringLiteral("GetSessionsSnapshot"), {}, QStringLiteral("a{sv}; versioned session snapshot"), QStringLiteral("read-only")),
-                 operation(QStringLiteral("ListSessions"), {}, QStringLiteral("av of a{sv}; legacy session list"), QStringLiteral("read-only")),
-                 operation(QStringLiteral("FocusSessionResult"), {QStringLiteral("sessionId:string")}, QStringLiteral("a{sv}; FocusResult1"), QStringLiteral("select pane and request window activation")),
-                 operation(QStringLiteral("FocusSession"), {QStringLiteral("sessionId:string")}, QStringLiteral("b; legacy focus result"), QStringLiteral("select pane and request window activation"))}}};
+    return {
+        {QStringLiteral("service"), QStringLiteral("io.github.snapetech_org.kwing")},
+        {QStringLiteral("interface"), QStringLiteral("io.github.snapetech_org.kwing.Automation1")},
+        {QStringLiteral("schemaVersion"), 1},
+        {QStringLiteral("transport"), QStringLiteral("D-Bus session bus")},
+        {QStringLiteral("scope"), QStringLiteral("current desktop user session; private panes are omitted")},
+        {QStringLiteral("authorization"),
+         QVariantMap{{QStringLiteral("boundary"), QStringLiteral("session-bus clients in the current desktop user session")},
+                     {QStringLiteral("perOperationGrants"), false}}},
+        {QStringLiteral("cli"),
+         QVariantMap{{QStringLiteral("schemaVersion"), 1},
+                     {QStringLiteral("encoding"), QStringLiteral("JSON")},
+                     {QStringLiteral("listSessions"), QStringLiteral("kwing --list-sessions")},
+                     {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")}}},
+        {QStringLiteral("events"), QVariantMap{{QStringLiteral("subscriptions"), false}}},
+        {QStringLiteral("sessionFields"),
+         QStringList{QStringLiteral("sessionId:string"),
+                     QStringLiteral("windowIndex:int"),
+                     QStringLiteral("tabIndex:int"),
+                     QStringLiteral("paneIndex:int"),
+                     QStringLiteral("selected:bool")}},
+        {QStringLiteral("operations"),
+         QVariantList{operation(QStringLiteral("GetCapabilities"), {}, QStringLiteral("a{sv}; schemaVersion=1"), QStringLiteral("read-only")),
+                      operation(QStringLiteral("GetSessionsSnapshot"), {}, QStringLiteral("a{sv}; versioned session snapshot"), QStringLiteral("read-only")),
+                      operation(QStringLiteral("ListSessions"), {}, QStringLiteral("av of a{sv}; legacy session list"), QStringLiteral("read-only")),
+                      operation(QStringLiteral("FocusSessionResult"),
+                                {QStringLiteral("sessionId:string")},
+                                QStringLiteral("a{sv}; FocusResult1"),
+                                QStringLiteral("select pane and request window activation")),
+                      operation(QStringLiteral("FocusSession"),
+                                {QStringLiteral("sessionId:string")},
+                                QStringLiteral("b; legacy focus result"),
+                                QStringLiteral("select pane and request window activation"))}}};
 }
 
 QVariantMap TerminalAutomation::GetSessionsSnapshot() const
