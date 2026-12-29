@@ -1,0 +1,29 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+# kwiNG for Amazon Vega OS
+
+This wrapper hosts the shared Slint WebAssembly client in Amazon's Vega
+WebView. The build uses the vendor `vegaWebview` project template, packages
+the browser files into the app, requests the Vega input method, and emits the
+architecture-specific `.vpkg` files.
+
+Install Amazon Vega Developer Tools on Ubuntu or macOS, then build the
+WebAssembly client and run:
+
+```sh
+cd clients/slint
+wasm-pack build --target web --release --out-dir web/pkg
+tv/vega/package.sh
+```
+
+Set `VEGA_CLI` to use a CLI outside `PATH`, or set `KWING_WEB_SOURCE` to use a
+browser bundle in another directory. The packages are copied to
+`clients/slint/tv/vega/build/`. The build requires the vendor SDK and package
+registry access; it is not part of the hosted workflow yet.
+
+The app gives initial focus to the WebView so remote key events can reach the
+browser client. This does not establish full D-pad navigation or remote text
+entry. Install on a Vega Virtual Device for initial checks, then qualify on a
+physical Fire TV device before claiming support. The canvas UI, gateway
+connection, focus recovery, keyboard service behavior, accessibility and
+Appstore submission remain unqualified.

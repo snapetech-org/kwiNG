@@ -32,10 +32,10 @@ what the Slint tree actually implements.
 | Android | Native SSH UI/transport and masked touch keyboard input; hosted unsigned arm64 APK build lane | Physical device, Android network behavior, secure credential storage, TalkBack, split-screen, rotation, offline behavior and Play package. |
 | iOS | Native SSH UI/transport and masked touch keyboard input; hosted unsigned simulator build lane | Physical-device build, Keychain, VoiceOver, touch/keyboard/rotation behavior, signing, archive and App Store package. |
 | Browser | WebAssembly client uses an authenticated WSS gateway; browser and gateway builds are in hosted CI | Qualify end-to-end sessions and deployment, browser storage/clipboard policy, reconnect handling, keyboard and screen-reader surface, CSP and hosted deployment. |
-| Samsung Tizen | No package or device run; Samsung documents a WebAssembly TV app container from Tizen 5.5 | Tizen WGT wrapper and signing, remote navigation and text entry, gateway policy, emulator and supported physical TV qualification. |
+| Samsung Tizen | Tizen TV manifest and WGT packaging script wrap the shared WebAssembly app; a local TV certificate profile is required | Run the vendor packaging flow, verify the signed artifact, then qualify remote navigation and text entry, gateway policy, accessibility, emulator and supported physical TVs. |
 | LG webOS | Local `.ipk` built with LG webOS CLI 3.2.6 from the WebAssembly build; no TV install or run | Hosted package artifact, minimum engine decision, remote navigation and text entry, gateway policy, and device qualification across supported web engines. |
 | Amazon Fire TV (Fire OS) | Android arm64 debug APK lane; Fire OS installation not qualified | Remote-control navigation, Fire OS install and lifecycle qualification, and signed Appstore package. |
-| Amazon Fire TV (Vega OS) | No package or device run; Vega's React Native WebView can load packaged HTML | Vega WebView wrapper and VPKG, remote navigation and text entry, gateway policy, and physical Fire TV qualification. |
+| Amazon Fire TV (Vega OS) | React Native WebView wrapper, manifest and VPKG packaging script use the shared WebAssembly app; vendor SDK build not yet run | Build with the Vega SDK, then qualify remote navigation and text entry, gateway policy, accessibility, and a physical Fire TV before store submission. |
 
 ## Completion rule
 
