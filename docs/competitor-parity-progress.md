@@ -1640,3 +1640,8 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   builds. A fresh immutable hosted comparison of `613f1ac` and `0a9fae2` is
   pending. K01 remains open along with first-prompt, multi-pane, idle and native
   hardware qualification.
+- On the integrated `875e26c` base, rebuilding all targets exposed test-order
+  state leakage: the font-size test saved unrelated tour state before the
+  workflow-dialog test. The workflow-dialog fixture now persists its explicit
+  initial state. The full headless CTest suite passed **54/54**, and benchmark
+  analysis passed **17/17**.

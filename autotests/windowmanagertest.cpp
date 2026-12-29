@@ -883,6 +883,7 @@ void WindowManagerTest::workflowDialogs()
 {
     Windows fixture;
     fixture.settings.setGettingStartedTourSeen(false);
+    QVERIFY(fixture.settings.save());
     QVERIFY(!fixture.manager.launch({.presetName=QStringLiteral("not-an-existing-qualification-preset")}));
     QCOMPARE(fixture.manager.count(),0);
     QVERIFY(!fixture.manager.launch({.launch={.container=QStringLiteral("unknown-provider:missing")}}));
