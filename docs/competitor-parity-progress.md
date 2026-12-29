@@ -1350,3 +1350,23 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   `terminalsettingstest`, `application-windowsTerminalPresetImportReview`,
   `windowmanager-tabWidthModesAndCompactGeometry`, and
   `windowmanager-newTabPositionBehavior` passed.
+
+## December 29 continuation: Windows Terminal full-screen tab visibility
+
+- Added a persistent Appearance setting to keep the tab strip visible in
+  full-screen mode. It defaults off, and the explicit full-screen choice takes
+  precedence over single-tab auto-hide while full-screen; Focus Mode still
+  hides application chrome.
+- Reviewed Windows Terminal import validates and displays the root
+  `showTabsFullscreen` boolean, then applies it only after the selected profile
+  imports successfully against the reviewed source revision. When the key is
+  absent, review shows the documented false default; malformed values are
+  identified as unsupported.
+- The full headless build passed. `terminalpresetstest`,
+  `terminalsettingstest`, `application-windowsTerminalPresetImportReview`,
+  `windowmanager-tabWidthModesAndCompactGeometry`,
+  `windowmanager-newTabPositionBehavior`, and
+  `windowmanager-tabVisibilityInFullscreen` passed with Qt offscreen.
+- Windows Terminal documents the option as hidden by default and configurable
+  through `showTabsFullscreen`; this qualifies the setting and import behavior
+  in the Linux test environment, not global feature parity.

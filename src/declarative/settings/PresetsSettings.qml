@@ -1337,6 +1337,7 @@ SettingsPage {
             includeWindowImage.checked = false;
             includeTabWidthMode.checked = false;
             includeNewTabPosition.checked = false;
+            includeShowTabsFullscreen.checked = false;
             message = "";
         }
         function openImport(file: url, profileId: string): void {
@@ -1490,13 +1491,15 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked) {
+                    if (includeWindowImage.checked || includeTabWidthMode.checked || includeNewTabPosition.checked || includeShowTabsFullscreen.checked) {
                         if (includeWindowImage.checked)
                             root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
                         if (includeTabWidthMode.checked)
                             root.appSettings.tabWidthMode = review.tabWidthMode;
                         if (includeNewTabPosition.checked)
                             root.appSettings.newTabPosition = review.newTabPosition;
+                        if (includeShowTabsFullscreen.checked)
+                            root.appSettings.showTabsFullscreen = review.showTabsFullscreen === 1;
                         root.appSettings.save();
                     }
                     root.editor.load(nameField.text.trim());
@@ -1716,6 +1719,24 @@ SettingsPage {
                     text: transferReview.review.newTabPosition === 0
                         ? KI18n.i18nc("@info", "Windows Terminal new tab position: after current tab")
                         : KI18n.i18nc("@info", "Windows Terminal new tab position: after last tab")
+                }
+                Controls.CheckBox {
+                    id: includeShowTabsFullscreen
+                    objectName: "presetImportShowTabsFullscreen"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTabsFullscreen >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide full-screen tab visibility")
+                    Accessible.description: transferReview.review.showTabsFullscreen === 1
+                        ? KI18n.i18nc("@info:accessibility", "The source keeps tabs visible in full screen. Applying it affects all kwiNG windows.")
+                        : KI18n.i18nc("@info:accessibility", "The source hides tabs in full screen. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.showTabsFullscreen >= 0
+                    text: transferReview.review.showTabsFullscreen === 1
+                        ? KI18n.i18nc("@info", "Windows Terminal tabs remain visible in full screen")
+                        : KI18n.i18nc("@info", "Windows Terminal tabs hide in full screen")
                 }
                 Controls.Label {
                     Layout.fillWidth: true

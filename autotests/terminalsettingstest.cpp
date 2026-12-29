@@ -35,6 +35,7 @@ private Q_SLOTS:
     void profileBackgroundImageAcrossWindowPersistsAndTracksDefaults();
     void tabWidthModePersistsAndTracksDefaults();
     void newTabPositionPersistsAndTracksDefaults();
+    void showTabsFullscreenPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -212,6 +213,28 @@ void TerminalSettingsTest::newTabPositionPersistsAndTracksDefaults()
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QCOMPARE(reopened.newTabPosition(), TerminalSettings::AfterCurrent);
+    QVERIFY(!reopened.canResetAppearance());
+}
+
+void TerminalSettingsTest::showTabsFullscreenPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(!settings.showTabsFullscreen());
+        QSignalSpy changed{&settings, &TerminalPreferences::showTabsFullscreenChanged};
+        settings.setShowTabsFullscreen(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("ShowTabsFullscreen", false), true);
+
+    TerminalSettings reopened;
+    QVERIFY(reopened.showTabsFullscreen());
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QVERIFY(!reopened.showTabsFullscreen());
     QVERIFY(!reopened.canResetAppearance());
 }
 

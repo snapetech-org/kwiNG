@@ -147,6 +147,7 @@ private Q_SLOTS:
     void movesPaneWithinTab();
     void tabWidthModesAndCompactGeometry();
     void newTabPositionBehavior();
+    void tabVisibilityInFullscreen();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -251,6 +252,29 @@ void WindowManagerTest::newTabPositionBehavior()
     QVERIFY(model->launchTab({}, QString{}, false, QStringLiteral("at end")));
     QCOMPARE(model->currentIndex(), model->count() - 1);
     QCOMPARE(model->currentTab()->title(), QStringLiteral("at end"));
+}
+
+void WindowManagerTest::tabVisibilityInFullscreen()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    QTRY_VERIFY(window->property("tabBarVisible").toBool());
+
+    window->showFullScreen();
+    QTRY_VERIFY(window->visibility() == QWindow::FullScreen);
+    QTRY_VERIFY(!window->property("tabBarVisible").toBool());
+
+    fixture.settings.setAutoHideTabBar(true);
+    fixture.settings.setShowTabsFullscreen(true);
+    QTRY_VERIFY(window->property("tabBarVisible").toBool());
+    fixture.settings.setShowTabsFullscreen(false);
+    QTRY_VERIFY(!window->property("tabBarVisible").toBool());
+
+    window->showNormal();
+    QTRY_VERIFY(!window->property("tabBarVisible").toBool());
+    fixture.settings.setAutoHideTabBar(false);
+    QTRY_VERIFY(window->property("tabBarVisible").toBool());
 }
 
 void WindowManagerTest::workflowDialogs()

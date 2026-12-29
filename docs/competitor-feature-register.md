@@ -49,6 +49,8 @@ The root `newTabPosition` choice controls insertion after the current tab or at
 the end of the row and is available in reviewed import. When omitted, kwiNG's
 review shows Windows Terminal's documented defaults: equal tab widths and new
 tabs at the end of the row.
+The root `showTabsFullscreen` boolean is preserved as an explicitly reviewed
+app-wide visibility choice.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files, custom pixel shaders, and the remaining appearance
@@ -532,6 +534,16 @@ and only applies it after a successful source-revision check. Windows Terminal
 defaults to `afterLastTab`; kwiNG keeps its existing after-current default for
 new installations and presents the imported source default for review when the
 field is omitted.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
+
+## Implementation slice: Windows Terminal full-screen tab visibility
+
+Windows Terminal's root `showTabsFullscreen` setting defaults to hiding tabs
+in full screen and can keep them visible. kwiNG follows that behavior with an
+Appearance checkbox; when enabled it keeps the tab row available even when the
+single-tab auto-hide preference is active. Reviewed import presents the root
+boolean separately and applies it only after the selected profile has imported
+successfully against the reviewed file revision.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
 
 ## Implementation slice: Windows Terminal profile icons

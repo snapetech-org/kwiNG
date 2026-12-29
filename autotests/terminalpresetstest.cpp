@@ -324,6 +324,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
   // Windows Terminal settings support comments and trailing commas.
   "tabWidthMode": "titleLength",
   "newTabPosition": "afterCurrentTab",
+  "showTabsFullscreen": true,
   "profiles": {
     "defaults": {
       "environment": { "DEFAULT_TOKEN": "default-secret", },
@@ -394,9 +395,11 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("tabWidthMode")).toInt(), 1);
     QCOMPARE(review.value(QStringLiteral("newTabPosition")).toInt(), 0);
+    QCOMPARE(review.value(QStringLiteral("showTabsFullscreen")).toInt(), 1);
     auto unsupportedSettings = jsonc;
     unsupportedSettings.replace(QStringLiteral("\"tabWidthMode\": \"titleLength\""), QStringLiteral("\"tabWidthMode\": \"widest\""));
     unsupportedSettings.replace(QStringLiteral("\"newTabPosition\": \"afterCurrentTab\""), QStringLiteral("\"newTabPosition\": \"afterFocusedTab\""));
+    unsupportedSettings.replace(QStringLiteral("\"showTabsFullscreen\": true"), QStringLiteral("\"showTabsFullscreen\": \"yes\""));
     const auto unsupportedPath = source.filePath(QStringLiteral("unsupported-root-settings.json"));
     QFile unsupportedFile{unsupportedPath};
     QVERIFY(unsupportedFile.open(QIODevice::WriteOnly));
@@ -405,13 +408,17 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto unsupportedReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(unsupportedPath), shellId);
     QCOMPARE(unsupportedReview.value(QStringLiteral("tabWidthMode")).toInt(), -1);
     QCOMPARE(unsupportedReview.value(QStringLiteral("newTabPosition")).toInt(), -1);
+    QCOMPARE(unsupportedReview.value(QStringLiteral("showTabsFullscreen")).toInt(), -1);
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("tabWidthMode (expected equal, titleLength, or compact)")));
     QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
         QStringLiteral("newTabPosition (expected afterCurrentTab or afterLastTab)")));
+    QVERIFY(unsupportedReview.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("showTabsFullscreen (expected true or false)")));
     auto defaultSettings = jsonc;
     defaultSettings.replace(QStringLiteral("  \"tabWidthMode\": \"titleLength\",\n"), QString{});
     defaultSettings.replace(QStringLiteral("  \"newTabPosition\": \"afterCurrentTab\",\n"), QString{});
+    defaultSettings.replace(QStringLiteral("  \"showTabsFullscreen\": true,\n"), QString{});
     const auto defaultPath = source.filePath(QStringLiteral("default-root-settings.json"));
     QFile defaultFile{defaultPath};
     QVERIFY(defaultFile.open(QIODevice::WriteOnly));
@@ -420,6 +427,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto defaultRootReview = presets.reviewWindowsTerminalProfile(QUrl::fromLocalFile(defaultPath), shellId);
     QCOMPARE(defaultRootReview.value(QStringLiteral("tabWidthMode")).toInt(), TerminalSettings::Equal);
     QCOMPARE(defaultRootReview.value(QStringLiteral("newTabPosition")).toInt(), TerminalSettings::AtEnd);
+    QCOMPARE(defaultRootReview.value(QStringLiteral("showTabsFullscreen")).toInt(), 0);
     QCOMPARE(review.value(QStringLiteral("command")).toStringList(),
              QStringList({QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("touch %1").arg(marker)}));
     QCOMPARE(review.value(QStringLiteral("directoryMode")).toInt(), static_cast<int>(LaunchSettings::DirectoryMode::Custom));

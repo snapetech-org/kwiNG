@@ -616,6 +616,22 @@ SettingsPage {
 
             Forms.FormEntry {
                 contentItem: Controls.CheckBox {
+                    objectName: "showTabsFullscreenSetting"
+                    Layout.fillWidth: true
+                    text: KI18n.i18nc("@option:check", "Keep tabs visible in full screen")
+                    enabled: !root.appSettings.isShowTabsFullscreenImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isShowTabsFullscreenImmutable)
+                    checked: root.appSettings.showTabsFullscreen
+
+                    onToggled: {
+                        root.appSettings.showTabsFullscreen = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
                     objectName: "startInFocusModeSetting"
                     Layout.fillWidth: true
                     text: KI18n.i18nc("@option:check", "Start new windows in Focus Mode")
