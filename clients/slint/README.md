@@ -126,7 +126,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Linux desktop | Slint Winit, X11 or Wayland | Local PTY |
 | Windows desktop | Slint Winit | ConPTY through `portable-pty` |
 | macOS desktop | Slint Winit | Local PTY |
-| BSD desktop | FreeBSD 15.2 passed; NetBSD/OpenBSD qualification is pending after correcting the NetBSD X11 set downloads | Local PTY, compositor and device qualification pending |
+| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY, compositor, input and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; arm64, Android API 26+ | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
