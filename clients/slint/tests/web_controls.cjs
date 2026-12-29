@@ -39,7 +39,7 @@ class Element {
     click() { return this.dispatchEvent(new TestEvent("click")); }
     focus() { document.activeElement = this; }
     select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
-    querySelectorAll() { return this.children; }
+    querySelectorAll(selector) { this.lastSelector = selector; return this.children; }
     get firstChild() { return this.children[0] ?? null; }
     removeChild(child) { this.children = this.children.filter(item => item !== child); }
     appendChild(child) { this.children.push(child); }
@@ -69,9 +69,12 @@ const ids = [
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
-    elements["kwing-gateway-url"], elements["kwing-gateway-token"], elements["kwing-ssh-host"],
-    elements["kwing-ssh-port"], elements["kwing-ssh-user"], elements["kwing-ssh-fingerprint"],
-    elements["kwing-load-host-key"], elements["kwing-ssh-password"],
+    elements["kwing-connection-profile"], elements["kwing-profile-name"], elements["kwing-save-profile"],
+    elements["kwing-remove-profile"], elements["kwing-profile-transfer-json"], elements["kwing-replace-profiles"],
+    elements["kwing-export-profiles"], elements["kwing-import-profiles"], elements["kwing-gateway-url"],
+    elements["kwing-gateway-token"], elements["kwing-ssh-host"], elements["kwing-ssh-port"],
+    elements["kwing-ssh-user"], elements["kwing-ssh-fingerprint"], elements["kwing-load-host-key"],
+    elements["kwing-ssh-password"],
     elements["kwing-cancel-connection-panel"], elements["kwing-submit-connection"],
 ];
 elements["kwing-disconnect-panel"].children = [
@@ -186,7 +189,9 @@ const tab = new TestEvent("keydown", { key: "Tab" });
 document.activeElement = elements["kwing-submit-connection"];
 elements["kwing-connection-panel"].dispatchEvent(tab);
 assert.equal(tab.defaultPrevented, true);
-assert.equal(document.activeElement, elements["kwing-gateway-url"]);
+assert.equal(document.activeElement, elements["kwing-connection-profile"]);
+assert.match(elements["kwing-connection-panel"].lastSelector, /select/);
+assert.match(elements["kwing-connection-panel"].lastSelector, /textarea/);
 
 context.updateConnectionControls(false, false, false, false, false, "Ready", false, "SSH · user@host:22", "host", "22", "user", "SHA256:key", "https://gateway.example", false, "", "");
 assert.equal(elements["kwing-connection-panel"].hidden, true);

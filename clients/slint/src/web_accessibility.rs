@@ -380,7 +380,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             event.preventDefault();
             close();
         } else if (event.key === "Tab") {
-            const focusable = Array.from(panel.querySelectorAll("input:not(:disabled), button:not(:disabled)"));
+            const focusable = Array.from(panel.querySelectorAll("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)"));
             const first = focusable[0];
             const last = focusable[focusable.length - 1];
             if (event.shiftKey && document.activeElement === first) {
