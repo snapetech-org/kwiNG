@@ -108,8 +108,9 @@ cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
 
 Successful **Slint clients** workflow runs upload the Linux, Windows and macOS
 desktop executable, WebAssembly site, Android debug APK, unsigned iOS
-simulator app, webOS TV package and Linux gateway executable as 14-day GitHub
-Actions artifacts.
+simulator app, webOS IPK, Vega VPKG packages and Linux gateway executable as
+14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
+configured Samsung TV certificate profile.
 The mobile artifacts are for device qualification; signed store packages are
 not produced by this workflow. The gateway artifact is an unsigned server
 binary and still needs an operator-managed TLS proxy and deployment.
@@ -121,7 +122,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Linux desktop | Slint Winit, X11 or Wayland | Local PTY |
 | Windows desktop | Slint Winit | ConPTY through `portable-pty` |
 | macOS desktop | Slint Winit | Local PTY |
-| BSD desktop | FreeBSD 15.2 hosted build passed; NetBSD and OpenBSD build qualification is pending | Local PTY, compositor and device qualification pending |
+| BSD desktop | FreeBSD 15.2 passed; NetBSD/OpenBSD qualification is pending after correcting the NetBSD X11 set downloads | Local PTY, compositor and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
