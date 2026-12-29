@@ -1063,7 +1063,11 @@ WindowManager::WindowContext *WindowManager::createWindow()
                 if (!m_actionDefinitionsLoaded) {
                     initializeActionDefinitions();
                 }
-                QMetaObject::invokeMethod(context->window, "loadWindowActions");
+                QMetaObject::invokeMethod(context->window,
+                                          [window = context->window] {
+                                              QMetaObject::invokeMethod(window, "loadWindowActions");
+                                          },
+                                          Qt::QueuedConnection);
             },
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
