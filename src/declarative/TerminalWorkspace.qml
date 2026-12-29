@@ -44,6 +44,7 @@ FocusScope {
 
     PaneTree {
         id: tree
+        returnToPane: () => root.focusCurrentPane()
 
         anchors.fill: parent
         node: root.tab ? root.tab.root : null

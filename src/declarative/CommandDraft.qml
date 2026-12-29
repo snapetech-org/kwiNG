@@ -61,6 +61,81 @@ Controls.Dialog {
         }
     }
 
+    // The buffer is window-local. Never persist unsaved input or expanded secrets.
+    readonly property bool draftDirty: (editor.length > 0 || snippetName.text.length > 0)
+        && !records.some(record => record.name === snippetName.text.trim() && record.value === editor.text)
+        || parameterValues.some(value => value.length > 0)
+    readonly property bool dirty: draftDirty || runbook.dirty
+    closePolicy: dirty ? Controls.Popup.NoAutoClose : Controls.Popup.CloseOnEscape
+
+    function reviewClose(): void {
+        if (runbook.visible) {
+            if (advancedStep.visible) advancedStep.close();
+            runbook.requestClose();
+        } else if (execution.visible || troubleshoot.visible) {
+            dialog.message = KI18n.i18nc("@info", "Finish reviewing the draft before closing the window.");
+        } else {
+            review.before(draftDirty, () => dialog.close());
+        }
+    }
+
+    function editText(text: string): void {
+        open();
+        editor.text = text;
+    }
+
+    Controls.Dialog {
+        id: review
+        objectName: "discardDraftReview"
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        closePolicy: Controls.Popup.CloseOnEscape
+        width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 26)
+        title: KI18n.i18nc("@title:window", "Discard unsaved changes?")
+        property var pending: null
+        function before(modified: bool, perform: var): void {
+            if (visible) return;
+            if (!modified) { perform(); return; }
+            pending = perform;
+            open();
+        }
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: runbook.visible
+                    ? KI18n.i18nc("@info", "Keep editing to apply the step or save the runbook.")
+                    : KI18n.i18nc("@info", "Discarding clears the draft and any filled parameters.")
+            }
+        }
+        footer: Controls.DialogButtonBox {
+            Controls.Button {
+                id: keepEditing
+                text: KI18n.i18nc("@action:button", "Keep Editing")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+            }
+            Controls.Button {
+                visible: !runbook.visible && !dialog.filling && editor.length > 0 && dialog.validDraft
+                text: KI18n.i18nc("@action:button", "Copy Draft")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                onClicked: if (dialog.sessionModel.copyDraft(editor.text)) review.reject()
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Discard")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.DestructiveRole
+                onClicked: review.accept()
+            }
+        }
+        onOpened: keepEditing.forceActiveFocus()
+        onRejected: pending = null
+        onAccepted: {
+            const perform = pending;
+            pending = null;
+            if (perform) perform();
+        }
+    }
+
     function resetParameters(): void {
         filling = false;
         parameterValues = [];
@@ -186,7 +261,7 @@ Controls.Dialog {
             }
             Controls.ScrollView {
                 Layout.fillWidth:true; Layout.preferredHeight:Kirigami.Units.gridUnit*6
-                Controls.TextArea {
+                WorkspaceTextArea {
                     id:excerpt; textFormat:TextEdit.PlainText; wrapMode:TextEdit.WrapAnywhere
                     placeholderText:KI18n.i18nc("@info:placeholder","Paste or preview up to 8,192 characters of error output")
                     Accessible.name:placeholderText
@@ -236,7 +311,7 @@ Controls.Dialog {
                 textFormat: Text.PlainText
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }
@@ -245,7 +320,7 @@ Controls.Dialog {
         id: execution
         parent: Controls.Overlay.overlay
         sessionModel: dialog.sessionModel
-        onDraftRequested: text => {
+        onDraftRequested: text => review.before(dialog.draftDirty, () => {
             dialog.targetId = dialog.sessionModel.currentPaneId()
             const target = dialog.sessionModel.paneEntries().find(entry => entry.id === dialog.targetId)
             dialog.targetLabel = target ? target.label + " · " + target.context : ""
@@ -253,8 +328,8 @@ Controls.Dialog {
             dialog.resetParameters()
             editor.text = text
             editor.forceActiveFocus()
-        }
-        onInspectRequested: dialog.close()
+        })
+        onInspectRequested: dialog.reviewClose()
     }
 
     Controls.Dialog {
@@ -266,7 +341,21 @@ Controls.Dialog {
         width: Math.min(parent.width - 32, Kirigami.Units.gridUnit * 44)
         height: Math.min(parent.height - 32, Kirigami.Units.gridUnit * 34)
         title: KI18n.i18nc("@title:window", "Reviewed Macros and Runbooks")
-        standardButtons: Controls.Dialog.Close
+        closePolicy: dirty ? Controls.Popup.NoAutoClose : Controls.Popup.CloseOnEscape
+        readonly property string currentStep: JSON.stringify([stepLabel.text, stepText.text, stepKind.currentIndex,
+            prerequisites, compensation, commandTimeout, compensationTimeout, inputDeclarations, acceptedExitCodes])
+        property string appliedStep: ""
+        readonly property bool stepDirty: visible && currentStep !== appliedStep
+        readonly property bool dirty: visible && (stepDirty || advancedStep.visible
+            || macroName.text !== (reviewed?.name ?? "") || JSON.stringify(steps) !== JSON.stringify(reviewed?.steps ?? []))
+        function requestClose(): void { review.before(dirty, () => close()); }
+        footer: Controls.DialogButtonBox {
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Close")
+                Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+                onClicked: runbook.requestClose()
+            }
+        }
         property var recipes: []
         property var steps: []
         property var reviewed: null
@@ -299,6 +388,7 @@ Controls.Dialog {
             selected = -1; stepLabel.clear(); stepKind.currentIndex = 0; stepText.clear(); replaceExisting.checked = false;
             prerequisites = graphEnabled ? [steps[steps.length - 1].id] : [];
             compensation = ""; commandTimeout = 0; compensationTimeout = 0; inputDeclarations = ""; acceptedExitCodes = "0";
+            appliedStep = currentStep;
         }
         function selectStep(index: int): void {
             const step = steps[index];
@@ -311,6 +401,7 @@ Controls.Dialog {
             inputDeclarations = Object.keys(step.inputs ?? {}).map(key => key + ":" + step.inputs[key]).join(", ");
             acceptedExitCodes = (step.successExitCodes ?? [0]).join(", ");
             replaceExisting.checked = false;
+            appliedStep = currentStep;
         }
         function enableGraph(): void {
             if (graphEnabled || !steps.length) return;
@@ -365,6 +456,7 @@ Controls.Dialog {
             if (selected < 0) { if (list.length >= 16) return; list.push(step); selected = list.length - 1; }
             else list[selected] = step;
             steps = list;
+            appliedStep = currentStep;
         }
         function moveStep(delta: int): void {
             const next = selected + delta;
@@ -380,7 +472,11 @@ Controls.Dialog {
         onClosed: {
             reviewed = null; recipes = []; steps = []; macroName.clear(); newStep(); deleteMacro.checked = false; status = "";
         }
-        onEligibleChanged: if (visible && !eligible) { advancedStep.close(); close(); }
+        onEligibleChanged: if (visible && !eligible) {
+            advancedStep.close();
+            if (!dirty) close();
+            else status = KI18n.i18nc("@info", "The original pane is unavailable. Copy any unfinished changes before closing.");
+        }
         Controls.Dialog {
             id: advancedStep
             objectName: "macroAdvancedStep"
@@ -497,7 +593,7 @@ Controls.Dialog {
                         visible: stepKind.currentIndex === 3
                         Layout.fillWidth: true; Layout.preferredHeight: Kirigami.Units.gridUnit * 7
                         contentWidth: availableWidth
-                        Controls.TextArea {
+                        WorkspaceTextArea {
                             id: rollbackText
                             placeholderText: KI18n.i18nc("@info:placeholder","Optional compensating shell command")
                             Accessible.name: placeholderText
@@ -528,11 +624,14 @@ Controls.Dialog {
                     model: runbook.recipes; textRole: "name"
                     displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder","Choose a saved runbook…") : currentText
                     Accessible.name: KI18n.i18nc("@label","Saved macro")
-                    onActivated: runbook.loadMacro(currentIndex)
+                    onActivated: index => {
+                        currentIndex = runbook.recipes.indexOf(runbook.reviewed);
+                        review.before(runbook.dirty, () => { currentIndex = index; runbook.loadMacro(index); });
+                    }
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button","New")
-                    onClicked: { runbook.reviewed = null; runbook.steps = []; macroName.clear(); runbook.newStep(); deleteMacro.checked = false; macroBox.currentIndex = -1; }
+                    onClicked: review.before(runbook.dirty, () => { runbook.reviewed = null; runbook.steps = []; macroName.clear(); runbook.newStep(); deleteMacro.checked = false; macroBox.currentIndex = -1; })
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button","Delete saved")
@@ -557,11 +656,11 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button","Save runbook")
-                    enabled: runbook.eligible && macroName.text.trim().length > 0 && runbook.steps.length > 0
+                    enabled: runbook.eligible && !runbook.stepDirty && macroName.text.trim().length > 0 && runbook.steps.length > 0
                     onClicked: {
                         const name = macroName.text.trim();
                         const ok = dialog.sessionModel.saveMacroRecipe(name,runbook.steps,runbook.reviewed?.name === name ? runbook.reviewed.revision : "");
-                        if (ok) { runbook.refresh(); const i=runbook.recipes.findIndex(r => r.name === name); if (i >= 0) {runbook.reviewed=runbook.recipes[i]; macroBox.currentIndex=i;} }
+                        if (ok) { runbook.refresh(); const i=runbook.recipes.findIndex(r => r.name === name); if (i >= 0) {runbook.reviewed=runbook.recipes[i]; runbook.steps=runbook.reviewed.steps.slice(); macroName.text=name; macroBox.currentIndex=i;} }
                         runbook.status = ok ? KI18n.i18nc("@info","Saved. No step was performed.") : KI18n.i18nc("@info","Could not save; review an existing revision or check step limits and dependency cycles.");
                     }
                 }
@@ -575,13 +674,16 @@ Controls.Dialog {
                     currentIndex: runbook.selected
                     displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder","Choose a step to review…") : currentText
                     Accessible.name: KI18n.i18nc("@label","Macro step")
-                    onActivated: runbook.selectStep(currentIndex)
+                    onActivated: index => {
+                        currentIndex = runbook.selected;
+                        review.before(runbook.stepDirty, () => runbook.selectStep(index));
+                    }
                 }
-                Controls.Button { text: KI18n.i18nc("@action:button","Add step"); enabled: runbook.steps.length < 16; onClicked: runbook.newStep() }
+                Controls.Button { text: KI18n.i18nc("@action:button","Add step"); enabled: runbook.steps.length < 16; onClicked: review.before(runbook.stepDirty, () => runbook.newStep()) }
                 Controls.ToolButton { text: KI18n.i18nc("@action:button","Move earlier"); icon.name: "go-up"; enabled: runbook.selected > 0; onClicked: runbook.moveStep(-1) }
                 Controls.ToolButton { text: KI18n.i18nc("@action:button","Move later"); icon.name: "go-down"; enabled: runbook.selected >= 0 && runbook.selected + 1 < runbook.steps.length; onClicked: runbook.moveStep(1) }
                 Controls.ToolButton {
-                    text: KI18n.i18nc("@action:button","Remove step"); icon.name: "edit-delete"; enabled: runbook.selected >= 0
+                    text: KI18n.i18nc("@action:button","Remove step"); icon.name: "edit-delete"; enabled: runbook.selected >= 0 && !runbook.stepDirty
                     onClicked: {
                         const list=runbook.steps.slice();
                         const id=list[runbook.selected].id;
@@ -611,8 +713,10 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
-                Controls.TextArea {
+                WorkspaceTextArea {
                     id: stepText
+                    objectName: "runbookStepEditor"
+                    Keys.onEscapePressed: runbook.requestClose()
                     textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
                     placeholderText: stepKind.currentIndex === 4 ? KI18n.i18nc("@info:placeholder","Whole seconds (1–3600)") : stepKind.currentIndex === 3 ? KI18n.i18nc("@info:placeholder","Exact local shell script (no parameter expansion)") : KI18n.i18nc("@info:placeholder","Reviewed step text (up to 4,096 characters)")
                     Accessible.name: placeholderText
@@ -643,7 +747,7 @@ Controls.Dialog {
                 onClicked: {
                     if(stepKind.currentIndex === 0) {
                         dialog.resetParameters(); dialog.literalBraces=false;
-                        editor.text=stepText.text; runbook.close(); editor.forceActiveFocus();
+                        editor.text=stepText.text; runbook.requestClose(); editor.forceActiveFocus();
                     } else {
                         runbook.status=dialog.sessionModel.copyDraft(stepText.text)?KI18n.i18nc("@info","Copied the reviewed text. No terminal input was sent."):KI18n.i18nc("@info","Clipboard unavailable.");
                     }
@@ -651,12 +755,12 @@ Controls.Dialog {
             }
             Controls.Label {
                 Layout.fillWidth: true
-                text: runbook.status
+                text: runbook.stepDirty ? KI18n.i18nc("@info", "Unsaved step. Insert or update this step before saving the runbook.") + " " + runbook.status : runbook.status
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }
@@ -703,21 +807,22 @@ Controls.Dialog {
                 textRole: "name"
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved snippet…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved snippets")
-                onActivated: {
-                    const record = dialog.filteredSnippets[currentIndex];
-                    if (record) {
+                onActivated: index => {
+                    const record = dialog.filteredSnippets[index];
+                    if (record) review.before(dialog.draftDirty, () => {
+                        currentIndex = index;
                         editor.text = record.value;
                         snippetName.text = record.name;
                         snippetGroup.text = record.group || "";
                         snippetTags.text = (record.tags || []).join(", ");
                         dialog.deleting = false;
                         dialog.message = "";
-                    }
+                    });
                 }
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "New Draft")
-                onClicked: {
+                onClicked: review.before(dialog.draftDirty, () => {
                     editor.clear();
                     snippetName.clear();
                     snippetGroup.clear();
@@ -726,7 +831,7 @@ Controls.Dialog {
                     dialog.deleting = false;
                     dialog.message = "";
                     editor.forceActiveFocus();
-                }
+                })
             }
         }
 
@@ -755,9 +860,10 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            Controls.TextArea {
+            WorkspaceTextArea {
                 id: editor
                 objectName: "draftEditor"
+                Keys.onEscapePressed: dialog.reviewClose()
                 placeholderText: KI18n.i18nc("@info:placeholder", "Write or review text before pasting")
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
@@ -919,7 +1025,7 @@ Controls.Dialog {
                     text: dialog.reviewed ? KI18n.i18nc("@label", "Review exact text to paste (no Enter appended)")
                         : KI18n.i18nc("@info", "Complete all fields with valid values and acknowledge any raw or secret values.")
                 }
-                Controls.TextArea {
+                WorkspaceTextArea {
                     Layout.fillWidth: true
                     visible: dialog.reviewed
                     readOnly: true
@@ -1003,14 +1109,15 @@ Controls.Dialog {
             textFormat: Text.PlainText
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 
     footer: Controls.DialogButtonBox {
         Controls.Button {
             text: KI18n.i18nc("@action:button", "Cancel")
-            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
+            onClicked: dialog.reviewClose()
         }
         Controls.Button {
             text: dialog.unresolved && !dialog.filling ? KI18n.i18nc("@action:button", "Copy Template") : KI18n.i18nc("@action:button", "Copy Only")

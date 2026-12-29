@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "WindowManager.h"
-#include "DesktopIntegration.h"
-#include "ProfileSync.h"
 #include "AccountProfileSync.h"
+#include "DesktopIntegration.h"
 #include "PaneNode.h"
+#include "ProfileSync.h"
 #include "RunningCommandCheck.h"
 #include "Session.h"
 #include "StartupTrace.h"
@@ -13,6 +13,7 @@
 #include "TerminalSession.h"
 #include "TerminalTab.h"
 #include "WorkflowStore.h"
+#include "TerminalView.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/TerminalPresets.h"
@@ -120,7 +121,7 @@ public:
             normalGeometry = window->geometry();
         }
     }
-
+    const QString windowId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     TerminalSettings *const sharedSettings;
     TabModel *sessions;
     DesktopIntegration *desktop;
@@ -399,7 +400,7 @@ QString relation(const QKeySequence &a,const QKeySequence &b)
         return QStringLiteral("prefix");
     return {};
 }
-QString terminalRoute(const QKeySequence &key)
+QString terminalRoute(const QKeySequence &key, int mode)
 {
     if (key.isEmpty()) return {};
     const auto first = key[0];
@@ -407,6 +408,19 @@ QString terminalRoute(const QKeySequence &key)
     const auto code = first.key();
     if (code == Qt::Key_Menu || (code == Qt::Key_F10 && modifiers == Qt::ShiftModifier))
         return i18n("Terminal context menu");
+    if (first == QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_C))
+        return i18n("Copy selection. With no selection, no interrupt is sent.");
+    if (code == Qt::Key_F3 && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier))
+        return i18n("Find next or previous only while a populated Find bar has focus. Otherwise this is terminal input.");
+    if (TerminalView::protectsKey(first, mode)) {
+        if (key.count() > 1)
+            return i18n("The terminal receives the first key. This chord cannot start while the terminal has focus.");
+        if (first == QKeyCombination(Qt::ControlModifier, Qt::Key_C))
+            return i18n("Sent to the foreground program. In keyboard selection mode this copies and exits selection.");
+        if (modifiers.testFlag(Qt::AltModifier))
+            return i18n("The terminal receives this Alt combination before tab shortcuts and automatic button mnemonics.");
+        return i18n("The terminal receives this key before application shortcuts.");
+    }
     if (modifiers == Qt::ControlModifier) {
         switch(code) {
         case Qt::Key_C: return i18n("Interrupt foreground process");
@@ -480,8 +494,13 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
             const auto conflict=relation(inspect,binding.key);
             if(!conflict.isEmpty())add(conflict,binding.key.toString(QKeySequence::NativeText),binding.label,i18n("Inspected sequence"));
         }
-        const auto route=terminalRoute(inspect);
-        if(!route.isEmpty())add(QStringLiteral("terminal"),inspect.toString(QKeySequence::NativeText),i18n("Terminal or shell"),route);
+        const auto route=terminalRoute(inspect, m_settings->shortcutMode());
+        if (!route.isEmpty()) {
+            add(QStringLiteral("terminal"), inspect.toString(QKeySequence::NativeText), i18n("Terminal or shell"), route);
+        } else {
+            add(QStringLiteral("application"), inspect.toString(QKeySequence::NativeText), i18n("Application shortcuts allowed"),
+                i18n("Enabled actions or a chord prefix can claim this key. Otherwise the focused terminal receives it."));
+        }
         return result;
     }
     for(qsizetype i=0;i<bindings.size();++i){
@@ -491,7 +510,7 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
             const auto conflict=relation(a.key,b.key);
             if(!conflict.isEmpty())add(conflict,a.key.toString(QKeySequence::NativeText),a.label,b.label);
         }
-        const auto route=terminalRoute(a.key);
+        const auto route=terminalRoute(a.key, m_settings->shortcutMode());
         if(!route.isEmpty() && !(a.id.endsWith(QStringLiteral("/hamburger_menu")) && route==i18n("Terminal context menu")))
             add(QStringLiteral("terminal"),a.key.toString(QKeySequence::NativeText),a.label,route);
     }
@@ -503,9 +522,6 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     , m_settings{settings}
     , m_presets{presets}
     , m_palettes{palettes}
-    , m_engine{std::make_unique<QQmlApplicationEngine>()}
-    , m_folderSync{new ProfileSync(this)}
-    , m_accountSync{new AccountProfileSync(this)}
 {
     m_activeWorkspaceGroupId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_workspaceSetRecoveryTimer.setSingleShot(true);
@@ -516,15 +532,23 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
     if (traceStartup) {
         startupPhase.start();
     }
-    KLocalization::setupLocalizedContext(m_engine.get());
-    m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
-
-    if (m_engine->rootObjects().isEmpty()) {
-        qFatal("Could not initialize application actions.");
+    m_engine = std::make_unique<QQmlApplicationEngine>();
+    if (traceStartup) {
+        StartupTrace::duration("qml-engine-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
     }
-
+    m_folderSync = new ProfileSync(this);
+    if (traceStartup) {
+        StartupTrace::duration("folder-sync-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
+    m_accountSync = new AccountProfileSync(this);
+    if (traceStartup) {
+        StartupTrace::duration("account-sync-created", startupPhase.nsecsElapsed());
+        startupPhase.restart();
+    }
+    KLocalization::setupLocalizedContext(m_engine.get());
     connect(presets, &TerminalPresets::changed, this, &WindowManager::updatePresetActions);
-    updatePresetActions();
 #ifdef KWI_HAVE_GLOBAL_ACCEL
     const auto desktops = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower().split(QLatin1Char(':'));
     const auto kdeFullSession = qEnvironmentVariable("KDE_FULL_SESSION").toLower();
@@ -539,16 +563,12 @@ WindowManager::WindowManager(TerminalSettings *settings, TerminalPresets *preset
         globalAccel->setDefaultShortcut(m_quickTerminalShortcutAction, defaults);
         globalAccel->setShortcut(m_quickTerminalShortcutAction, defaults);
         connect(m_quickTerminalShortcutAction, &QAction::triggered, this, [this] { summonQuickTerminal(); });
-        connect(globalAccel, &KGlobalAccel::globalShortcutChanged, this,
-                [this](QAction *action, const QKeySequence &) {
-                    if (action == m_quickTerminalShortcutAction) Q_EMIT quickTerminalShortcutChanged();
-                });
+        connect(globalAccel, &KGlobalAccel::globalShortcutChanged, this, [this](QAction *action, const QKeySequence &) {
+            if (action == m_quickTerminalShortcutAction) Q_EMIT quickTerminalShortcutChanged();
+        });
         Q_EMIT quickTerminalShortcutChanged();
     }
 #endif
-    if (traceStartup) {
-        StartupTrace::duration("action-definitions-ready", startupPhase.nsecsElapsed());
-    }
     // Only an explicitly opted-in account may access the keychain at launch.
     // Defer this work until the first shell window can become responsive.
     QTimer::singleShot(1500,this,[this]{
@@ -584,6 +604,10 @@ WindowManager::~WindowManager()
 
 void WindowManager::updatePresetActions()
 {
+    if (!m_actionDefinitionsLoaded) {
+        return;
+    }
+
     // Use the preset ID in the collection name so saved shortcuts survive a rename.
     // Reuse the action because Kirigami tracks unsaved edits by ActionData pointer.
     QQmlComponent component{m_engine.get(), QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions.PresetAction")};
@@ -620,6 +644,66 @@ void WindowManager::updatePresetActions()
 
     if (changed || removed) {
         Q_EMIT presetActionsChanged();
+    }
+}
+
+QString WindowManager::guideBase() const
+{
+    return QStringLiteral("https://github.com/snapetech-org/kwiNG/blob/" KWI_GUIDE_REVISION "/docs/");
+}
+
+QVariantMap WindowManager::appliedShortcutNames() const
+{
+    QVariantMap result;
+    if (!m_definitions) return result;
+    const auto actions = m_definitions->findChildren<QAction *>();
+    for (const auto *action : actions) {
+        const auto collection = action->parent()->property("name").toString();
+        const auto name = action->property("name").toString();
+        if (collection.isEmpty() || name.isEmpty()) continue;
+        QStringList names;
+        const auto sequences = action->shortcuts();
+        for (const auto &key : sequences) {
+            if (key.isEmpty()) continue;
+            names << key.toString(QKeySequence::NativeText) << key.toString(QKeySequence::PortableText);
+        }
+        names.removeDuplicates();
+        result.insert(collection + u'/' + name, names);
+    }
+    return result;
+}
+
+void WindowManager::initializeActionDefinitions()
+{
+    if (m_actionDefinitionsLoaded) {
+        return;
+    }
+
+    const bool traceStartup{StartupTrace::enabled()};
+    QElapsedTimer startupPhase;
+    if (traceStartup) {
+        startupPhase.start();
+    }
+
+    const auto rootCount = m_engine->rootObjects().size();
+    m_engine->loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("ActionDefinitions"));
+
+    if (m_engine->rootObjects().size() <= rootCount) {
+        qFatal("Could not initialize application actions.");
+    }
+
+    m_actionDefinitionsLoaded = true;
+    m_definitions = m_engine->rootObjects().at(rootCount);
+    if (m_activeWindow) {
+        const auto roots = m_engine->rootObjects();
+        if (!roots.isEmpty()) {
+            roots.constFirst()->setProperty("pageRow", m_activeWindow->property("pageStack"));
+        }
+    }
+    updatePresetActions();
+    Q_EMIT actionDefinitionsReady();
+    if (traceStartup) {
+        StartupTrace::duration("action-definitions-ready", startupPhase.nsecsElapsed());
     }
 }
 
@@ -825,6 +909,13 @@ void WindowManager::completeDrop(const QString &token)
         return;
     }
 
+    // A cross-window drop of the final tab also disposes its window.
+    // Check again at drop time, after the asynchronous drag has finished.
+    if (source != destination && source->count() == 1 && (!draggingPane || tab->paneCount() == 1)
+        && source->blockUnsavedClose()) {
+        return;
+    }
+
     TerminalTab *destinationTab = nullptr;
 
     if (edge != Qt::Edge{}) {
@@ -964,6 +1055,12 @@ WindowManager::WindowContext *WindowManager::createWindow()
     context->window->QObject::setParent(context);
     context->window->installEventFilter(context);
     context->normalGeometry = context->window->geometry();
+    context->window->installEventFilter(this);
+    connect(context->window,
+            &QQuickWindow::frameSwapped,
+            this,
+            &WindowManager::initializeActionDefinitions,
+            static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
 
     // HACK: Union assumes Quick tab bars are immutable (KDE bug 527467).
     // Look up Union's attached object at runtime to avoid a build dependency.
@@ -1008,6 +1105,9 @@ WindowManager::WindowContext *WindowManager::createWindow()
     connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::automationSessionsChanged);
     connect(context->sessions, &TabModel::countChanged, this, &WindowManager::automationSessionsChanged);
     connect(context->sessions, &TabModel::currentIndexChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::tabPaneCountChanged, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::rowsMoved, this, &WindowManager::panePickerChanged);
     connect(context->sessions, &TabModel::countChanged, this, [this] {
         scheduleWorkspaceSetRecoverySnapshot();
     });
@@ -1040,6 +1140,12 @@ WindowManager::WindowContext *WindowManager::createWindow()
     });
     connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
         Q_EMIT automationSessionsChanged();
+        connect(session, &TerminalSession::attentionChanged, context, [this] {
+            Q_EMIT panePickerChanged();
+        });
+        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
+            Q_EMIT panePickerChanged();
+        });
         connect(session, &TerminalSession::progressChanged, context, [this] {
             updateProgress();
         });
@@ -1084,10 +1190,15 @@ WindowManager::WindowContext *WindowManager::createWindow()
 
     connect(context, &QObject::destroyed, this, [this, context] {
         m_windows.removeAll(context);
+        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
         updateProgress();
     });
 
     m_windows.append(context);
+
+    if (m_actionDefinitionsLoaded) {
+        Q_EMIT actionDefinitionsReady();
+    }
 
     return context;
 }
@@ -1124,6 +1235,46 @@ void WindowManager::initializeWindow(WindowContext *context)
             disconnect(scaleConnection);
         },
         Qt::SingleShotConnection);
+}
+
+bool WindowManager::eventFilter(QObject *watched, QEvent *event)
+{
+    bool initializeFromInput{false};
+    bool focusedTerminalTextInput{false};
+    const auto *window = qobject_cast<QQuickWindow *>(watched);
+    const auto *terminal = window ? qobject_cast<TerminalView *>(window->activeFocusItem()) : nullptr;
+    const bool focusedTerminalInputMethod = terminal && event->type() == QEvent::InputMethod;
+    if (event->type() == QEvent::KeyPress) {
+        const auto *keyEvent = static_cast<const QKeyEvent *>(event);
+        const auto actionModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+        focusedTerminalTextInput = terminal && !keyEvent->text().isEmpty() && (keyEvent->modifiers() & actionModifiers) == Qt::NoModifier;
+    }
+
+    switch (event->type()) {
+    case QEvent::KeyPress:
+        // Plain text already has a destination; don't make it wait for shared action setup.
+        initializeFromInput = !m_actionDefinitionsLoaded && !focusedTerminalTextInput;
+        break;
+    case QEvent::MouseButtonPress:
+    case QEvent::TouchBegin:
+    case QEvent::TabletPress:
+    case QEvent::InputMethod:
+        initializeFromInput = !m_actionDefinitionsLoaded && !focusedTerminalInputMethod;
+        break;
+    default:
+        break;
+    }
+
+    if (initializeFromInput) {
+        initializeActionDefinitions();
+        std::unique_ptr<QEvent> replay{event->clone()};
+        if (replay) {
+            QCoreApplication::sendEvent(watched, replay.get());
+            return true;
+        }
+    }
+
+    return QObject::eventFilter(watched, event);
 }
 
 void WindowManager::updateProgress()
@@ -1303,6 +1454,13 @@ void WindowManager::requestQuit(WindowContext *context, bool force)
         candidate->sessions->cancelClose();
     }
 
+    // Preflight every window before tearing any of them down, including after async checks.
+    for (auto *candidate : std::as_const(m_windows)) {
+        if (candidate->sessions->blockUnsavedClose()) {
+            activate(candidate);
+            return;
+        }
+    }
     const auto serial = ++m_quitRequestSerial;
 
     if (!force && m_settings->confirmCloseRunning()) {
@@ -1316,7 +1474,9 @@ void WindowManager::requestQuit(WindowContext *context, bool force)
 
             if (snapshot != sessionSnapshot()) {
                 requestQuit(requester, false);
-            } else if (m_settings->confirmCloseRunning() && running) {
+            } else if (m_settings->confirmCloseRunning() && (running || std::ranges::any_of(m_windows, [](auto *window) {
+                return window->sessions->pinnedCount() > 0;
+            }))) {
                 requester->sessions->requestCloseConfirmation(TabModel::CloseScope::Application);
             } else {
                 requestQuit(requester, true);
@@ -1345,7 +1505,12 @@ void WindowManager::setActiveWindow(QQuickWindow *window)
 {
     m_activeWindow = window;
     m_engine->setIncubationController(window->incubationController());
-    m_engine->rootObjects().constFirst()->setProperty("pageRow", window->property("pageStack"));
+    if (m_actionDefinitionsLoaded) {
+        const auto roots = m_engine->rootObjects();
+        if (!roots.isEmpty()) {
+            roots.constFirst()->setProperty("pageRow", window->property("pageStack"));
+        }
+    }
 }
 
 void WindowManager::activate(WindowContext *context, bool fullscreen)
@@ -2028,6 +2193,70 @@ bool WindowManager::focusHistorySession(const QString &id)
     return false;
 }
 
+QVariantList WindowManager::panePickerEntries(TabModel *source) const
+{
+    QVariantList result;
+    if (!contextForSessions(source)) {
+        return result;
+    }
+    // Local results retain custom tab names. A foreign tab's name can
+    // originate from a private sibling, so only expose the public pane.
+    result = source->paneEntries();
+    int number = 0;
+    for (const auto *context : m_windows) {
+        if (!context->window || context->disposeAfterDrag) {
+            continue;
+        }
+        ++number;
+        if (context->sessions == source) {
+            continue;
+        }
+        const auto entries = context->sessions->paneEntries();
+        for (const auto &entry : entries) {
+            auto row = entry.toMap();
+            auto *session = row.value(QStringLiteral("session")).value<TerminalSession *>();
+            if (!session || session->privatePane()) {
+                continue;
+            }
+            row.insert(QStringLiteral("label"), session->title());
+            auto contextLabel = i18nc("@item", "Window %1", number);
+            contextLabel += QStringLiteral(" · ");
+            contextLabel += row.value(QStringLiteral("context")).toString();
+            row.insert(QStringLiteral("context"), contextLabel);
+            result.append(row);
+        }
+    }
+    return result;
+}
+
+int WindowManager::pendingBellTabs(TabModel *source) const
+{
+    if (!contextForSessions(source)) {
+        return 0;
+    }
+    int total = 0;
+    for (const auto *context : m_windows) {
+        if (!context->window || context->disposeAfterDrag) {
+            continue;
+        }
+        const auto *model = context->sessions;
+        for (int index = 0; index < model->count(); ++index) {
+            const auto *tab = model->tabAt(index);
+            if (tab && tab->bellPending() && (source == model || std::ranges::any_of(tab->sessions(), [](const TerminalSession *session) {
+                return !session->privatePane() && session->bellPending();
+            }))) {
+                ++total;
+            }
+        }
+    }
+    return total;
+}
+
+bool WindowManager::focusPickedPane(TabModel *source, const QString &id)
+{
+    return contextForSessions(source) && (source->activatePaneId(id) || focusSession(QUuid(id)));
+}
+
 bool WindowManager::focusSession(const QUuid &id)
 {
     for (auto *context : std::as_const(m_windows)) {
@@ -2232,11 +2461,42 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
     return context->window;
 }
 
+QVariantList WindowManager::tabDestinations(TabModel *source) const
+{
+    QVariantList result;
+    int number = 0;
+    for (const auto *context : m_windows) {
+        ++number;
+        if (context->sessions == source || !context->window || context->disposeAfterDrag || !context->sessions->count()) continue;
+        const auto label = context->sessions->hasPrivatePanes() ? i18n("Window %1", number)
+            : i18n("Window %1 — %2", number, context->window->title().simplified().left(48));
+        result.append(QVariantMap{{QStringLiteral("id"), context->windowId}, {QStringLiteral("label"), label}});
+    }
+    return result;
+}
+
+bool WindowManager::moveTabToWindow(TabModel *source, TerminalTab *tab, const QString &windowId)
+{
+    if (!source || !tab || !contextForSessions(source) || source->indexOfTab(tab) < 0 || m_draggedTab) return false;
+    for (auto *context : std::as_const(m_windows)) {
+        if (context->windowId != windowId || context->sessions == source || context->disposeAfterDrag
+            || !context->window || !context->sessions->count()) continue;
+        if (source->count() == 1 && source->blockUnsavedClose()) {
+            return false;
+        }
+        context->sessions->adoptTab(source->takeTab(source->indexOfTab(tab)));
+        activate(context);
+        QMetaObject::invokeMethod(context->window, "focusTerminal", Qt::QueuedConnection);
+        return true;
+    }
+    return false;
+}
+
 void WindowManager::detach(WindowContext *source, TerminalTab *tab)
 {
     const int index{source->sessions->indexOfTab(tab)};
 
-    if (index < 0) {
+    if (index < 0 || (source->sessions->count() == 1 && source->sessions->blockUnsavedClose())) {
         return;
     }
 

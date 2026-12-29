@@ -123,7 +123,9 @@ DesktopIntegration::DesktopIntegration(TabModel *sessions, Mode mode, QObject *p
         disconnect(session, nullptr, this, nullptr);
     });
 
-    connect(sessions, &TabModel::currentSessionChanged, this, &DesktopIntegration::dismissCurrentNotification);
+    connect(sessions, &TabModel::currentSessionChanged, this, [this] {
+        dismissCurrentNotification();
+    });
 }
 
 void DesktopIntegration::watchSession(TerminalSession *session)
@@ -171,7 +173,10 @@ void DesktopIntegration::setWindow(QWindow *newWindow)
 
     if (newWindow) {
         newWindow->installEventFilter(this);
-        connect(newWindow, &QWindow::activeChanged, this, &DesktopIntegration::dismissCurrentNotification);
+        connect(newWindow, &QWindow::activeChanged, this, [this] {
+            // Returning to the window alone does not identify the ringing tab.
+            dismissCurrentNotification(false);
+        });
     }
 }
 
@@ -207,6 +212,16 @@ bool DesktopIntegration::eventFilter(QObject *object, QEvent *event)
     case QEvent::ShortcutOverride:
     case QEvent::KeyPress: {
         const auto *key = static_cast<QKeyEvent *>(event);
+        // Window shortcuts outside a modal Quick popup are suppressed. Only
+        // claim F1 while the active workspace tool has opted in to help.
+        if (m_contextHelpEnabled && !m_windowBlocked && key->key() == Qt::Key_F1 && key->modifiers() == Qt::NoModifier) {
+            m_bareAltPressed = false;
+            event->accept();
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                Q_EMIT contextHelpRequested();
+            }
+            return true;
+        }
         const bool bareAlt = key->key() == Qt::Key_Alt && !(key->modifiers() & ~Qt::AltModifier);
         if (!bareAlt || (event->type() == QEvent::KeyPress && !key->isAutoRepeat())) {
             m_bareAltPressed = bareAlt;
@@ -502,6 +517,16 @@ void DesktopIntegration::exportRedactedOutput(const QUrl &url, TerminalSession *
     job->start();
 }
 
+void DesktopIntegration::openTabDirectory(TerminalSession *session)
+{
+    const auto path = m_sessions->localTabDirectory(session);
+    if (path.isEmpty()) {
+        setError(i18n("The local directory is no longer available."));
+        return;
+    }
+    openUrl(QUrl::fromLocalFile(QDir(path).absolutePath() + QLatin1Char('/')));
+}
+
 void DesktopIntegration::openCurrentDirectory(TerminalSession *session)
 {
     if (!session || m_sessions->indexOf(session) < 0) {
@@ -720,7 +745,11 @@ void DesktopIntegration::notify(TerminalSession *session, const QString &event, 
     if (focused && !session->settings()->notifyWhileFocused()) return;
 
     recordAttention(session, event);
-    session->setAttention(true);
+    if (event == QStringLiteral("bell")) {
+        session->markBellPending();
+    } else {
+        session->setAttention(true);
+    }
     if (!session->settings()->desktopNotificationEnabled(event)) return;
     const bool monitoring{event == QStringLiteral("activity") || event == QStringLiteral("silence")};
 
@@ -777,14 +806,22 @@ void DesktopIntegration::dismissNotification(TerminalSession *session)
     }
 }
 
-void DesktopIntegration::dismissCurrentNotification()
+void DesktopIntegration::dismissAlert(TerminalSession *session)
+{
+    if (!session || m_sessions->indexOf(session) < 0) return;
+    session->setAttention(false);
+    dismissNotification(session);
+}
+
+void DesktopIntegration::dismissCurrentNotification(bool acknowledgeBell)
 {
     if (m_sessionFocused && m_window && m_window->isActive()) {
         if (auto *session = m_sessions->currentSession()) {
-            session->setAttention(false);
+            if (acknowledgeBell || !session->bellPending()) {
+                session->setAttention(false);
+            }
+            dismissNotification(session);
         }
-
-        dismissNotification(m_sessions->currentSession());
     }
 }
 
@@ -797,6 +834,7 @@ void DesktopIntegration::activateSession(TerminalSession *session, const QString
     }
 
     m_sessions->activateSession(session);
+    session->setAttention(false);
     m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
     m_window->setVisible(true);
 

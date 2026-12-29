@@ -22,6 +22,7 @@
 
 class QAbstractItemModel;
 class QAction;
+class QEvent;
 class QQuickWindow;
 class QQuickItem;
 class QQmlApplicationEngine;
@@ -79,6 +80,8 @@ public:
     // A profile-only model persists across desktop windows; create it only
     // when a sync workflow is used.
     Q_INVOKABLE TabModel *profileSyncModel();
+    Q_INVOKABLE QString guideBase() const;
+    Q_INVOKABLE QVariantMap appliedShortcutNames() const;
     Q_INVOKABLE PresetEditor *presetEditorFor(Kwi::TabModel *sessions);
     Q_INVOKABLE bool summonQuickTerminal();
     Q_INVOKABLE bool minimizeQuickTerminal();
@@ -102,6 +105,9 @@ public:
     [[nodiscard]] QList<QPair<QPointer<TerminalSession>, QString>> historySearchTargets(const TabModel *scope) const;
     [[nodiscard]] bool historySearchContains(const TerminalSession *session) const;
     Q_INVOKABLE bool focusHistorySession(const QString &id);
+    Q_INVOKABLE QVariantList panePickerEntries(Kwi::TabModel *source) const;
+    Q_INVOKABLE int pendingBellTabs(Kwi::TabModel *source) const;
+    Q_INVOKABLE bool focusPickedPane(Kwi::TabModel *source, const QString &id);
     Q_INVOKABLE QVariantList shortcutDiagnostics(QAbstractItemModel *model, const QString &probe = {}) const;
     Q_INVOKABLE QVariantMap pendingShortcutEdits(QAbstractItemModel *model) const;
     Q_INVOKABLE void restoreShortcutEdits(QAbstractItemModel *model, const QVariantMap &edits) const;
@@ -109,6 +115,8 @@ public:
     [[nodiscard]] int count() const;
     [[nodiscard]] TabModel *sessions(const QQuickWindow *window) const;
     [[nodiscard]] Q_INVOKABLE QQuickItem *paneContent(Kwi::PaneNode *pane);
+    [[nodiscard]] Q_INVOKABLE QVariantList tabDestinations(Kwi::TabModel *source) const;
+    Q_INVOKABLE bool moveTabToWindow(Kwi::TabModel *source, Kwi::TerminalTab *tab, const QString &windowId);
     Q_INVOKABLE void detachPane(Kwi::TabModel *source, Kwi::TerminalSession *session);
 
     [[nodiscard]] TerminalTab *draggedTab() const;
@@ -123,9 +131,11 @@ public:
 
 Q_SIGNALS:
     void dragChanged();
+    void panePickerChanged();
     void presetActionsChanged();
     void quickTerminalShortcutChanged();
     void automationSessionsChanged();
+    void actionDefinitionsReady();
 
 private:
     class WindowContext;
@@ -142,12 +152,14 @@ private:
     void disposeWindow(WindowContext *context);
     void updateProgress();
     void updatePresetActions();
+    void initializeActionDefinitions();
     void requestQuit(WindowContext *context, bool force);
     void cancelQuit(const TabModel *source);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
     void scheduleWorkspaceSetRecoverySnapshot();
     void writeWorkspaceSetRecoverySnapshot();
     void removeWorkspaceSetRecoverySnapshot();
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     TerminalSettings *m_settings;
     TerminalPresets *m_presets;
@@ -155,6 +167,8 @@ private:
     std::unique_ptr<QQmlApplicationEngine> m_engine;
     ProfileSync *m_folderSync{};
     AccountProfileSync *m_accountSync{};
+    bool m_actionDefinitionsLoaded{};
+    QPointer<QObject> m_definitions;
     TabModel *m_profileModel{};
     QHash<QString, QObject *> m_presetActions{};
     QHash<PaneNode *, QQuickItem *> m_paneContents{};

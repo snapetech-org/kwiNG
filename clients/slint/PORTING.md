@@ -1,0 +1,48 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+# Slint client port status
+
+The Slint client is the cross-platform direction for kwiNG. It is not yet a
+replacement for the existing Qt/KDE application. The capability inventory and
+release requirements remain in the [full-scope plan](../../docs/full-scope-plan.md)
+and [capability backlog](../../docs/capability-backlog.md); this file records
+what the Slint tree actually implements.
+
+## Current capability status
+
+| Area | Current implementation | Work required before parity |
+| --- | --- | --- |
+| Terminal protocol and rendering | `vt100` screen with ANSI colors, common text styles, inverse video, a visible cursor, resize and bounded scrollback; native touch keyboard input and common control keys | Replace the prototype parser with the production Ghostty VT behavior; add graphics, selection, links, search, marks, IME, clipboard, mouse and complete keyboard protocols. |
+| Session lifecycle | Local PTY on desktop; password-authenticated SSH on native targets with an exact SHA256 host-key pin; browser gateway with one-use tickets, origin and target allowlists, and bounded sessions | Add public-key and agent auth, keyboard-interactive/MFA, multiplexer and remote-console sessions, reconnect rules and end-to-end gateway deployment qualification. |
+| Workspace | One terminal view | Port tabs, panes, windows, layouts, reordering, recently closed state and automation IDs. |
+| Configuration | No profile or settings store | Port versioned profiles, themes, key bindings, searchable settings, import/export and safe migration. |
+| Security | SSH rejects a server key unless its SHA256 fingerprint matches the value entered by the user; successful connections save host, port and verified pin in app-private config or browser local storage; password input is masked and cleared after each attempt | Add native keychain/keystore integration for credentials, private-session controls, reviewed clipboard and bounded local storage. |
+| Tools and workflows | No action catalog or operation UI | Port the discoverable action model, reviewed runbooks, snippets, files, system tools, collaboration and applicable integrations from the full-scope backlog. |
+| Accessibility | Native terminal surfaces expose the visible text viewport as one accessible text value; the browser host adds a focusable DOM transcript mirror | Add semantic terminal ranges and actions; expose browser connection and toolbar controls; qualify keyboard-only use and screen readers on each native OS and browser. |
+| Localization | No translated client UI | Connect the existing translation sources, preserve stable action IDs and qualify layout expansion, RTL and platform input methods. |
+
+## Platform gates
+
+| Platform | Current evidence | Still required |
+| --- | --- | --- |
+| Linux desktop | Hosted x64 and arm64 Ubuntu build lanes; Slint Winit uses X11/Wayland | KDE, GNOME, other Wayland compositors, X11, Flatpak, accessibility, IME, packaging and install/upgrade checks. |
+| Windows | Hosted desktop build lane | Native input, fonts, credential store, screen readers, installer/portable packaging, upgrade and rollback. |
+| macOS | Hosted native desktop build lane; Apple Silicon runners also cross-build x86_64 | arm64 and Intel runtime qualification, keychain, VoiceOver, native input/menu behavior, signed and notarized package. |
+| FreeBSD and other BSDs | FreeBSD 15.2 passed; the NetBSD X11 release set URLs were corrected and the current NetBSD/OpenBSD run is pending | Get NetBSD and OpenBSD builds passing, then qualify input, accessibility and packages. |
+| Android | Native SSH UI/transport and masked touch keyboard input; hosted unsigned arm64 APK build lane; Android API 26+ | Physical device, Android network behavior, secure credential storage, TalkBack, split-screen, rotation, offline behavior and Play package. |
+| iOS | Native SSH UI/transport and masked touch keyboard input; iOS 15+; hosted simulator and unsigned arm64 device build lanes | Physical-device run, Keychain, VoiceOver, touch/keyboard/rotation behavior, signing, archive and App Store package. |
+| Browser | WebAssembly client uses an authenticated WSS gateway; browser and gateway builds are in hosted CI | Qualify end-to-end sessions and deployment, browser storage/clipboard policy, reconnect handling, keyboard and screen-reader surface, CSP and hosted deployment. |
+| Samsung Tizen | Tizen TV manifest and WGT packaging script embed the shared WebAssembly app in one HTML asset; packaging requires a local TV certificate profile and its 10-character distributor package ID | Run the vendor packaging flow, verify the signed artifact, then qualify remote navigation and text entry, gateway policy, accessibility, emulator and supported physical TVs. |
+| LG webOS | LG webOS CLI packages a self-contained HTML entry point generated from the WebAssembly build; webOS TV 5.0 is the minimum target; no TV install or run | Hosted package artifact, remote navigation and text entry, gateway policy, and device qualification across supported web engines. |
+| Amazon Fire TV (Fire OS) | Android arm64 debug APK lane with API 26 minimum; Fire OS installation not qualified | Remote-control navigation, Fire OS install and lifecycle qualification, and signed Appstore package. |
+| Amazon Fire TV (Vega OS) | React Native WebView wrapper, manifest and hosted VPKG build lane use a self-contained HTML entry point generated from the WebAssembly app; OS minimum 1.2 and target 2.0; package run is pending | Qualify remote navigation and text entry, gateway policy, accessibility, and a physical Fire TV before store submission. |
+
+## Completion rule
+
+A successful build proves only that one build target compiles. A platform is
+complete only when its applicable capability rows work end to end on the
+platform, native packaging installs and upgrades cleanly, required assistive
+technology and input methods pass, and real-device or native-runner evidence is
+recorded. Feature parity must be measured against the linked capability
+backlog; a smaller mobile or TV surface needs an explicit, reviewed applicability
+decision for each omitted desktop capability.

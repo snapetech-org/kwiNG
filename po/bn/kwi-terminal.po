@@ -1,0 +1,307 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+msgid ""
+msgstr ""
+"Project-Id-Version: kwi-terminal\n"
+"Report-Msgid-Bugs-To: https://github.com/snapetech-org/kwiNG/issues\n"
+"PO-Revision-Date: 2026-12-28 00:00+0000\n"
+"Last-Translator: SnapeTech contributors\n"
+"Language-Team: none\n"
+"Language: bn\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal: %1"
+msgstr "টার্মিনাল: %1"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal"
+msgstr "টার্মিনাল"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal output and command input."
+msgstr "টার্মিনালের আউটপুট ও কমান্ড দেওয়ার জায়গা।"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal bell"
+msgstr "টার্মিনালের ঘণ্টা"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "আকার: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "সাধারণ ফাইল বেছে নিন, সিম্বলিক লিংক বা ডিভাইস নয়।"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "টার্মিনালের আউটপুট বৈধ UTF-8 ফরম্যাটে ছিল না।"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
+#, kde-format
+msgid "Could not read terminal output."
+msgstr "টার্মিনালের আউটপুট পড়া যায়নি।"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
+#, kde-format
+msgid "This terminal is no longer available."
+msgstr "এই টার্মিনালটি আর ব্যবহার করা যাবে না।"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
+#, kde-format
+msgid "The terminal history changed while saving output."
+msgstr "আউটপুট সংরক্ষণের সময় টার্মিনালের ইতিহাস বদলে গেছে।"
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:25
+#, kde-format
+msgid "Could not attach to an invalid terminal descriptor."
+msgstr "অবৈধ টার্মিনাল ডিসক্রিপ্টর দিয়ে সংযোগ করা যায়নি।"
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:37
+#: libs/kwi-terminal/src/process/ProcessController.cpp:21
+#, kde-format
+msgid "Could not attach to the terminal: %1"
+msgstr "টার্মিনালে সংযোগ করা যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:163
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:121
+#, kde-format
+msgid "Could not create a terminal: %1"
+msgstr "টার্মিনাল তৈরি করা যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start the host terminal query."
+msgstr "হোস্টের টার্মিনাল-সংক্রান্ত অনুসন্ধান শুরু করা যায়নি।"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start a host helper: %1"
+msgstr "হোস্টের সহায়ক প্রোগ্রাম চালু করা যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:309
+#, kde-format
+msgid "Could not find the system shell on the host."
+msgstr "হোস্টে সিস্টেমের shell খুঁজে পাওয়া যায়নি।"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:310
+#, kde-format
+msgid "Could not find the terminal command on the host: %1"
+msgstr "হোস্টে টার্মিনাল কমান্ডটি খুঁজে পাওয়া যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:354
+#, kde-format
+msgid "Could not start the host terminal command: %1"
+msgstr "হোস্টে টার্মিনাল কমান্ডটি চালু করা যায়নি: %1"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "টার্মিনালের শুরুর ডিরেক্টরির পাথ অবশ্যই অ্যাবসলিউট হতে হবে।"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "কমান্ডে একটি নাল অক্ষর আছে।"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "টার্মিনালের এনভায়রনমেন্টে একটি অবৈধ মান নির্ধারণ করা হয়েছে।"
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
+#, kde-format
+msgid "Could not find executable: %1"
+msgstr "এক্সিকিউটেবল ফাইলটি খুঁজে পাওয়া যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:183
+#, kde-format
+msgid "Could not run the terminal command: %1"
+msgstr "টার্মিনালের কমান্ড চালানো যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
+#, kde-format
+msgid "A terminal process is already running."
+msgstr "টার্মিনালে ইতিমধ্যে একটি প্রসেস চলছে।"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
+#, kde-format
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "টার্মিনালের ইনপুট সারি ভরে গেছে। আরও টেক্সট পেস্ট করার আগে চলমান প্রোগ্রামটির জন্য অপেক্ষা করুন।"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
+#, kde-format
+msgid "Could not write to the terminal: %1"
+msgstr "টার্মিনালে লেখা যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
+#, kde-format
+msgid "Could not resize the terminal: %1"
+msgstr "টার্মিনালের আকার বদলানো যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
+#, kde-format
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "এই নেটিভ ব্যাকএন্ডে বাইরের কোনো টার্মিনাল মাস্টার সংযুক্ত করা যায় না।"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
+#, kde-format
+msgid "Could not start the native terminal: %1"
+msgstr "নেটিভ টার্মিনাল চালু করা যায়নি: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
+#, kde-format
+msgid "Could not resize the native terminal: %1"
+msgstr "নেটিভ টার্মিনালের আকার বদলানো যায়নি: %1"
+
+#: libs/kwi-terminal/src/Session.cpp:31
+#, kde-format
+msgid "Could not allocate terminal state."
+msgstr "টার্মিনালের অবস্থা রাখার জন্য মেমরি বরাদ্দ করা যায়নি।"
+
+#: libs/kwi-terminal/src/Session.cpp:33
+#, kde-format
+msgid "Could not capture terminal render state."
+msgstr "টার্মিনালের রেন্ডারিংয়ের অবস্থা ধারণ করা যায়নি।"
+
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:146
+#, kde-format
+msgid "Terminal"
+msgstr "টার্মিনাল"
+
+#: libs/kwi-terminal/src/Session.cpp:391
+#, kde-format
+msgid "Program '%1' crashed."
+msgstr "'%1' প্রোগ্রামটি ক্র্যাশ করেছে।"
+
+#: libs/kwi-terminal/src/Session.cpp:690
+#, kde-format
+msgid "Could not resize the terminal."
+msgstr "টার্মিনালের আকার বদলানো যায়নি।"
+
+#: libs/kwi-terminal/src/Session.cpp:718
+#, kde-format
+msgid "The terminal could not process output."
+msgstr "টার্মিনাল আউটপুট প্রক্রিয়া করতে পারেনি।"
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "কাজ চলছে"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "ইনপুটের অপেক্ষায়"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "শেষ হয়েছে"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "ব্যর্থ হয়েছে"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:144
+#, kde-format
+msgid "Terminal: %1"
+msgstr "টার্মিনাল: %1"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
+#, kde-format
+msgid "Terminal output. Use keyboard selection mode to review and copy text."
+msgstr "টার্মিনালের আউটপুট। টেক্সট পর্যালোচনা ও কপি করতে কীবোর্ড দিয়ে নির্বাচন করার মোড ব্যবহার করুন।"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "কীবোর্ড দিয়ে নির্বাচন করার মোড চালু করুন"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:209
+#, kde-format
+msgid "No matches"
+msgstr "কোনো মিল নেই"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:211
+#, kde-format
+msgid "%1 of %2"
+msgstr "%2টির মধ্যে %1"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:213
+#, kde-format
+msgid "%1 match"
+msgid_plural "%1 matches"
+msgstr[0] "%1টি মিল"
+msgstr[1] "%1টি মিল"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:232
+#, kde-format
+msgid "Could not search terminal history"
+msgstr "টার্মিনালের ইতিহাসে খোঁজা যায়নি"
+
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "%1টি ইনলাইন গ্রাফিক্স দেখা যাচ্ছে। বিকল্প টেক্সট নেই।"
+msgstr[1] "%1টি ইনলাইন গ্রাফিক্স দেখা যাচ্ছে। বিকল্প টেক্সট নেই।"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:22
+#, kde-format
+msgid "Enter a title format."
+msgstr "শিরোনামের ফরম্যাট লিখুন।"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:28
+#, kde-format
+msgid "Title formats can contain at most 256 characters."
+msgstr "শিরোনামের ফরম্যাটে সর্বোচ্চ ২৫৬টি অক্ষর থাকতে পারে।"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:41
+#, kde-format
+msgid "Title formats cannot contain control characters."
+msgstr "শিরোনামের ফরম্যাটে নিয়ন্ত্রণ অক্ষর রাখা যাবে না।"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:56
+#, kde-format
+msgid "Close each placeholder with }. Use {{ and }} for literal braces."
+msgstr "প্রতিটি প্লেসহোল্ডার } দিয়ে বন্ধ করুন। ব্রেস চিহ্ন সরাসরি লিখতে {{ and }} ব্যবহার করুন।"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:93
+#, kde-format
+msgid "Unknown title placeholder: {%1}"
+msgstr "শিরোনামের অচেনা প্লেসহোল্ডার: {%1}"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:101
+#, c++-format, kde-format
+msgid "Use }} for a literal closing brace."
+msgstr "বন্ধ করার কার্লি ব্রেসটি দেখাতে }} ব্যবহার করুন।"

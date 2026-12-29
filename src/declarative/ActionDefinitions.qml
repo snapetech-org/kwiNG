@@ -27,6 +27,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "new_tab"; text: KI18n.i18nc("@action", "New Tab"); icon.name: "tab-new"; defaultShortcut: "Ctrl+Shift+T" }
         AC.ActionData { name: "duplicate_tab"; text: KI18n.i18nc("@action", "Duplicate Tab"); icon.name: "tab-duplicate" }
         AC.ActionData { name: "close_tab"; text: KI18n.i18nc("@action", "Close Tab"); icon.name: "tab-close" }
+        AC.ActionData { name: "tab_options"; text: KI18n.i18nc("@action", "Tab Options…"); icon.name: "overflow-menu" }
+        AC.ActionData { name: "tab_bar_options"; text: KI18n.i18nc("@action", "Tab Bar Options…"); icon.name: "tab" }
         AC.ActionData { name: "rename_tab"; text: KI18n.i18nc("@action", "Rename Tab…"); icon.name: "edit-rename"; defaultShortcut: "Ctrl+Alt+S" }
         AC.ActionData { name: "next_tab"; text: KI18n.i18nc("@action", "Next Tab"); icon.name: "go-next"; defaultShortcut: "Shift+Right"; defaultAlternateShortcut: "Ctrl+PgDown" }
         AC.ActionData { name: "previous_tab"; text: KI18n.i18nc("@action", "Previous Tab"); icon.name: "go-previous"; defaultShortcut: "Shift+Left"; defaultAlternateShortcut: "Ctrl+PgUp" }
@@ -41,6 +43,8 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "ssh_connections"; text: KI18n.i18nc("@action", "Connections and Tunnels…"); icon.name: "network-connect" }
         AC.ActionData { name: "console_tools"; text: KI18n.i18nc("@action", "Console Tools…"); icon.name: "utilities-terminal" }
         AC.ActionData { name: "search_panes"; text: KI18n.i18nc("@action", "Find a Pane…"); icon.name: "view-grid" }
+        AC.ActionData { name: "focus_tabs"; text: KI18n.i18nc("@action", "Focus Tab Bar"); icon.name: "tab"; defaultShortcut: "Ctrl+Shift+F6" }
+        AC.ActionData { name: "focus_toolbar"; text: KI18n.i18nc("@action", "Focus Toolbar"); icon.name: "configure-toolbars"; defaultShortcut: "Ctrl+Shift+F7" }
         AC.ActionData { name: "search_tabs"; text: KI18n.i18nc("@action", "Search Tabs…"); icon.name: "tab-search"; defaultShortcut: "Ctrl+Shift+O" }
         AC.ActionData { name: "tab_1"; text: KI18n.i18nc("@action", "Switch to Tab %1", 1); icon.name: "tab"; defaultShortcut: "Alt+1" }
         AC.ActionData { name: "tab_2"; text: KI18n.i18nc("@action", "Switch to Tab %1", 2); icon.name: "tab"; defaultShortcut: "Alt+2" }
@@ -120,6 +124,8 @@ AC.ActionCollectionManager {
         AC.StandardActionData { standardAction: AC.StandardActionData.ZoomIn; defaultAlternateShortcut: "Ctrl+=" }
         AC.StandardActionData { standardAction: AC.StandardActionData.ZoomOut }
         AC.ActionData { name: "reset_zoom"; text: KI18n.i18nc("@action", "Reset Zoom"); icon.name: "zoom-original"; defaultShortcut: "Ctrl+0" }
+        AC.ActionData { name: "default_font_size"; text: KI18n.i18nc("@action", "Default Font Size…"); icon.name: "preferences-desktop-font" }
+        AC.ActionData { name: "save_font_size"; text: KI18n.i18nc("@action", "Use Current Font Size as Default"); icon.name: "document-save" }
         AC.ActionData { name: "scroll_line_up"; text: KI18n.i18nc("@action", "Scroll Up One Line"); icon.name: "go-up"; defaultShortcut: "Shift+Up" }
         AC.ActionData { name: "scroll_line_down"; text: KI18n.i18nc("@action", "Scroll Down One Line"); icon.name: "go-down"; defaultShortcut: "Shift+Down" }
         AC.ActionData { name: "scroll_page_up"; text: KI18n.i18nc("@action", "Scroll Up One Page"); icon.name: "go-up"; defaultShortcut: "Shift+PgUp" }

@@ -48,7 +48,7 @@ Controls.Dialog {
     }
     function announce(message: string): void {
         if (message.length > 0)
-            dialog.Accessible.announce(message, Accessible.Polite);
+            summaryLabel.Accessible.announce(message, Accessible.Polite);
     }
     function resultSummary(): string {
         if (recent) {
@@ -225,6 +225,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
+                id: summaryLabel
                 Accessible.name: dialog.resultSummary()
                 text: dialog.resultSummary()
             }
@@ -240,12 +241,16 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Matching panes")
+                nestedControls: true
                 clip: true
                 model: dialog.matches
                 spacing: Kirigami.Units.smallSpacing
                 delegate: Controls.Frame {
                     id: hit
+                    readonly property string identity: (dialog.recent ? "" : TextFormatting.escapeBidiControls(modelData.window) + " · ") + TextFormatting.escapeBidiControls(modelData.label)
+                    Accessible.name: identity
                     required property var modelData
                     width: ListView.view.width
                     contentItem: ColumnLayout {
@@ -278,22 +283,23 @@ Controls.Dialog {
                                 from: 1
                                 to: hit.modelData.count
                                 editable: true
-                                Accessible.name: KI18n.i18nc("@label:spinbox", "Match number, oldest first")
+                                Accessible.name: KI18n.i18nc("@label:spinbox", "Match number for %1, oldest first", hit.identity)
                             }
                             Controls.Button {
                                 visible: !dialog.recent
                                 text: KI18n.i18nc("@action:button", "Open match")
+                                Accessible.name: KI18n.i18nc("@action:button", "Open match %1 in %2", occurrence.value, hit.identity)
                                 onClicked: dialog.choose(hit.modelData, false, occurrence.value - 1)
                             }
                             Controls.Button {
                                 text: dialog.recent ? KI18n.i18nc("@action:button", "Open Find") : KI18n.i18nc("@action:button", "Newest match")
-                                Accessible.description: TextFormatting.escapeBidiControls(hit.modelData.label)
+                                Accessible.name: text + " · " + hit.identity
                                 onClicked: dialog.choose(hit.modelData, true, -1)
                             }
                             Controls.Button {
                                 visible: !dialog.recent && hit.modelData.count > 1
                                 text: KI18n.i18nc("@action:button", "Oldest match")
-                                Accessible.description: TextFormatting.escapeBidiControls(hit.modelData.label)
+                                Accessible.name: text + " · " + hit.identity
                                 onClicked: dialog.choose(hit.modelData, false, -1)
                             }
                         }

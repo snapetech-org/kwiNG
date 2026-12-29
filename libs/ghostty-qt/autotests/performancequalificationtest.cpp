@@ -50,6 +50,45 @@ private Q_SLOTS:
         qInfo("first terminal %.3f ms; first populated frame %.3f ms; 5000 cached consumer snapshots %.3f ms",
               startup/1e6,firstFrame/1e6,cached/1e6);
     }
+    void movedRowSnapshotReuse()
+    {
+        constexpr int columns{160};
+        constexpr int cycles{512};
+        Terminal terminal{columns, 60, 1000};
+        QByteArray output;
+        for (int line = 0; line < 512; ++line) {
+            const bool blinking = line % 13 == 0;
+            const int contentLength = line % 3 == 0 ? columns + 1 : columns / 2;
+            if (blinking)
+                output += "\x1b[5m";
+            output += "line-" + QByteArray::number(line) + QByteArray(contentLength, char('a' + line % 26));
+            if (blinking)
+                output += "\x1b[0m";
+            output += "\r\n";
+        }
+        QVERIFY(terminal.feed(output));
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        const auto originalRows = frame.rows;
+        QElapsedTimer timer;
+        qint64 captureNanoseconds{0};
+        for (int i = 0; i < cycles; ++i) {
+            QVERIFY(terminal.feed("\x1b[2;1H\x1b[L"));
+            timer.start();
+            QVERIFY(terminal.snapshot(frame));
+            captureNanoseconds += timer.nsecsElapsed();
+            QVERIFY(terminal.feed("\x1b[2;1H\x1b[M"));
+            timer.start();
+            QVERIFY(terminal.snapshot(frame));
+            captureNanoseconds += timer.nsecsElapsed();
+        }
+        QCOMPARE(frame.rows, originalRows);
+        qInfo("kwing-moved-row-snapshot cycles=%d snapshots=%d capture_ms=%.3f us_per_snapshot=%.3f",
+              cycles,
+              cycles * 2,
+              double(captureNanoseconds) / 1e6,
+              double(captureNanoseconds) / 1e3 / (cycles * 2));
+    }
     void boundedMixedStream() {
         QElapsedTimer timer; timer.start();
         Terminal terminal{120,40,10000};

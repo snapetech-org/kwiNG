@@ -139,11 +139,14 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Output rules")
                 clip: true
                 model: dialog.rules
                 delegate: Controls.ItemDelegate {
                     id: ruleItem
+                    Accessible.name: modelData.name
+                    Accessible.description: modelData.armed ? KI18n.i18nc("@info", "Armed") : KI18n.i18nc("@info", "Disarmed")
                     required property var modelData
                     width: ListView.view.width
                     highlighted: dialog.selectedId === modelData.id
@@ -284,7 +287,7 @@ Controls.Dialog {
                 KI18n.i18nc("@item", "All terms within 4 KiB (AND)"), KI18n.i18nc("@item", "Terms in order within 4 KiB")]
             Accessible.name: KI18n.i18nc("@label", "Watch condition")
         }
-        Controls.TextArea {
+        WorkspaceTextArea {
             id: extraTerms
             visible: conditionMode.currentIndex > 0 && !dialog.regexMode
             Layout.fillWidth: true
@@ -355,7 +358,7 @@ Controls.Dialog {
             text: dialog.message
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

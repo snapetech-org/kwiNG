@@ -3,7 +3,25 @@
 
 include(ECMAddTests)
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(private_bus_config ${CMAKE_CURRENT_SOURCE_DIR}/cli-session-bus.conf)
+
+add_test(NAME action-route-inventory
+    COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/action-route-audit.py --check)
+set_tests_properties(action-route-inventory PROPERTIES LABELS "static;application")
+
+# The native suites always run. Add isolated keyboard tests where the optional
+# matching Qt Python bindings are installed, without downloading dependencies.
+execute_process(COMMAND "${Python3_EXECUTABLE}" -c "from PySide6.QtCore import qVersion; from PySide6 import QtQuick, QtTest; assert tuple(map(int, qVersion().split('.')[:2])) >= (6, 11)"
+    RESULT_VARIABLE KWI_HAS_QT_TEST_BINDINGS OUTPUT_QUIET ERROR_QUIET)
+if(KWI_HAS_QT_TEST_BINDINGS EQUAL 0)
+    foreach(style Basic Fusion)
+        add_test(NAME workspace-keyboard-${style}
+            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/workspaceaccessibility.py")
+        set_tests_properties(workspace-keyboard-${style} PROPERTIES LABELS "gui;accessibility"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=${style}")
+    endforeach()
+endif()
 
 function(kwi_add_test_program name)
     add_executable(${name} ${name}.cpp)
@@ -23,7 +41,7 @@ foreach(test IN LISTS policy_tests)
 endforeach()
 target_link_libraries(sessionmodeltest PRIVATE KF6::CoreAddons Qt6::Network)
 add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest>
-    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
+    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen tabContextActions managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
     crossPaneSearchAndOneShotWatch groupInputPreflight groupInputSubmit recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview runbookExecutionRecovery runbookGraphRollback runbookParametersAndParallel localSystemSnapshot sixelPreferenceAppliesToExistingSessions)
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 60 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
@@ -41,14 +59,21 @@ if(BUILD_APP)
     target_link_libraries(applicationtest PRIVATE Qt6::Test kwi-ui Qt6::Widgets KirigamiApp)
     target_compile_definitions(applicationtest PRIVATE QT_FORCE_ASSERTS)
     ecm_mark_as_test(applicationtest)
-    foreach(workflow IN ITEMS keyboardTabsAndSearch actionPicker keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback desktopWallpaperPreferences desktopWallpaperReuse)
+    foreach(workflow IN ITEMS
+            keyboardTabsAndSearch inputMethodComposition actionPicker actionPickerFirstInput
+            firstInputLatency firstShortcutLatency keyToolBarLazyInitialization
+            keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback
+            desktopWallpaperPreferences desktopWallpaperReuse)
         add_test(NAME application-${workflow}
             COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --config-file=${private_bus_config} -- $<TARGET_FILE:applicationtest> ${workflow})
         set_tests_properties(application-${workflow} PROPERTIES
             TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
     endforeach()
 
-    kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml)
+    kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons KF6::Notifications)
+    if(KWI_GHOSTTY_PROGRAM_STATUS_AVAILABLE)
+        target_compile_definitions(windowmanagertest PRIVATE KWI_TEST_PROGRAM_STATUS)
+    endif()
     add_test(NAME windowmanagertest COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest>)
     set_tests_properties(windowmanagertest PROPERTIES TIMEOUT 90 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui)
@@ -66,9 +91,12 @@ if(BUILD_APP)
     add_test(NAME windowmanager-workspaceSetCrashRecovery COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetCrashRecovery)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry defaultFontSize searchPreferences tabBarWheel tabContextMenu bellIndicators bellBurst crossWindowPanePicker reviewPasteAndResizeTabs protectUnsavedWork)
+    add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> terminalTabIcons missingTabIconTheme)
     add_test(NAME windowmanager-applicationMenu COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> applicationMenuStaysVisible
+        terminalShortcutPriority shortcutRouteDiagnostics splitPreservesDialogFocus)
 
     if(KWI_EMBEDDED_CLOUD_WEB)
         kwi_add_application_test(cloudwebtest kwi-ui Qt6::Widgets Qt6::WebEngineQuick KF6::I18nQml)
@@ -82,7 +110,7 @@ if(BUILD_APP)
         --config-file=${private_bus_config} -- $<TARGET_FILE:clitest>)
     add_test(NAME windowmanager-shortcutRouteDiagnostics COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> shortcutRouteDiagnostics)
-    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-workspaceSetRoundTrip windowmanager-workspaceSetLiveSwitch windowmanager-workspaceSetCrashRecovery windowmanager-compactTabGeometry windowmanager-applicationMenu
+    set_tests_properties(clitest windowmanager-shortcutRouteDiagnostics windowmanager-fullWorkspaceHistorySearch windowmanager-privatePaneAutomation windowmanager-workflowDialogs windowmanager-workspaceSetRoundTrip windowmanager-workspaceSetLiveSwitch windowmanager-workspaceSetCrashRecovery windowmanager-compactTabGeometry windowmanager-tabIcons windowmanager-applicationMenu
         PROPERTIES TIMEOUT 60 LABELS "integration;application;gui" RESOURCE_LOCK kwi_gui
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()

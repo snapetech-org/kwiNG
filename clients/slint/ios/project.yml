@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: GPL-3.0-only
+name: kwiNG
+options:
+  bundleIdPrefix: io.github.snapetech_org
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  kwiNG:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.snapetech_org.kwing
+        ARCHS: arm64
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: kwiNG
+        CADisableMinimumFrameDurationOnPhone: true
+        LSRequiresIPhoneOS: true
+        NSLocalNetworkUsageDescription: Connect to SSH hosts you choose on your local network.
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Slint
+                UISceneDelegateClassName: SlintWindowSceneDelegate
+    sources: []
+    postCompileScripts:
+      - script: ./build-for-ios.sh
+        name: Build Slint Rust app
+        outputFiles:
+          - $TARGET_BUILD_DIR/$EXECUTABLE_PATH

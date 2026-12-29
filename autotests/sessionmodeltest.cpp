@@ -83,6 +83,7 @@ private Q_SLOTS:
     void holdsExitedSession();
     void paneLookupUsesStableIdentity();
     void tabOrganizationAndSafeReopen();
+    void tabContextActions();
     void managedTunnelLifecycle();
     void remoteFileUrlAndQueuePolicy();
     void commandTimelineSemantics();
@@ -508,7 +509,21 @@ void TabModelTest::localFileReviewAndConflict()
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("external"));
     file.close();
+    QVERIFY(reviewed.value(QStringLiteral("crlf")).toBool());
+    const auto copy = LocalFiles::saveCopy(path, QStringLiteral("saved.txt"), QStringLiteral("my draft\n"), true, true);
+    QVERIFY(copy.value(QStringLiteral("ok")).toBool());
+    for (const QString &bad : {QStringLiteral("sample.txt"), QStringLiteral("saved.txt"), QStringLiteral("../oops"),
+                               QStringLiteral("/elsewhere"), QStringLiteral("folder/name"), QStringLiteral("..")}) {
+        QVERIFY(!LocalFiles::saveCopy(path, bad, QStringLiteral("must not overwrite"), false, false).value(QStringLiteral("ok")).toBool());
+    }
+    QFile saved(dir.filePath(QStringLiteral("saved.txt")));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(saved.readAll(), QByteArray("\xef\xbb\xbfmy draft\r\n"));
+    saved.close();
+    QVERIFY(!LocalFiles::saveCopy(path, QStringLiteral("large"), QString(LocalFiles::MaxPreviewBytes, QChar(0x00e9)), false, false)
+                 .value(QStringLiteral("ok")).toBool());
     const auto updated = LocalFiles::preview(path);
+    QCOMPARE(updated.value(QStringLiteral("text")).toString(), QStringLiteral("external"));
     QVERIFY(LocalFiles::save(path, updated.value(QStringLiteral("revision")).toString(), QStringLiteral("reviewed\n")).value(QStringLiteral("ok")).toBool());
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("reviewed\n"));
@@ -516,6 +531,11 @@ void TabModelTest::localFileReviewAndConflict()
     const QString link = dir.filePath(QStringLiteral("link.txt"));
     QVERIFY(QFile::link(path, link));
     QVERIFY(!LocalFiles::preview(link).value(QStringLiteral("ok")).toBool());
+    QVERIFY(!LocalFiles::saveCopy(path, QStringLiteral("link.txt"), QStringLiteral("overwrite"), false, false).value(QStringLiteral("ok")).toBool());
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write("incomplete\xc3"), 11);
+    file.close();
+    QVERIFY(!LocalFiles::preview(path).value(QStringLiteral("ok")).toBool());
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     QCOMPARE(file.write(QByteArray("a\0b", 3)), 3);
     file.close();
@@ -1224,6 +1244,10 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(model.launchTab({.directory = directory.path()}));
     QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
     QTRY_COMPARE(model.currentSession()->workingDirectory(), directory.path());
+    model.currentTab()->setLaunchTitle(QStringLiteral("Original"));
+    model.currentTab()->setCustomTitle(QStringLiteral("R&D"));
+    model.currentTab()->setTabColor(QStringLiteral("#2365ae"));
+    model.currentTab()->setCustomIcon(QStringLiteral("network-server"));
     const auto name = QStringLiteral("../Named workspace");
     model.currentSession()->setReadOnly(true);
     QVERIFY(model.saveWorkspace(name));
@@ -1259,6 +1283,10 @@ void TabModelTest::workspaceReviewAndRestore()
     QCOMPARE(model.count(), 1);
     QVERIFY(model.restoreWorkspace(name, revision, true));
     QCOMPARE(model.count(), 2);
+    QCOMPARE(model.currentTab()->launchTitle(), QStringLiteral("Original"));
+    QCOMPARE(model.currentTab()->title(), QStringLiteral("R&D"));
+    QCOMPARE(model.currentTab()->tabColor(), QStringLiteral("#2365ae"));
+    QCOMPARE(model.currentTab()->customIcon(), QStringLiteral("network-server"));
     QVERIFY(model.currentSession()->isReadOnly());
     const QVariantList skipped{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")}, {QStringLiteral("skip"), true}}};
     QVERIFY(!model.reviewWorkspacePlan(name, revision, skipped).value(QStringLiteral("valid")).toBool());
@@ -3196,7 +3224,7 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(!files.queueDownload(QStringLiteral("sample.txt"), folder));
     QFile upload(download.filePath(QStringLiteral("upload.txt")));
     QVERIFY(upload.open(QIODevice::WriteOnly));
-    QCOMPARE(upload.write("reviewed upload\n"), 16);
+    QCOMPARE(upload.write("reviewed upload\r\n"), 17);
     upload.close();
     QVERIFY(files.queueUpload(QUrl::fromLocalFile(upload.fileName())));
     QVERIFY(files.startQueue());
@@ -3228,12 +3256,50 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(files.preview(QStringLiteral("edited.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(),15000);
     QCOMPARE(files.previewText(),QStringLiteral("replacement\n"));
+    QSignalSpy comparisons(&stale, &RemoteFiles::comparisonFinished);
+    QSignalSpy saves(&stale, &RemoteFiles::editFinished);
+    QVERIFY(stale.compareText());
+    QVERIFY(stale.editing());
+    QVERIFY(!stale.loadComparison());
+    stale.cancelComparison();
+    QVERIFY(!stale.editing());
+    QCOMPARE(stale.previewText(), QStringLiteral("changed\n"));
+    QVERIFY(stale.compareText());
+    QTRY_COMPARE_WITH_TIMEOUT(comparisons.size(), 1, 15000);
+    QVERIFY2(comparisons.first().at(0).toBool(), qPrintable(stale.message()));
+    QCOMPARE(comparisons.first().at(1).toString(), QStringLiteral("replacement\n"));
+    QVERIFY(comparisons.first().at(2).toBool());
+    QCOMPARE(stale.previewText(), QStringLiteral("changed\n"));
+    QVERIFY(saves.isEmpty());
+    // Reading another client's edit must not authorize overwriting it.
     QVERIFY(stale.saveText(QStringLiteral("edited.txt"),QStringLiteral("stale edit\n"),true,true));
     QTRY_VERIFY_WITH_TIMEOUT(!stale.editing(),15000);
+    QCOMPARE(saves.size(), 1);
+    QVERIFY(!saves.first().at(0).toBool());
+    QVERIFY(!stale.loadComparison());
+    QVERIFY(stale.compareText());
+    QTRY_COMPARE_WITH_TIMEOUT(comparisons.size(), 2, 15000);
+    QVERIFY(stale.loadComparison());
+    QCOMPARE(stale.previewText(), QStringLiteral("replacement\n"));
+    QVERIFY(!stale.loadComparison());
+    QVERIFY(stale.compareText());
+    QTRY_COMPARE_WITH_TIMEOUT(comparisons.size(), 3, 15000);
+    QVERIFY(comparisons.last().at(0).toBool());
+    QVERIFY(!comparisons.last().at(2).toBool());
+    QCOMPARE(saves.size(), 1);
+    stale.cancelPreview();
+    QVERIFY(!stale.loadComparison());
     QVERIFY(files.preview(QStringLiteral("edited.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(),15000);
     QCOMPARE(files.previewText(),QStringLiteral("replacement\n"));
     stale.disconnectRemote();
+    // The editor sees LF, while both Save a Copy and Replace preserve CRLF.
+    QVERIFY(files.queueDownload(QStringLiteral("edited.txt"), folder));
+    QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(), 15000);
+    QFile roundTrip(download.filePath(QStringLiteral("edited.txt")));
+    QVERIFY(roundTrip.open(QIODevice::ReadOnly));
+    QCOMPARE(roundTrip.readAll(), QByteArray("replacement\r\n"));
 
     QVERIFY(QDir(download.path()).mkpath(QStringLiteral("tree/nested")));
     QFile nested(download.filePath(QStringLiteral("tree/nested/child.txt")));
@@ -3499,6 +3565,8 @@ void TabModelTest::remoteFileUrlAndQueuePolicy()
     QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user@host"), 22, QStringLiteral("relative")).isEmpty());
     QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user@host"), 65536, QStringLiteral("/")).isEmpty());
     RemoteFiles files;
+    QVERIFY(!files.compareText());
+    QVERIFY(!files.loadComparison());
     QVERIFY(!files.queueDownload(QStringLiteral("file"), QUrl::fromLocalFile(QDir::tempPath())));
     QVERIFY(!files.queueUpload(QUrl::fromLocalFile(QDir::tempPath())));
     QVERIFY(!files.startQueue());
@@ -3570,6 +3638,83 @@ exec /bin/sleep 60
     QVERIFY(manager.entries().isEmpty());
 }
 
+void TabModelTest::tabContextActions()
+{
+    TerminalSettings settings;
+    settings.setConfirmCloseRunning(false);
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    auto *source = model.currentTab();
+    auto *pane = source->currentSession();
+    QTRY_COMPARE(pane->state(), Session::State::Running);
+    source->setLaunchTitle(QStringLiteral("Launch"));
+    source->setCustomTitle(QStringLiteral(" R&D   servers "));
+    QCOMPARE(source->title(), QStringLiteral("R&D servers"));
+    source->setCustomTitle({});
+    QCOMPARE(source->title(), pane->title());
+    QCOMPARE(source->launchTitle(), QStringLiteral("Launch"));
+    source->setCustomTitle(source->launchTitle());
+    source->setCustomIcon(QStringLiteral("folder"));
+    source->setCustomIcon(QStringLiteral("/tmp/untrusted.svg"));
+    source->setTabColor(QStringLiteral("#2468ac"));
+    source->setTabColor(QStringLiteral("bogus"));
+    QCOMPARE(source->customIcon(), QStringLiteral("folder"));
+    QCOMPARE(source->tabColor(), QStringLiteral("#2468ac"));
+    QVERIFY(model.setTabGroup(source, QStringLiteral("Development")));
+    QVERIFY(model.launchTab({.directory = QDir::homePath()}));
+    auto *other = model.currentTab();
+    QVERIFY(model.setTabPinned(other, true));
+    QCOMPARE(model.pinnedCount(), 1);
+    pane->setPrivatePane(true);
+    QVERIFY(model.localTabDirectory(pane).isEmpty());
+    QVERIFY(!model.newTabHere(pane));
+    QVERIFY(!model.canDuplicateTab(source));
+    QVERIFY(!model.duplicateTab(source));
+    pane->setPrivatePane(false);
+    QVERIFY(model.newTabHere(pane));
+    QCOMPARE(model.currentIndex(), model.indexOfTab(source) + 1);
+    QTRY_COMPARE(model.currentSession()->initialDirectory(), directory.path());
+    QVERIFY(model.splitTabPane(pane, Qt::RightEdge));
+    QCOMPARE(source->paneCount(), 2);
+    QTRY_VERIFY(model.canDuplicateTab(source));
+    QVERIFY(model.duplicateTab(source));
+    auto *copy = model.currentTab();
+    QVERIFY(copy != source);
+    QCOMPARE(copy->paneCount(), 2);
+    QCOMPARE(copy->title(), source->title());
+    QCOMPARE(copy->launchTitle(), source->launchTitle());
+    QCOMPARE(copy->customIcon(), source->customIcon());
+    QCOMPARE(copy->tabColor(), source->tabColor());
+    QCOMPARE(copy->group(), source->group());
+    QCOMPARE(model.tabGroups(), QStringList{QStringLiteral("Development")});
+    QCOMPARE(model.closeCandidateCount(source, false), 2);
+    QCOMPARE(model.closeCandidateCount(copy, true), 1);
+    QSignalSpy review(&model, &TabModel::closeConfirmationRequested);
+    model.requestCloseTabs(source, false);
+    QTRY_COMPARE(review.size(), 1);
+    const auto stale = review.takeFirst();
+    QCOMPARE(stale.at(1).value<TabModel::CloseScope>(), TabModel::CloseScope::Tabs);
+    QVERIFY(model.setTabPinned(copy, true));
+    model.confirmClose(stale.first().toULongLong(), false);
+    QCOMPARE(model.count(), 4);
+    QVERIFY(model.setTabPinned(copy, false));
+    model.requestCloseTabs(source, false);
+    QTRY_COMPARE(review.size(), 1);
+    model.cancelClose(review.takeFirst().first().toULongLong());
+    QCOMPARE(model.count(), 4);
+    model.requestCloseTabs(source, false);
+    QTRY_COMPARE(review.size(), 1);
+    model.confirmClose(review.takeFirst().first().toULongLong(), false);
+    QCOMPARE(model.count(), 2);
+    QCOMPARE(model.tabAt(0), other);
+    QCOMPARE(model.tabAt(1), source);
+    QVERIFY(model.localTabDirectory(nullptr).isEmpty());
+}
+
 void TabModelTest::tabOrganizationAndSafeReopen()
 {
     TerminalSettings settings;
@@ -3621,6 +3766,42 @@ void TabModelTest::tabOrganizationAndSafeReopen()
     QCOMPARE(model.currentTab()->group(), QStringLiteral("Ops"));
     QVERIFY(model.closedTabs().isEmpty());
     QCOMPARE(model.currentSession()->currentPresetName(), TerminalPresets::builtinPresetName());
+
+    auto *tab = model.currentTab();
+    auto *left = model.currentSession();
+    QVERIFY(model.splitPane(Qt::RightEdge));
+    auto *right = model.currentSession();
+    QVERIFY(model.splitPane(Qt::BottomEdge));
+    auto *bottom = model.currentSession();
+    tab->root()->setRatio(0.35);
+    QTRY_COMPARE(left->state(), Session::State::Running);
+    QTRY_COMPARE(right->state(), Session::State::Running);
+    QTRY_COMPARE(bottom->state(), Session::State::Running);
+    model.closePane(left);
+    QCOMPARE(tab->paneCount(), 2);
+    QCOMPARE(model.closedTabs().size(), 1);
+    const auto pane = model.closedTabs().first().toMap();
+    QVERIFY(pane.value(QStringLiteral("pane")).toBool());
+    QVERIFY(model.reopenClosedTab(pane.value(QStringLiteral("id")).toString()));
+    QCOMPARE(model.currentTab(), tab);
+    QCOMPARE(tab->paneCount(), 3);
+    QCOMPARE(tab->root()->ratio(), 0.35);
+    QCOMPARE(tab->root()->second()->first()->session(), right);
+    QCOMPARE(tab->root()->second()->second()->session(), bottom);
+    QCOMPARE(tab->root()->first()->session(), model.currentSession());
+    QCOMPARE(model.currentSession()->currentPresetName(), TerminalPresets::builtinPresetName());
+    model.currentSession()->setPrivatePane(true);
+    model.closePane(model.currentSession());
+    QVERIFY(model.closedTabs().isEmpty());
+    model.closePane(bottom);
+    QCOMPARE(model.closedTabs().size(), 1);
+    const auto fallback = model.closedTabs().first().toMap().value(QStringLiteral("id")).toString();
+    model.closeTab(model.currentIndex());
+    const int countBefore = model.count();
+    QVERIFY(model.reopenClosedTab(fallback));
+    QCOMPARE(model.count(), countBefore + 1);
+    QCOMPARE(model.currentTab()->paneCount(), 1);
+    QVERIFY(!model.reopenClosedTab(fallback));
     model.closeAll(true);
 }
 

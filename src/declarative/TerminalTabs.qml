@@ -13,13 +13,24 @@ import io.github.snapetech_org.kwing
 GridLayout {
     id: root
 
+    signal terminalFocusRequested()
+    Keys.onEscapePressed: terminalFocusRequested()
+    function focusCurrentTab(): void {
+        tabBar.revealCurrent();
+        tabBar.currentItem?.forceActiveFocus(Qt.ShortcutFocusReason);
+    }
+
     required property TabModel sessions
     property WindowManager dragController: null
     property int position: Controls.TabBar.Header
     property bool vertical: false
     property real outerPadding: 0
     property bool showStatusIcons: true
+    property string renameShortcut: ""
     readonly property int count: tabBar.count
+    readonly property bool localDragActive: dragHelper.local
+    readonly property bool reversed: !vertical && tabBar.mirrored
+    readonly property Item selectedButton: tabBar.currentItem
     readonly property int currentIndex: sessions.currentIndex
     readonly property ListView view: tabBar.contentItem as ListView
     columns: vertical ? 1 : 3
@@ -53,8 +64,9 @@ GridLayout {
     readonly property real occupiedEnd: occupiedStart + contentExtent
 
     signal activated(int index)
-    signal contextRequested(TerminalTab tab)
-    signal renameRequested(int index)
+    signal contextRequested(TerminalTab tab, Item anchor)
+    signal stripContextRequested()
+    signal renameRequested(TerminalTab tab)
     signal newTabRequested
 
     objectName: "terminalTabs"
@@ -298,10 +310,10 @@ GridLayout {
 
         function navigateKey(key: int): bool {
             switch (key) {
-            case root.vertical ? Qt.Key_Up : Qt.Key_Left:
+            case root.vertical ? Qt.Key_Up : root.reversed ? Qt.Key_Right : Qt.Key_Left:
                 navigateTo(Math.max(0, root.currentIndex - 1));
                 break;
-            case root.vertical ? Qt.Key_Down : Qt.Key_Right:
+            case root.vertical ? Qt.Key_Down : root.reversed ? Qt.Key_Left : Qt.Key_Right:
                 navigateTo(Math.min(root.count - 1, root.currentIndex + 1));
                 break;
             case Qt.Key_Home:
@@ -335,6 +347,7 @@ GridLayout {
                 topInset: !root.vertical && root.position === Controls.TabBar.Header ? height - root.height : 0
                 bottomInset: !root.vertical && root.position === Controls.TabBar.Footer ? root.outerPadding : 0
                 showStatusIcons: root.showStatusIcons
+                renameShortcut: root.renameShortcut
                 checked: index === root.sessions.currentIndex
                 draggable: root.dragController !== null
                 dragging: dragHelper.Drag.active && dragHelper.tab === tabButton
@@ -382,8 +395,8 @@ GridLayout {
 
                 onClicked: root.activated(index)
                 onCloseRequested: root.sessions.closeTab(index)
-                onContextRequested: root.contextRequested(tab)
-                onRenameRequested: root.renameRequested(index)
+                onContextRequested: keyboard => root.contextRequested(tab, keyboard ? tabButton : null)
+                onRenameRequested: root.renameRequested(tab)
                 onDragRequested: (hotSpot, scenePosition) => dragHelper.start(tabButton, tab, hotSpot, scenePosition)
                 onDragMoved: scenePosition => dragHelper.move(scenePosition)
                 onDragReleased: accepted => dragHelper.release(tabButton, accepted)
@@ -392,25 +405,25 @@ GridLayout {
         }
 
         MouseArea {
-            parent: root.view
+            parent: tabBar
             anchors.fill: parent
-            z: 1
+            z: 3
             acceptedButtons: Qt.NoButton
 
-            property point accumulatedAngleDelta
-
             onWheel: event => {
-                accumulatedAngleDelta = Qt.point(accumulatedAngleDelta.x + event.angleDelta.x, accumulatedAngleDelta.y + event.angleDelta.y);
-                const delta = root.vertical ? accumulatedAngleDelta.y : accumulatedAngleDelta.x !== 0 ? accumulatedAngleDelta.x : accumulatedAngleDelta.y;
-                const direction = delta >= 120 ? -1 : delta <= -120 ? 1 : 0;
+                // Consume the wheel even at the ends so the style cannot switch tabs.
+                event.accepted = true;
+                if (!root.overflowing)
+                    return;
 
-                if (direction !== 0) {
-                    accumulatedAngleDelta = Qt.point(0, 0);
-                    const index = Math.max(0, Math.min(root.count - 1, root.currentIndex + direction));
-
-                    if (index !== root.currentIndex)
-                        root.activated(index);
-                }
+                const pixels = event.pixelDelta;
+                const hasPixels = pixels.x !== 0 || pixels.y !== 0;
+                const delta = hasPixels ? pixels : event.angleDelta;
+                // A vertical wheel follows tab order. Horizontal gestures follow the screen.
+                const horizontal = !root.vertical && Math.abs(delta.x) > Math.abs(delta.y);
+                const distance = horizontal ? -delta.x : root.reversed ? delta.y : -delta.y;
+                const step = (root.vertical ? tabBar.contentHeight : root.minimumTabWidth) + root.view.spacing;
+                root.scrollTabs(hasPixels ? distance : distance / 120 * step);
             }
         }
 
@@ -418,9 +431,9 @@ GridLayout {
             parent: root.view
             width: root.vertical ? root.view.width : Math.max(0, Math.min(root.view.width, root.occupiedStart))
             height: root.vertical ? Math.max(0, Math.min(root.view.height, root.occupiedStart)) : root.view.height
-            acceptedButtons: Qt.LeftButton
-
-            onDoubleClicked: root.newTabRequested()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => { if (mouse.button === Qt.RightButton) root.stripContextRequested(); }
+            onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.newTabRequested(); }
         }
 
         DropArea {
@@ -550,9 +563,9 @@ GridLayout {
             y: root.vertical ? Math.max(0, Math.min(root.view.height, root.occupiedEnd)) : 0
             width: root.vertical ? root.view.width : root.view.width - x
             height: root.vertical ? root.view.height - y : root.view.height
-            acceptedButtons: Qt.LeftButton
-
-            onDoubleClicked: root.newTabRequested()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => { if (mouse.button === Qt.RightButton) root.stripContextRequested(); }
+            onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) root.newTabRequested(); }
         }
     }
 

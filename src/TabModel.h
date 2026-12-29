@@ -40,6 +40,8 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(QVariantList availableContainers READ availableContainers NOTIFY availableContainersChanged)
     Q_PROPERTY(bool containersRefreshing READ containersRefreshing NOTIFY availableContainersChanged)
     Q_PROPERTY(QVariantList closedTabs READ closedTabs NOTIFY closedTabsChanged)
+    Q_PROPERTY(bool unsavedWork MEMBER m_unsavedWork NOTIFY unsavedWorkChanged)
+    Q_PROPERTY(int pinnedCount READ pinnedCount NOTIFY pinBoundaryChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
@@ -54,7 +56,8 @@ public:
         Session,
         Tab,
         Window,
-        Application
+        Application,
+        Tabs
     };
     Q_ENUM(CloseScope)
 
@@ -122,6 +125,7 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap localFiles(const QString &directory, bool hidden) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap previewLocalFile(const QString &path) const;
     Q_INVOKABLE QVariantMap saveLocalFile(const QString &path, const QString &revision, const QString &text);
+    Q_INVOKABLE QVariantMap saveLocalCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom);
     Q_INVOKABLE bool openLocalShell(const QString &directory);
     [[nodiscard]] Q_INVOKABLE bool validDraft(const QString &text) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap templateInfo(const QString &text) const;
@@ -181,6 +185,16 @@ public:
     Q_INVOKABLE void closeApplication(bool force = false);
     Q_INVOKABLE void detachTab(int index);
     Q_INVOKABLE void moveTab(int from, int to);
+    [[nodiscard]] int pinnedCount() const;
+    [[nodiscard]] Q_INVOKABLE QStringList tabGroups() const;
+    [[nodiscard]] Q_INVOKABLE QString localTabDirectory(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool copyTabDirectory(Kwi::TerminalSession *session) const;
+    Q_INVOKABLE bool newTabHere(Kwi::TerminalSession *session);
+    Q_INVOKABLE bool splitTabPane(Kwi::TerminalSession *session, Qt::Edge edge);
+    [[nodiscard]] Q_INVOKABLE bool canDuplicateTab(Kwi::TerminalTab *tab) const;
+    Q_INVOKABLE bool duplicateTab(Kwi::TerminalTab *tab);
+    [[nodiscard]] Q_INVOKABLE int closeCandidateCount(Kwi::TerminalTab *keep, bool following) const;
+    Q_INVOKABLE void requestCloseTabs(Kwi::TerminalTab *keep, bool following);
     Q_INVOKABLE bool setTabPinned(Kwi::TerminalTab *tab, bool pinned);
     Q_INVOKABLE bool setTabGroup(Kwi::TerminalTab *tab, const QString &group);
     Q_INVOKABLE bool sortTabs(const QString &mode);
@@ -193,11 +207,16 @@ public:
     Q_INVOKABLE void confirmClose(quint64 requestId, bool doNotAskAgain = false);
     Q_INVOKABLE void cancelClose(quint64 requestId = 0);
     Q_INVOKABLE void closeTab(int index);
+    bool blockUnsavedClose();
     Q_INVOKABLE void closeAll(bool force = false);
     void requestCloseConfirmation(CloseScope scope, TerminalSession *session = nullptr);
 
 Q_SIGNALS:
+    void unsavedWorkChanged();
+    void unsavedCloseBlocked();
+    void pinBoundaryChanged();
     void countChanged();
+    void tabPaneCountChanged();
     void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();
@@ -223,15 +242,21 @@ private:
         CloseScope scope{CloseScope::Session};
         QPointer<TerminalSession> session{};
         QPointer<TerminalTab> tab{};
+        bool following{false};
+        QList<QPointer<TerminalTab>> targets{};
+        QList<QPointer<TerminalSession>> panes{};
     };
 
     bool launchProvider(QStringList command, const QString &title);
     void eraseTab(TerminalTab *tab);
     void removeTab(TerminalTab *tab, bool remember = false);
     void removeSession(TerminalSession *session, bool remember = false);
+    [[nodiscard]] QList<QPointer<TerminalTab>> closeCandidates(TerminalTab *keep, bool following) const;
+    [[nodiscard]] bool matchesCloseRequest(const CloseRequest &request) const;
+    [[nodiscard]] QByteArray freshLayout(TerminalTab *tab, QStringList &directories) const;
     void rememberClosedTab(TerminalTab *tab);
+    void rememberClosedPane(TerminalTab *tab, TerminalSession *session);
     void moveTabUnchecked(int from, int to);
-    [[nodiscard]] int pinnedCount() const;
     void closeProcesses(const QList<TerminalSession *> &sessions);
     void watchSession(TerminalSession &session);
     void clearVisibleUnreadOutput();
@@ -247,7 +272,12 @@ private:
         QString label;
         QStringList directories;
         QByteArray layout;
+        QPointer<TerminalTab> tab{};
+        QPointer<PaneNode> sibling{};
+        Qt::Edge edge{Qt::RightEdge};
+        qreal ratio{0.5};
     };
+    bool m_unsavedWork{false};
     QList<ClosedTab> m_closedTabs;
     QList<TerminalTab *> m_tabs{};
     QList<TerminalTab *> m_activationHistory{};

@@ -75,7 +75,7 @@ QtObject {
         objectName: "closePaneAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
         AC.ActionCollection.action: "close_pane"
-        enabled: root.enabled && root.currentTab
+        enabled: root.enabled && root.currentTab && (!root.currentTab.pinned || root.currentTab.paneCount > 1)
 
         onTriggered: root.sessionModel.closePane(root.currentSession)
     }

@@ -35,6 +35,7 @@ class DesktopIntegration final : public QObject
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
     Q_PROPERTY(bool windowBlocked READ windowBlocked NOTIFY windowBlockedChanged)
     Q_PROPERTY(QVariantList attentionHistory READ attentionHistory NOTIFY attentionHistoryChanged)
+    Q_PROPERTY(bool contextHelpEnabled MEMBER m_contextHelpEnabled NOTIFY contextHelpEnabledChanged)
 
 public:
     // Call after constructing QGuiApplication and selecting the desktop icon theme.
@@ -60,6 +61,8 @@ public:
     Q_INVOKABLE void exportOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision);
     Q_INVOKABLE QVariantMap previewRedactedOutput(Kwi::TerminalSession *session, const QString &selectionRevision, const QStringList &terms);
     Q_INVOKABLE void exportRedactedOutput(const QUrl &url, Kwi::TerminalSession *session, bool structured, const QString &selectionRevision, const QStringList &terms);
+    Q_INVOKABLE void dismissAlert(Kwi::TerminalSession *session);
+    Q_INVOKABLE void openTabDirectory(Kwi::TerminalSession *session);
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewQuickSelectFile(Kwi::TerminalSession *session, const QString &text) const;
     Q_INVOKABLE bool openQuickSelectFile(Kwi::TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId);
@@ -74,6 +77,8 @@ Q_SIGNALS:
     void errorChanged();
     void windowBlockedChanged();
     void attentionHistoryChanged();
+    void contextHelpEnabledChanged();
+    void contextHelpRequested();
     void bareAltReleased();
     void sessionActivationRequested(Kwi::TerminalSession *session);
 
@@ -83,7 +88,7 @@ private:
     void notify(TerminalSession *session, const QString &event, const QString &title, const QString &text);
     void recordAttention(TerminalSession *session, const QString &event);
     void dismissNotification(TerminalSession *session);
-    void dismissCurrentNotification();
+    void dismissCurrentNotification(bool acknowledgeBell = true);
     void activateSession(TerminalSession *session, const QString &activationToken);
     void watchSession(TerminalSession *session);
     void setError(const QString &error);
@@ -103,6 +108,7 @@ private:
     QString m_error{};
     bool m_sessionFocused;
     bool m_windowBlocked{false};
+    bool m_contextHelpEnabled{false};
     bool m_bareAltPressed{false};
 };
 }

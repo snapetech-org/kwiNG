@@ -57,6 +57,15 @@ FocusScope {
         way. The default is true.
     */
     property bool visualBell: true
+    property var bellSource: null
+    readonly property bool selecting: terminal.keyboardSelectionMode
+    readonly property string selectionHint: translations.i18nc("@info", "Selection · Arrows move · Shift extends · Enter copies · Esc exits")
+    onSelectingChanged: {
+        terminal.Accessible.announce(selecting ? selectionHint
+            : terminal.expired ? translations.i18nc("@info", "Selection expired. Keyboard selection ended.")
+            : translations.i18nc("@info", "Keyboard selection ended"), Accessible.Polite);
+        terminal.expired = false;
+    }
 
     // Announce only the transition from no visible graphics to graphics. The
     // accessible description reports count changes without repeating an
@@ -99,6 +108,8 @@ FocusScope {
 
     TerminalView {
         id: terminal
+        property bool expired: false
+        onKeyboardSelectionExpired: expired = true
 
         objectName: "terminalView"
         anchors.fill: parent
@@ -107,6 +118,7 @@ FocusScope {
         Accessible.role: Accessible.EditableText
         Accessible.name: session ? translations.i18nc("@info:accessibility", "Terminal: %1", (session.applicationTitle || session.launchedProgramName)) : translations.i18nc("@info:accessibility", "Terminal")
         Accessible.description: [
+            root.selecting ? root.selectionHint : "",
             translations.i18nc("@info:accessibility", "Terminal output and command input."),
             terminal.inlineGraphicsDescription
         ].filter(text => text.length > 0).join(" ")
@@ -137,6 +149,22 @@ FocusScope {
         Accessible.ignored: true
     }
 
+    Controls.Label {
+        objectName: "selectionHint"
+        visible: root.selecting
+        z: 2
+        width: Math.min(implicitWidth, terminal.width)
+        anchors.horizontalCenter: terminal.horizontalCenter
+        y: terminal.selectionCursorRectangle.y < terminal.height / 2
+            ? Math.max(0, terminal.height - height) : 0
+        text: root.selectionHint
+        padding: Kirigami.Units.smallSpacing
+        wrapMode: Text.Wrap
+        color: palette.highlightedText
+        background: Rectangle { color: parent.palette.highlight }
+        Accessible.role: Accessible.StatusBar
+    }
+
     Rectangle {
         objectName: "visualBell"
         anchors.fill: terminal
@@ -163,7 +191,8 @@ FocusScope {
 
             function onBell(): void {
                 if (!bellAnnouncement.running) {
-                    terminal.Accessible.announce(translations.i18nc("@info:accessibility", "Terminal bell"), Accessible.Polite);
+                    const source = root.bellSource ? root.bellSource() : "";
+                    terminal.Accessible.announce(source || translations.i18nc("@info:accessibility", "Terminal bell"), Accessible.Polite);
                 }
 
                 bellAnnouncement.restart();
@@ -195,12 +224,22 @@ FocusScope {
 
         property string text: ""
 
+        function showDimensions(): void {
+            if (!root.session || !root.visible)
+                return;
+            text = translations.i18nc("@info:tooltip", "%1 × %2 · %3 pt", root.session.gridSize.width, root.session.gridSize.height,
+                                     terminal.effectiveFontPointSize.toLocaleString(Qt.locale(), 'f', 1));
+            sizeHintClearTimer.restart();
+        }
+
+        readonly property real displayedPoints: terminal.effectiveFontPointSize
+        onDisplayedPointsChanged: showDimensions()
+
         Connections {
             target: root.session
 
             function onGridSizeChanged(): void {
-                sizeHint.text = translations.i18nc("@info:tooltip", "Size: %1 × %2", session.gridSize.width, session.gridSize.height);
-                sizeHintClearTimer.restart();
+                sizeHint.showDimensions();
             }
         }
 

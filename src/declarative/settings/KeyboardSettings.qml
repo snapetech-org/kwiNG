@@ -95,14 +95,16 @@ Kirigami.Page {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "Identical bindings and chord prefixes may compete. Terminal routes are potential conflicts: your shell, remote application, multiplexer and operating-system global shortcuts can differ. No binding is changed by inspection.")
+                text: KI18n.i18nc("@info", "Routing assumes a focused terminal. Change shortcut priority under Behavior. Check close, quit and reset bindings before enabling application shortcuts. A host or operating system may reserve a key first.")
             }
             Controls.ScrollView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 11, Math.max(Kirigami.Units.gridUnit * 2, resultList.contentHeight))
                 contentWidth: availableWidth
                 Accessible.name: KI18n.i18nc("@region", "Shortcut routing results")
-                ListView {
+                WorkspaceList {
+                    listName: KI18n.i18nc("@region", "Shortcut routing results")
+                    readingOnly: true
                     id: resultList
                     clip: true
                     model: root.diagnostics
@@ -112,13 +114,15 @@ Kirigami.Page {
                         Accessible.name: modelData.key + ", " + modelData.first + (modelData.second ? ", " + modelData.second : "") + ". "
                             + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")
                             : modelData.kind === "prefix" ? KI18n.i18nc("@info", "Overlapping chord prefix")
-                            : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
+                            : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Terminal input")
+                            : modelData.kind === "application" ? KI18n.i18nc("@info", "Application shortcut allowed")
                             : KI18n.i18nc("@info", "Check the sequence"))
                         contentItem: Controls.Label {
                             text: modelData.key + " · " + modelData.first + (modelData.second ? " / " + modelData.second : "") + "\n"
                                 + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")
                                 : modelData.kind === "prefix" ? KI18n.i18nc("@info", "Overlapping chord prefix")
-                                : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
+                                : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Terminal input")
+                                : modelData.kind === "application" ? KI18n.i18nc("@info", "Application shortcut allowed")
                                 : KI18n.i18nc("@info", "Check the sequence"))
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap

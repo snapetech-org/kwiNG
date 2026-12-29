@@ -15,121 +15,110 @@ Controls.Dialog {
     objectName: "gettingStartedDialog"
     property int currentStep: 0
     property bool pendingHelp: false
-    property string pendingDocumentationUrl: ""
+    property string unavailableUrl: ""
+    property string guideBase: "https://github.com/snapetech-org/kwiNG/blob/main/docs/"
+    property var bindings: ({})
+    function shortcut(key: string): string {
+        return bindings[key] || KI18n.i18nc("@info", "use the menu");
+    }
     readonly property var steps: [
         {
             title: KI18n.i18nc("@title", "Open tabs and arrange panes"),
-            details: KI18n.i18nc("@info", "Ctrl+Shift+T opens a tab. Ctrl+( and Ctrl+) split the current pane. Search for Focus Pane Divider with Ctrl+Shift+P, then use the arrow keys to resize it; hold Shift for larger steps. Use the tab menu to rename, group, pin, or move a tab."),
-            documentationUrl: "https://github.com/snapetech-org/kwiNG/blob/main/docs/workspace-tools.md#tabs-and-quick-terminal"
+            details: KI18n.i18nc("@info", "New Tab (%1), Split Right (%2) and Split Below (%3) arrange your workspace. Focus Tab Bar lets you reach tab options with the keyboard. Use Focus Pane Divider to resize with the arrow keys. Hold Shift for larger changes and press Escape to return.", shortcut("newTab"), shortcut("splitRight"), shortcut("splitBelow")),
+            documentationUrl: guideBase + "workspace-tools.md#tabs-and-quick-terminal"
         },
         {
             title: KI18n.i18nc("@title", "Find an action or pane"),
-            details: KI18n.i18nc("@info", "Ctrl+Shift+P searches actions by name, shortcut, group, or related words. Unavailable actions explain what they need. Ctrl+Shift+O searches tabs, and Find a Pane searches pane titles, hosts, and directories."),
-            documentationUrl: "https://github.com/snapetech-org/kwiNG/blob/main/docs/workspace-tools.md#search-and-pane-privacy"
+            details: KI18n.i18nc("@info", "Find an Action (%1) searches names and shortcuts. Search Tabs (%2) finds tabs. Choose Find a Pane to search hosts and folders. A bell beside a tab marks a pane that needs attention. The bell count opens the list.", shortcut("palette"), shortcut("tabs")),
+            documentationUrl: guideBase + "workspace-tools.md#search-and-pane-privacy"
         },
         {
             title: KI18n.i18nc("@title", "Review tools and privacy"),
-            details: KI18n.i18nc("@info", "Workspace Tools Help explains connections, file transfers, workflows, sharing, and recovery. Review a command or destination before starting work. Private panes are excluded from cross-pane tools, automatic capture, saved layouts, and crash checkpoints."),
-            documentationUrl: "https://github.com/snapetech-org/kwiNG/blob/main/docs/workspace-tools.md#keyboard-and-accessibility"
+            details: KI18n.i18nc("@info", "Workspace Tools Help explains connections, file transfers, workflows, sharing, and recovery. Review a command or destination before starting work. Private panes are excluded from cross-pane tools, automatic capture, saved layouts, and crash checkpoints; enabling privacy also stops recording and sharing and clears temporary bookmarks, output rules, and command timeline."),
+            documentationUrl: guideBase + "workspace-tools.md#keyboard-and-accessibility"
         }
     ]
     readonly property string stepStatus: KI18n.i18nc("@info:status", "Step %1 of %2", currentStep + 1, steps.length)
 
     signal openWorkspaceHelp()
-    signal openDocumentation(string url)
-
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
     height: Math.min(parent.height - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 24)
     title: KI18n.i18nc("@title:window", "Getting Started with kwiNG")
 
-    onAboutToShow: currentStep = 0
+    onAboutToShow: { currentStep = 0; unavailableUrl = ""; }
     onOpened: nextButton.forceActiveFocus(Qt.PopupFocusReason)
-    onCurrentStepChanged: Accessible.announce(stepStatus, Accessible.Polite)
+    onCurrentStepChanged: {
+        unavailableUrl = "";
+        if (opened) {
+            page.contentItem.contentY = 0;
+            stepLabel.Accessible.announce(stepStatus + ". " + steps[currentStep].title, Accessible.Polite);
+        }
+    }
     onClosed: {
-        const help = pendingHelp;
-        const url = pendingDocumentationUrl;
+        if (pendingHelp) Qt.callLater(() => openWorkspaceHelp());
         pendingHelp = false;
-        pendingDocumentationUrl = "";
-        if (help) Qt.callLater(() => openWorkspaceHelp());
-        else if (url.length > 0) Qt.callLater(() => openDocumentation(url));
     }
 
-    contentItem: ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
-
-        Controls.Label {
-            Layout.fillWidth: true
-            text: dialog.steps[dialog.currentStep].title
-            font.bold: true
-            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
-            wrapMode: Text.WordWrap
-            Accessible.role: Accessible.Heading
-        }
-
-        Controls.Label {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            text: dialog.steps[dialog.currentStep].details
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            verticalAlignment: Text.AlignTop
-        }
-
-        Controls.Label {
-            Layout.fillWidth: true
-            text: dialog.stepStatus
-            Accessible.role: Accessible.StatusBar
-            Accessible.name: dialog.stepStatus
+    contentItem: Controls.ScrollView {
+        id: page
+        contentWidth: availableWidth
+        clip: true
+        ColumnLayout {
+            width: page.availableWidth
+            spacing: Kirigami.Units.largeSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                id: stepLabel
+                text: dialog.stepStatus
+                Accessible.role: Accessible.StatusBar
+                Accessible.name: text
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: dialog.steps[dialog.currentStep].title
+                font.bold: true
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.Heading
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: dialog.steps[dialog.currentStep].details
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Workspace Tools Help")
+                onClicked: { dialog.pendingHelp = true; dialog.close(); }
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Open matching guide")
+                onClicked: {
+                    const url = dialog.steps[dialog.currentStep].documentationUrl;
+                    dialog.unavailableUrl = Qt.openUrlExternally(url) ? "" : url;
+                }
+            }
+            GuideFailure { Layout.fillWidth: true; url: dialog.unavailableUrl }
         }
     }
-
     footer: Controls.DialogButtonBox {
         Controls.Button {
             text: KI18n.i18nc("@action:button", "Back")
             enabled: dialog.currentStep > 0
-            Accessible.description: enabled ? KI18n.i18nc("@info:accessibility", "Show the previous getting started step.") : ""
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             onClicked: --dialog.currentStep
         }
-
         Controls.Button {
-            text: KI18n.i18nc("@action:button", "Close for now")
-            Accessible.description: KI18n.i18nc("@info:accessibility", "Close this guide. Open it later from the Help menu.")
+            text: KI18n.i18nc("@action:button", "Close")
+            Accessible.description: KI18n.i18nc("@info", "Hide the startup hint. Reopen Getting Started from Help.")
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
-            onClicked: dialog.reject()
         }
-
-        Controls.Button {
-            text: KI18n.i18nc("@action:button", "Workspace Tools Help")
-            Accessible.description: KI18n.i18nc("@info:accessibility", "Open searchable help for actions and workflows.")
-            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            onClicked: {
-                dialog.pendingHelp = true;
-                dialog.close();
-            }
-        }
-
-        Controls.Button {
-            text: KI18n.i18nc("@action:button", "Open matching guide")
-            Accessible.description: KI18n.i18nc("@info:accessibility", "Open the documentation section for this step.")
-            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            onClicked: {
-                dialog.pendingDocumentationUrl = dialog.steps[dialog.currentStep].documentationUrl;
-                dialog.close();
-            }
-        }
-
         Controls.Button {
             id: nextButton
-            text: dialog.currentStep + 1 < dialog.steps.length
-                ? KI18n.i18nc("@action:button", "Next")
-                : KI18n.i18nc("@action:button", "Finish")
-            Accessible.description: dialog.currentStep + 1 < dialog.steps.length
-                ? KI18n.i18nc("@info:accessibility", "Show the next getting started step.")
-                : KI18n.i18nc("@info:accessibility", "Close getting started. Open it later from the Help menu.")
-            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
+            objectName: "tourNext"
+            text: dialog.currentStep + 1 < dialog.steps.length ? KI18n.i18nc("@action:button", "Next") : KI18n.i18nc("@action:button", "Finish")
+            Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             onClicked: {
                 if (dialog.currentStep + 1 < dialog.steps.length) ++dialog.currentStep;
                 else dialog.accept();

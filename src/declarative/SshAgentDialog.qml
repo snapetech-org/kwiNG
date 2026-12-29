@@ -69,7 +69,7 @@ Controls.Dialog {
                     wrapMode: Text.WordWrap
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: text
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Refresh")
@@ -180,7 +180,7 @@ Controls.Dialog {
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }

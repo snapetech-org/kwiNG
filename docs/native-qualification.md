@@ -62,6 +62,16 @@ installed build that was observed.
 | A13 | Disconnect network and attach multiplexer; invalid provider | Clear status and recovery action; errors announced without focus trap |
 | A14 | Change system scaling, contrast, reduce motion and keyboard layout | Focus indicators, content size, text contrast and input remain usable |
 | A15 | Exit with foreground task; cancel then confirm | Dialog focus starts on safe choice, Esc cancels, restored focus valid |
+| A16 | Open the tour at narrow width, use Back and Next, close and reopen, then Finish | Next and Back keep the tour open. Close and Finish hide the startup hint. Help reopens the tour. |
+| A17 | Filter Help to one and zero matches, open F1 from a remote edit, close with Esc | Current topic matches the query, no stale launch, original draft and focus retained |
+| A18 | Move through two local files, edit, discard and filter out the selection | Names and type spoken, original row focused after discard, hidden file cannot be targeted |
+| A19 | Pick only the second shell, then test 17 eligible recipients and a busy shell | Count and exclusion reasons available, no paste on navigation or to a hidden target |
+| A20 | Change remote original before saving, then simulate a failed rename and retry | Reviewed draft survives, stage path and recovery clear, closes only after server confirmation |
+| A21 | Trigger privacy, clear and reset from each available route, switch panes during review | Cancel is safe and a different pane never receives the action |
+| A22 | Focus tabs and toolbar, visit ten ringing tabs and nested splits, then escape from a divider | Correct source and state, no unrelated bell cleared, keyboard returns to the intended pane |
+| A23 | Invalidate a selection with output, then test held Enter and Ctrl+C | Expiry spoken once, no unintended PTY bytes |
+| A24 | Check vault eligibility, authentication cancellation, tmux release keys and direct input focus loss | Concrete reason, no secret in speech, release keystroke stays local |
+| A25 | Remap primary and alternate bindings, search translated help, reduce motion | Both bindings find the action, progress remains visible, long labels fit |
 
 For each row record: OS, reader version, build SHA, pass/fail/blocked, observed
 spoken output, keyboard/mouse steps, and screenshot or scrubbed recording when

@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Slint clients
+on:
+  pull_request:
+    paths:
+      - 'clients/slint/**'
+      - '.github/workflows/slint-clients.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'clients/slint/**'
+      - '.github/workflows/slint-clients.yml'
+permissions:
+  contents: read
+concurrency:
+  group: slint-clients-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  desktop:
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Slint Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Build native desktop client
+        run: cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+      - name: Build Intel macOS client
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin --manifest-path clients/slint/Cargo.toml
+      - name: Upload native desktop executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-desktop-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.os == 'Windows' && 'clients/slint/target/release/kwing-slint.exe' || 'clients/slint/target/release/kwing-slint' }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Intel macOS executable
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-desktop-macos-x86_64
+          path: clients/slint/target/x86_64-apple-darwin/release/kwing-slint
+          if-no-files-found: error
+          retention-days: 14
+
+  webassembly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked
+      - name: Build browser client
+        working-directory: clients/slint
+        run: wasm-pack build --target web --release --out-dir web/pkg
+      - name: Test self-contained TV bundle generation
+        run: python3 -m unittest discover -s clients/slint/tests -p 'test_tv_bundle.py' -v
+      - name: Upload browser client
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-browser-webassembly
+          path: |
+            clients/slint/web/index.html
+            clients/slint/web/pkg/
+          if-no-files-found: error
+          retention-days: 14
+
+  webos:
+    needs: webassembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: slint-browser-webassembly
+          path: clients/slint/web
+      - name: Install webOS CLI
+        run: npm install --global @webos-tools/cli@3.2.6
+      - name: Package webOS TV app
+        run: bash clients/slint/tv/webos/package.sh
+      - name: Upload webOS TV package
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-webos-tv-ipk
+          path: clients/slint/tv/webos/build/**/*.ipk
+          if-no-files-found: error
+          retention-days: 14
+
+  vega:
+    needs: webassembly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: slint-browser-webassembly
+          path: clients/slint/web
+      - name: Install Vega build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential jq lz4 watchman
+          sudo add-apt-repository --yes ppa:deadsnakes/ppa
+          sudo apt-get update
+          sudo apt-get install --yes libpython3.8-dev
+      - name: Install Vega Developer Tools and package the app
+        env:
+          NONINTERACTIVE: 'true'
+          SKIP_VVD_INSTALL: 'true'
+        run: |
+          curl --fail --location --silent --show-error \
+            https://sdk-installer.vega.labcollab.net/get_vvm.sh \
+            --output "$RUNNER_TEMP/install-vega.sh"
+          bash "$RUNNER_TEMP/install-vega.sh"
+          mkdir -p "$HOME/vega/telemetry"
+          printf '{"optIn":false}\n' > "$HOME/vega/telemetry/config.json"
+          source "$HOME/vega/env"
+          vega --version
+          bash clients/slint/tv/vega/package.sh
+      - name: Upload Vega Fire TV packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-vega-tv-vpkg
+          path: clients/slint/tv/vega/build/*.vpkg
+          if-no-files-found: error
+          retention-days: 14
+
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Slint Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libfontconfig1-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - name: Build secure WebSocket gateway
+        run: cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
+      - name: Upload gateway executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-ssh-gateway-linux
+          path: clients/slint/gateway/target/release/kwing-ws-gateway
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK and NDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;30.0.16248370'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build unsigned Android APK
+        working-directory: clients/slint/android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export ANDROID_PLATFORM=35
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -f "$ANDROID_JAR"
+          gradle --no-daemon :app:assembleDebug
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-android-debug-arm64
+          path: clients/slint/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate iOS project
+        working-directory: clients/slint/ios
+        run: xcodegen generate
+      - name: Build unsigned iOS simulator app
+        working-directory: clients/slint/ios
+        run: xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/kwing-slint-ios" CODE_SIGNING_ALLOWED=NO build
+      - name: Upload iOS simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-ios-simulator
+          path: ${{ runner.temp }}/kwing-slint-ios/Build/Products/Debug-iphonesimulator/kwiNG.app
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build unsigned iOS device app
+        working-directory: clients/slint/ios
+        run: xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/kwing-slint-ios-device" CODE_SIGNING_ALLOWED=NO build
+      - name: Upload unsigned iOS device app
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-ios-device-arm64
+          path: ${{ runner.temp }}/kwing-slint-ios-device/Build/Products/Debug-iphoneos/kwiNG.app
+          if-no-files-found: error
+          retention-days: 14

@@ -521,7 +521,7 @@ public:
                 window()->requestActivate();
             }
 
-            view()->setKeyboardSelectionMode(true);
+            view()->setKeyboardSelectionMode(!view()->keyboardSelectionMode());
         }
     }
 
@@ -538,7 +538,9 @@ public:
 private:
     QString selectionModeAction() const
     {
-        return i18nc("@action:accessibility", "Enter keyboard selection mode");
+        return view() && view()->keyboardSelectionMode()
+            ? i18nc("@action:accessibility", "Exit keyboard selection mode")
+            : i18nc("@action:accessibility", "Enter keyboard selection mode");
     }
 
 public:

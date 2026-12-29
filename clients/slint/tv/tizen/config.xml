@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<widget xmlns="http://www.w3.org/ns/widgets"
+        xmlns:tizen="http://tizen.org/ns/widgets"
+        id="https://snapetech.org/kwing"
+        version="0.1.0"
+        viewmodes="maximized">
+    <tizen:application id="__KWINGPKG__.kwing" package="__KWINGPKG__" required_version="5.5" />
+    <content src="index.html" />
+    <icon src="icon.png" />
+    <name>kwiNG</name>
+    <access origin="*" subdomains="true" />
+    <tizen:privilege name="http://tizen.org/privilege/internet" />
+    <tizen:profile name="tv-samsung" />
+    <tizen:setting screen-orientation="landscape"
+                   context-menu="enable"
+                   background-support="disable"
+                   encryption="disable"
+                   install-location="auto"
+                   hwkey-event="enable" />
+</widget>

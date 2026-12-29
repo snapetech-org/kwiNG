@@ -1,0 +1,1173 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+slint::include_modules!();
+
+mod appearance;
+mod host_keys;
+mod input;
+#[cfg(target_arch = "wasm32")]
+mod web_accessibility;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod session;
+
+pub fn run() {
+    let window = MainWindow::new().expect("failed to create kwiNG window");
+    window.set_macos(cfg!(target_os = "macos"));
+    window.set_default_font_pt(appearance::load());
+    window.on_save_font(appearance::save);
+    window.on_lookup_host_key(|host, port| {
+        let Ok(port) = port.as_str().trim().parse::<u16>() else {
+            return "".into();
+        };
+        host_keys::lookup(host.as_str(), port)
+            .unwrap_or_default()
+            .into()
+    });
+    window.set_status("Starting local shell…".into());
+
+    #[cfg(not(target_arch = "wasm32"))]
+    window.set_ssh_supported(true);
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    window.set_mobile_input_supported(true);
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        window.set_ssh_supported(true);
+        window.set_gateway_supported(true);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _native_session_timer = match run_native_terminal(&window) {
+        Ok(timer) => Some(timer),
+        Err(error) => {
+            window.set_status(format!("Could not start terminal: {error}").into());
+            None
+        }
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    let _web_session_timer = run_web_terminal(&window);
+
+    if let Err(error) = window.run() {
+        eprintln!("kwiNG Slint client stopped: {error}");
+    }
+}
+
+fn terminal_grid(window: &MainWindow) -> (u16, u16) {
+    let width = window.get_viewport_width();
+    let height = window.get_viewport_height();
+    if width <= 0.0 || height <= 0.0 {
+        // The native surface may not have received its first layout yet.
+        return (28, 96);
+    }
+    appearance::grid(
+        width,
+        height,
+        window.get_cell_width(),
+        window.get_cell_height(),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    use session::spawn_local_shell;
+    use session::{TransportState, spawn_ssh_session};
+    use std::num::NonZeroU16;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    let initial_size = terminal_grid(window);
+    let initial_transport: Option<Box<dyn session::SessionTransport>> = {
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+        {
+            match spawn_local_shell(initial_size.0, initial_size.1) {
+                Ok(transport) => Some(transport),
+                Err(error) => {
+                    window.set_input_error(format!("Could not start local shell: {error}").into());
+                    None
+                }
+            }
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            None
+        }
+    };
+    let initial_label = if initial_transport.is_some() {
+        "Local shell".to_owned()
+    } else {
+        String::new()
+    };
+    window.set_session_title(if initial_label.is_empty() {
+        "No session".into()
+    } else {
+        initial_label.clone().into()
+    });
+    window.set_session_active(initial_transport.is_some());
+    let transport = Arc::new(Mutex::new(initial_transport));
+    let pending = std::rc::Rc::new(std::cell::RefCell::new(
+        None::<(
+            Box<dyn session::SessionTransport>,
+            String,
+            Option<(String, u16, String)>,
+        )>,
+    ));
+    let reset = std::rc::Rc::new(std::cell::Cell::new(false));
+    let session_label = Arc::new(Mutex::new(initial_label));
+    if transport
+        .lock()
+        .map(|current| current.is_none())
+        .unwrap_or(true)
+    {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        window.set_status("No session · connect to a remote SSH host".into());
+    }
+    let window_transport = Arc::clone(&transport);
+    let close_pending = pending.clone();
+    window.window().on_close_requested(move || {
+        close_pending.borrow_mut().take();
+        if let Ok(mut transport) = window_transport.lock()
+            && let Some(transport) = transport.as_mut()
+        {
+            transport.close();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    let application_cursor = Arc::new(AtomicBool::new(false));
+    let key_application_cursor = Arc::clone(&application_cursor);
+    let key_transport = Arc::clone(&transport);
+    let input_window = window.as_weak();
+    let send = std::rc::Rc::new(move |bytes: &[u8]| {
+        let Some(window) = input_window.upgrade() else { return };
+        if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
+            return;
+        }
+        let sent = key_transport.lock().is_ok_and(|mut current| {
+            current.as_mut().is_some_and(|transport| {
+                transport.state() == TransportState::Running && transport.write_input(bytes).is_ok()
+            })
+        });
+        if sent {
+            window.set_history_offset(0);
+        }
+        window.set_input_error(if sent {
+            "".into()
+        } else {
+            "Input not sent · check the connection and retry".into()
+        });
+    });
+    let literal = send.clone();
+    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    window.on_send_key(move |text, name, control, alt, shift| {
+        let bytes = input::encode(
+            text.as_str(),
+            name.as_str(),
+            control,
+            alt,
+            shift,
+            key_application_cursor.load(Ordering::Relaxed),
+        );
+        send(&bytes);
+    });
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        window.set_local_supported(true);
+        let local_pending = pending.clone();
+        let local_window = window.as_weak();
+        window.on_open_local(move || {
+            let Some(window) = local_window.upgrade() else { return };
+            if window.get_session_active() || window.get_connecting() {
+                return;
+            }
+            let (rows, cols) = terminal_grid(&window);
+            match spawn_local_shell(rows, cols) {
+                Ok(shell) => {
+                    *local_pending.borrow_mut() = Some((shell, "Local shell".to_owned(), None));
+                    window.set_connecting(true);
+                }
+                Err(error) => window.set_input_error(format!("Could not start local shell: {error}").into()),
+            }
+        });
+    }
+
+    let connect_pending = pending.clone();
+    let connect_window = window.as_weak();
+    window.on_connect_ssh(
+        move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
+            let Some(window) = connect_window.upgrade() else {
+                return;
+            };
+            if window.get_connecting() {
+                return;
+            }
+            window.set_input_error("".into());
+            let _ = (gateway_url, gateway_token);
+            let port = match port.as_str().trim().parse::<u16>() {
+                Ok(port) if port != 0 => port,
+                _ => {
+                    // The form is still open and no connection was attempted.
+                    window.set_port_error(true);
+                    return;
+                }
+            };
+            let host = host.to_string();
+            let username = username.to_string();
+            let expected_fingerprint = expected_fingerprint.to_string();
+            let label = format!("SSH · {username}@{host}:{port}");
+            let (rows, cols) = terminal_grid(&window);
+            match spawn_ssh_session(
+                host.clone(),
+                port,
+                username,
+                expected_fingerprint.clone(),
+                password.to_string(),
+                rows,
+                cols,
+            ) {
+                Ok(next_transport) => {
+                    *connect_pending.borrow_mut() = Some((
+                        next_transport,
+                        label,
+                        Some((host, port, expected_fingerprint)),
+                    ));
+                    window.set_connecting(true);
+                    window.set_ssh_password("".into());
+                    window.set_gateway_token("".into());
+                    window.set_connection_panel_visible(false);
+                    window.set_status("SSH · Verifying host and opening shell…".into());
+                }
+                Err(error) => {
+                    window.set_ssh_password("".into());
+                    window.set_gateway_token("".into());
+                    window.set_status(format!("Could not start SSH session: {error}").into());
+                }
+            }
+        },
+    );
+
+    let disconnect_pending = pending.clone();
+    let disconnect_reset = reset.clone();
+    let disconnect_transport = Arc::clone(&transport);
+    let disconnect_label = Arc::clone(&session_label);
+    let disconnect_window = window.as_weak();
+    window.on_disconnect_session(move || {
+        if let Some((mut candidate, _, _)) = disconnect_pending.borrow_mut().take() {
+            candidate.close();
+            if let Some(window) = disconnect_window.upgrade() {
+                window.set_connecting(false);
+                window.set_input_error("Connection cancelled".into());
+            }
+            return;
+        }
+        disconnect_reset.set(true);
+        if let Ok(mut current) = disconnect_transport.lock()
+            && let Some(mut old_transport) = current.take()
+        {
+            old_transport.close();
+        }
+        if let Ok(mut label) = disconnect_label.lock() {
+            label.clear();
+        }
+        if let Some(window) = disconnect_window.upgrade() {
+            window.set_session_active(false);
+            window.set_input_error("".into());
+            window.set_terminal_rows(Default::default());
+            window.set_terminal_accessible_text("".into());
+            window.set_session_title("No session".into());
+            window.set_status("Session disconnected".into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let mut parser = vt100::Parser::new(
+        NonZeroU16::new(initial_size.0).expect("nonzero terminal rows"),
+        NonZeroU16::new(initial_size.1).expect("nonzero terminal columns"),
+        10_000,
+    );
+    let resize_transport = Arc::clone(&transport);
+    let timer_application_cursor = Arc::clone(&application_cursor);
+    let timer_session_label = Arc::clone(&session_label);
+    let mut previous_state = None;
+    let mut previous_size = initial_size;
+    let mut previous_panel_visible = false;
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(24),
+        move || {
+            let mut changed = false;
+            if let Some(window) = weak_window.upgrade() {
+                let (rows, cols) = terminal_grid(&window);
+                // Spawning a worker only starts the handshake. Keep the old PTY
+                // and its history until the candidate actually owns a shell.
+                let panel_visible = window.get_connection_panel_visible();
+                changed |= previous_panel_visible && !panel_visible && !window.get_connecting();
+                previous_panel_visible = panel_visible;
+                let candidate_state = pending
+                    .borrow()
+                    .as_ref()
+                    .map(|(next, _, _)| next.state());
+                if let Some(state) = candidate_state
+                    && state != TransportState::Connecting
+                    && let Some((next, label, known_host_pin)) = pending.borrow_mut().take()
+                {
+                    window.set_connecting(false);
+                    match state {
+                        TransportState::Running => {
+                            if let Some((host, port, fingerprint)) = known_host_pin {
+                                let _ = host_keys::remember(&host, port, &fingerprint);
+                            }
+                            if let Ok(mut active) = transport.lock() {
+                                if let Some(mut old) = active.replace(next) {
+                                    old.close();
+                                }
+                                if let Ok(mut current) = timer_session_label.lock() {
+                                    *current = label.clone();
+                                }
+                                window.set_session_title(label.into());
+                                window.set_input_error("".into());
+                                reset.set(true);
+                            }
+                        }
+                        TransportState::Failed(error) => window.set_input_error(error.into()),
+                        _ => window.set_input_error("New session closed during startup".into()),
+                    }
+                }
+                if reset.replace(false) {
+                    parser = vt100::Parser::new(
+                        NonZeroU16::new(rows).expect("clamped rows"),
+                        NonZeroU16::new(cols).expect("clamped columns"),
+                        10_000,
+                    );
+                    window.set_history_offset(0);
+                    previous_size = if transport.lock().is_ok_and(|t| t.is_some()) {
+                        (0, 0)
+                    } else {
+                        (rows, cols)
+                    };
+                    previous_state = None;
+                    changed = true;
+                }
+                if (rows, cols) != previous_size {
+                    let resized = resize_transport
+                        .lock()
+                        .map(|mut transport| {
+                            transport
+                                .as_mut()
+                                .is_some_and(|transport| transport.resize(rows, cols).is_ok())
+                        })
+                        .unwrap_or(false);
+                    if resized {
+                        parser.set_size(
+                            NonZeroU16::new(rows).expect("clamped terminal rows"),
+                            NonZeroU16::new(cols).expect("clamped terminal columns"),
+                        );
+                        previous_size = (rows, cols);
+                        changed = true;
+                    }
+                }
+            }
+
+            let mut current_state = None;
+            if let Ok(mut transport) = transport.lock() {
+                if let Some(transport) = transport.as_mut() {
+                    for chunk in transport.drain_output(256 * 1024) {
+                        parser.process(&chunk);
+                        changed = true;
+                    }
+                    current_state = Some(transport.state());
+                }
+            }
+            changed |= current_state != previous_state;
+            previous_state = current_state.clone();
+            timer_application_cursor.store(parser.screen().application_cursor(), Ordering::Relaxed);
+            let Some(window) = weak_window.upgrade() else { return };
+            let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
+            changed |= scrolled;
+            if changed {
+                window.set_terminal_accessible_text(terminal_accessible_text(parser.screen()).into());
+                window.set_terminal_rows(
+                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
+                        .into(),
+                );
+                let label = timer_session_label
+                    .lock()
+                    .map(|label| label.clone())
+                    .unwrap_or_default();
+                let status = match &current_state {
+                    Some(TransportState::Connecting) => format!("{label} · Connecting…"),
+                    Some(TransportState::Running) if actual_scrollback == 0 => {
+                        format!("{label} · xterm-256color")
+                    }
+                    Some(TransportState::Running) => format!(
+                        "{label} · scrollback {actual_scrollback}/{history_limit} lines"
+                    ),
+                    Some(TransportState::Closed) => format!("{label} · Session closed"),
+                    Some(TransportState::Failed(error)) => format!("{label} · {error}"),
+                    None => "No session · connect to a remote SSH host".to_owned(),
+                };
+                window.set_session_active(current_state == Some(TransportState::Running));
+                if !window.get_connecting() && !window.get_connection_panel_visible() {
+                    window.set_status(status.into());
+                }
+            }
+        },
+    );
+
+    Ok(timer)
+}
+
+fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
+    use slint::Color;
+
+    #[derive(Clone, Copy, PartialEq)]
+    struct Style {
+        foreground: Color,
+        background: Color,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+        dim: bool,
+    }
+
+    let (row_count, column_count) = screen.size();
+    let (cursor_row, cursor_column) = screen.cursor_position();
+    let cursor_visible = screen.scrollback() == 0 && !screen.hide_cursor();
+    let default_foreground = Color::from_rgb_u8(216, 222, 232);
+    let default_background = Color::from_rgb_u8(13, 17, 23);
+    let mut rows = Vec::with_capacity(usize::from(row_count.get()));
+    for row_index in 0..row_count.get() {
+        let mut segments = Vec::<TerminalSegment>::new();
+        let mut styles = Vec::<Style>::new();
+        for column in 0..column_count.get() {
+            let Some(cell) = screen.cell(row_index, column) else {
+                continue;
+            };
+            if cell.is_wide_continuation() {
+                continue;
+            }
+
+            let (mut foreground, mut background) = (
+                terminal_color(cell.fgcolor(), default_foreground),
+                terminal_color(cell.bgcolor(), default_background),
+            );
+            if cell.inverse() {
+                std::mem::swap(&mut foreground, &mut background);
+            }
+            let style = Style {
+                foreground,
+                background,
+                bold: cell.bold(),
+                italic: cell.italic(),
+                underline: cell.underline(),
+                dim: cell.dim(),
+            };
+            let text = if cell.has_contents() {
+                cell.contents()
+            } else {
+                " "
+            };
+            let width = if cell.is_wide() { 2 } else { 1 };
+            if styles.last() == Some(&style) {
+                if let Some(segment) = segments.last_mut() {
+                    segment.text.push_str(text);
+                    segment.columns += width;
+                }
+            } else {
+                segments.push(TerminalSegment {
+                    text: text.into(),
+                    columns: width,
+                    foreground: style.foreground,
+                    background: style.background,
+                    bold: style.bold,
+                    italic: style.italic,
+                    underline: style.underline,
+                    dim: style.dim,
+                });
+                styles.push(style);
+            }
+        }
+        rows.push(TerminalRow {
+            columns: i32::from(column_count.get()),
+            cursor_column: if cursor_visible && row_index == cursor_row {
+                i32::from(cursor_column.min(column_count.get().saturating_sub(1)))
+            } else {
+                -1
+            },
+            cursor_visible: cursor_visible && row_index == cursor_row,
+            segments: std::rc::Rc::new(slint::VecModel::from(segments)).into(),
+        });
+    }
+    rows
+}
+
+fn terminal_accessible_text(screen: &vt100::Screen) -> String {
+    let (row_count, column_count) = screen.size();
+    let mut text = String::with_capacity(usize::from(row_count.get()) * 80);
+    for row in 0..row_count.get() {
+        let mut line = String::new();
+        for column in 0..column_count.get() {
+            let Some(cell) = screen.cell(row, column) else {
+                continue;
+            };
+            if cell.is_wide_continuation() {
+                continue;
+            }
+            line.push_str(if cell.has_contents() { cell.contents() } else { " " });
+        }
+        text.push_str(line.trim_end());
+        if row + 1 < row_count.get() {
+            text.push('\n');
+        }
+    }
+    text
+}
+
+fn terminal_color(color: vt100::Color, default: slint::Color) -> slint::Color {
+    use slint::Color;
+
+    const ANSI: [(u8, u8, u8); 16] = [
+        (0, 0, 0),
+        (205, 49, 49),
+        (13, 188, 121),
+        (229, 229, 16),
+        (36, 114, 200),
+        (188, 63, 188),
+        (17, 168, 205),
+        (229, 229, 229),
+        (102, 102, 102),
+        (241, 76, 76),
+        (35, 209, 139),
+        (245, 245, 67),
+        (59, 142, 234),
+        (214, 112, 214),
+        (41, 184, 219),
+        (255, 255, 255),
+    ];
+
+    match color {
+        vt100::Color::Default => default,
+        vt100::Color::Rgb(red, green, blue) => Color::from_rgb_u8(red, green, blue),
+        vt100::Color::Idx(index @ 0..=15) => {
+            let (red, green, blue) = ANSI[usize::from(index)];
+            Color::from_rgb_u8(red, green, blue)
+        }
+        vt100::Color::Idx(index @ 16..=231) => {
+            let index = index - 16;
+            let component = |value: u8| if value == 0 { 0 } else { 55 + value * 40 };
+            Color::from_rgb_u8(
+                component(index / 36),
+                component((index / 6) % 6),
+                component(index % 6),
+            )
+        }
+        vt100::Color::Idx(index) => {
+            let gray = 8 + (index - 232) * 10;
+            Color::from_rgb_u8(gray, gray, gray)
+        }
+    }
+}
+
+// Use one offset for the keyboard, wheel and on-screen controls. Never
+// hold on to primary-screen history while a full-screen program is active.
+fn update_history(window: &MainWindow, parser: &mut vt100::Parser) -> (usize, usize, bool) {
+    let alternate = parser.screen().alternate_screen();
+    let limit = if alternate { 0 } else { parser.screen().scrollback_len() };
+    let offset = (window.get_history_offset().max(0) as usize).min(limit);
+    let previous = parser.screen().scrollback();
+    if offset != previous {
+        parser.screen_mut().set_scrollback(offset);
+    }
+    let actual = parser.screen().scrollback();
+    window.set_alternate_screen(alternate);
+    window.set_history_lines(limit as i32);
+    window.set_history_offset(actual as i32);
+    (actual, limit, actual != previous)
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::{input::encode, terminal_accessible_text};
+    use std::num::NonZeroU16;
+
+    #[test]
+    fn control_and_alt_reach_the_foreground_process() {
+        for (text, byte) in [("c", 3), ("C", 3), (" ", 0), ("@", 0), ("?", 127), ("[", 27), ("7", 31)] {
+            assert_eq!(encode(text, "", true, false, false, false), vec![byte]);
+            assert_eq!(encode(text, "", true, true, false, false), vec![27, byte]);
+        }
+        assert_eq!(encode("", "up", false, false, false, true), b"\x1bOA");
+        assert_eq!(encode("", "enter", false, false, false, false), b"\r");
+    }
+
+    #[test]
+    fn accessible_terminal_text_keeps_lines_and_wide_glyphs_without_padding() {
+        let mut parser = vt100::Parser::new(
+            NonZeroU16::new(2).unwrap(),
+            NonZeroU16::new(8).unwrap(),
+            100,
+        );
+        parser.process("hello\r\n界".as_bytes());
+        assert_eq!(terminal_accessible_text(parser.screen()), "hello\n界");
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_web_terminal(window: &MainWindow) -> slint::Timer {
+    use js_sys::ArrayBuffer;
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::num::NonZeroU16;
+    use std::rc::Rc;
+    use std::time::Duration;
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen_futures::{JsFuture, spawn_local};
+    use web_sys::{
+        BinaryType, CloseEvent, Event, Headers, MessageEvent, Request, RequestInit, Response, Url,
+        WebSocket,
+    };
+    use zeroize::Zeroize;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum BrowserState {
+        Idle,
+        Connecting,
+        Running,
+        Closed,
+        Failed(String),
+    }
+
+    #[derive(serde::Deserialize)]
+    struct GatewayStatus {
+        state: String,
+        #[serde(default)]
+        message: String,
+    }
+
+    struct WebSocketHandlers {
+        _open: Closure<dyn FnMut(Event)>,
+        _message: Closure<dyn FnMut(MessageEvent)>,
+        _close: Closure<dyn FnMut(CloseEvent)>,
+        _error: Closure<dyn FnMut(Event)>,
+    }
+
+    const MAX_QUEUED_OUTPUT: usize = 1024 * 1024;
+    let socket = Rc::new(RefCell::new(None::<WebSocket>));
+    let handlers = Rc::new(RefCell::new(None::<WebSocketHandlers>));
+    let output = Rc::new(RefCell::new(VecDeque::<Vec<u8>>::new()));
+    let queued_bytes = Rc::new(Cell::new(0_usize));
+    let state = Rc::new(RefCell::new(BrowserState::Idle));
+    let session_label = Rc::new(RefCell::new(String::new()));
+    let parser = Rc::new(RefCell::new(vt100::Parser::new(
+        NonZeroU16::new(28).expect("nonzero terminal rows"),
+        NonZeroU16::new(96).expect("nonzero terminal columns"),
+        10_000,
+    )));
+    let application_cursor = Rc::new(Cell::new(false));
+
+    fn detach(socket: WebSocket) {
+        socket.set_onopen(None);
+        socket.set_onmessage(None);
+        socket.set_onclose(None);
+        socket.set_onerror(None);
+        let _ = socket.close();
+    }
+
+    let abort = Rc::new(RefCell::new(None::<web_sys::AbortController>));
+    let reset = {
+        let parser = parser.clone();
+        let output = output.clone();
+        let queued_bytes = queued_bytes.clone();
+        let application_cursor = application_cursor.clone();
+        Rc::new(move |window: &MainWindow| {
+            let (rows, cols) = terminal_grid(window);
+            *parser.borrow_mut() = vt100::Parser::new(
+                NonZeroU16::new(rows).expect("clamped rows"),
+                NonZeroU16::new(cols).expect("clamped columns"),
+                10_000,
+            );
+            output.borrow_mut().clear();
+            queued_bytes.set(0);
+            window.set_history_offset(0);
+            window.set_history_lines(0);
+            application_cursor.set(false);
+            window.set_terminal_rows(Default::default());
+            window.set_input_error("".into());
+        })
+    };
+    window.set_session_title("No session".into());
+    window.set_status("Connect through a user-managed secure gateway".into());
+
+    let key_socket = Rc::clone(&socket);
+    let key_state = state.clone();
+    let input_window = window.as_weak();
+    let send = Rc::new(move |bytes: &[u8]| {
+        let Some(window) = input_window.upgrade() else { return };
+        if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
+            return;
+        }
+        let sent = *key_state.borrow() == BrowserState::Running
+            && key_socket.borrow().as_ref().is_some_and(|socket| {
+                socket.ready_state() == WebSocket::OPEN
+                    && (socket.buffered_amount() as usize).saturating_add(bytes.len()) <= 1024 * 1024
+                    && socket.send_with_u8_array(bytes).is_ok()
+            });
+        if sent {
+            window.set_history_offset(0);
+        }
+        window.set_input_error(if sent {
+            "".into()
+        } else {
+            "Input not sent · check the gateway and retry".into()
+        });
+    });
+    let literal = send.clone();
+    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
+    let key_application_cursor = Rc::clone(&application_cursor);
+    window.on_send_key(move |text, name, control, alt, shift| {
+        let bytes = input::encode(
+            text.as_str(),
+            name.as_str(),
+            control,
+            alt,
+            shift,
+            key_application_cursor.get(),
+        );
+        send(&bytes);
+    });
+
+    let connect_abort = abort.clone();
+    let connect_reset = reset.clone();
+    let connect_socket = Rc::clone(&socket);
+    let connect_handlers = Rc::clone(&handlers);
+    let connect_output = Rc::clone(&output);
+    let connect_queued_bytes = Rc::clone(&queued_bytes);
+    let connect_state = Rc::clone(&state);
+    let connect_label = Rc::clone(&session_label);
+    let connect_window = window.as_weak();
+    window.on_connect_ssh(
+        move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
+            let Some(window) = connect_window.upgrade() else {
+                return;
+            };
+            if matches!(*connect_state.borrow(), BrowserState::Connecting | BrowserState::Running) {
+                window.set_status("Disconnect the current gateway session first".into());
+                return;
+            }
+            let gateway_url = gateway_url.to_string().trim_end_matches('/').to_owned();
+            let gateway_token = zeroize::Zeroizing::new(gateway_token.to_string());
+            let host = host.to_string();
+            let username = username.to_string();
+            let expected_fingerprint = expected_fingerprint.to_string();
+            let password = zeroize::Zeroizing::new(password.to_string());
+            let port = match port.as_str().trim().parse::<u16>() {
+                Ok(port) if port != 0 => port,
+                _ => {
+                    // The form is still open and no connection was attempted.
+                    window.set_port_error(true);
+                    return;
+                }
+            };
+            let gateway_origin = Url::new(&gateway_url).ok().and_then(|url| {
+                (url.protocol() == "https:"
+                    && url.username().is_empty()
+                    && url.password().is_empty()
+                    && url.pathname() == "/"
+                    && url.search().is_empty()
+                    && url.hash().is_empty())
+                .then(|| url.origin())
+            });
+            let Some(gateway_origin) = gateway_origin else {
+                window.set_ssh_password("".into());
+                window.set_gateway_token("".into());
+                window.set_status(
+                    "Enter the HTTPS gateway origin only, such as https://gateway.example".into(),
+                );
+                return;
+            };
+            if gateway_token.len() < 32 {
+                window.set_ssh_password("".into());
+                window.set_gateway_token("".into());
+                window.set_status("Gateway token must contain at least 32 characters".into());
+                return;
+            }
+            let Ok(controller) = web_sys::AbortController::new() else {
+                window.set_status("This browser cannot cancel gateway requests".into());
+                return;
+            };
+            let signal = controller.signal();
+            if let Some(previous) = connect_abort.replace(Some(controller)) {
+                previous.abort();
+            }
+            if let Some(old_socket) = connect_socket.borrow_mut().take() {
+                detach(old_socket);
+            }
+            connect_handlers.borrow_mut().take();
+            connect_reset(&window);
+            window.set_connecting(true);
+            *connect_state.borrow_mut() = BrowserState::Connecting;
+            let label = format!("SSH · {username}@{host}:{port}");
+            *connect_label.borrow_mut() = label.clone();
+            window.set_session_title(label.into());
+            window.set_ssh_password("".into());
+            window.set_gateway_token("".into());
+            window.set_connection_panel_visible(false);
+            window.set_status("Requesting a one-use secure gateway ticket…".into());
+
+            let ticket_window = window.as_weak();
+            let ticket_state = Rc::clone(&connect_state);
+            let ticket_socket = Rc::clone(&connect_socket);
+            let ticket_handlers = Rc::clone(&connect_handlers);
+            let ticket_output = Rc::clone(&connect_output);
+            let ticket_queued_bytes = Rc::clone(&connect_queued_bytes);
+            spawn_local(async move {
+                let ticket_result = async {
+                    let headers = Headers::new()?;
+                    headers.set(
+                        "Authorization",
+                        &format!("Bearer {}", gateway_token.as_str()),
+                    )?;
+                    let options = RequestInit::new();
+                    options.set_method("POST");
+                    options.set_signal(Some(&signal));
+                    options.set_headers(&headers);
+                    let request = Request::new_with_str_and_init(
+                        &format!("{gateway_origin}/api/ticket"),
+                        &options,
+                    )?;
+                    let browser_window = web_sys::window().ok_or_else(|| {
+                        wasm_bindgen::JsValue::from_str("browser window is unavailable")
+                    })?;
+                    let response_value =
+                        JsFuture::from(browser_window.fetch_with_request(&request)).await?;
+                    let response: Response = response_value.dyn_into()?;
+                    if !response.ok() {
+                        return Err(wasm_bindgen::JsValue::from_str(&format!(
+                            "gateway ticket request returned HTTP {}",
+                            response.status()
+                        )));
+                    }
+                    let body = JsFuture::from(response.json()?).await?;
+                    let ticket = js_sys::Reflect::get(&body, &"ticket".into())?
+                        .as_string()
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| {
+                            wasm_bindgen::JsValue::from_str("gateway returned no ticket")
+                        })?;
+                    Ok::<String, wasm_bindgen::JsValue>(ticket)
+                }
+                .await;
+
+                // The response can already be queued when Cancel is pressed.
+                if signal.aborted() {
+                    return;
+                }
+                let Some(surface) = ticket_window.upgrade() else { return };
+                let (rows, columns) = terminal_grid(&surface);
+                let ticket = match ticket_result {
+                    Ok(ticket) => ticket,
+                    Err(error) => {
+                        *ticket_state.borrow_mut() = BrowserState::Failed(
+                            error
+                                .as_string()
+                                .unwrap_or_else(|| "secure gateway request failed".to_owned()),
+                        );
+                        if let Some(window) = ticket_window.upgrade() {
+                            window.set_status("Could not obtain a secure gateway ticket".into());
+                        }
+                        return;
+                    }
+                };
+
+                let websocket_url = format!(
+                    "wss://{}/ws?ticket={ticket}",
+                    gateway_origin.trim_start_matches("https://")
+                );
+                let ws = match WebSocket::new(&websocket_url) {
+                    Ok(ws) => ws,
+                    Err(_) => {
+                        *ticket_state.borrow_mut() =
+                            BrowserState::Failed("could not open secure gateway socket".to_owned());
+                        if let Some(window) = ticket_window.upgrade() {
+                            window.set_status("Could not open the secure gateway socket".into());
+                        }
+                        return;
+                    }
+                };
+                ws.set_binary_type(BinaryType::Arraybuffer);
+
+                let pin_host = host.clone();
+                let pin_port = port;
+                let pin_fingerprint = expected_fingerprint.clone();
+                let connect_request = match serde_json::to_string(&serde_json::json!({
+                    "host": host,
+                    "port": port,
+                    "username": username,
+                    "expected_fingerprint": expected_fingerprint,
+                    "password": password.as_str(),
+                    "rows": rows,
+                    "columns": columns
+                })) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        *ticket_state.borrow_mut() = BrowserState::Failed(
+                            "could not encode SSH connection request".to_owned(),
+                        );
+                        return;
+                    }
+                };
+
+                let open_socket = ws.clone();
+                let open_request =
+                    Rc::new(RefCell::new(Some(zeroize::Zeroizing::new(connect_request))));
+                let request_for_open = Rc::clone(&open_request);
+                let open_state = Rc::clone(&ticket_state);
+                let onopen = Closure::<dyn FnMut(Event)>::new(move |_| {
+                    let Some(mut request) = request_for_open.borrow_mut().take() else {
+                        return;
+                    };
+                    if open_socket.send_with_str(request.as_str()).is_err() {
+                        *open_state.borrow_mut() = BrowserState::Failed(
+                            "could not send SSH connection request".to_owned(),
+                        );
+                    }
+                    request.zeroize();
+                });
+
+                let message_state = Rc::clone(&ticket_state);
+                let message_output = Rc::clone(&ticket_output);
+                let message_queued_bytes = Rc::clone(&ticket_queued_bytes);
+                let message_window = ticket_window.clone();
+                let message_socket = ws.clone();
+                let onmessage =
+                    Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+                        if let Some(text) = event.data().as_string() {
+                            if let Ok(status) = serde_json::from_str::<GatewayStatus>(&text) {
+                                match status.state.as_str() {
+                                    "connecting" => {
+                                        *message_state.borrow_mut() = BrowserState::Connecting
+                                    }
+                                    "running" => {
+                                        *message_state.borrow_mut() = BrowserState::Running;
+                                        let _ = host_keys::remember(
+                                            &pin_host,
+                                            pin_port,
+                                            &pin_fingerprint,
+                                        );
+                                    }
+                                    "closed" => *message_state.borrow_mut() = BrowserState::Closed,
+                                    "failed" => {
+                                        *message_state.borrow_mut() =
+                                            BrowserState::Failed(if status.message.is_empty() {
+                                                "SSH connection failed".to_owned()
+                                            } else {
+                                                status.message.clone()
+                                            })
+                                    }
+                                    _ => {}
+                                }
+                                if let Some(window) = message_window.upgrade() {
+                                    if status.state == "running" {
+                                        window.set_status(
+                                            "SSH session connected through the secure gateway"
+                                                .into(),
+                                        );
+                                    } else if status.state == "failed" {
+                                        window.set_status(
+                                            format!("SSH gateway: {}", status.message).into(),
+                                        );
+                                    }
+                                }
+                            }
+                        } else if let Ok(buffer) = event.data().dyn_into::<ArrayBuffer>() {
+                            let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+                            let queued = message_queued_bytes.get();
+                            if queued.saturating_add(bytes.len()) > MAX_QUEUED_OUTPUT {
+                                *message_state.borrow_mut() = BrowserState::Failed(
+                                    "gateway output exceeded the browser buffer limit".to_owned(),
+                                );
+                                let _ = message_socket.close();
+                                if let Some(window) = message_window.upgrade() {
+                                    window.set_status(
+                                        "Gateway output exceeded the browser buffer limit".into(),
+                                    );
+                                }
+                            } else {
+                                message_queued_bytes.set(queued + bytes.len());
+                                message_output.borrow_mut().push_back(bytes);
+                            }
+                        }
+                    });
+
+                let close_state = Rc::clone(&ticket_state);
+                let onclose = Closure::<dyn FnMut(CloseEvent)>::new(move |_| {
+                    if !matches!(*close_state.borrow(), BrowserState::Failed(_)) {
+                        *close_state.borrow_mut() = BrowserState::Closed;
+                    }
+                });
+                let error_state = Rc::clone(&ticket_state);
+                let onerror = Closure::<dyn FnMut(Event)>::new(move |_| {
+                    *error_state.borrow_mut() =
+                        BrowserState::Failed("secure gateway socket failed".to_owned());
+                });
+
+                ws.set_onopen(Some(onopen.as_ref().unchecked_ref()));
+                ws.set_onmessage(Some(onmessage.as_ref().unchecked_ref()));
+                ws.set_onclose(Some(onclose.as_ref().unchecked_ref()));
+                ws.set_onerror(Some(onerror.as_ref().unchecked_ref()));
+                *ticket_socket.borrow_mut() = Some(ws);
+                *ticket_handlers.borrow_mut() = Some(WebSocketHandlers {
+                    _open: onopen,
+                    _message: onmessage,
+                    _close: onclose,
+                    _error: onerror,
+                });
+            });
+        },
+    );
+
+    let disconnect_label = session_label.clone();
+    let disconnect_socket = Rc::clone(&socket);
+    let disconnect_handlers = Rc::clone(&handlers);
+    let disconnect_state = Rc::clone(&state);
+    let disconnect_window = window.as_weak();
+    window.on_disconnect_session(move || {
+        if let Some(controller) = abort.borrow_mut().take() {
+            controller.abort();
+        }
+        if let Some(socket) = disconnect_socket.borrow_mut().take() {
+            detach(socket);
+        }
+        disconnect_label.borrow_mut().clear();
+        disconnect_handlers.borrow_mut().take();
+        *disconnect_state.borrow_mut() = BrowserState::Closed;
+        if let Some(window) = disconnect_window.upgrade() {
+            reset(&window);
+            window.set_connecting(false);
+            window.set_session_active(false);
+            window.set_session_title("No session".into());
+            window.set_status("Session disconnected".into());
+        }
+    });
+
+    let weak_window = window.as_weak();
+    let timer_parser = Rc::clone(&parser);
+    let timer_output = Rc::clone(&output);
+    let timer_queued_bytes = Rc::clone(&queued_bytes);
+    let timer_state = Rc::clone(&state);
+    let timer_label = Rc::clone(&session_label);
+    let timer_socket = Rc::clone(&socket);
+    let timer_application_cursor = Rc::clone(&application_cursor);
+    let mut previous_state = BrowserState::Idle;
+    let mut reported_size = None;
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(24),
+        move || {
+            let mut changed = false;
+            let mut parser = timer_parser.borrow_mut();
+            let current_state = timer_state.borrow().clone();
+            if let Some(window) = weak_window.upgrade() {
+                window.set_connecting(current_state == BrowserState::Connecting);
+                window.set_session_active(current_state == BrowserState::Running);
+                let (rows, cols) = terminal_grid(&window);
+                let (old_rows, old_cols) = parser.screen().size();
+                if (old_rows.get(), old_cols.get()) != (rows, cols) {
+                    parser.set_size(
+                        NonZeroU16::new(rows).expect("clamped terminal rows"),
+                        NonZeroU16::new(cols).expect("clamped terminal columns"),
+                    );
+                    changed = true;
+                }
+                if current_state != BrowserState::Running {
+                    reported_size = None;
+                } else if reported_size != Some((rows, cols))
+                    && let Some(socket) = timer_socket.borrow().as_ref()
+                    && socket.ready_state() == WebSocket::OPEN
+                    && let Ok(message) = serde_json::to_string(&serde_json::json!({
+                        "type": "resize", "rows": rows, "columns": cols
+                    }))
+                    && socket.send_with_str(&message).is_ok()
+                {
+                    reported_size = Some((rows, cols));
+                }
+            }
+            let mut drained = 0_usize;
+            while drained < 256 * 1024 {
+                let chunk = timer_output.borrow_mut().pop_front();
+                let Some(chunk) = chunk else { break };
+                drained += chunk.len();
+                timer_queued_bytes.set(timer_queued_bytes.get().saturating_sub(chunk.len()));
+                parser.process(&chunk);
+                changed = true;
+            }
+
+            changed |= current_state != previous_state;
+            previous_state = current_state.clone();
+            timer_application_cursor.set(parser.screen().application_cursor());
+            let Some(window) = weak_window.upgrade() else { return };
+            let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
+            changed |= scrolled;
+
+            if changed {
+                let accessible_text = terminal_accessible_text(parser.screen());
+                window.set_terminal_accessible_text(accessible_text.clone().into());
+                web_accessibility::update(&accessible_text);
+                window.set_terminal_rows(
+                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen()))).into(),
+                );
+                let label = timer_label.borrow().clone();
+                let status = match &current_state {
+                    BrowserState::Connecting => {
+                        "SSH · Connecting through secure gateway…".to_owned()
+                    }
+                    BrowserState::Running if actual_scrollback == 0 => {
+                        format!("{label} · xterm-256color")
+                    }
+                    BrowserState::Running => {
+                        format!("{label} · scrollback {actual_scrollback}/{history_limit} lines")
+                    }
+                    BrowserState::Closed if label.is_empty() => {
+                        "No session · connect through a secure gateway".to_owned()
+                    }
+                    BrowserState::Closed => format!("{label} · Session closed"),
+                    BrowserState::Failed(error) => format!("{label} · {error}"),
+                    BrowserState::Idle => {
+                        "Connect through a user-managed secure gateway".to_owned()
+                    }
+                };
+                if !window.get_connection_panel_visible() {
+                    window.set_status(status.into());
+                }
+            }
+        },
+    );
+    timer
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub fn start_web() {
+    run();
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub fn android_main(app: slint::android::AndroidApp) {
+    if let Some(path) = app.internal_data_path() {
+        let _ = appearance::DATA_DIR.set(path);
+    }
+    if let Err(error) = slint::android::init(app) {
+        eprintln!("failed to initialize Slint for Android: {error}");
+        return;
+    }
+    run();
+}

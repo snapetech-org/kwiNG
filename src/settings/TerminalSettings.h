@@ -24,6 +24,8 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(bool useSystemFont READ useSystemFont WRITE setUseSystemFont NOTIFY useSystemFontChanged)
     Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontFamilyChanged)
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY fontPointSizeChanged)
+    Q_PROPERTY(bool followsSystemFontSize READ followsSystemFontSize NOTIFY fontPointSizeChanged)
+    Q_PROPERTY(bool fontSizeLocked READ fontSizeLocked NOTIFY useSystemFontChanged)
     Q_PROPERTY(QFont terminalFont READ terminalFont NOTIFY terminalFontChanged)
     Q_PROPERTY(QString colorScheme READ colorScheme WRITE setColorScheme NOTIFY colorSchemeChanged)
     Q_PROPERTY(QString lightColorScheme READ lightColorScheme WRITE setLightColorScheme NOTIFY lightColorSchemeChanged)
@@ -40,6 +42,7 @@ class TerminalSettings : public TerminalPreferences
     Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
     Q_PROPERTY(QStringList fixedWidthFonts READ fixedWidthFonts NOTIFY fixedWidthFontsChanged)
     Q_PROPERTY(QStringList palettePins READ palettePins NOTIFY palettePinsChanged)
+    Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY saveFailedChanged)
     Q_PROPERTY(bool canResetAppearance READ canResetAppearance NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetTerminal READ canResetTerminal NOTIFY defaultsStateChanged)
     Q_PROPERTY(bool canResetBehavior READ canResetBehavior NOTIFY defaultsStateChanged)
@@ -49,6 +52,8 @@ public:
 
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] qreal fontPointSize() const;
+    [[nodiscard]] bool followsSystemFontSize() const;
+    [[nodiscard]] bool fontSizeLocked() const;
     [[nodiscard]] QFont terminalFont() const;
     [[nodiscard]] QString activeColorScheme() const;
     [[nodiscard]] QString previewColorScheme() const { return m_previewColorScheme; }
@@ -82,6 +87,10 @@ public:
     void setScrollbackLines(int value);
     void setSixelScrollsRight(bool enabled);
 
+    [[nodiscard]] bool saveFailed() const { return m_saveFailed; }
+    Q_INVOKABLE bool saveChanges();
+    Q_INVOKABLE bool saveFontSize(qreal points);
+    Q_INVOKABLE bool saveWindowGrid(int columns, int rows);
     Q_INVOKABLE void resetAppearanceDefaults();
     Q_INVOKABLE void resetTerminalDefaults();
     Q_INVOKABLE void resetBehaviorDefaults();
@@ -101,6 +110,7 @@ Q_SIGNALS:
     void activeColorSchemeChanged();
     void fixedWidthFontsChanged();
     void defaultsStateChanged();
+    void saveFailedChanged();
     void palettePinsChanged();
     void recentColorSchemesChanged();
 
@@ -116,6 +126,7 @@ private:
     [[nodiscard]] bool canResetGroup(const QString &name) const;
     void resetGroupDefaults(const QString &name);
 
+    bool m_saveFailed{false};
     QStringList m_palettePins;
     QStringList m_recentColorSchemes;
     QString m_previewColorScheme;

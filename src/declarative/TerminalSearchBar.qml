@@ -24,6 +24,27 @@ Controls.ToolBar {
 
     Keys.onEscapePressed: root.closeRequested()
 
+    Timer {
+        id: announceResults
+        property string spoken: ""
+        interval: 350
+        onTriggered: {
+            if (root.visible && root.terminal && !root.terminal.searchBusy && findField.text.length
+                    && !findTimer.running && feedbackLabel.text.length && spoken !== feedbackLabel.text) {
+                spoken = feedbackLabel.text;
+                feedbackLabel.Accessible.announce(spoken, Accessible.Polite);
+            }
+        }
+    }
+    Connections {
+        target: root.terminal
+        function onSearchStatusChanged(): void { announceResults.restart(); }
+    }
+    onVisibleChanged: if (!visible) {
+        announceResults.stop();
+        announceResults.spoken = "";
+    }
+
     Binding {
         when: root.tabBarAtTop
         target: root.Kirigami.Theme
@@ -46,7 +67,11 @@ Controls.ToolBar {
             terminal.find(findField.text, forward);
     }
 
-    onTerminalChanged: cancelPendingSearch()
+    onTerminalChanged: {
+        cancelPendingSearch();
+        announceResults.stop();
+        announceResults.spoken = "";
+    }
 
     Connections {
         target: root.terminal
@@ -89,6 +114,7 @@ Controls.ToolBar {
             rightPadding: root.mirrored ? padding : feedback.width + padding + Kirigami.Units.smallSpacing
 
             onTextEdited: {
+                announceResults.spoken = "";
                 root.queryEdited(text);
 
                 if (text.length > 0) {
@@ -117,6 +143,7 @@ Controls.ToolBar {
 
                 Controls.Label {
                     id: feedbackLabel
+                    Accessible.name: text
 
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0

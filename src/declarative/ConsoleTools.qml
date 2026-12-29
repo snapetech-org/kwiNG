@@ -55,13 +55,8 @@ Controls.Dialog {
         }
     }
 
-    function announceStatus(text: string): void {
-        if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite);
-    }
-
     ConsoleProbe {
         id: probe
-        onChanged: dialog.announceStatus(message)
     }
 
     function refreshDevices(): void {
@@ -78,7 +73,6 @@ Controls.Dialog {
         onTriggered: dialog.refreshDevices()
     }
     property string message: ""
-    onMessageChanged: announceStatus(message)
 
     objectName: "consoleTools"
     modal: true
@@ -191,7 +185,7 @@ Controls.Dialog {
                 text: probe.message
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
 
             Controls.TextField {
@@ -387,7 +381,7 @@ Controls.Dialog {
                 textFormat: Text.PlainText
                 Accessible.role: Accessible.StatusBar
                 Accessible.name: text
-                onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
             }
         }
     }

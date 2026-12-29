@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtCore as Core
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.ki18n
@@ -13,6 +14,18 @@ Controls.Dialog {
     id: dialog
     objectName: "tmuxControlDialog"
     property string sessionId: ""
+    Core.Settings {
+        id: releaseSettings
+        category: "TmuxInput"
+        property bool useF12: false
+    }
+    readonly property bool armed: mux.directInput
+    readonly property string releaseKey: releaseSettings.useF12 ? "Ctrl+Alt+Shift+F12" : "Ctrl+Alt+Shift+Space"
+    onArmedChanged: if (opened) {
+        releaseButton.Accessible.announce(armed
+            ? KI18n.i18nc("@info", "Direct input to pane %1. Press %2 to release.", mux.selectedPane, releaseKey)
+            : KI18n.i18nc("@info", "Direct input released."), Accessible.Assertive);
+    }
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 62)
@@ -123,15 +136,15 @@ Controls.Dialog {
             textFormat: Text.PlainText
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
         Controls.TabBar {
             id: pages
             onCurrentIndexChanged: if (currentIndex !== 0) mux.disarmDirect()
             visible: mux.active
             Layout.fillWidth: true
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Graphical layout") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Selected pane text") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Graphical layout") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Selected pane text") }
         }
         StackLayout {
             visible: mux.active
@@ -161,6 +174,11 @@ Controls.Dialog {
                             color: "black"
                             TmuxPaneView {
                                 id: paneView
+                                onInputRejected: {
+                                    dialog.feedback = KI18n.i18nc("@info", "tmux could not send this input. Check the pane and connection before retrying.")
+                                }
+                                releaseWithF12: releaseSettings.useF12
+                                onInputReleased: if (releaseButton.enabled) releaseButton.forceActiveFocus(Qt.ShortcutFocusReason)
                                 anchors.fill: parent
                                 control: mux
                                 paneId: pane.modelData.id
@@ -185,7 +203,7 @@ Controls.Dialog {
             }
             Controls.ScrollView {
                 contentWidth: availableWidth
-                Controls.TextArea {
+                WorkspaceTextArea {
                     readOnly: true
                     selectByMouse: true
                     font.family: "monospace"
@@ -210,18 +228,28 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
             text: mux.inputCapabilities.inputOff
                 ? KI18n.i18nc("@info","tmux has disabled input for this pane.")
-                : KI18n.i18nc("@info","Keyboard reporting: %1 · %2", mux.inputCapabilities.keyMode, mux.inputCapabilities.keyFormat || "—")
+                : KI18n.i18nc("@info","Keyboard reporting: %1 · %2", mux.inputCapabilities.keyMode ?? "—", mux.inputCapabilities.keyFormat || "—")
         }
         Controls.Label {
             Layout.fillWidth: true
             visible: mux.active && (mux.inputCapabilities.imageCount ?? 0) > 0
-            text: KI18n.i18nc("@info","%1 live graphics placements. Historical image data is not restored from text captures.",mux.inputCapabilities.imageCount)
+            text: KI18n.i18nc("@info","%1 live graphics placements. Historical image data is not restored from text captures.",mux.inputCapabilities.imageCount ?? 0)
             wrapMode: Text.WordWrap
         }
         RowLayout {
             visible: mux.active && mux.writable
             Layout.fillWidth: true
+            Controls.ComboBox {
+                visible: !mux.directInput
+                model: ["Ctrl+Alt+Shift+Space", "Ctrl+Alt+Shift+F12"]
+                currentIndex: releaseSettings.useF12 ? 1 : 0
+                Accessible.name: KI18n.i18nc("@label", "Release direct input shortcut")
+                onActivated: index => releaseSettings.useF12 = index === 1
+                Controls.ToolTip.visible: hovered || activeFocus
+                Controls.ToolTip.text: Accessible.name
+            }
             Controls.Button {
+                id: releaseButton
                 text: mux.directInput ? KI18n.i18nc("@action:button", "Release direct input") : KI18n.i18nc("@action:button", "Enable direct input")
                 enabled: mux.directInput || mux.canSend
                 onClicked: {
@@ -235,7 +263,7 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 text: mux.directInput
-                    ? KI18n.i18nc("@info", "Direct input armed for %1. Focus that pane to type; Ctrl+Shift+Esc releases it. Focus or topology changes release input.", mux.selectedPane)
+                    ? KI18n.i18nc("@info", "Direct input armed for %1. Focus that pane to type. Press %2 to release. Focus or topology changes release input.", mux.selectedPane, dialog.releaseKey)
                     : KI18n.i18nc("@info", "Direct input forwards keystrokes and application-requested SGR, UTF-8 or classic mouse reports (including both wheel axes) to one selected pane. Extended keys use the pane’s negotiated tmux mode. Use Attach for graphics unavailable through the control stream.")
                 wrapMode: Text.WordWrap
             }
@@ -415,6 +443,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             visible: dialog.feedback.length > 0
             text: dialog.feedback
+            onTextChanged: if (text.length > 0) Accessible.announce(text, Accessible.Assertive)
             wrapMode: Text.WordWrap
         }
         Item { Layout.fillHeight: true; visible: !mux.active }
@@ -445,7 +474,7 @@ Controls.Dialog {
             Controls.ScrollView {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 contentWidth: availableWidth
-                Controls.TextArea {
+                WorkspaceTextArea {
                     id: pasteDraft
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.WrapAnywhere

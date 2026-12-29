@@ -35,14 +35,27 @@ bool TmuxPaneView::event(QEvent *event)
 void TmuxPaneView::keyPressEvent(QKeyEvent *event)
 {
     if(!inputFocused()||event->modifiers().testFlag(Qt::MetaModifier)){QQuickPaintedItem::keyPressEvent(event);return;}
-    if(event->key()==Qt::Key_Escape && event->modifiers()==(Qt::ControlModifier|Qt::ShiftModifier))
+    const auto modifiers = event->modifiers();
+    const bool release = (event->key() == Qt::Key_Escape && modifiers == (Qt::ControlModifier | Qt::ShiftModifier))
+        || (event->key() == (m_releaseWithF12 ? Qt::Key_F12 : Qt::Key_Space)
+            && modifiers == (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier));
+    if (release) {
         m_control->disarmDirect();
-    else m_control->directKey(m_id,*event);
+        Q_EMIT inputReleased();
+    } else if (!m_control->directKey(m_id, *event)) {
+        const int key = event->key();
+        if (key != Qt::Key_Control && key != Qt::Key_Alt && key != Qt::Key_Shift && key != Qt::Key_Meta
+            && key != Qt::Key_AltGr && !(key >= Qt::Key_Dead_Grave && key <= Qt::Key_Dead_Horn)) {
+            Q_EMIT inputRejected();
+        }
+    }
     event->accept();
 }
 void TmuxPaneView::inputMethodEvent(QInputMethodEvent *event)
 {
-    if(inputFocused()&&!event->commitString().isEmpty())m_control->directText(m_id,event->commitString());
+    if (inputFocused() && !event->commitString().isEmpty() && !m_control->directText(m_id, event->commitString())) {
+        Q_EMIT inputRejected();
+    }
     event->accept();
 }
 void TmuxPaneView::focusOutEvent(QFocusEvent *event)

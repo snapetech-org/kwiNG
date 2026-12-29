@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalTab.h"
+#include <KLocalizedString>
 #include "PaneNode.h"
 #include "TerminalSession.h"
 
+#include <QRegularExpression>
 #include <QPointF>
 
 #include <cmath>
@@ -188,7 +190,7 @@ QString TerminalTab::customTitle() const
     return m_customTitle;
 }
 
-void TerminalTab::setCustomTitle(const QString &newTitle)
+static QString cleanTitle(const QString &newTitle)
 {
     QString cleaned{newTitle.simplified().left(128)};
 
@@ -198,6 +200,48 @@ void TerminalTab::setCustomTitle(const QString &newTitle)
         }
     }
 
+    if (!cleaned.isEmpty() && cleaned.back().isHighSurrogate()) cleaned.chop(1);
+    return cleaned.simplified();
+}
+
+void TerminalTab::setLaunchTitle(const QString &title)
+{
+    const auto cleaned = cleanTitle(title);
+    if (m_launchTitle == cleaned) return;
+    m_launchTitle = cleaned;
+    Q_EMIT titleChanged();
+}
+
+bool TerminalTab::validTabColor(const QString &color)
+{
+    static const QRegularExpression rgb(QStringLiteral("\\A#[a-fA-F0-9]{6}\\z"));
+    return color.isEmpty() || rgb.match(color).hasMatch();
+}
+
+bool TerminalTab::validTabIcon(const QString &icon)
+{
+    // Only theme names. Imported layouts must never supply a filename or a URL.
+    static const QRegularExpression themeName(QStringLiteral("\\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\\z"));
+    return icon.isEmpty() || themeName.match(icon).hasMatch();
+}
+
+void TerminalTab::setTabColor(const QString &color)
+{
+    if (!validTabColor(color) || m_tabColor == color) return;
+    m_tabColor = color;
+    Q_EMIT appearanceChanged();
+}
+
+void TerminalTab::setCustomIcon(const QString &icon)
+{
+    if (!validTabIcon(icon) || m_customIcon == icon) return;
+    m_customIcon = icon;
+    Q_EMIT appearanceChanged();
+}
+
+void TerminalTab::setCustomTitle(const QString &newTitle)
+{
+    const auto cleaned = cleanTitle(newTitle);
     if (m_customTitle == cleaned) {
         return;
     }
@@ -210,6 +254,24 @@ void TerminalTab::setCustomTitle(const QString &newTitle)
 bool TerminalTab::attention() const
 {
     return anySession(m_root, &TerminalSession::attention);
+}
+
+bool TerminalTab::bellPending() const
+{
+    return anySession(m_root, &TerminalSession::bellPending);
+}
+
+QString TerminalTab::paneStatus() const
+{
+    QStringList states;
+    int index = 0;
+    for (const auto *session : sessions()) {
+        ++index;
+        if (session->privatePane()) states << i18nc("@info:accessibility", "Pane %1 private", index);
+        if (session->isReadOnly()) states << i18nc("@info:accessibility", "Pane %1 read-only", index);
+        if (session->bellPending()) states << i18nc("@info:accessibility", "Bell in pane %1", index);
+    }
+    return states.join(QStringLiteral(", "));
 }
 
 bool TerminalTab::hasUnreadOutput() const
@@ -303,6 +365,22 @@ bool TerminalTab::splitPane(TerminalSession *target, TerminalSession *session, Q
     return true;
 }
 
+bool TerminalTab::containsNode(PaneNode *node) const
+{
+    if (!node) return false;
+    while (node->parentNode()) node = node->parentNode();
+    return node == m_root;
+}
+
+bool TerminalTab::restoreSplit(PaneNode *sibling, TerminalSession *session, Qt::Edge edge, qreal ratio)
+{
+    if (!containsNode(sibling) || !session || session->parent() || !validEdge(edge)) return false;
+    auto *leaf = new PaneNode(session);
+    insertSubtree(leaf, sibling, edge);
+    leaf->parentNode()->setRatio(ratio);
+    return true;
+}
+
 PaneNode *TerminalTab::takePane(TerminalSession *session)
 {
     const int row{indexOf(session)};
@@ -364,7 +442,9 @@ bool TerminalTab::insertPane(PaneNode *subtree, TerminalSession *target, Qt::Edg
 void TerminalTab::insertSubtree(PaneNode *subtree, PaneNode *target, Qt::Edge edge)
 {
     const auto entries = subtree->sessions();
-    const int row{target ? indexOf(target->session()) + (before(edge) ? 0 : 1) : 0};
+    // The surviving sibling of a restored pane can itself be a split.
+    const auto adjacent = target ? target->sessions() : QList<TerminalSession *>{};
+    const int row = target ? indexOf(adjacent.first()) + (before(edge) ? 0 : int(adjacent.size())) : 0;
     beginInsertRows({}, row, row + entries.size() - 1);
 
     if (target) {
@@ -501,6 +581,9 @@ void TerminalTab::connectSession(TerminalSession *session)
         }
     });
     connect(session, &TerminalSession::attentionChanged, this, &TerminalTab::attentionChanged);
+    connect(session, &TerminalSession::attentionChanged, this, &TerminalTab::paneStatusChanged);
+    connect(session, &TerminalSession::privatePaneChanged, this, &TerminalTab::paneStatusChanged);
+    connect(session, &TerminalSession::readOnlyChanged, this, &TerminalTab::paneStatusChanged);
     connect(session, &TerminalSession::unreadOutputChanged, this, &TerminalTab::unreadOutputChanged);
 }
 
@@ -552,6 +635,7 @@ void TerminalTab::notifyContentsChanged()
 
     Q_EMIT rootChanged();
     Q_EMIT paneCountChanged();
+    Q_EMIT paneStatusChanged();
     Q_EMIT attentionChanged();
     Q_EMIT unreadOutputChanged();
 }

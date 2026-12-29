@@ -17,6 +17,7 @@
 #include <QPersistentModelIndex>
 #include <QPointer>
 #include <QRectF>
+#include <QSignalSpy>
 #include <QString>
 #include <QStringLiteral>
 #include <QTemporaryDir>
@@ -56,6 +57,7 @@ private Q_SLOTS:
     void equalizingRespectsOrientation();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
+    void pendingBellsFollowPanes();
 };
 
 void TerminalTabTest::splitDirections_data()
@@ -283,6 +285,38 @@ void TerminalTabTest::titlesStatusAndMaximization()
     tab.setCurrentSession(second);
     QVERIFY(!tab.maximized());
     QCOMPARE(tab.root(), root);
+}
+
+void TerminalTabTest::pendingBellsFollowPanes()
+{
+    Sessions sessions;
+    auto *first = sessions.create();
+    auto *second = sessions.create();
+    TerminalTab source{first};
+    TerminalTab destination{sessions.create()};
+    QVERIFY(source.splitPane(first, second, Qt::RightEdge));
+    first->setAttention(true);
+    QVERIFY(!source.bellPending());
+
+    QSignalSpy changes(&source, &TerminalTab::attentionChanged);
+    first->markBellPending();
+    first->markBellPending();
+    first->setAttention(true);
+    QCOMPARE(changes.size(), 1);
+    QVERIFY(source.bellPending());
+    second->markBellPending();
+    first->setAttention(false);
+    QVERIFY(source.bellPending());
+
+    auto *pane = source.takePane(second);
+    QVERIFY(pane);
+    QVERIFY(!source.bellPending());
+    QVERIFY(destination.insertPane(pane, destination.currentSession(), Qt::RightEdge));
+    QVERIFY(destination.bellPending());
+    changes.clear();
+    second->setAttention(false);
+    QVERIFY(!destination.bellPending());
+    QVERIFY(changes.isEmpty());
 }
 
 int main(int argc, char **argv)

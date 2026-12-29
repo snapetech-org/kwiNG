@@ -13,6 +13,13 @@ Controls.Dialog {
     id: dialog
     objectName: "remoteFilesDialog"
     required property RemoteFiles browser
+    readonly property bool dirty: editDialog.visible && (editDialog.saving || draft.text !== browser.previewText
+        || (!replace.checked && newName.text !== browser.previewName + ".edited"))
+    function reviewClose(): void {
+        editDialog.feedback = KI18n.i18nc("@info", "Finish saving or discard the remote draft before closing this window.");
+        draft.forceActiveFocus(Qt.OtherFocusReason);
+    }
+    readonly property string helpTopic: editDialog.visible ? "remote-edit" : "remoteFilesAction"
     required property TabModel sessionModel
     property var selected: null
     property string downloadName: ""
@@ -105,7 +112,134 @@ Controls.Dialog {
         onAccepted: { if (dialog.browser.queueUploadTree(selectedFolder)) pages.currentIndex = 1; }
     }
     Controls.Dialog {
+        id: discardQueue
+        modal: true; anchors.centerIn: parent
+        title: KI18n.i18nc("@title:window", "Discard saved queue?")
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Discard
+        Controls.Label {
+            width: Math.min(dialog.width - 48, 420); wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "This removes the damaged local queue record, not existing partial files. Recreate the transfer plan manually.")
+        }
+        onDiscarded: { dialog.browser.discardSavedQueue(true); close(); }
+    }
+
+    Controls.Dialog {
         id: editDialog
+        objectName: "remoteTextReview"
+        property bool saving: false
+        property bool discarding: false
+        property bool failed: false
+        property bool comparing: false
+        property bool hasSnapshot: false
+        property bool serverChanged: false
+        property bool confirmLoad: false
+        property string snapshot: ""
+        function clearComparison(): void {
+            dialog.browser.cancelComparison();
+            hasSnapshot = false;
+            comparing = false;
+            snapshot = "";
+            confirmLoad = false;
+        }
+        function compare(): void {
+            cancelDiscard();
+            saveApproved.checked = false;
+            comparing = true;
+            if (!dialog.browser.compareText()) {
+                comparing = false;
+                feedback = dialog.browser.message;
+            }
+        }
+        function loadSnapshot(): void {
+            if (!confirmLoad) {
+                confirmLoad = true;
+                feedback = KI18n.i18nc("@info", "Loading the reviewed server version discards your draft. Press Escape to keep editing.");
+                return;
+            }
+            if (!dialog.browser.loadComparison()) {
+                clearComparison();
+                feedback = KI18n.i18nc("@info", "Compare again before reloading. Your draft is unchanged.");
+                return;
+            }
+            draft.text = dialog.browser.previewText;
+            clearComparison();
+            serverChanged = false;
+            replace.checked = false;
+            saveApproved.checked = false;
+            failed = false;
+            feedback = dialog.browser.message;
+            draft.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        property string feedback: ""
+        function cancelDiscard(): void {
+            if (discarding || confirmLoad) feedback = "";
+            discarding = false;
+            confirmLoad = false;
+        }
+        function requestDiscard(): void {
+            if (saving) return;
+            cancelDiscard();
+            clearComparison();
+            if (!dialog.dirty) {
+                reject();
+                return;
+            }
+            discarding = true;
+            saveApproved.checked = false;
+            feedback = KI18n.i18nc("@info", "Confirm to discard the unsaved draft. Press Escape to keep editing.");
+            discardDraft.forceActiveFocus(Qt.OtherFocusReason);
+        }
+        Shortcut {
+            sequence: "Escape"
+            enabled: editDialog.opened && !editDialog.saving
+            onActivated: {
+                if (editDialog.comparing || editDialog.hasSnapshot) {
+                    editDialog.clearComparison();
+                    editDialog.feedback = "";
+                    draft.forceActiveFocus(Qt.OtherFocusReason);
+                } else if (editDialog.discarding) {
+                    editDialog.cancelDiscard();
+                    draft.forceActiveFocus(Qt.OtherFocusReason);
+                } else editDialog.requestDiscard();
+            }
+        }
+        onOpened: draft.forceActiveFocus(Qt.PopupFocusReason)
+        onClosed: {
+            clearComparison();
+            serverChanged = false;
+            draft.clear();
+            feedback = "";
+            discarding = false;
+            failed = false;
+        }
+        Connections {
+            target: dialog.browser
+            function onComparisonFinished(ok: bool, text: string, different: bool, detail: string): void {
+                if (!editDialog.comparing) return;
+                editDialog.comparing = false;
+                editDialog.feedback = detail;
+                if (ok) {
+                    editDialog.snapshot = text;
+                    editDialog.hasSnapshot = true;
+                    editDialog.serverChanged = different;
+                    remoteSource.currentIndex = 0;
+                    remoteSource.forceActiveFocus(Qt.OtherFocusReason);
+                } else draft.forceActiveFocus(Qt.OtherFocusReason);
+            }
+            function onEditFinished(saved: bool, detail: string): void {
+                if (!editDialog.saving) return;
+                editDialog.saving = false;
+                if (saved) {
+                    dialog.selected = null;
+                    editDialog.accept();
+                    return;
+                }
+                editDialog.failed = true;
+                saveApproved.checked = false;
+                editDialog.feedback = detail;
+                draft.forceActiveFocus(Qt.OtherFocusReason);
+            }
+        }
         modal: true
         anchors.centerIn: parent
         width: Math.min(dialog.width - 32, 680)
@@ -118,52 +252,154 @@ Controls.Dialog {
             replace.checked = false;
             saveApproved.checked = false;
         }
-        contentItem: ColumnLayout {
-            Controls.Label {
-                Layout.fillWidth: true
-                text: dialog.browser.endpoint + dialog.browser.path + "/" + dialog.browser.previewName
-                textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
-            }
-            Controls.ScrollView {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                Controls.TextArea {
-                    id: draft
-                    textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
-                    selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file draft")
-                    onTextChanged: saveApproved.checked = false
+        contentItem: Controls.ScrollView {
+            id: editScroll
+            clip: true
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: editScroll.availableWidth
+                height: Math.max(implicitHeight, editScroll.availableHeight)
+                Controls.Label {
+                    Layout.fillWidth: true
+                    text: dialog.browser.endpoint + dialog.browser.path + "/" + dialog.browser.previewName
+                    textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
                 }
-            }
-            Controls.CheckBox {
-                id: replace
-                text: KI18n.i18nc("@option:check", "Replace the original instead of saving a new copy")
-                onToggled: saveApproved.checked = false
-            }
-            Controls.TextField {
-                id: newName
-                visible: !replace.checked; Layout.fillWidth: true
-                placeholderText: KI18n.i18nc("@info:placeholder", "New sibling filename")
-                Accessible.name: placeholderText; maximumLength: 255
-                onTextChanged: saveApproved.checked = false
-            }
-            Controls.Label {
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-                text: replace.checked
-                    ? KI18n.i18nc("@info", "The source is compared byte-for-byte before staging and server rename. Remote changes during the final rename cannot be locked; ownership and special metadata may differ. Use a new copy for shared or sensitive files.")
-                    : KI18n.i18nc("@info", "A new sibling is staged and renamed without overwrite. The original stays untouched.")
-            }
-            Controls.CheckBox { id: saveApproved; text: KI18n.i18nc("@option:check", "I reviewed the draft and destination") }
-            RowLayout {
-                Controls.Button {
-                    text: KI18n.i18nc("@action:button", "Discard draft")
-                    onClicked: editDialog.close()
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: width > Kirigami.Units.gridUnit * 28 ? 3 : 1
+                    Controls.Button {
+                        objectName: "compareRemote"
+                        enabled: !editDialog.saving
+                        text: editDialog.comparing ? KI18n.i18nc("@action:button", "Cancel comparison")
+                            : editDialog.hasSnapshot ? KI18n.i18nc("@action:button", "Keep editing")
+                            : KI18n.i18nc("@action:button", "Compare versions")
+                        onClicked: {
+                            if (editDialog.comparing || editDialog.hasSnapshot) {
+                                editDialog.clearComparison();
+                                editDialog.feedback = "";
+                                draft.forceActiveFocus(Qt.OtherFocusReason);
+                            } else editDialog.compare();
+                        }
+                    }
+                    Controls.ComboBox {
+                        id: remoteSource
+                        visible: editDialog.hasSnapshot
+                        model: [KI18n.i18nc("@item", "Server snapshot"), KI18n.i18nc("@item", "Original")]
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Version to compare")
+                        onActivated: editDialog.cancelDiscard()
+                    }
+                    Controls.Button {
+                        visible: editDialog.hasSnapshot && remoteSource.currentIndex === 0
+                        text: editDialog.confirmLoad ? KI18n.i18nc("@action:button", "Confirm reload")
+                                                     : KI18n.i18nc("@action:button", "Load snapshot")
+                        onClicked: editDialog.loadSnapshot()
+                    }
                 }
-                Item { Layout.fillWidth: true }
-                Controls.Button {
-                    text: KI18n.i18nc("@action:button", "Save reviewed text")
-                    enabled: saveApproved.checked && !dialog.browser.editing && (replace.checked || newName.text.length > 0)
-                    onClicked: {
-                        if (dialog.browser.saveText(replace.checked ? dialog.browser.previewName : newName.text,
-                                                    draft.text, replace.checked, true)) editDialog.close();
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    columns: width >= Kirigami.Units.gridUnit * 32 ? 2 : 1
+                    Controls.ScrollView {
+                        visible: editDialog.hasSnapshot
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: Kirigami.Units.gridUnit * 5
+                        Layout.preferredWidth: 1
+                        contentWidth: availableWidth
+                        WorkspaceTextArea {
+                            objectName: "remoteSnapshot"
+                            readOnly: true
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.WrapAnywhere
+                            selectByMouse: true
+                            Accessible.name: remoteSource.currentText
+                            text: !editDialog.hasSnapshot ? "" : remoteSource.currentIndex === 0 ? editDialog.snapshot : dialog.browser.previewText
+                        }
+                    }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: Kirigami.Units.gridUnit * 5
+                        Layout.preferredWidth: 1
+                        contentWidth: availableWidth
+                        WorkspaceTextArea {
+                            id: draft
+                            readOnly: editDialog.saving
+                            objectName: "remoteTextDraft"
+                            textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                            selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file draft")
+                            onTextChanged: { saveApproved.checked = false; editDialog.cancelDiscard(); }
+                        }
+                    }
+                }
+                Controls.CheckBox {
+                    id: replace
+                    enabled: !editDialog.saving
+                    text: KI18n.i18nc("@option:check", "Replace the original instead of saving a new copy")
+                    onToggled: { saveApproved.checked = false; editDialog.cancelDiscard(); }
+                }
+                Controls.TextField {
+                    id: newName
+                    enabled: !editDialog.saving
+                    visible: !replace.checked; Layout.fillWidth: true
+                    placeholderText: KI18n.i18nc("@info:placeholder", "New sibling filename")
+                    Accessible.name: placeholderText; maximumLength: 255
+                    onTextChanged: { saveApproved.checked = false; editDialog.cancelDiscard(); }
+                }
+                Controls.Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: replace.checked && editDialog.serverChanged
+                        ? KI18n.i18nc("@info", "The server file changed. Save a copy or load the reviewed version before replacing it.")
+                        : replace.checked ? KI18n.i18nc("@info", "The source is compared byte-for-byte before staging and server rename. Remote changes during the final rename cannot be locked; ownership and special metadata may differ. Use a new copy for shared or sensitive files.")
+                        : KI18n.i18nc("@info", "A new sibling is staged and renamed without overwrite. The original stays untouched.")
+                }
+                Controls.CheckBox {
+                    id: saveApproved
+                    enabled: !editDialog.saving && !editDialog.comparing && !editDialog.confirmLoad && !(replace.checked && editDialog.serverChanged)
+                    text: KI18n.i18nc("@option:check", "I reviewed the draft and destination")
+                    onToggled: editDialog.cancelDiscard()
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
+                    text: editDialog.saving || editDialog.comparing ? dialog.browser.message : editDialog.feedback
+                    visible: text.length > 0
+                    Accessible.role: Accessible.StatusBar
+                    Accessible.name: text
+                    onTextChanged: if (editDialog.visible && this.text.length) Accessible.announce(this.text, Accessible.Polite)
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: width > Kirigami.Units.gridUnit * 32 ? 4 : 2
+                    Controls.Button {
+                        id: discardDraft
+                        text: editDialog.discarding ? KI18n.i18nc("@action:button", "Confirm discard") : KI18n.i18nc("@action:button", "Discard draft")
+                        enabled: !editDialog.saving
+                        onClicked: {
+                            if (editDialog.discarding) editDialog.reject();
+                            else editDialog.requestDiscard();
+                        }
+                    }
+                    Controls.Button {
+                        text: KI18n.i18nc("@action:button", "Copy draft")
+                        onClicked: { draft.selectAll(); draft.copy(); draft.deselect(); }
+                    }
+                    Controls.Button {
+                        visible: replace.checked && !editDialog.saving
+                        text: KI18n.i18nc("@action:button", "Save a copy…")
+                        onClicked: { editDialog.cancelDiscard(); replace.checked = false; saveApproved.checked = false; newName.forceActiveFocus(); newName.selectAll(); }
+                    }
+                    Controls.Button {
+                        objectName: "saveRemoteDraft"
+                        text: editDialog.failed ? KI18n.i18nc("@action:button", "Retry save") : KI18n.i18nc("@action:button", "Save reviewed text")
+                        enabled: saveApproved.enabled && saveApproved.checked && !dialog.browser.editing && (replace.checked || newName.text.trim().length > 0)
+                        onClicked: {
+                            editDialog.discarding = false;
+                            editDialog.clearComparison();
+                            editDialog.saving = true;
+                            if (!dialog.browser.saveText(replace.checked ? dialog.browser.previewName : newName.text, draft.text, replace.checked, true)) {
+                                editDialog.saving = false;
+                                editDialog.feedback = dialog.browser.message;
+                                saveApproved.checked = false;
+                            }
+                        }
                     }
                 }
             }
@@ -262,22 +498,11 @@ Controls.Dialog {
                 }
             ]
         }
-        Controls.Dialog {
-            id: discardQueue
-            modal: true; anchors.centerIn: parent
-            title: KI18n.i18nc("@title:window", "Discard saved queue?")
-            standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Discard
-            Controls.Label {
-                width: Math.min(dialog.width - 48, 420); wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "This removes the damaged local queue record, not existing partial files. Recreate the transfer plan manually.")
-            }
-            onDiscarded: { dialog.browser.discardSavedQueue(true); close(); }
-        }
         Controls.TabBar {
             id: pages
             Layout.fillWidth: true
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Browse") }
-            Controls.TabButton { text: KI18n.i18nc("@title:tab", "Transfer Queue (%1)", dialog.browser.queue.length) }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Browse") }
+            AccentedTabButton { text: KI18n.i18nc("@title:tab", "Transfer Queue (%1)", dialog.browser.queue.length) }
         }
         StackLayout {
             currentIndex: pages.currentIndex
@@ -298,6 +523,7 @@ Controls.Dialog {
                     }
                     Controls.TextField {
                         id: filter
+                        onTextEdited: if (dialog.selected && !dialog.selected.name.toLocaleLowerCase().includes(text.toLocaleLowerCase())) dialog.selected = null
                         Layout.fillWidth: true
                         placeholderText: KI18n.i18nc("@info:placeholder", "Filter names")
                         Accessible.name: placeholderText
@@ -308,7 +534,9 @@ Controls.Dialog {
                         onToggled: dialog.browser.autoReconnect = checked
                         Accessible.description: KI18n.i18nc("@info", "Retry only interrupted directory listings, at most three times. Writes are never replayed.")
                     }
-                    Controls.CheckBox { id: hidden; text: KI18n.i18nc("@option:check", "Hidden"); checked: false }
+                    Controls.CheckBox { id: hidden; text: KI18n.i18nc("@option:check", "Hidden"); checked: false
+                        onToggled: if (!checked && dialog.selected?.name.startsWith(".")) dialog.selected = null
+                    }
                     Controls.Button {
                         visible: dialog.browser.listing
                         text: KI18n.i18nc("@action:button", "Cancel")
@@ -323,11 +551,14 @@ Controls.Dialog {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         contentWidth: availableWidth
-                        ListView {
+                        WorkspaceList {
+                            listName: KI18n.i18nc("@region", "Remote files")
                             clip: true
                             model: dialog.browser.entries.filter(row => (hidden.checked || !row.name.startsWith(".")) && row.name.toLocaleLowerCase().includes(filter.text.toLocaleLowerCase()))
                             delegate: Controls.ItemDelegate {
                                 id: rowDelegate
+                                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) { dialog.selected = modelData; dialog.openSelected(); } }
+                                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) { dialog.selected = modelData; dialog.openSelected(); } }
                                 required property var modelData
                                 width: ListView.view.width
                                 highlighted: dialog.selected?.name === modelData.name
@@ -380,7 +611,7 @@ Controls.Dialog {
                         }
                         Controls.ScrollView {
                             Layout.fillWidth: true; Layout.fillHeight: true
-                            Controls.TextArea {
+                            WorkspaceTextArea {
                                 text: dialog.browser.previewText
                                 textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
                                 Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file text preview")
@@ -435,6 +666,7 @@ Controls.Dialog {
                             model: dialog.browser.queue
                             delegate: ColumnLayout {
                                 id: transfer
+                                readonly property string identity: KI18n.i18nc("@info", "%1 to %2", modelData.source, modelData.destination)
                                 required property var modelData
                                 Layout.fillWidth: true
                                 RowLayout {
@@ -448,16 +680,19 @@ Controls.Dialog {
                                         visible: !dialog.browser.transferring && transfer.modelData.retryable
                                         enabled: dialog.browser.queueAvailable
                                         text: KI18n.i18nc("@action:button", "Retry / resume")
+                                        Accessible.name: text + " · " + transfer.identity
                                         onClicked: dialog.browser.retryTransfer(transfer.modelData.id)
                                     }
                                     Controls.Button {
                                         visible: !dialog.browser.transferring && transfer.modelData.checkpointable
                                         text: KI18n.i18nc("@action:button", "Save checkpoint…")
+                                        Accessible.name: text + " · " + transfer.identity
                                         onClicked: { dialog.checkpointId=transfer.modelData.id; saveCheckpoint.open(); }
                                     }
                                     Controls.Button {
                                         visible: !dialog.browser.transferring
                                         text: KI18n.i18nc("@action:button", "Remove")
+                                        Accessible.name: text + " · " + transfer.identity
                                         onClicked: dialog.browser.remove(transfer.modelData.id)
                                     }
                                 }
@@ -465,7 +700,7 @@ Controls.Dialog {
                                 Controls.Label { Layout.fillWidth: true; text: KI18n.i18nc("@info", "To: %1", transfer.modelData.destination); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
                                 Controls.Label { Layout.fillWidth: true; visible: transfer.modelData.resumed > 0; text: KI18n.i18nc("@info", "Resumed after verifying %1 bytes", transfer.modelData.resumed); wrapMode: Text.WordWrap }
                                 Controls.Label { Layout.fillWidth: true; visible: transfer.modelData.stage.length > 0 && transfer.modelData.retryable; text: KI18n.i18nc("@info", "Partial: %1", transfer.modelData.stage); textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
-                                Controls.ProgressBar { Layout.fillWidth: true; from: 0; to: 100; value: transfer.modelData.progress; Accessible.name: KI18n.i18nc("@info:accessibility", "Transfer progress") }
+                                Controls.ProgressBar { Layout.fillWidth: true; from: 0; to: 100; value: transfer.modelData.progress; Accessible.name: KI18n.i18nc("@info:accessibility", "Transfer progress for %1", transfer.identity) }
                                 Controls.Label {
                                     Layout.fillWidth: true
                                     text: transfer.modelData.error
@@ -474,7 +709,7 @@ Controls.Dialog {
                                     wrapMode: Text.WordWrap
                                     Accessible.role: Accessible.StatusBar
                                     Accessible.name: text
-                                    onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
                                 }
                                 Kirigami.Separator { Layout.fillWidth: true }
                             }
@@ -503,12 +738,12 @@ Controls.Dialog {
         }
         Controls.Label {
             Layout.fillWidth: true
-            text: dialog.browser.message
+            text: editDialog.visible ? "" : dialog.browser.message
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

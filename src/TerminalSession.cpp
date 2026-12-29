@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "TerminalSession.h"
+#include "PaneNode.h"
 #include "WorkflowStore.h"
 #include <QDateTime>
 #include "settings/TerminalSettings.h"
@@ -896,7 +897,7 @@ void TerminalSession::finishPendingTitle()
 
 QString TerminalSession::iconName() const
 {
-    if (m_attention) {
+    if (attention()) {
         return QStringLiteral("notifications");
     }
 
@@ -970,17 +971,33 @@ void TerminalSession::setLaunchContainerId(const QString &id)
 
 bool TerminalSession::attention() const
 {
-    return m_attention;
+    return m_attention != Attention::Idle;
 }
 
 void TerminalSession::setAttention(bool newAttention)
 {
-    if (m_attention == newAttention) {
+    // General alerts must not downgrade a bell that has not been acknowledged.
+    if (attention() == newAttention) {
         return;
     }
 
-    m_attention = newAttention;
+    m_attention = newAttention ? Attention::General : Attention::Idle;
 
+    Q_EMIT attentionChanged();
+}
+
+bool TerminalSession::bellPending() const
+{
+    return m_attention == Attention::Bell;
+}
+
+void TerminalSession::markBellPending()
+{
+    if (bellPending()) {
+        return;
+    }
+
+    m_attention = Attention::Bell;
     Q_EMIT attentionChanged();
 }
 
@@ -1003,6 +1020,12 @@ void TerminalSession::setUnreadOutput(bool unread)
 bool TerminalSession::privatePane() const
 {
     return m_privatePane;
+}
+
+QString TerminalSession::bellLocation() const
+{
+    const auto *pane = qobject_cast<PaneNode *>(parent());
+    return pane ? pane->bellLocation() : QString{};
 }
 
 void TerminalSession::setPrivatePane(bool enabled)

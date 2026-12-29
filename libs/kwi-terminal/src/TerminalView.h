@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QFont>
 #include <QInputMethodEvent>
+#include <QKeyEvent>
 #include <QList>
 #include <QPoint>
 #include <QPointF>
@@ -80,11 +81,13 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      * fixed-width font size. Assign zero to restore that behavior. Reading this
      * property returns the effective base size.
      *
-     * Nonzero values are clamped to 6 through 48 points. Non-finite values are ignored.
+     * Nonzero values are clamped to 6 through 72 points. Non-finite values are ignored.
      *
      * \sa zoomIn(), zoomOut(), resetZoom()
      */
     Q_PROPERTY(qreal fontPointSize READ fontPointSize WRITE setFontPointSize NOTIFY fontChanged)
+    //! The displayed point size including the active session's temporary zoom.
+    Q_PROPERTY(qreal effectiveFontPointSize READ effectiveFontPointSize NOTIFY fontChanged)
     /*!
      * \qmlproperty var TerminalView::fontFeatures
      * OpenType features to override in the terminal font. Each key is a
@@ -204,6 +207,8 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      *
      * Link activation emits linkActivated(). It does not open the URL itself.
      */
+    Q_PROPERTY(int shortcutMode MEMBER m_shortcutMode NOTIFY shortcutModeChanged)
+    Q_PROPERTY(bool escapeShortcutEnabled MEMBER m_escapeShortcutEnabled NOTIFY escapeShortcutEnabledChanged)
     Q_PROPERTY(bool requireCtrlForLinks READ requireCtrlForLinks WRITE setRequireCtrlForLinks NOTIFY requireCtrlForLinksChanged)
 
     /*!
@@ -310,6 +315,10 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
     Q_PROPERTY(QRectF selectionCursorRectangle READ selectionCursorRectangle NOTIFY keyboardSelectionChanged)
 
 public:
+    enum ShortcutMode { TerminalFirst = 0, PassThrough = 1, ApplicationFirst = 2 };
+    [[nodiscard]] static bool protectsKey(QKeyCombination key, int mode);
+    [[nodiscard]] bool reservesShortcut(const QKeyEvent &key) const;
+
     explicit TerminalView(QQuickItem *parent = nullptr);
     ~TerminalView() override;
 
@@ -320,6 +329,7 @@ public:
     void setFontFamily(const QString &family);
     [[nodiscard]] qreal fontPointSize() const;
     void setFontPointSize(qreal size);
+    [[nodiscard]] qreal effectiveFontPointSize() const;
     [[nodiscard]] QVariantMap fontFeatures() const;
     void setFontFeatures(const QVariantMap &features);
     /*!
@@ -534,6 +544,8 @@ Q_SIGNALS:
     void paddingChanged();
     void confirmMultilinePasteChanged();
     void copyOnSelectChanged();
+    void shortcutModeChanged();
+    void escapeShortcutEnabledChanged();
     void requireCtrlForLinksChanged();
     void selectionChanged();
     /*! Emitted when this view copies text to the system clipboard. */
@@ -566,6 +578,7 @@ Q_SIGNALS:
      */
     void linkActivated(const QUrl &url);
     void keyboardSelectionChanged();
+    void keyboardSelectionExpired();
     /*!
      * \qmlsignal TerminalView::focusRequested()
      * Emitted when an accessibility client requests focus. The embedding
@@ -575,6 +588,7 @@ Q_SIGNALS:
 
 protected:
     void itemChange(ItemChange change, const ItemChangeData &data) override;
+    bool event(QEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void updatePolish() override;
     QSGNode *updatePaintNode(QSGNode *node, UpdatePaintNodeData *) override;
@@ -686,6 +700,7 @@ private:
     bool m_wheelReportsMouse{false};
     int m_wheelStepsPerNotch{0};
     QSet<quint64> m_pressedKeys;
+    QSet<quint64> m_selectionKeys;
 
     bool m_cursorBlinking{false};
     bool m_cursorBlinkVisible{true};
@@ -705,6 +720,8 @@ private:
 
     bool m_confirmMultilinePaste{true};
     bool m_copyOnSelect{false};
+    int m_shortcutMode{TerminalFirst};
+    bool m_escapeShortcutEnabled{false};
     bool m_requireCtrlForLinks{true};
 
     bool m_keyboardSelectionMode{false};

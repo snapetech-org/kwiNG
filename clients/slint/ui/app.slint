@@ -1,0 +1,861 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+component PasswordInput inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> input-label: "SSH password";
+    in property <string> input-placeholder: "Password is not saved";
+    accessible-role: text-input;
+    accessible-label: root.input-label;
+    accessible-value: "";
+    accessible-placeholder-text: root.input-placeholder;
+    accessible-action-set-value(value) => { root.text = value; }
+    height: 42px;
+    background: #10151c;
+    border-color: #394453;
+    border-width: 1px;
+    border-radius: 5px;
+
+    TextInput {
+        x: 10px;
+        y: 0px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        input-type: password;
+        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+        accessible-role: none;
+        color: #e6edf3;
+        font-family: "monospace";
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
+export struct TerminalSegment {
+    text: string,
+    columns: int,
+    foreground: color,
+    background: color,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    dim: bool,
+}
+
+export struct TerminalRow {
+    columns: int,
+    cursor-column: int,
+    cursor-visible: bool,
+    segments: [TerminalSegment],
+}
+
+export component MainWindow inherits Window {
+    title: "kwiNG";
+    preferred-width: 1120px;
+    preferred-height: 740px;
+    background: #11151b;
+
+    in-out property <[TerminalRow]> terminal-rows: [];
+    in-out property <string> terminal-accessible-text: "";
+    in-out property <string> status: "";
+    in-out property <string> session-title: "Local shell";
+    in-out property <bool> ssh-supported: false;
+    in-out property <bool> gateway-supported: false;
+    in property <bool> macos: false;
+    in-out property <bool> mobile-input-supported: false;
+    in-out property <bool> connection-panel-visible: false;
+    in-out property <string> ssh-host: "";
+    in-out property <string> ssh-port: "22";
+    in-out property <bool> port-error: false;
+    changed ssh-port => { root.port-error = false; }
+    changed port-error => {
+        if (root.port-error && root.connection-panel-visible) { port-input.focus(); }
+    }
+    in-out property <string> ssh-user: "";
+    in-out property <string> ssh-fingerprint: "";
+    in-out property <string> ssh-password: "";
+    in-out property <string> gateway-url: "";
+    in-out property <string> gateway-token: "";
+    in-out property <float> default-font-pt: 10.5;
+    in-out property <float> font-pt: root.default-font-pt;
+    private property <length> terminal-font: root.font-pt * 96px / 72;
+    private property <bool> save-failed: false;
+    out property <length> viewport-width: terminal-view.visible-width;
+    out property <length> viewport-height: terminal-view.visible-height;
+    out property <length> cell-width: glyph-probe.preferred-width / 10;
+    out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
+    callback save-font(float) -> bool;
+    callback lookup-host-key(string, string) -> string;
+
+    glyph-probe := Text {
+        visible: false;
+        text: "MMMMMMMMMM";
+        font-family: "monospace";
+        font-size: root.terminal-font;
+    }
+
+    function zoom(step: float) {
+        root.font-pt = clamp(root.font-pt + step, 6, 72);
+        root.save-failed = false;
+        terminal-area.focus();
+    }
+
+    in-out property <int> history-offset: 0;
+    in-out property <int> history-lines: 0;
+    in-out property <bool> alternate-screen: false;
+    private property <int> page-lines: max(1, floor(root.viewport-height / max(root.cell-height, 1px)) - 1);
+
+    function scroll-history(lines: int) {
+        if (root.modal-active || root.alternate-screen) { return; }
+        root.history-offset = clamp(root.history-offset + lines, 0, root.history-lines);
+    }
+
+    in-out property <bool> session-active: false;
+    out property <bool> input-ready: root.session-active && !root.connecting && !root.modal-active;
+    changed input-ready => {
+        if (!root.input-ready) { mobile-input.text = ""; }
+    }
+    in-out property <bool> connecting: false;
+    in-out property <string> input-error: "";
+    in-out property <bool> local-supported: false;
+    callback open-local();
+    callback send-text(string);
+    // Keep text commits separate from key names. Pasting "home" must type it.
+    callback send-key(string, string, bool, bool, bool);
+    private property <bool> app-shortcuts: false;
+
+    pure function key-name(value: string) -> string {
+        if (value == Key.Return) { return "enter"; }
+        if (value == Key.Tab) { return "tab"; }
+        if (value == Key.Backtab) { return "backtab"; }
+        if (value == Key.Escape) { return "escape"; }
+        if (value == Key.Backspace) { return "backspace"; }
+        if (value == Key.Delete) { return "delete"; }
+        if (value == Key.Insert) { return "insert"; }
+        if (value == Key.UpArrow) { return "up"; }
+        if (value == Key.DownArrow) { return "down"; }
+        if (value == Key.LeftArrow) { return "left"; }
+        if (value == Key.RightArrow) { return "right"; }
+        if (value == Key.Home) { return "home"; }
+        if (value == Key.End) { return "end"; }
+        if (value == Key.PageUp) { return "page-up"; }
+        if (value == Key.PageDown) { return "page-down"; }
+        if (value == Key.F1) { return "f1"; }
+        if (value == Key.F2) { return "f2"; }
+        if (value == Key.F3) { return "f3"; }
+        if (value == Key.F4) { return "f4"; }
+        if (value == Key.F5) { return "f5"; }
+        if (value == Key.F6) { return "f6"; }
+        if (value == Key.F7) { return "f7"; }
+        if (value == Key.F8) { return "f8"; }
+        if (value == Key.F9) { return "f9"; }
+        if (value == Key.F10) { return "f10"; }
+        if (value == Key.F11) { return "f11"; }
+        if (value == Key.F12) { return "f12"; }
+        if (value == Key.F13) { return "f13"; }
+        if (value == Key.F14) { return "f14"; }
+        if (value == Key.F15) { return "f15"; }
+        if (value == Key.F16) { return "f16"; }
+        if (value == Key.F17) { return "f17"; }
+        if (value == Key.F18) { return "f18"; }
+        if (value == Key.F19) { return "f19"; }
+        if (value == Key.F20) { return "f20"; }
+        if (value == Key.F21) { return "f21"; }
+        if (value == Key.F22) { return "f22"; }
+        if (value == Key.F23) { return "f23"; }
+        if (value == Key.F24) { return "f24"; }
+        return "";
+    }
+
+    // Slint exposes physical Control as meta on macOS.
+    pure function terminal-control(modifiers: KeyboardModifiers) -> bool {
+        return root.macos ? modifiers.meta : modifiers.control;
+    }
+
+    function route-key(value: string, control: bool, alt: bool, shift: bool) {
+        if (root.modal-active) { return; }
+        if (value == Key.Control || value == Key.Shift || value == Key.Alt || value == Key.Meta
+            || value == Key.AltGr || value == Key.CapsLock || value.is-empty) { return; }
+        if (root.app-shortcuts && control && !alt) {
+            if (value == "+" || value == "=") { root.zoom(1); return; }
+            if (value == "-") { root.zoom(-1); return; }
+            if (value == "0") { root.zoom(root.default-font-pt - root.font-pt); return; }
+        }
+        if (root.app-shortcuts && !root.alternate-screen && shift && !control && !alt && (value == Key.PageUp || value == Key.PageDown)) {
+            root.scroll-history(value == Key.PageUp ? root.page-lines : -root.page-lines);
+        } else if (!root.input-ready) {
+            return;
+        } else if (!control && !alt && root.key-name(value).is-empty) {
+            root.send-text(value);
+        } else {
+            root.send-key(value, root.key-name(value), control, alt, shift);
+        }
+    }
+    callback connect-ssh(string, string, string, string, string, string, string);
+    callback disconnect-session();
+    out property <bool> disconnect-review: false;
+    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review;
+
+    function keep-session() {
+        root.disconnect-review = false;
+        terminal-area.focus();
+    }
+
+    changed session-active => {
+        if (!self.session-active && root.disconnect-review) { root.keep-session(); }
+    }
+
+    function open-panel() {
+        root.port-error = false;
+        replace-session.checked = false;
+        root.connection-panel-visible = true;
+        host-input.focus();
+    }
+
+    function cancel-panel() {
+        root.port-error = false;
+        root.ssh-password = "";
+        root.gateway-token = "";
+        root.connection-panel-visible = false;
+        terminal-area.focus();
+    }
+
+    changed connection-panel-visible => {
+        if (self.connection-panel-visible) { host-input.focus(); }
+        else { terminal-area.focus(); }
+    }
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        spacing: 0px;
+
+        Rectangle {
+            height: 48px;
+            background: #1a2029;
+            HorizontalLayout {
+                padding-left: root.width >= 720px ? 18px : 6px;
+                padding-right: root.width >= 720px ? 18px : 6px;
+                spacing: root.width >= 720px ? 12px : 4px;
+                Text {
+                    text: "kwiNG";
+                    color: #e6edf3;
+                    font-size: 18px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                if root.width >= 720px: Text {
+                    text: "Cross-platform client · Slint";
+                    color: #8b98a8;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.width >= 720px: Text {
+                    text: root.connecting ? "CONNECTING" : root.session-active ? "CONNECTED" : "DISCONNECTED";
+                    color: root.connecting ? #e7bf79 : root.session-active ? #75d39b : #92a0b1;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                if root.local-supported && !root.session-active && !root.connecting: Button {
+                    enabled: !root.modal-active;
+                    text: "Local shell";
+                    clicked => { root.open-local(); terminal-area.focus(); }
+                }
+                if root.ssh-supported: Button {
+                    enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
+                    text: "Connect SSH";
+                    clicked => { root.open-panel(); }
+                }
+                if root.ssh-supported: Button {
+                    enabled: !root.modal-active && (root.connecting || root.session-active);
+                    text: root.connecting ? "Cancel" : "Disconnect";
+                    clicked => {
+                        if (root.connecting) {
+                            root.disconnect-session();
+                            terminal-area.focus();
+                        } else {
+                            root.disconnect-review = true;
+                            keep.focus();
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                width: root.width >= 720px ? 220px : 0px;
+                min-height: 0px;
+                visible: root.width >= 720px;
+                clip: true;
+                background: #171c24;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 10px;
+                    Text {
+                        text: "SESSIONS";
+                        color: #8793a2;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+                    Rectangle {
+                        height: 38px;
+                        border-radius: 6px;
+                        background: #293441;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 9px;
+                            Text { text: "●"; color: root.connecting ? #e7bf79 : root.session-active ? #76d39b : #92a0b1; vertical-alignment: center; }
+                            Text {
+                                text: root.session-title;
+                                min-width: 0px;
+                                overflow: elide;
+                                color: #e6edf3;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    Text {
+                        text: "Remote access";
+                        color: #9aa6b4;
+                        font-size: 12px;
+                    }
+                    Text {
+                        text: "SSH sessions verify a pinned server fingerprint before authentication.";
+                        color: #738091;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                    Button {
+                        enabled: !root.modal-active && !root.connecting && !(root.gateway-supported && root.session-active);
+                        text: "Connect to SSH host";
+                        visible: root.ssh-supported;
+                        clicked => { root.open-panel(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                min-width: 0px;
+                min-height: 0px;
+                clip: true;
+                background: #0d1117;
+                border-color: #29323d;
+                border-width: 1px;
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 38px;
+                        background: #141a22;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 4px;
+                            Button {
+                                text: "−";
+                                width: 34px;
+                                accessible-label: "Decrease terminal font size";
+                                enabled: !root.modal-active && root.font-pt > 6;
+                                clicked => { root.zoom(-0.5); }
+                            }
+                            Button {
+                                enabled: !root.modal-active;
+                                text: root.font-pt + " pt";
+                                width: 68px;
+                                accessible-label: "Reset zoom to " + root.default-font-pt + " points";
+                                clicked => { root.zoom(root.default-font-pt - root.font-pt); }
+                            }
+                            Button {
+                                text: "+";
+                                width: 34px;
+                                accessible-label: "Increase terminal font size";
+                                enabled: !root.modal-active && root.font-pt < 72;
+                                clicked => { root.zoom(0.5); }
+                            }
+                            Button {
+                                text: root.save-failed ? "Retry Save" : root.font-pt == root.default-font-pt ? "Default" : "Set Default";
+                                enabled: !root.modal-active && root.font-pt != root.default-font-pt;
+                                accessible-label: "Use " + root.font-pt + " points as the default font size";
+                                clicked => {
+                                    root.save-failed = !root.save-font(root.font-pt);
+                                    if (!root.save-failed) {
+                                        root.default-font-pt = root.font-pt;
+                                    }
+                                    terminal-area.focus();
+                                }
+                            }
+                            Button {
+                                enabled: !root.modal-active;
+                                text: root.app-shortcuts ? "App" : "CLI";
+                                accessible-label: root.app-shortcuts
+                                    ? "App shortcuts active. Switch to terminal input"
+                                    : "Terminal input active. Enable zoom and scrollback shortcuts";
+                                clicked => {
+                                    root.app-shortcuts = !root.app-shortcuts;
+                                    terminal-area.focus();
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            if root.width >= 880px: Text {
+                                text: root.app-shortcuts
+                                    ? "Shift+PageUp/PageDown scrolls history"
+                                    : "Keyboard input goes to the terminal";
+                                color: #92a0b1;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    mobile-input := LineEdit {
+                        enabled: root.input-ready;
+                        min-width: 0px;
+                        visible: root.mobile-input-supported;
+                        height: root.mobile-input-supported ? 40px : 0px;
+                        input-type: password;
+                        input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
+                        placeholder-text: root.connecting ? "Input paused while connecting"
+                            : root.session-active ? "Tap to type · characters go directly to the terminal" : "Connect to enable terminal input";
+                        accessible-label: root.input-ready ? "Terminal keyboard input. Characters are sent immediately." : self.placeholder-text;
+                        accessible-value: "";
+                        edited(text) => {
+                            if (!root.input-ready) { self.text = ""; return; }
+                            if (!text.is-empty) {
+                                root.send-text(text);
+                                self.text = "";
+                            }
+                        }
+                        accepted(text) => {
+                            if (!root.input-ready) { self.text = ""; return; }
+                            if (!text.is-empty) {
+                                root.send-text(text);
+                            }
+                            root.send-key("", "enter", false, false, false);
+                            self.text = "";
+                        }
+                        key-pressed(event) => {
+                            if (!root.input-ready) { return accept; }
+                            // Leave ordinary typing and IME commits to the text field.
+                            if (root.macos && event.modifiers.control) { return reject; }
+                            if (root.terminal-control(event.modifiers) || event.modifiers.alt
+                                || (event.text != Key.Return && !root.key-name(event.text).is-empty)
+                                || (event.text == Key.Return && event.modifiers.shift)) {
+                                root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
+                                accept
+                            } else {
+                                reject
+                            }
+                        }
+                    }
+                    ScrollView {
+                        min-width: 0px;
+                        visible: root.mobile-input-supported;
+                        height: root.mobile-input-supported ? 50px : 0px;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        HorizontalLayout {
+                            spacing: 3px;
+                            Button {
+                                enabled: root.input-ready;
+                                text: "Esc";
+                                width: 36px;
+                                height: 40px;
+                                clicked => { root.send-key("", "escape", false, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "Tab";
+                                width: 36px;
+                                height: 40px;
+                                clicked => { root.send-key("", "tab", false, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "Ctrl+C";
+                                width: 48px;
+                                height: 40px;
+                                clicked => { root.send-key("c", "", true, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "Ctrl+D";
+                                width: 48px;
+                                height: 40px;
+                                clicked => { root.send-key("d", "", true, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "↑";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Up arrow";
+                                clicked => { root.send-key("", "up", false, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "↓";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Down arrow";
+                                clicked => { root.send-key("", "down", false, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "←";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Left arrow";
+                                clicked => { root.send-key("", "left", false, false, false); }
+                            }
+                            Button {
+                                enabled: root.input-ready;
+                                text: "→";
+                                width: 30px;
+                                height: 40px;
+                                accessible-label: "Right arrow";
+                                clicked => { root.send-key("", "right", false, false, false); }
+                            }
+                        }
+                    }
+                    terminal-area := FocusScope {
+                        enabled: !root.modal-active;
+                        min-width: 0px;
+                        min-height: 0px;
+                        focus-on-click: true;
+                        accessible-role: text;
+                        accessible-label: "Terminal output";
+                        accessible-value: root.terminal-accessible-text;
+                        key-pressed(event) => {
+                            if (root.macos && event.modifiers.control) { return reject; }
+                            root.route-key(event.text, root.terminal-control(event.modifiers), event.modifiers.alt, event.modifiers.shift);
+                            accept
+                        }
+                        terminal-view := ScrollView {
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row in root.terminal-rows: Rectangle {
+                                    width: row.columns * root.cell-width;
+                                    height: root.cell-height;
+                                    background: transparent;
+                                    HorizontalLayout {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        spacing: 0px;
+                                        for segment in row.segments: Rectangle {
+                                            width: segment.columns * root.cell-width;
+                                            height: root.cell-height;
+                                            background: segment.background;
+                                            Text {
+                                                accessible-role: none;
+                                                x: 0px;
+                                                y: 0px;
+                                                width: parent.width;
+                                                height: parent.height;
+                                                text: segment.text;
+                                                color: segment.foreground;
+                                                font-family: "monospace";
+                                                font-size: root.terminal-font;
+                                                font-weight: segment.bold ? 700 : 400;
+                                                font-italic: segment.italic;
+                                                opacity: segment.dim ? 0.7 : 1;
+                                                vertical-alignment: center;
+                                                wrap: no-wrap;
+                                            }
+                                            if segment.underline: Rectangle {
+                                                x: 0px;
+                                                y: parent.height - 2px;
+                                                width: parent.width;
+                                                height: 1px;
+                                                background: segment.foreground;
+                                            }
+                                        }
+                                    }
+                                    if row.cursor-visible: Rectangle {
+                                        x: row.cursor-column * root.cell-width;
+                                        y: 1px;
+                                        width: 2px;
+                                        height: parent.height - 2px;
+                                        background: #e6edf3;
+                                    }
+                                }
+                            }
+                        }
+                        if root.history-lines > 0 && !root.alternate-screen: TouchArea {
+                            private property <length> remainder: 0px;
+                            enabled: !root.modal-active;
+                            clicked => { terminal-area.focus(); }
+                            scroll-event(event) => {
+                                if (event.delta-y == 0px || event.modifiers.control) { return reject; }
+                                if ((self.remainder < 0px) != (event.delta-y < 0px)) { self.remainder = 0px; }
+                                self.remainder += event.delta-y;
+                                let steps = round(self.remainder / max(1px, root.cell-height));
+                                self.remainder -= steps * max(1px, root.cell-height);
+                                root.scroll-history(steps);
+                                accept
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: !root.input-error.is-empty || (!root.session-active && root.width < 600px) ? 60px : 30px;
+            background: #151b23;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 3px;
+                status-view := ScrollView {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    content-height: max(self.visible-height, status-text.preferred-height + 6px);
+                    status-text := Text {
+                        width: max(1px, status-view.visible-width - 12px);
+                        height: status-view.content-height;
+                        accessible-role: text;
+                        text: root.connecting ? "Connecting · input is paused" : !root.input-error.is-empty
+                            ? root.input-error : root.save-failed ? "Could not save the font size" : root.status;
+                        changed text => { status-view.content-y = 0px; }
+                        wrap: word-wrap;
+                        color: !root.input-error.is-empty || root.save-failed ? #e7bf79 : #a9b5c3;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.history-lines > 0 && !root.alternate-screen: Button {
+                    width: 38px;
+                    enabled: !root.modal-active && root.history-offset < root.history-lines;
+                    text: "↑";
+                    accessible-label: "Previous page of terminal history";
+                    clicked => { root.scroll-history(root.page-lines); terminal-area.focus(); }
+                }
+                if root.history-offset > 0 && !root.alternate-screen: Button {
+                    width: 38px;
+                    enabled: !root.modal-active;
+                    text: "↓";
+                    accessible-label: "Next page of terminal history";
+                    clicked => { root.scroll-history(-root.page-lines); terminal-area.focus(); }
+                }
+                if root.history-offset > 0 && !root.alternate-screen: Button {
+                    enabled: !root.modal-active;
+                    text: "Latest";
+                    accessible-label: "Return to the latest terminal output";
+                    clicked => { root.history-offset = 0; terminal-area.focus(); }
+                }
+                if root.width >= 600px: Text {
+                    text: "Default: " + root.default-font-pt + " pt";
+                    color: #738091;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.disconnect-review;
+        enabled: root.disconnect-review;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.keep-session(); accept }
+            else { reject }
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        Rectangle {
+            width: min(400px, root.width - 24px);
+            height: min(180px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: #202833;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "Disconnect this session?";
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: "Disconnect this session?"; color: #e6edf3; font-weight: 700; }
+                Text { text: root.session-title; color: #e7bf79; overflow: elide; min-width: 0px; }
+                Text {
+                    text: "This clears the terminal history and may stop running commands.";
+                    color: #c9d4e0;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    keep := Button {
+                        text: "Keep session";
+                        clicked => { root.keep-session(); }
+                    }
+                    Button {
+                        text: "Disconnect";
+                        clicked => {
+                            root.keep-session();
+                            if (root.session-active && !root.connecting) { root.disconnect-session(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.connection-panel-visible;
+        enabled: root.connection-panel-visible;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel-panel(); accept }
+            else { reject }
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(500px, root.width - 24px);
+            height: min(560px, root.height - 24px);
+            background: #202833;
+            border-color: #3b4655;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "Connect to an SSH host";
+
+            ScrollView {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 8px;
+                    Text {
+                        text: "Connect to SSH";
+                        color: #e6edf3;
+                        font-size: 18px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "Use a SHA256 fingerprint from a trusted channel or load a saved host key. The password is sent only after the host key matches and is not saved.";
+                        color: #a9b5c3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        max-height: 48px;
+                    }
+                    Text {
+                        visible: root.gateway-supported;
+                        text: "Browser access needs a trusted HTTPS gateway. The gateway receives the SSH password to open this connection.";
+                        color: #e7bf79;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        max-height: 44px;
+                    }
+                    LineEdit {
+                        visible: root.gateway-supported;
+                        text <=> root.gateway-url;
+                        placeholder-text: "HTTPS gateway URL";
+                        accessible-label: "HTTPS gateway URL";
+                        height: 42px;
+                    }
+                    PasswordInput {
+                        visible: root.gateway-supported;
+                        text <=> root.gateway-token;
+                        input-label: "Gateway access token";
+                        input-placeholder: "Gateway token is not saved";
+                    }
+                    host-input := LineEdit {
+                        text <=> root.ssh-host;
+                        placeholder-text: "Host name or IP address";
+                        accessible-label: "SSH host name or IP address";
+                        height: 42px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        port-input := LineEdit {
+                            text <=> root.ssh-port;
+                            placeholder-text: "Port";
+                            accessible-label: "SSH port";
+                            width: 100px;
+                            height: 42px;
+                        }
+                        LineEdit {
+                            text <=> root.ssh-user;
+                            placeholder-text: "User name";
+                            accessible-label: "SSH user name";
+                            horizontal-stretch: 1;
+                            height: 42px;
+                        }
+                    }
+                    if root.port-error: Text {
+                        text: "Enter an SSH port from 1 to 65535.";
+                        accessible-role: text;
+                        color: #e7bf79;
+                        wrap: word-wrap;
+                        font-size: 12px;
+                    }
+                    LineEdit {
+                        text <=> root.ssh-fingerprint;
+                        placeholder-text: "SHA256 host-key fingerprint";
+                        accessible-label: "Expected SSH host-key SHA256 fingerprint";
+                        height: 42px;
+                    }
+                    Button {
+                        text: "Use saved host key";
+                        enabled: !root.ssh-host.is-empty;
+                        clicked => {
+                            let saved = root.lookup-host-key(root.ssh-host, root.ssh-port);
+                            if saved.is-empty {
+                                root.status = "No saved host key for this host and port.";
+                            } else {
+                                root.ssh-fingerprint = saved;
+                                root.status = "Loaded saved host key.";
+                            }
+                        }
+                    }
+                    PasswordInput {
+                        text <=> root.ssh-password;
+                        input-label: "SSH password";
+                    }
+                    replace-session := CheckBox {
+                        visible: root.session-active;
+                        text: "Replace the current session";
+                    }
+                    Text {
+                        text: root.port-error ? "" : root.status;
+                        color: #e7bf79;
+                        wrap: word-wrap;
+                        font-size: 12px;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { horizontal-stretch: 1; }
+                        Button {
+                            text: "Cancel";
+                            clicked => { root.cancel-panel(); }
+                        }
+                        Button {
+                            text: "Connect";
+                            enabled: !root.connecting && (!root.session-active || replace-session.checked);
+                            clicked => {
+                                root.connect-ssh(root.gateway-url, root.gateway-token, root.ssh-host, root.ssh-port, root.ssh-user, root.ssh-fingerprint, root.ssh-password);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

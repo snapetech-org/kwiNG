@@ -72,8 +72,10 @@ int NativeActivation::forward(const QStringList &arguments,const QString &direct
 }
 std::optional<QJsonObject> NativeActivation::forwardAutomation(const QString &operation, const QString &sessionId)
 {
-    if (m_name.isEmpty() || (operation != QLatin1String("listSessions") && operation != QLatin1String("focusSession")) || sessionId.size() > 128
-        || sessionId.contains(QChar::Null))
+    const bool list = operation == QLatin1String("listSessions") && sessionId.isEmpty();
+    const bool focus = operation == QLatin1String("focusSession");
+    const bool capabilities = operation == QLatin1String("getCapabilities") && sessionId.isEmpty();
+    if (m_name.isEmpty() || (!list && !focus && !capabilities) || sessionId.size() > 128 || sessionId.contains(QChar::Null))
         return std::nullopt;
     QJsonObject request{{QStringLiteral("version"), 2},
                         {QStringLiteral("type"), QStringLiteral("automation")},
@@ -197,7 +199,8 @@ void NativeActivation::accept(){
                     const auto operation = obj.value(QStringLiteral("operation")).toString();
                     const auto sessionId = obj.value(QStringLiteral("sessionId")).toString();
                     const bool subscription = operation == QLatin1String("subscribeSessions") && sessionId.isEmpty();
-                    const bool request = operation == QLatin1String("listSessions") || operation == QLatin1String("focusSession");
+                    const bool request = (operation == QLatin1String("listSessions") && sessionId.isEmpty())
+                        || operation == QLatin1String("focusSession") || (operation == QLatin1String("getCapabilities") && sessionId.isEmpty());
                     const bool valid = (subscription || request) && sessionId.size() <= 128 && !sessionId.contains(QChar::Null)
                         && obj.value(QStringLiteral("sessionId")).isString();
                     if (valid && m_automationHandler) {

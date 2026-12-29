@@ -31,8 +31,10 @@ Controls.ToolBar {
     bottomPadding: Kirigami.Units.smallSpacing / 2
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
-    Accessible.name: session ? session.title : ""
-    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", progress.description].filter(text => text.length > 0).join("\n")
+    Accessible.name: session?.title || KI18n.i18nc("@info", "Terminal pane")
+    Accessible.description: [active ? KI18n.i18nc("@info:accessibility", "Active pane") : "", bell.description,
+        session?.privatePane ? KI18n.i18nc("@info", "Private pane") : "",
+        session?.readOnly ? KI18n.i18nc("@info", "Read-only") : "", progress.description].filter(text => text.length > 0).join("\n")
 
     background: Rectangle {
         color: Kirigami.Theme.backgroundColor
@@ -55,8 +57,14 @@ Controls.ToolBar {
                 anchors.fill: parent
                 spacing: Kirigami.Units.smallSpacing
 
+                BellIndicator {
+                    id: bell
+                    objectName: "paneHeaderBell"
+                    pending: root.session?.bellPending ?? false
+                }
+
                 Kirigami.Icon {
-                    visible: root.session && root.session.iconName.length > 0
+                    visible: !bell.pending && root.session && root.session.iconName.length > 0
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     source: root.session ? root.session.iconName : ""
@@ -92,8 +100,8 @@ Controls.ToolBar {
                 cursorShape: Qt.OpenHandCursor
             }
 
-            Controls.ToolTip.text: TextFormatting.plainTextToHtml(root.session ? root.session.title : "")
-            Controls.ToolTip.visible: titleHover.hovered && titleLabel.truncated
+            Controls.ToolTip.text: TextFormatting.plainTextToHtml([titleLabel.text, bell.description].filter(text => text.length > 0).join("\n"))
+            Controls.ToolTip.visible: titleHover.hovered && (titleLabel.truncated || bell.pending)
             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
             TapHandler {
@@ -129,6 +137,7 @@ Controls.ToolBar {
 
         Controls.ToolButton {
             id: maximizeButton
+            Kirigami.MnemonicData.enabled: false
 
             objectName: "paneMaximizeButton"
             text: root.tab && root.tab.maximized ? KI18n.i18nc("@action:button", "Restore Panes") : KI18n.i18nc("@action:button", "Maximize Pane")
@@ -158,6 +167,7 @@ Controls.ToolBar {
 
         Controls.ToolButton {
             id: menuButton
+            Kirigami.MnemonicData.enabled: false
 
             objectName: "paneMenuButton"
             text: KI18n.i18nc("@action:button", "Pane Options")
@@ -178,7 +188,10 @@ Controls.ToolBar {
         }
 
         Controls.ToolButton {
+            Kirigami.MnemonicData.enabled: false
             objectName: "paneCloseButton"
+            enabled: !!root.tab && (!root.tab.pinned || root.tab.paneCount > 1)
+            Accessible.description: enabled ? "" : KI18n.i18nc("@info", "Unpin this tab before closing it.")
             text: KI18n.i18nc("@action:button", "Close Pane")
             icon.name: "tab-close-other"
             icon.width: Kirigami.Units.iconSizes.small

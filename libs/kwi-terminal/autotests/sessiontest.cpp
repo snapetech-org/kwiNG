@@ -34,6 +34,7 @@ private Q_SLOTS:
     void alternateScreenTracksOutputAndReset();
     void outputReceivedReflectsTerminalContents();
     void legacyGraphicsOverRealPty();
+    void ptyRemainsInteractiveAfterOutputBurst();
     void outputHandlerCanCloseSession();
     void sanitizesApplicationTitles();
     void repeatedStartPreservesRunningSession();
@@ -110,6 +111,26 @@ void SessionTest::outputReceivedReflectsTerminalContents()
     session.close();
     session.feed(QByteArrayLiteral("after close\r\n"));
     QCOMPARE(output.count(), 2);
+}
+
+// A real shell PTY stays interactive after a 30,000-line output burst.
+void SessionTest::ptyRemainsInteractiveAfterOutputBurst()
+{
+    Session session;
+    const QString command{QStringLiteral(
+        "i=0; while [ \"$i\" -lt 30000 ]; do printf 'stream-%05d\\n' \"$i\"; i=$((i+1)); done; "
+        "printf 'ready-marker\\n'; IFS= read -r response; printf 'ack:%s\\n' \"$response\"")};
+    QVERIFY(session.start(testLaunch(QStringLiteral("/bin/sh"),
+                                     {QStringLiteral("-c"), command},
+                                     {},
+                                     {QStringLiteral("ENV="), QStringLiteral("BASH_ENV=")})));
+    QTRY_VERIFY(session.historyText().contains(QStringLiteral("stream-00000")));
+    QTRY_VERIFY(session.historyText().contains(QStringLiteral("stream-29999")));
+    QTRY_VERIFY(session.historyText().contains(QStringLiteral("ready-marker")));
+    QVERIFY(session.sendInput(QStringLiteral("after-burst\n")));
+    QTRY_VERIFY(session.historyText().contains(QStringLiteral("ack:after-burst")));
+    QTRY_VERIFY(session.isFinished());
+    QCOMPARE(session.exitCode(), 0);
 }
 
 // Closing from an output handler leaves the session finished with monitoring disabled.

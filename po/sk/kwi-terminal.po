@@ -7,8 +7,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: kwi\n"
-"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-12-04 15:09+0000\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 15:33-0600\n"
 "PO-Revision-Date: 2026-11-20 12:50+0000\n"
 "Last-Translator: Roman Paholík <wizzardsk@gmail.com>\n"
 "Language-Team: Slovak <kde-i18n-doc@kde.org>\n"
@@ -18,42 +18,58 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal: %1"
 msgstr "Terminál: %1"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal"
 msgstr "Terminál"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:89
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal output and command input."
 msgstr "Výstup terminálu a zadávanie príkazov."
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:137
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal bell"
 msgstr "Zvonček terminálu"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:105
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:138
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "Veľkosť: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "Vyberte bežný súbor, nie symbolický odkaz ani zariadenie."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "Výstup terminálu nebol v platnom kódovaní UTF-8."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
 #, kde-format
 msgid "Could not read terminal output."
 msgstr "Nepodarilo sa prečítať výstup terminálu."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:132
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
 #, kde-format
 msgid "This terminal is no longer available."
 msgstr "Tento terminál už nie je dostupný."
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:135
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
 #, kde-format
 msgid "The terminal history changed while saving output."
 msgstr "Počas ukladania výstupu sa história terminálu zmenila."
@@ -100,7 +116,25 @@ msgstr "Na hostiteľovi sa nepodarilo nájsť príkaz terminálu: %1"
 msgid "Could not start the host terminal command: %1"
 msgstr "Nepodarilo sa spustiť príkaz terminálu hostiteľa: %1"
 
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "Počiatočný priečinok terminálu musí byť absolútna cesta."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "Príkaz obsahuje znak null."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "Prostredie terminálu obsahuje neplatné priradenie."
+
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
 #, kde-format
 msgid "Could not find executable: %1"
 msgstr "Nepodarilo sa nájsť spustiteľný súbor: %1"
@@ -110,89 +144,113 @@ msgstr "Nepodarilo sa nájsť spustiteľný súbor: %1"
 msgid "Could not run the terminal command: %1"
 msgstr "Nepodarilo sa spustiť príkaz terminálu: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:68
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
 #, kde-format
 msgid "A terminal process is already running."
 msgstr "Proces terminálu už beží."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:169
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
 #, kde-format
-msgid ""
-"The terminal input queue is full. Wait for the running program before "
-"pasting more text."
-msgstr ""
-"Front vstupu terminálu je plný. Pred vložením ďalšieho textu počkajte na "
-"bežiaci program."
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "Front vstupu terminálu je plný. Pred vložením ďalšieho textu počkajte na bežiaci program."
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:200
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
 #, kde-format
 msgid "Could not write to the terminal: %1"
 msgstr "Nepodarilo sa zapisovať do terminálu: %1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:281
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
 #, kde-format
 msgid "Could not resize the terminal: %1"
 msgstr "Nepodarilo sa zmeniť veľkosť terminálu: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:41
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
 #, kde-format
-msgid "A terminal's initial directory must be an absolute path."
-msgstr "Počiatočný priečinok terminálu musí byť absolútna cesta."
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "Tento natívny backend nepodporuje pripojenie externej riadiacej strany pseudoterminálu."
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:47
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
 #, kde-format
-msgid "The command contains a null character."
-msgstr "Príkaz obsahuje znak null."
+msgid "Could not start the native terminal: %1"
+msgstr "Nepodarilo sa spustiť natívny terminál: %1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:59
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
-#: libs/kwi-terminal/src/Session.cpp:223
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
 #, kde-format
-msgid "The terminal environment contains an invalid assignment."
-msgstr "Prostredie terminálu obsahuje neplatné priradenie."
+msgid "Could not resize the native terminal: %1"
+msgstr "Nepodarilo sa zmeniť veľkosť natívneho terminálu: %1"
 
-#: libs/kwi-terminal/src/Session.cpp:30
+#: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
 msgstr "Nepodarilo sa alokovať stav terminálu."
 
-#: libs/kwi-terminal/src/Session.cpp:32
+#: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format
 msgid "Could not capture terminal render state."
 msgstr "Nepodarilo sa zachytiť stav vykresľovania terminálu."
 
-#: libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session.cpp:264
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:146
 #, kde-format
 msgid "Terminal"
 msgstr "Terminál"
 
-#: libs/kwi-terminal/src/Session.cpp:388
+#: libs/kwi-terminal/src/Session.cpp:391
 #, kde-format
 msgid "Program '%1' crashed."
 msgstr "Program '%1' spadol."
 
-#: libs/kwi-terminal/src/Session.cpp:671
+#: libs/kwi-terminal/src/Session.cpp:690
 #, kde-format
 msgid "Could not resize the terminal."
 msgstr "Nepodarilo sa zmeniť veľkosť terminálu."
 
-#: libs/kwi-terminal/src/Session.cpp:694
+#: libs/kwi-terminal/src/Session.cpp:718
 #, kde-format
 msgid "The terminal could not process output."
 msgstr "Terminál nedokázal spracovať výstup."
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "Prebieha"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "Čaká sa na vstup"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "Dokončené"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "Zlyhalo"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
 
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:144
 #, kde-format
 msgid "Terminal: %1"
 msgstr "Terminál: %1"
 
-#: libs/kwi-terminal/src/TerminalAccessible.cpp:156
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
 #, kde-format
 msgid "Terminal output. Use keyboard selection mode to review and copy text."
-msgstr ""
-"Výstup terminálu. Na prezeranie a kopírovanie textu použite režim výberu "
-"klávesnicou."
+msgstr "Výstup terminálu. Na prezeranie a kopírovanie textu použite režim výberu klávesnicou."
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "Zapnúť režim výberu klávesnicou"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:209
 #, kde-format
@@ -217,6 +275,14 @@ msgstr[2] "%1 zhôd"
 msgid "Could not search terminal history"
 msgstr "Nepodarilo sa prehľadať históriu terminálu"
 
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "Zobrazuje sa %1 vložený obrázok. Textové alternatívy nie sú k dispozícii."
+msgstr[1] "Zobrazujú sa %1 vložené obrázky. Textové alternatívy nie sú k dispozícii."
+msgstr[2] "Zobrazuje sa %1 vložených obrázkov. Textové alternatívy nie sú k dispozícii."
+
 #: libs/kwi-terminal/src/TitleFormat.cpp:22
 #, kde-format
 msgid "Enter a title format."
@@ -235,9 +301,7 @@ msgstr "Formáty názvu nemôžu obsahovať riadiace znaky."
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
-"Každú zástupnú hodnotu uzavrite znakom }. Pre doslovné zložené zátvorky "
-"použite {{ a }}."
+msgstr "Každú zástupnú hodnotu uzavrite znakom }. Pre doslovné zložené zátvorky použite {{ a }}."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format
@@ -245,6 +309,6 @@ msgid "Unknown title placeholder: {%1}"
 msgstr "Neznáma zástupná hodnota názvu: {%1}"
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:101
-#, kde-format
+#, c++-format, kde-format
 msgid "Use }} for a literal closing brace."
 msgstr "Pre doslovnú uzatváraciu zloženú zátvorku použite }}."

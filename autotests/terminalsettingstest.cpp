@@ -15,6 +15,7 @@
 #include <QStringLiteral>
 #include <QTemporaryDir>
 #include <QTest>
+#include <limits>
 
 using namespace Kwi;
 
@@ -27,6 +28,10 @@ public:
 
 private Q_SLOTS:
     void init();
+    void defaultFontSize();
+    void oldFontSettings();
+    void fontSizeBounds();
+    void windowGrid();
     void visualBellDefaultsOn();
     void visualBellPersists();
     void visualBellTracksBehaviorDefaults();
@@ -45,6 +50,96 @@ void TerminalSettingsTest::init()
     }
 
     QVERIFY(Kwi::syncConfig(*config));
+}
+
+void TerminalSettingsTest::defaultFontSize()
+{
+    TerminalSettings settings;
+    const auto family = settings.fontFamily();
+    const auto systemSize = settings.fontPointSize();
+    QVERIFY(settings.useSystemFont());
+    QVERIFY(settings.followsSystemFontSize());
+    QVERIFY(!settings.fontSizeLocked());
+    QSignalSpy changed{&settings, &TerminalSettings::terminalFontChanged};
+    QVERIFY(settings.saveFontSize(16.5));
+    QVERIFY(!changed.isEmpty());
+    QVERIFY(settings.canResetAppearance());
+    QVERIFY(settings.useSystemFont());
+    QCOMPARE(settings.fontFamily(), family);
+    QCOMPARE(settings.terminalFont().pointSizeF(), 16.5);
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("FontPointSize", 0.0), 16.5);
+    TerminalSettings reopened;
+    QVERIFY(!reopened.followsSystemFontSize());
+    QCOMPARE(reopened.fontPointSize(), 16.5);
+    reopened.setUseSystemFont(false);
+    QCOMPARE(reopened.fontPointSize(), 16.5);
+    reopened.setUseSystemFont(true);
+    QCOMPARE(reopened.fontPointSize(), 16.5);
+    reopened.setUseSystemFont(false);
+    QVERIFY(reopened.saveFontSize(0));
+    QVERIFY(!reopened.useSystemFont());
+    QVERIFY(reopened.followsSystemFontSize());
+    QCOMPARE(reopened.fontPointSize(), systemSize);
+    TerminalSettings reset;
+    QVERIFY(reset.followsSystemFontSize());
+    QVERIFY(!reset.useSystemFont());
+    reset.setFontPointSize(24);
+    reset.resetAppearanceDefaults();
+    QVERIFY(reset.useSystemFont());
+    QVERIFY(reset.followsSystemFontSize());
+    QVERIFY(!reset.canResetAppearance());
+}
+
+void TerminalSettingsTest::oldFontSettings()
+{
+    // Before independent sizes, the system family hid the saved custom size.
+    const auto config = KSharedConfig::openConfig(QStringLiteral("kwingterminalrc"), KConfig::NoGlobals);
+    auto group = config->group(QStringLiteral("Appearance"));
+    group.writeEntry("UseSystemFont", true);
+    group.writeEntry("FontPointSize", 19.5);
+    QVERIFY(Kwi::syncConfig(*config));
+    TerminalSettings legacy;
+    QVERIFY(legacy.followsSystemFontSize());
+    legacy.setUseSystemFont(false);
+    QCOMPARE(legacy.fontPointSize(), 19.5);
+    QVERIFY(legacy.save());
+    TerminalSettings custom;
+    QCOMPARE(custom.fontPointSize(), 19.5);
+    custom.setUseSystemFont(true);
+    QVERIFY(custom.save());
+    TerminalSettings reopened;
+    QVERIFY(reopened.useSystemFont());
+    QCOMPARE(reopened.fontPointSize(), 19.5);
+}
+
+void TerminalSettingsTest::fontSizeBounds()
+{
+    TerminalSettings settings;
+    QVERIFY(settings.saveFontSize(72));
+    for (const auto value : {-1.0, 5.9, 72.1, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+        QVERIFY(!settings.saveFontSize(value));
+        QCOMPARE(settings.fontPointSize(), 72.0);
+    }
+    QVERIFY(settings.saveFontSize(6));
+    QCOMPARE(settings.fontPointSize(), 6.0);
+}
+
+void TerminalSettingsTest::windowGrid()
+{
+    TerminalSettings settings;
+    QVERIFY(!settings.saveWindowGrid(1, 36));
+    QVERIFY(!settings.saveWindowGrid(120, 1000));
+    QVERIFY(!settings.useCustomWindowSize());
+    QVERIFY(settings.saveWindowGrid(120, 36));
+    TerminalSettings reopened;
+    QVERIFY(reopened.useCustomWindowSize());
+    QCOMPARE(reopened.windowColumns(), 120);
+    QCOMPARE(reopened.windowRows(), 36);
+    reopened.resetBehaviorDefaults();
+    QVERIFY(!reopened.useCustomWindowSize());
+    QVERIFY(!reopened.canResetBehavior());
 }
 
 // The visual bell is on until the user turns it off, matching the behavior before the setting existed.

@@ -10,6 +10,7 @@ TerminalComponents.Terminal {
     id: root
 
     property TerminalSession applicationSession: null
+    bellSource: () => root.applicationSession?.bellLocation() ?? ""
     property bool activePane: false
     readonly property AppSettings settings: applicationSession ? applicationSession.settings : null
     readonly property alias terminal: root.view
@@ -18,8 +19,27 @@ TerminalComponents.Terminal {
     showScrollBar: settings ? settings.showScrollBar : true
     autoHideScrollBar: settings ? settings.autoHideScrollBar : true
     visualBell: settings ? settings.visualBell : true
+    // A bell that rang while this window was inactive is still pending on
+    // return. Observe input without consuming it or treating shortcuts such
+    // as Ctrl+Shift+O (Search Tabs) as an acknowledgement.
+    view.Keys.enabled: applicationSession?.bellPending ?? false
+    view.Keys.onPressed: event => {
+        event.accepted = false;
+        if (![Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr].includes(event.key))
+            root.applicationSession.attention = false;
+    }
+    TapHandler {
+        parent: root.view
+        enabled: root.applicationSession?.bellPending ?? false
+        onPressedChanged: {
+            if (pressed)
+                root.applicationSession.attention = false;
+        }
+    }
+
     view.Accessible.name: applicationSession ? KI18n.i18nc("@info:accessibility", "Terminal: %1", applicationSession.title) : KI18n.i18nc("@info:accessibility", "Terminal")
     view.Accessible.description: [
+        root.selecting ? root.selectionHint : "",
         applicationSession ? (activePane ? KI18n.i18nc("@info:accessibility", "Active pane") : KI18n.i18nc("@info:accessibility", "Inactive pane")) : "",
         applicationSession && applicationSession.readOnly ? KI18n.i18nc("@info:accessibility", "Read-only terminal") : "",
         applicationSession && applicationSession.privatePane ? KI18n.i18nc("@info:accessibility", "Private pane. Excluded from cross-pane tools, automatic capture, and saved layouts.") : "",
@@ -30,7 +50,7 @@ TerminalComponents.Terminal {
     view.fontFamily: applicationSession?.presetFontFamily.length ? applicationSession.presetFontFamily
         : settings && !settings.useSystemFont ? settings.fontFamily : ""
     view.fontPointSize: applicationSession?.presetFontPointSize > 0 ? applicationSession.presetFontPointSize
-        : settings && !settings.useSystemFont ? settings.fontPointSize : 0
+        : settings && !settings.followsSystemFontSize ? settings.fontPointSize : 0
     view.fontFeatures: settings ? settings.terminalFont.features : ({})
     view.colorScheme: settings ? settings.resolveColorScheme(applicationSession?.presetLightColorScheme ?? "",
         applicationSession?.presetDarkColorScheme ?? "",
@@ -45,5 +65,6 @@ TerminalComponents.Terminal {
     view.cursorBlinking: settings ? settings.cursorBlinking : false
     view.confirmMultilinePaste: settings ? settings.confirmMultilinePaste : true
     view.copyOnSelect: settings ? settings.copyOnSelect : false
+    view.shortcutMode: settings ? settings.shortcutMode : 0
     view.requireCtrlForLinks: settings ? settings.requireCtrlForLinks : true
 }

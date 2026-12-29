@@ -1,0 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <path fill="#347acd" d="M8 .5Q11 2 14.5 2.5V7Q14.5 12 8 15.5 1.5 12 1.5 7V2.5Q5 2 8 .5Z"/>
+  <path d="m5 7.5 2 2 4-4" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

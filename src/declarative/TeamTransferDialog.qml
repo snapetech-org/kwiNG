@@ -157,7 +157,7 @@ Controls.Dialog {
         }
         Controls.ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true
-            Controls.TextArea { readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere; text: transfer.preview; Accessible.name: KI18n.i18nc("@info:accessibility","Exact package and conflict review") }
+            WorkspaceTextArea { readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere; text: transfer.preview; Accessible.name: KI18n.i18nc("@info:accessibility","Exact package and conflict review") }
         }
         Controls.CheckBox { id: replace; visible: dialog.importing && transfer.conflict && transfer.kind !== "preset"; text: KI18n.i18nc("@option:check","Replace the reviewed conflicting local item"); onToggled: consent.checked = false }
         Controls.Label { Layout.fillWidth: true; visible: dialog.importing && transfer.conflict && transfer.kind === "preset"; wrapMode: Text.WordWrap; text: KI18n.i18nc("@info","This preset name already exists. Existing launch presets are never overwritten; rename or remove the local one first.") }
@@ -199,7 +199,7 @@ Controls.Dialog {
             visible: text.length > 0
             Accessible.name: text
             Accessible.role: Accessible.StatusBar
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

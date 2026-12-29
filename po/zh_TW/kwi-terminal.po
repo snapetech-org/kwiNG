@@ -5,8 +5,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: kwi\n"
-"Report-Msgid-Bugs-To: https://bugs.kde.org\n"
-"POT-Creation-Date: 2026-12-04 15:09+0000\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 15:33-0600\n"
 "PO-Revision-Date: 2026-12-02 19:13+0900\n"
 "Last-Translator: Kisaragi Hiu <mail@kisaragi-hiu.com>\n"
 "Language-Team: Traditional Chinese <zh-l10n@lists.slat.org>\n"
@@ -17,42 +17,58 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Generator: Lokalize 27.03.70\n"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal: %1"
 msgstr "終端機：%1"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:88
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal"
 msgstr "終端機"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:89
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal output and command input."
 msgstr "終端機輸出與指令輸入。"
 
-#: libs/kwi-terminal/src/declarative/Terminal.qml:137
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Terminal bell"
 msgstr "終端機響鈴"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:105
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:138
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "尺寸：%1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "請選擇一般檔案，不要選擇符號連結或裝置。"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "終端機輸出不是有效的 UTF-8。"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
 #, kde-format
 msgid "Could not read terminal output."
 msgstr "無法讀取終端機輸出。"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:132
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
 #, kde-format
 msgid "This terminal is no longer available."
 msgstr "此終端機已不再可用。"
 
-#: libs/kwi-terminal/src/OutputSaveJob.cpp:135
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
 #, kde-format
 msgid "The terminal history changed while saving output."
 msgstr "終端機歷史在儲存輸出時改變了。"
@@ -99,7 +115,25 @@ msgstr "找不到主機上的終端機指令：%1"
 msgid "Could not start the host terminal command: %1"
 msgstr "無法啟動主機終端機指令：%1"
 
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "終端機的初始目錄必須是絕對路徑。"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "指令包含 null 字元。"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "終端機環境包含無效的指派。"
+
 #: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
 #, kde-format
 msgid "Could not find executable: %1"
 msgstr "找不到執行檔：%1"
@@ -109,85 +143,113 @@ msgstr "找不到執行檔：%1"
 msgid "Could not run the terminal command: %1"
 msgstr "無法執行終端機指令：%1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:68
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
 #, kde-format
 msgid "A terminal process is already running."
 msgstr "已經有執行中的終端機程序。"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:169
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
 #, kde-format
-msgid ""
-"The terminal input queue is full. Wait for the running program before "
-"pasting more text."
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
 msgstr "終端機輸入佇列已滿。請先等執行中的程式處理之後再貼上更多文字。"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:200
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
 #, kde-format
 msgid "Could not write to the terminal: %1"
 msgstr "無法寫入終端機：%1"
 
-#: libs/kwi-terminal/src/process/PtyProcess.cpp:281
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
 #, kde-format
 msgid "Could not resize the terminal: %1"
 msgstr "無法調整終端機大小：%1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:41
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
 #, kde-format
-msgid "A terminal's initial directory must be an absolute path."
-msgstr "終端機的初始目錄必須是絕對路徑。"
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "此原生後端不支援連接外部終端機的主端。"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:47
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
 #, kde-format
-msgid "The command contains a null character."
-msgstr "指令包含 null 字元。"
+msgid "Could not start the native terminal: %1"
+msgstr "無法啟動原生終端機：%1"
 
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:59
-#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
-#: libs/kwi-terminal/src/Session.cpp:223
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
 #, kde-format
-msgid "The terminal environment contains an invalid assignment."
-msgstr "終端機環境包含無效的指派。"
+msgid "Could not resize the native terminal: %1"
+msgstr "無法調整原生終端機的大小：%1"
 
-#: libs/kwi-terminal/src/Session.cpp:30
+#: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
 msgstr "無法分配終端機狀態。"
 
-#: libs/kwi-terminal/src/Session.cpp:32
+#: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format
 msgid "Could not capture terminal render state."
 msgstr "無法擷取終端機算繪狀態。"
 
-#: libs/kwi-terminal/src/Session.cpp:42 libs/kwi-terminal/src/Session.cpp:264
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:146
 #, kde-format
 msgid "Terminal"
 msgstr "終端機"
 
-#: libs/kwi-terminal/src/Session.cpp:388
+#: libs/kwi-terminal/src/Session.cpp:391
 #, kde-format
 msgid "Program '%1' crashed."
 msgstr "程式「%1」崩潰了。"
 
-#: libs/kwi-terminal/src/Session.cpp:671
+#: libs/kwi-terminal/src/Session.cpp:690
 #, kde-format
 msgid "Could not resize the terminal."
 msgstr "無法調整終端機大小。"
 
-#: libs/kwi-terminal/src/Session.cpp:694
+#: libs/kwi-terminal/src/Session.cpp:718
 #, kde-format
 msgid "The terminal could not process output."
 msgstr "終端機無法處理輸出。"
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "處理中"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "等待輸入"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "已完成"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "失敗"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1：%2"
 
 #: libs/kwi-terminal/src/TerminalAccessible.cpp:144
 #, kde-format
 msgid "Terminal: %1"
 msgstr "終端機：%1"
 
-#: libs/kwi-terminal/src/TerminalAccessible.cpp:156
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
 #, kde-format
 msgid "Terminal output. Use keyboard selection mode to review and copy text."
 msgstr "終端機輸出。用鍵盤選取模式來查看或複製文字。"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "進入鍵盤選取模式"
 
 #: libs/kwi-terminal/src/TerminalSearch.cpp:209
 #, kde-format
@@ -209,6 +271,12 @@ msgstr[0] "%1 個相符項目"
 #, kde-format
 msgid "Could not search terminal history"
 msgstr "無法搜尋終端機歷史"
+
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "目前顯示 %1 個行內圖形。沒有可用的替代文字。"
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:22
 #, kde-format
@@ -236,6 +304,6 @@ msgid "Unknown title placeholder: {%1}"
 msgstr "未知的標題佔位符：{%1}"
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:101
-#, kde-format
+#, c++-format, kde-format
 msgid "Use }} for a literal closing brace."
 msgstr "用 }} 來指定結尾大括弧本身。"

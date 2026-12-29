@@ -11,6 +11,7 @@ kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities
 
 ## What kwiNG adds
 
+- A [default terminal font size](docs/workspace-tools.md#font-and-window-size) independent of the system font family. Use **View → Default Font Size…** or save the active pane’s zoom.
 - A left sidebar with horizontal tab labels and Screen-aware title formatting.
 - A traditional menu bar, with Kwi’s application menu available as an alternative.
 - Chocula for the window and a terminal palette that follows the window colors by default.
@@ -36,6 +37,13 @@ cmake --install build
 The launcher is `kwing`. Set **kwiNG** as your terminal in Plasma’s Default Applications settings. The fork uses its own app ID and configuration files.
 
 Scripts and agent harnesses can open or split panes with `kwing`, and discover or select them on the desktop session bus. [Desktop automation guide](docs/automation.md)
+
+The Slint client is under active development in [`clients/slint`](clients/slint/README.md).
+It starts a native local shell on desktop systems and uses a shared Slint UI
+that can also build for mobile and WebAssembly. The browser client can connect
+through an operator-managed secure SSH gateway; mobile clients still connect
+directly to SSH. Vendor TV packaging and terminal feature parity remain active
+work. See the client’s platform matrix before relying on a target.
 
 Use **Find an Action** (Ctrl+Shift+P) to access command drafts, snippets, workspaces, connection and console tools, cross-pane search and group input. See the [workspace tools guide](docs/workspace-tools.md) and [competitor parity tracker](docs/competitor-parity-progress.md).
 

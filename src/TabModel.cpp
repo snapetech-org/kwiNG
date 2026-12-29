@@ -183,27 +183,41 @@ bool decodePane(const QJsonObject &node, QList<QJsonObject> &leaves, int depth, 
         && decodePane(node.value(QStringLiteral("second")).toObject(), leaves, depth + 1, remaining);
 }
 
-bool localShellRecipe(const TerminalSession &session)
+bool localShellRecipe(const TerminalSession &session, bool forLayout = false)
 {
     if (session.privatePane() || session.hasSshInfo() || !session.launchContainerId().isEmpty()) {
         return false;
     }
     static const QStringList shells{QStringLiteral("sh"), QStringLiteral("bash"), QStringLiteral("dash"), QStringLiteral("zsh"),
                                     QStringLiteral("fish"), QStringLiteral("ksh"), QStringLiteral("ash")};
+    // Fresh layouts can use additional shells without extending group-input eligibility.
+    static const QStringList layoutShells{QStringLiteral("nu"), QStringLiteral("pwsh"), QStringLiteral("pwsh.exe"),
+                                          QStringLiteral("powershell.exe"), QStringLiteral("cmd.exe")};
     static const QStringList interactiveOptions{QStringLiteral("-i"), QStringLiteral("-l"), QStringLiteral("-il"), QStringLiteral("-li"),
                                                 QStringLiteral("--login"), QStringLiteral("--interactive")};
     const auto arguments = session.arguments();
-    return shells.contains(QFileInfo(session.executable()).fileName())
+    // An empty executable requests the system shell. Keep group input opt-in for known shells only.
+    if (forLayout && session.executable().isEmpty() && arguments.isEmpty()) return true;
+    const auto program = QFileInfo(session.executable()).fileName();
+    return (shells.contains(program) || (forLayout && layoutShells.contains(program, Qt::CaseInsensitive)))
         && std::ranges::all_of(arguments, [](const QString &arg) { return interactiveOptions.contains(arg); });
+}
+
+QString groupInputBlocker(const TerminalSession &session)
+{
+    if (!localShellRecipe(session)) return i18n("Requires an interactive local shell.");
+    if (session.state() != Session::State::Running) return i18n("The shell is not running.");
+    if (session.isReadOnly()) return i18n("This pane is read-only.");
+    if (session.alternateScreen()) return i18n("Leave the full-screen program first.");
+    if (session.isBusy()) return i18n("Wait for the current command to finish.");
+    if (session.processId() <= 0 || (session.foregroundCommandId() >= 0 && session.foregroundCommandId() != session.processId()))
+        return i18n("Cannot verify the foreground shell.");
+    return {};
 }
 
 bool acceptsGroupInput(const TerminalSession &session)
 {
-    return localShellRecipe(session) && session.state() == Session::State::Running && !session.isReadOnly()
-        && !session.alternateScreen() && !session.isBusy() && session.processId() > 0
-        // Idle process backends deliberately report no foreground PID after
-        // verifying that the shell owns the foreground terminal group.
-        && (session.foregroundCommandId() < 0 || session.foregroundCommandId() == session.processId());
+    return groupInputBlocker(session).isEmpty();
 }
 
 QString inputRevision(const TerminalSession &session)
@@ -334,7 +348,16 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
         const auto group = entry.value(QStringLiteral("group")).toString();
         if (group.size() > 48 || (!group.isEmpty() && !WorkflowStore::validName(group))
             || (!entry.value(QStringLiteral("pinned")).isUndefined() && !entry.value(QStringLiteral("pinned")).isBool())) return std::nullopt;
-        sanitized.append(QJsonObject{{QStringLiteral("title"), title}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree},
+        const auto launchTitle = entry.value(QStringLiteral("launchTitle")).toString();
+        const auto color = entry.value(QStringLiteral("tabColor")).toString();
+        const auto icon = entry.value(QStringLiteral("customIcon")).toString();
+        for (const auto &key : {QStringLiteral("launchTitle"), QStringLiteral("tabColor"), QStringLiteral("customIcon")}) {
+            if (entry.contains(key) && !entry.value(key).isString()) return std::nullopt;
+        }
+        if (launchTitle.size() > 128 || !WorkflowStore::validText(launchTitle)
+            || !TerminalTab::validTabColor(color) || !TerminalTab::validTabIcon(icon)) return std::nullopt;
+        sanitized.append(QJsonObject{{QStringLiteral("title"), title}, {QStringLiteral("launchTitle"), launchTitle},
+            {QStringLiteral("tabColor"), color}, {QStringLiteral("customIcon"), icon}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree},
             {QStringLiteral("group"), group}, {QStringLiteral("pinned"), entry.value(QStringLiteral("pinned")).toBool()}});
     }
     return QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
@@ -714,6 +737,11 @@ void TabModel::setCurrentIndex(int index)
     finishHistoryTraversal();
 
     if (m_currentIndex == index) {
+        // Explicitly selecting the already-current tab after returning to its
+        // window does not otherwise produce a currentSessionChanged signal.
+        if (auto *session = currentSession(); session && session->bellPending()) {
+            session->setAttention(false);
+        }
         return;
     }
 
@@ -786,11 +814,14 @@ QVariantList TabModel::paneEntries() const
 {
     QVariantList result;
     for (const auto *tab : m_tabs) {
-        for (const auto *session : tab->sessions()) {
+        for (auto *session : tab->sessions()) {
             const auto host = session->hasSshInfo() ? session->sshHostName() : session->localHostName();
-            const QString label = tab->title() + QStringLiteral(" / ") + session->title();
+            const QString tabTitle = tab->title();
+            const QString paneTitle = session->title();
+            const QString label = tabTitle == paneTitle ? tabTitle : tabTitle + QStringLiteral(" / ") + paneTitle;
             const QString context = host + QStringLiteral(" · ") + session->workingDirectory();
             result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
+                                      {QStringLiteral("session"), QVariant::fromValue(session)},
                                       {QStringLiteral("label"), label},
                                       {QStringLiteral("context"), context}});
         }
@@ -1051,6 +1082,11 @@ QVariantMap TabModel::saveLocalFile(const QString &path, const QString &revision
     return LocalFiles::save(path, revision, text);
 }
 
+QVariantMap TabModel::saveLocalCopy(const QString &source, const QString &name, const QString &text, bool crlf, bool bom)
+{
+    return LocalFiles::saveCopy(source, name, text, crlf, bom);
+}
+
 bool TabModel::openLocalShell(const QString &directory)
 {
     const QFileInfo info(directory);
@@ -1131,11 +1167,13 @@ QVariantList TabModel::inputRecipients() const
         if (!session || session->privatePane()) {
             continue;
         }
-        const bool eligible = acceptsGroupInput(*session);
+        const QString reason = groupInputBlocker(*session);
+        const bool eligible = reason.isEmpty();
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
                                   {QStringLiteral("eligible"), eligible},
+                                  {QStringLiteral("reason"), reason},
                                   {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}}});
     }
     return result;
@@ -1558,6 +1596,8 @@ QByteArray TabModel::workspaceDocument(const QString &name) const
             return {};
         }
         tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
+                                {QStringLiteral("launchTitle"), tab->launchTitle()},
+                                {QStringLiteral("tabColor"), tab->tabColor()}, {QStringLiteral("customIcon"), tab->customIcon()},
                                 {QStringLiteral("group"), tab->group()}, {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
                                 {QStringLiteral("tree"), tree}});
@@ -1735,6 +1775,9 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
         if (!restorePane(*tab, tree, handles, owners, 0)) {
             return false;
         }
+        tab->setLaunchTitle(entry.value(QStringLiteral("launchTitle")).toString());
+        tab->setTabColor(entry.value(QStringLiteral("tabColor")).toString());
+        tab->setCustomIcon(entry.value(QStringLiteral("customIcon")).toString());
         tab->setCustomTitle(entry.value(QStringLiteral("title")).toString());
         const auto group = entry.value(QStringLiteral("group")).toString();
         if (group.size() <= 48 && (group.isEmpty() || WorkflowStore::validName(group))) tab->setGroup(group);
@@ -1769,6 +1812,7 @@ bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName
     }
 
     auto *tab = new TerminalTab{session.release()};
+    tab->setLaunchTitle(title);
     tab->setCustomTitle(title);
     adoptTab(tab);
     if (traceStartup) {
@@ -1802,6 +1846,7 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
     m_currentIndex = m_tabs.indexOf(current);
     endInsertRows();
 
+    connect(tab, &TerminalTab::paneCountChanged, this, &TabModel::tabPaneCountChanged);
     connect(tab, &TerminalTab::currentSessionChanged, this, [this, tab] {
         if (tab == currentTab()) {
             Q_EMIT currentSessionChanged();
@@ -1819,6 +1864,7 @@ void TabModel::adoptTab(TerminalTab *tab, int index)
     connect(tab, &TerminalTab::currentSessionChanged, this, &TabModel::scheduleRecoverySnapshot);
 
     Q_EMIT countChanged();
+    if (tab->pinned()) Q_EMIT pinBoundaryChanged();
     setCurrentIndex(row);
 
     const auto sessions = tab->sessions();
@@ -1834,6 +1880,8 @@ void TabModel::watchSession(TerminalSession &session)
     connect(&session, &TerminalSession::privatePaneChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::titleChanged, this, &TabModel::scheduleRecoverySnapshot);
     connect(&session, &TerminalSession::exited, this, [this, &session] {
+        // Keep the window and its editors alive even if the last shell exits on its own.
+        if (m_unsavedWork && count() == 1 && currentTab()->paneCount() == 1) return;
         if (!session.holdOpen() && session.state() != Session::State::Failed
             && (!tabForSession(&session) || !tabForSession(&session)->pinned())) {
             removeSession(&session);
@@ -2036,7 +2084,53 @@ bool TabModel::setTabPinned(TerminalTab *tab, bool pinned)
     const int boundary = pinnedCount();
     tab->setPinned(pinned);
     moveTabUnchecked(from, pinned ? boundary : boundary - 1);
+    Q_EMIT pinBoundaryChanged();
     return true;
+}
+
+QStringList TabModel::tabGroups() const
+{
+    QStringList groups;
+    for (const auto *tab : m_tabs) {
+        if (!tab->group().isEmpty() && !groups.contains(tab->group())) groups.append(tab->group());
+    }
+    groups.sort(Qt::CaseInsensitive);
+    return groups;
+}
+
+QString TabModel::localTabDirectory(TerminalSession *session) const
+{
+    if (!session || indexOf(session) < 0 || session->privatePane() || session->hasSshInfo()
+        || !session->launchContainerId().isEmpty()) return {};
+    const auto program = QFileInfo(session->executable()).completeBaseName().toLower();
+    if (session->reconnectPending() || program == QLatin1String("ssh") || program == QLatin1String("mosh")
+        || program == QLatin1String("sftp") || program == QLatin1String("telnet")) return {};
+    const QString path = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
+    return validDirectory(path) && QFileInfo(path).isReadable() ? path : QString{};
+}
+
+bool TabModel::copyTabDirectory(TerminalSession *session) const
+{
+    const auto directory = localTabDirectory(session);
+    if (directory.isEmpty()) return false;
+    QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(directory));
+    return true;
+}
+
+bool TabModel::newTabHere(TerminalSession *session)
+{
+    const auto directory = localTabDirectory(session);
+    if (directory.isEmpty()) return false;
+    const int after = indexOf(session) + 1;
+    if (!launchTab({.command = QStringList{}, .directory = directory, .container = QString{}}, TerminalPresets::builtinPresetName())) return false;
+    moveTab(currentIndex(), after);
+    return true;
+}
+
+bool TabModel::splitTabPane(TerminalSession *session, Qt::Edge edge)
+{
+    if (!session || indexOf(session) < 0 || (edge != Qt::RightEdge && edge != Qt::BottomEdge)) return false;
+    return splitPane(session, edge, {.contextDirectory = session->workingDirectory()});
 }
 
 bool TabModel::setTabGroup(TerminalTab *tab, const QString &group)
@@ -2070,7 +2164,7 @@ QVariantList TabModel::closedTabs() const
     QVariantList result;
     for (const auto &item : m_closedTabs) {
         result.append(QVariantMap{{QStringLiteral("id"), item.id}, {QStringLiteral("label"), item.label},
-            {QStringLiteral("directories"), item.directories},
+            {QStringLiteral("directories"), item.directories}, {QStringLiteral("pane"), item.layout.isEmpty()},
             {QStringLiteral("available"), std::ranges::all_of(item.directories, validDirectory)}});
     }
     return result;
@@ -2082,17 +2176,13 @@ void TabModel::clearClosedTabs()
     Q_EMIT closedTabsChanged();
 }
 
-void TabModel::rememberClosedTab(TerminalTab *tab)
+QByteArray TabModel::freshLayout(TerminalTab *tab, QStringList &directories) const
 {
-    if (!tab || tab->paneCount() > 16) return;
+    if (!canDuplicateTab(tab)) return {};
     const auto builtin = m_presets->preset(TerminalPresets::builtinPresetName());
-    if (!builtin) return;
-    QStringList directories;
-    for (const auto *session : tab->sessions()) {
-        if (!localShellRecipe(*session)) return;
-        const auto directory = session->workingDirectory().isEmpty() ? session->initialDirectory() : session->workingDirectory();
-        if (!validDirectory(directory)) return;
-        directories.append(directory);
+    if (!builtin) return {};
+    for (auto *session : tab->sessions()) {
+        directories.append(localTabDirectory(session));
     }
     int panes = 0;
     const auto tree = exportPane(tab->root(), m_presets, 0, panes);
@@ -2107,14 +2197,61 @@ void TabModel::rememberClosedTab(TerminalTab *tab)
         leaf.insert(QStringLiteral("second"), self(self, leaf.value(QStringLiteral("second")).toObject()));
         return leaf;
     };
-    if (tree.isEmpty()) return;
+    if (tree.isEmpty()) return {};
     const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("active"), 0},
         {QStringLiteral("tabs"), QJsonArray{QJsonObject{{QStringLiteral("title"), tab->customTitle()}, {QStringLiteral("group"), tab->group()},
-            {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())}, {QStringLiteral("tree"), clean(clean, tree)}}}}}
+            {QStringLiteral("launchTitle"), tab->launchTitle()}, {QStringLiteral("tabColor"), tab->tabColor()},
+            {QStringLiteral("customIcon"), tab->customIcon()}, {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())}, {QStringLiteral("tree"), clean(clean, tree)}}}}}
         ).toJson(QJsonDocument::Compact);
-    if (!portableLayout(bytes, {})) return;
+    if (!portableLayout(bytes, {})) return {};
+    return bytes;
+}
+
+bool TabModel::canDuplicateTab(TerminalTab *tab) const
+{
+    if (!tab || indexOfTab(tab) < 0 || tab->paneCount() == 0 || tab->paneCount() > MaxLayoutPanes) return false;
+    return std::ranges::all_of(tab->sessions(), [this](auto *session) {
+        return localShellRecipe(*session, true) && !localTabDirectory(session).isEmpty();
+    });
+}
+
+bool TabModel::duplicateTab(TerminalTab *tab)
+{
+    QStringList directories;
+    const auto bytes = freshLayout(tab, directories);
+    if (bytes.isEmpty()) return false;
+    const int after = indexOfTab(tab) + 1;
+    if (!restorePreparedWorkspace(bytes, false)) return false;
+    moveTab(currentIndex(), after);
+    return true;
+}
+
+void TabModel::rememberClosedTab(TerminalTab *tab)
+{
+    if (!tab || tab->paneCount() > 16) return;
+    QStringList directories;
+    const auto bytes = freshLayout(tab, directories);
+    if (bytes.isEmpty()) return;
     const auto label = tab->customTitle().isEmpty() ? QFileInfo(directories.first()).fileName() : tab->customTitle();
     m_closedTabs.prepend({QUuid::createUuid().toString(QUuid::WithoutBraces), label.isEmpty() ? directories.first() : label, directories, bytes});
+    while (m_closedTabs.size() > 16) m_closedTabs.removeLast();
+    Q_EMIT closedTabsChanged();
+}
+
+void TabModel::rememberClosedPane(TerminalTab *tab, TerminalSession *session)
+{
+    auto *pane = tab->paneForSession(session);
+    auto *parent = pane ? pane->parentNode() : nullptr;
+    if (!parent || !localShellRecipe(*session, true)) return;
+    const auto directory = localTabDirectory(session);
+    if (directory.isEmpty()) return;
+
+    const bool first = parent->first() == pane;
+    const auto edge = parent->orientation() == Qt::Horizontal ? (first ? Qt::LeftEdge : Qt::RightEdge)
+                                                            : (first ? Qt::TopEdge : Qt::BottomEdge);
+    const auto label = QFileInfo(directory).fileName();
+    m_closedTabs.prepend({QUuid::createUuid().toString(QUuid::WithoutBraces), label.isEmpty() ? directory : label,
+                          {directory}, {}, tab, first ? parent->second() : parent->first(), edge, parent->ratio()});
     while (m_closedTabs.size() > 16) m_closedTabs.removeLast();
     Q_EMIT closedTabsChanged();
 }
@@ -2123,8 +2260,25 @@ bool TabModel::reopenClosedTab(const QString &id)
 {
     const auto found = std::ranges::find_if(m_closedTabs, [&](const auto &item) { return item.id == id; });
     if (found == m_closedTabs.end()) return false;
-    const auto bytes = found->layout;
-    if (!std::ranges::all_of(found->directories, validDirectory) || !restorePreparedWorkspace(bytes, false)) return false;
+    const auto item = *found;
+    if (!std::ranges::all_of(item.directories, validDirectory)) return false;
+    if (!item.layout.isEmpty()) {
+        if (!restorePreparedWorkspace(item.layout, false)) return false;
+    } else {
+        // Always launch a clean local shell. Never inherit a neighbouring SSH or container session.
+        const LaunchRequest request{.command = QStringList{}, .directory = item.directories.first()};
+        const auto preset = TerminalPresets::builtinPresetName();
+        auto *tab = item.tab.data();
+        auto *sibling = item.sibling.data();
+        if (tab && indexOfTab(tab) >= 0 && sibling && tab->containsNode(sibling)) {
+            auto session = makeSession(m_settings, m_presets, request, preset, m_containers);
+            if (!session || !tab->restoreSplit(sibling, session.get(), item.edge, item.ratio)) return false;
+            watchSession(*session.release());
+            setCurrentIndex(indexOfTab(tab));
+        } else if (!launchTab(request, preset)) {
+            return false;
+        }
+    }
     // Use stable ID in case signal handlers changed the list.
     m_closedTabs.removeIf([&](const auto &item) { return item.id == id; });
     Q_EMIT closedTabsChanged();
@@ -2161,6 +2315,63 @@ void TabModel::finishHistoryTraversal()
     m_activationHistory.prepend(tab);
 }
 
+QList<QPointer<TerminalTab>> TabModel::closeCandidates(TerminalTab *keep, bool following) const
+{
+    QList<QPointer<TerminalTab>> targets;
+    const int index = indexOfTab(keep);
+    if (index < 0) return targets;
+    for (int i = following ? index + 1 : 0; i < count(); ++i) {
+        auto *tab = tabAt(i);
+        if (tab != keep && !tab->pinned()) targets.append(tab);
+    }
+    return targets;
+}
+
+int TabModel::closeCandidateCount(TerminalTab *keep, bool following) const
+{
+    return static_cast<int>(closeCandidates(keep, following).size());
+}
+
+bool TabModel::matchesCloseRequest(const CloseRequest &request) const
+{
+    if (!request.tab || request.targets.isEmpty() || request.targets != closeCandidates(request.tab, request.following)) return false;
+    QList<QPointer<TerminalSession>> panes;
+    for (const auto &tab : request.targets) {
+        if (!tab) return false;
+        for (auto *pane : tab->sessions()) panes.append(pane);
+    }
+    return panes == request.panes;
+}
+
+void TabModel::requestCloseTabs(TerminalTab *keep, bool following)
+{
+    const auto targets = closeCandidates(keep, following);
+    if (targets.isEmpty()) return;
+    cancelClose();
+    CloseRequest request{m_closeRequestSerial, CloseScope::Tabs, nullptr, keep, following, targets};
+    for (const auto &tab : targets) {
+        for (auto *pane : tab->sessions()) request.panes.append(pane);
+    }
+    checkRunningCommands(request.panes, this, [this, request](bool running) {
+        if (request.id != m_closeRequestSerial || !matchesCloseRequest(request)) return;
+        // Always review a bulk operation, even when ordinary close prompts are disabled.
+        QStringList labels;
+        for (const auto &tab : request.targets) {
+            if (labels.size() == 5) {
+                labels.append(i18np("and %1 more tab", "and %1 more tabs", request.targets.size() - labels.size()));
+                break;
+            }
+            const auto title = tab->title().simplified().left(48);
+            labels.append(title.isEmpty() ? i18n("Terminal") : title);
+        }
+        const auto message = i18np("Close %1 tab?", "Close %1 tabs?", request.targets.size())
+            + QLatin1Char(' ') + (running ? i18n("Running commands will stop.") : i18n("All panes in these tabs will close."))
+            + QStringLiteral("\n\n") + labels.join(QLatin1Char('\n'));
+        m_pendingClose = request;
+        Q_EMIT closeConfirmationRequested(request.id, CloseScope::Tabs, message);
+    });
+}
+
 void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
 {
     if (!m_pendingClose || m_pendingClose->id != requestId) {
@@ -2175,9 +2386,11 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
         return;
     }
 
-    if (doNotAskAgain) {
+    if (doNotAskAgain && request.scope != CloseScope::Tabs && !m_settings->isConfirmCloseRunningImmutable()) {
         m_settings->setConfirmCloseRunning(false);
-        m_settings->save();
+        if (!m_settings->saveChanges()) {
+            m_settings->setConfirmCloseRunning(true);
+        }
     }
 
     switch (request.scope) {
@@ -2186,6 +2399,12 @@ void TabModel::confirmClose(quint64 requestId, bool doNotAskAgain)
         break;
     case CloseScope::Tab:
         if (!request.tab->pinned()) removeTab(request.tab, true);
+        break;
+    case CloseScope::Tabs:
+        if (!matchesCloseRequest(request)) return;
+        for (const auto &tab : request.targets) {
+            if (tab && !tab->pinned() && indexOfTab(tab) >= 0) removeTab(tab, true);
+        }
         break;
     case CloseScope::Window:
         closeAll(true);
@@ -2303,9 +2522,17 @@ void TabModel::closeTab(TerminalTab *tab, bool force)
     removeTab(tab, true);
 }
 
+bool TabModel::blockUnsavedClose()
+{
+    if (!m_unsavedWork) return false;
+    Q_EMIT unsavedCloseBlocked();
+    return true;
+}
+
 void TabModel::closeAll(bool force)
 {
     cancelClose();
+    if (blockUnsavedClose()) return;
 
     if (!force && m_settings->confirmCloseRunning()) {
         const auto serial = m_closeRequestSerial;
@@ -2317,7 +2544,7 @@ void TabModel::closeAll(bool force)
 
             if (snapshot != sessionSnapshot()) {
                 closeAll();
-            } else if (m_settings->confirmCloseRunning() && running) {
+            } else if (m_settings->confirmCloseRunning() && (running || pinnedCount() > 0)) {
                 requestCloseConfirmation(CloseScope::Window);
             } else {
                 closeAll(true);
@@ -2343,7 +2570,7 @@ void TabModel::eraseTab(TerminalTab *tab)
     const int row{indexOfTab(tab)};
     finishHistoryTraversal();
 
-    if (m_pendingClose && (m_pendingClose->tab == tab || tab->indexOf(m_pendingClose->session) >= 0)) {
+    if (m_pendingClose && (m_pendingClose->scope == CloseScope::Tabs || m_pendingClose->tab == tab || tab->indexOf(m_pendingClose->session) >= 0)) {
         cancelClose();
     }
 
@@ -2362,12 +2589,22 @@ void TabModel::eraseTab(TerminalTab *tab)
     }
 
     Q_EMIT countChanged();
+    if (tab->pinned()) Q_EMIT pinBoundaryChanged();
     Q_EMIT currentIndexChanged();
-    Q_EMIT currentSessionChanged();
+    // Removing a background tab can shift the current index without changing
+    // focus. Do not acknowledge a pending bell on the still-selected session.
+    if (current == tab) {
+        Q_EMIT currentSessionChanged();
+    }
 }
 
 void TabModel::removeTab(TerminalTab *tab, bool remember)
 {
+    // A close action can outlive its command check. Protect editors that
+    // gained unsaved changes while the confirmation was pending.
+    if (remember && count() == 1 && blockUnsavedClose()) {
+        return;
+    }
     if (remember) rememberClosedTab(tab);
     eraseTab(tab);
     const auto sessions = tab->sessions();
@@ -2399,6 +2636,7 @@ void TabModel::removeSession(TerminalSession *session, bool remember)
         cancelClose();
     }
 
+    if (remember) rememberClosedPane(tab, session);
     unwatchSession(session);
     auto *pane = tab->takePane(session);
     pane->setParent(this);

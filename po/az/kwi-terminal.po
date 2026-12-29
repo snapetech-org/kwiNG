@@ -1,0 +1,307 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+msgid ""
+msgstr ""
+"Project-Id-Version: kwi-terminal\n"
+"Report-Msgid-Bugs-To: https://github.com/snapetech-org/kwiNG/issues\n"
+"PO-Revision-Date: 2026-12-28 00:00+0000\n"
+"Last-Translator: SnapeTech contributors\n"
+"Language-Team: none\n"
+"Language: az\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal: %1"
+msgstr "Terminal: %1"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:108
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal"
+msgstr "Terminal"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:110
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal output and command input."
+msgstr "Terminal çıxışı və əmrlərin daxil edilməsi."
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:166
+#, kde-format
+msgctxt "@info:accessibility"
+msgid "Terminal bell"
+msgstr "Terminalın səs siqnalı"
+
+#: libs/kwi-terminal/src/declarative/Terminal.qml:202
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Size: %1 × %2"
+msgstr "Ölçü: %1 × %2"
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:43
+#, kde-format
+msgid "Choose a regular file, not a symbolic link or device."
+msgstr "Simvolik keçid və ya cihaz deyil, adi fayl seçin."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:88
+#, kde-format
+msgid "The terminal output was not valid UTF-8."
+msgstr "Terminal çıxışı etibarlı UTF-8 formatında deyil."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:176
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:213
+#, kde-format
+msgid "Could not read terminal output."
+msgstr "Terminal çıxışını oxumaq mümkün olmadı."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:207
+#, kde-format
+msgid "This terminal is no longer available."
+msgstr "Bu terminal artıq əlçatan deyil."
+
+#: libs/kwi-terminal/src/OutputSaveJob.cpp:210
+#, kde-format
+msgid "The terminal history changed while saving output."
+msgstr "Çıxış saxlanarkən terminal tarixçəsi dəyişdi."
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:25
+#, kde-format
+msgid "Could not attach to an invalid terminal descriptor."
+msgstr "Etibarsız terminal deskriptoruna qoşulmaq mümkün olmadı."
+
+#: libs/kwi-terminal/src/process/AttachedProcess.cpp:37
+#: libs/kwi-terminal/src/process/ProcessController.cpp:21
+#, kde-format
+msgid "Could not attach to the terminal: %1"
+msgstr "Terminala qoşulmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:163
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:121
+#, kde-format
+msgid "Could not create a terminal: %1"
+msgstr "Terminal yaratmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start the host terminal query."
+msgstr "Hostdakı terminal sorğusunu başlatmaq mümkün olmadı."
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:303
+#, kde-format
+msgid "Could not start a host helper: %1"
+msgstr "Hostda köməkçi proqramı başlatmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:309
+#, kde-format
+msgid "Could not find the system shell on the host."
+msgstr "Hostda sistem shell-ini tapmaq mümkün olmadı."
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:310
+#, kde-format
+msgid "Could not find the terminal command on the host: %1"
+msgstr "Hostda terminal əmrini tapmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/HostProcess.cpp:354
+#, kde-format
+msgid "Could not start the host terminal command: %1"
+msgstr "Hostda terminal əmrini başlatmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:46
+#, kde-format
+msgid "A terminal's initial directory must be an absolute path."
+msgstr "Terminalın ilkin qovluğu mütləq yolla göstərilməlidir."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:52
+#, kde-format
+msgid "The command contains a null character."
+msgstr "Əmrdə sıfır simvolu var."
+
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:64
+#: libs/kwi-terminal/src/ProcessLaunch.cpp:69
+#: libs/kwi-terminal/src/Session.cpp:226
+#, kde-format
+msgid "The terminal environment contains an invalid assignment."
+msgstr "Terminal mühitində dəyişənə yanlış qiymət mənimsədilib."
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:142
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:50
+#, kde-format
+msgid "Could not find executable: %1"
+msgstr "İcra faylı tapılmadı: %1"
+
+#: libs/kwi-terminal/src/process/NativeProcess.cpp:183
+#, kde-format
+msgid "Could not run the terminal command: %1"
+msgstr "Terminal əmrini icra etmək mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:78
+#, kde-format
+msgid "A terminal process is already running."
+msgstr "Terminal prosesi artıq işləyir."
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:182
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:71
+#, kde-format
+msgid "The terminal input queue is full. Wait for the running program before pasting more text."
+msgstr "Terminalın giriş növbəsi doludur. Daha çox mətn yapışdırmazdan əvvəl işləyən proqramı gözləyin."
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:213
+#, kde-format
+msgid "Could not write to the terminal: %1"
+msgstr "Terminala yazmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcess.cpp:315
+#, kde-format
+msgid "Could not resize the terminal: %1"
+msgstr "Terminalın ölçüsünü dəyişmək mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:31
+#, kde-format
+msgid "Attaching an external terminal master is not supported by this native backend."
+msgstr "Bu yerli arxa modul xarici terminalın idarəedici ucunun qoşulmasını dəstəkləmir."
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:57
+#, kde-format
+msgid "Could not start the native terminal: %1"
+msgstr "Yerli terminalı başlatmaq mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/process/PtyProcessPortable.cpp:112
+#, kde-format
+msgid "Could not resize the native terminal: %1"
+msgstr "Yerli terminalın ölçüsünü dəyişmək mümkün olmadı: %1"
+
+#: libs/kwi-terminal/src/Session.cpp:31
+#, kde-format
+msgid "Could not allocate terminal state."
+msgstr "Terminalın vəziyyəti üçün yaddaş ayırmaq mümkün olmadı."
+
+#: libs/kwi-terminal/src/Session.cpp:33
+#, kde-format
+msgid "Could not capture terminal render state."
+msgstr "Terminalın görüntüləmə vəziyyətini qeydə almaq mümkün olmadı."
+
+#: libs/kwi-terminal/src/Session.cpp:43 libs/kwi-terminal/src/Session.cpp:267
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:146
+#, kde-format
+msgid "Terminal"
+msgstr "Terminal"
+
+#: libs/kwi-terminal/src/Session.cpp:391
+#, kde-format
+msgid "Program '%1' crashed."
+msgstr "«%1» proqramı qəza nəticəsində dayandı."
+
+#: libs/kwi-terminal/src/Session.cpp:690
+#, kde-format
+msgid "Could not resize the terminal."
+msgstr "Terminalın ölçüsünü dəyişmək mümkün olmadı."
+
+#: libs/kwi-terminal/src/Session.cpp:718
+#, kde-format
+msgid "The terminal could not process output."
+msgstr "Terminal çıxışı emal edə bilmədi."
+
+#: libs/kwi-terminal/src/Session.cpp:963
+#, kde-format
+msgid "Working"
+msgstr "İşləyir"
+
+#: libs/kwi-terminal/src/Session.cpp:966
+#, kde-format
+msgid "Waiting for input"
+msgstr "Giriş gözlənilir"
+
+#: libs/kwi-terminal/src/Session.cpp:969
+#, kde-format
+msgid "Finished"
+msgstr "Tamamlandı"
+
+#: libs/kwi-terminal/src/Session.cpp:972
+#, kde-format
+msgid "Failed"
+msgstr "Uğursuz oldu"
+
+#: libs/kwi-terminal/src/Session.cpp:977
+#, kde-format
+msgid "%1: %2"
+msgstr "%1: %2"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:144
+#, kde-format
+msgid "Terminal: %1"
+msgstr "Terminal: %1"
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:153
+#, kde-format
+msgid "Terminal output. Use keyboard selection mode to review and copy text."
+msgstr "Terminal çıxışı. Mətni nəzərdən keçirmək və kopyalamaq üçün klaviatura ilə seçim rejimindən istifadə edin."
+
+#: libs/kwi-terminal/src/TerminalAccessible.cpp:541
+#, kde-format
+msgctxt "@action:accessibility"
+msgid "Enter keyboard selection mode"
+msgstr "Klaviatura ilə seçim rejiminə keç"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:209
+#, kde-format
+msgid "No matches"
+msgstr "Uyğun nəticə yoxdur"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:211
+#, kde-format
+msgid "%1 of %2"
+msgstr "%2 nəticədən %1-ci"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:213
+#, kde-format
+msgid "%1 match"
+msgid_plural "%1 matches"
+msgstr[0] "%1 uyğun nəticə"
+msgstr[1] "%1 uyğun nəticə"
+
+#: libs/kwi-terminal/src/TerminalSearch.cpp:232
+#, kde-format
+msgid "Could not search terminal history"
+msgstr "Terminal tarixçəsində axtarış aparmaq mümkün olmadı"
+
+#: libs/kwi-terminal/src/TerminalView.cpp:702
+#, kde-format
+msgid "%1 inline graphic is visible. No text alternative is available."
+msgid_plural "%1 inline graphics are visible. No text alternatives are available."
+msgstr[0] "Mətn daxilində %1 qrafik təsvir görünür. Mətn alternativi yoxdur."
+msgstr[1] "Mətn daxilində %1 qrafik təsvir görünür. Mətn alternativi yoxdur."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:22
+#, kde-format
+msgid "Enter a title format."
+msgstr "Başlıq formatını daxil edin."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:28
+#, kde-format
+msgid "Title formats can contain at most 256 characters."
+msgstr "Başlıq formatı ən çox 256 simvoldan ibarət ola bilər."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:41
+#, kde-format
+msgid "Title formats cannot contain control characters."
+msgstr "Başlıq formatında idarəetmə simvolları ola bilməz."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:56
+#, kde-format
+msgid "Close each placeholder with }. Use {{ and }} for literal braces."
+msgstr "Hər yer tutucunu } ilə bağlayın. Fiqurlu mötərizələri olduğu kimi göstərmək üçün {{ and }} yazın."
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:93
+#, kde-format
+msgid "Unknown title placeholder: {%1}"
+msgstr "Naməlum başlıq yer tutucusu: {%1}"
+
+#: libs/kwi-terminal/src/TitleFormat.cpp:101
+#, c++-format, kde-format
+msgid "Use }} for a literal closing brace."
+msgstr "Bağlanan fiqurlu mötərizəni olduğu kimi göstərmək üçün }} yazın."

@@ -12,6 +12,7 @@ import io.github.snapetech_org.kwing
 
 Controls.Dialog {
     id: dialog
+    onOpened: inputField.forceActiveFocus(Qt.PopupFocusReason)
 
     required property TabModel sessionModel
     property var records: []
@@ -58,6 +59,8 @@ Controls.Dialog {
             Controls.Label {
                 Layout.fillWidth: true
                 text: KI18n.i18ncp("@info", "%1 pane selected", "%1 panes selected", dialog.selectedIds.length)
+                Accessible.role: Accessible.StatusBar
+                onTextChanged: if (dialog.opened) Accessible.announce(this.text, Accessible.Polite)
             }
             Controls.Button {
                 text: KI18n.i18nc("@action:button", "Refresh and Clear Selection")
@@ -69,17 +72,20 @@ Controls.Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
-            ListView {
+            WorkspaceList {
+                listName: KI18n.i18nc("@region", "Recipient panes")
                 clip: true
                 model: dialog.records
                 delegate: Controls.CheckDelegate {
                     id: recipient
+                    readonly property string reason: !modelData.eligible ? (modelData.reason || KI18n.i18nc("@info", "Not an eligible local idle shell"))
+                        : !checked && dialog.selectedIds.length >= 16 ? KI18n.i18nc("@info", "Limit reached. Uncheck another pane first.") : ""
                     required property var modelData
                     width: ListView.view.width
                     checked: dialog.selectedIds.includes(modelData.id)
                     enabled: modelData.eligible && (checked || dialog.selectedIds.length < 16)
                     text: TextFormatting.escapeBidiControls(modelData.label)
-                    Accessible.description: modelData.eligible ? modelData.context : KI18n.i18nc("@info", "Not an eligible local idle shell")
+                    Accessible.description: reason || TextFormatting.escapeBidiControls(modelData.context)
                     contentItem: ColumnLayout {
                         Controls.Label {
                             Layout.fillWidth: true
@@ -89,7 +95,7 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: recipient.modelData.eligible ? TextFormatting.escapeBidiControls(recipient.modelData.context) : KI18n.i18nc("@info", "Not an eligible local idle shell")
+                            text: recipient.reason || TextFormatting.escapeBidiControls(recipient.modelData.context)
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                         }
@@ -130,7 +136,7 @@ Controls.Dialog {
             visible: text.length > 0
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 
@@ -220,6 +226,8 @@ Controls.Dialog {
             text: KI18n.i18ncp("@action:button", "Paste to %1 Pane", "Paste to %1 Panes", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
             enabled: dialog.validInput && dialog.selectedIds.length > 0
+            Accessible.description: !dialog.selectedIds.length ? KI18n.i18nc("@info", "Select at least one eligible pane.")
+                : !dialog.validInput ? KI18n.i18nc("@info", "Enter one line of text without tabs.") : ""
             onClicked: {
                 const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
                 const result = dialog.sessionModel.pasteToPanes(selected, inputField.text);

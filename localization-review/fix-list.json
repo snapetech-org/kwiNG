@@ -1,0 +1,1550 @@
+{
+ "audited": "2026-12-28",
+ "review": [
+  {
+   "i": 24,
+   "locale": "ca@valencia",
+   "severity": "high",
+   "type": "grammar",
+   "note": "“L'apegades” is malformed here, and its feminine singular verb does not agree with the action noun.",
+   "suggestion": "Apegar este text podria executar ordres.",
+   "catalog": "po:kwi.po",
+   "key": "Pasting this text may run commands.",
+   "english": "Pasting this text may run commands.",
+   "current": "L'apegades d'este text podria executar ordres."
+  },
+  {
+   "i": 0,
+   "locale": "cs",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "This says “selection text color,” adding a color setting absent from the source.",
+   "suggestion": "Text výběru",
+   "catalog": "po:kwi.po",
+   "key": "@label:colorSelection Text",
+   "english": "Selection Text",
+   "current": "Barva textu výběru"
+  },
+  {
+   "i": 12,
+   "locale": "fr",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The phrase is a broken sequence of nouns and does not convey the search scope clearly.",
+   "suggestion": "rechercher dans tout l’historique des sorties du terminal et dans les volets",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "recherche toutes les sorties du terminal historique volets"
+  },
+  {
+   "i": 12,
+   "locale": "he",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The phrase is an ungrammatical string of nouns and does not clearly express the search scope.",
+   "suggestion": "חיפוש בכל היסטוריית הפלט של המסוף ובכל החלוניות",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "חיפוש בכל פלט המסוף היסטוריה חלוניות"
+  },
+  {
+   "i": 12,
+   "locale": "hi",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The words are in the wrong order and do not form a grammatical search phrase.",
+   "suggestion": "टर्मिनल आउटपुट के पूरे इतिहास और सभी पैनलों में खोजें",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "खोज सभी टर्मिनल आउटपुट इतिहास पैनल"
+  },
+  {
+   "i": 12,
+   "locale": "hu",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The phrase is ungrammatical and does not clearly express searching all terminal output history panes.",
+   "suggestion": "keresés az összes terminálkimeneti előzménypanelben",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "keresés az összes panel terminálkimenetében előzmények"
+  },
+  {
+   "i": 11,
+   "locale": "it",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "It adds a foreground color and all 16 terminal colors, absent from the source.",
+   "suggestion": "Scegli colori opachi per il testo, lo sfondo e il terminale.",
+   "catalog": "po:kwi.po",
+   "key": "@infoChoose opaque text, background, and terminal colors.",
+   "english": "Choose opaque text, background, and terminal colors.",
+   "current": "Scegli un primo piano opaco, uno sfondo e tutti i 16 colori del terminale."
+  },
+  {
+   "i": 34,
+   "locale": "pl",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The keyword list is rendered as an incoherent string of Polish words.",
+   "suggestion": "rozgłaszanie wklejania do wielu wybranych terminali",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordsbroadcast multi paste selected terminals",
+   "english": "broadcast multi paste selected terminals",
+   "current": "rozsyłanie wklejanie do wielu wybrane terminale"
+  },
+  {
+   "i": 34,
+   "locale": "pt",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The keyword list is rendered as an incoherent string of Portuguese words.",
+   "suggestion": "difusão colagem múltipla terminais selecionados",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordsbroadcast multi paste selected terminals",
+   "english": "broadcast multi paste selected terminals",
+   "current": "difusão colagem múltipla terminais selecionados"
+  },
+  {
+   "i": 10,
+   "locale": "ru",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "\"Створка\" means a shutter or sash, not a UI pane.",
+   "suggestion": "Перейти к панели справа",
+   "catalog": "po:kwi.po",
+   "key": "@actionFocus Pane Right",
+   "english": "Focus Pane Right",
+   "current": "Перейти к створке справа"
+  },
+  {
+   "i": 34,
+   "locale": "ru",
+   "severity": "high",
+   "type": "grammar",
+   "note": "The keyword list is rendered as an incoherent string of Russian words.",
+   "suggestion": "трансляция одновременной вставки в выбранные терминалы",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordsbroadcast multi paste selected terminals",
+   "english": "broadcast multi paste selected terminals",
+   "current": "трансляция одновременная вставка выбранные терминалы"
+  },
+  {
+   "i": 25,
+   "locale": "ru",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "\"Инструкцию\" means an instruction, not a run or execution.",
+   "suggestion": "Нечитаемая контрольная точка сохранена в локальном архиве. Проверьте её последствия, прежде чем запускать новый процесс.",
+   "catalog": "po:kwi.po",
+   "key": "Unreadable checkpoint archived locally. Inspect its effects before starting another run.",
+   "english": "Unreadable checkpoint archived locally. Inspect its effects before starting another run.",
+   "current": "Нечитаемая контрольная точка сохранена в локальном архиве. Проверьте последствия выполнения, прежде чем запускать инструкцию снова."
+  },
+  {
+   "i": 17,
+   "locale": "sl",
+   "severity": "high",
+   "type": "broken-placeholder",
+   "note": "Adds %1, which is absent from the English source.",
+   "suggestion": "Prikazan je prvi znak.",
+   "catalog": "po:kwi.po",
+   "key": "@infoShowing the first character.",
+   "english": "Showing the first character.",
+   "current": "Prikazan je %1 znak."
+  },
+  {
+   "i": 17,
+   "locale": "sr",
+   "severity": "high",
+   "type": "broken-placeholder",
+   "note": "Adds %1, which is absent from the English source.",
+   "suggestion": "Приказан је први знак.",
+   "catalog": "po:kwi.po",
+   "key": "@infoShowing the first character.",
+   "english": "Showing the first character.",
+   "current": "Приказан је први %1 знак."
+  },
+  {
+   "i": 22,
+   "locale": "sr",
+   "severity": "high",
+   "type": "grammar",
+   "note": "\"Кориснична\" is malformed; the adjective should agree with the plural noun.",
+   "suggestion": "Уклонити се могу само претподешавања терминала у власништву корисника.",
+   "catalog": "po:kwi.po",
+   "key": "Only user-owned terminal presets can be removed.",
+   "english": "Only user-owned terminal presets can be removed.",
+   "current": "Уклонити се могу само кориснична претподешавања терминала."
+  },
+  {
+   "i": 17,
+   "locale": "sr@ijekavian",
+   "severity": "high",
+   "type": "broken-placeholder",
+   "note": "Adds %1, which is absent from the English source.",
+   "suggestion": "Приказан је први знак.",
+   "catalog": "po:kwi.po",
+   "key": "@infoShowing the first character.",
+   "english": "Showing the first character.",
+   "current": "Приказан је први %1 знак."
+  },
+  {
+   "i": 22,
+   "locale": "sr@ijekavian",
+   "severity": "high",
+   "type": "grammar",
+   "note": "\"Кориснична\" is malformed; the adjective should agree with the plural noun.",
+   "suggestion": "Уклонити се могу само претподешавања терминала у власништву корисника.",
+   "catalog": "po:kwi.po",
+   "key": "Only user-owned terminal presets can be removed.",
+   "english": "Only user-owned terminal presets can be removed.",
+   "current": "Уклонити се могу само кориснична претподешавања терминала."
+  },
+  {
+   "i": 7,
+   "locale": "sr@ijekavianlatin",
+   "severity": "high",
+   "type": "broken-placeholder",
+   "note": "Adds an unsupported %1 placeholder and changes the sentence to “first %1 character.”",
+   "suggestion": "Prikazan je prvi znak.",
+   "catalog": "po:kwi.po",
+   "key": "@infoShowing the first character.",
+   "english": "Showing the first character.",
+   "current": "Prikazan je prvi %1 znak."
+  },
+  {
+   "i": 19,
+   "locale": "sr@ijekavianlatin",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "“Prekovrijeme” means overtime, not a timeout.",
+   "suggestion": "Istek čekanja tišine (u sekundama):",
+   "catalog": "po:kwi.po",
+   "key": "@label:spinboxSilence timeout (seconds):",
+   "english": "Silence timeout (seconds):",
+   "current": "Prekovrijeme tišine (u sekundama):"
+  },
+  {
+   "i": 7,
+   "locale": "sr@latin",
+   "severity": "high",
+   "type": "broken-placeholder",
+   "note": "Adds an unsupported %1 placeholder and changes the sentence to “first %1 character.”",
+   "suggestion": "Prikazan je prvi znak.",
+   "catalog": "po:kwi.po",
+   "key": "@infoShowing the first character.",
+   "english": "Showing the first character.",
+   "current": "Prikazan je prvi %1 znak."
+  },
+  {
+   "i": 19,
+   "locale": "sr@latin",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "“Prekovreme” means overtime, not a timeout.",
+   "suggestion": "Istek čekanja tišine (u sekundama):",
+   "catalog": "po:kwi.po",
+   "key": "@label:spinboxSilence timeout (seconds):",
+   "english": "Silence timeout (seconds):",
+   "current": "Prekovreme tišine (u sekundama):"
+  },
+  {
+   "i": 35,
+   "locale": "vi",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "“Lệnh chính” means main command, not a forwarded command.",
+   "suggestion": "Thời gian chờ lệnh được chuyển tiếp tính bằng giây",
+   "catalog": "po:kwi.po",
+   "key": "@labelForward command timeout in seconds",
+   "english": "Forward command timeout in seconds",
+   "current": "Giới hạn thời gian chạy lệnh chính (giây)"
+  },
+  {
+   "i": 7,
+   "locale": "zh_CN",
+   "severity": "high",
+   "type": "wrong-meaning",
+   "note": "Adds SSH and changes the general agent query into an SSH agent query.",
+   "suggestion": "代理查询超时。",
+   "catalog": "po:kwi.po",
+   "key": "Agent query timed out.",
+   "english": "Agent query timed out.",
+   "current": "查询 SSH 代理超时。"
+  },
+  {
+   "i": 35,
+   "locale": "ca@valencia",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "The plural “fluxos de treball” changes the source’s singular workflow document.",
+   "suggestion": "S’ha exportat el document local de flux de treball.",
+   "catalog": "po:kwi.po",
+   "key": "@infoLocal workflow document exported.",
+   "english": "Local workflow document exported.",
+   "current": "S’ha exportat el document local de fluxos de treball."
+  },
+  {
+   "i": 34,
+   "locale": "da",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "The source says resumption is impossible when recipe, shell, or directory mismatches; this says they must match.",
+   "suggestion": "Gemt kontrolpunkt · %1 · %2 trin gennemført eller sprunget over. Kørslen kan ikke genoptages, hvis opskrift, skal eller mappe ikke stemmer overens.",
+   "catalog": "po:kwi.po",
+   "key": "@infoSaved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume.",
+   "english": "Saved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume.",
+   "current": "Gemt kontrolpunkt · %1 · %2 trin gennemført eller sprunget over. Kørslen kan kun genoptages med samme opskrift, skal og mappe."
+  },
+  {
+   "i": 1,
+   "locale": "da",
+   "severity": "medium",
+   "type": "wrong-language",
+   "note": "“Kopi av” is Norwegian; the Danish phrase uses “af.”",
+   "suggestion": "Kopi af %1",
+   "catalog": "po:kwi.po",
+   "key": "@item color schemeCopy of %1",
+   "english": "Copy of %1",
+   "current": "Kopi av %1"
+  },
+  {
+   "i": 26,
+   "locale": "fa",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The hexadecimal term is duplicated, producing an unnatural and incorrect phrase.",
+   "suggestion": "یک کانتینرِ بازبینی‌شده و در حال اجرا را با شناسهٔ دقیق شانزده‌شانزدهی آن باز کنید.",
+   "catalog": "po:kwi.po",
+   "key": "Open a reviewed running container by exact hexadecimal ID.",
+   "english": "Open a reviewed running container by exact hexadecimal ID.",
+   "current": "یک کانتینر بازبینی‌شده و در حال اجرا را با شناسهٔ دقیق شانزده‌شانزدهی آن باز کنید."
+  },
+  {
+   "i": 15,
+   "locale": "fi",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "The translation changes monitoring for silence into a notification about a quiet period.",
+   "suggestion": "Seuraa seuraavaa hiljaista jaksoa",
+   "catalog": "po:kwi.po",
+   "key": "@actionMonitor Next Period of Silence",
+   "english": "Monitor Next Period of Silence",
+   "current": "Ilmoita seuraavasta hiljaisesta jaksosta"
+  },
+  {
+   "i": 17,
+   "locale": "hu",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "This asks whether it will paste, rather than prompting whether to paste multiple lines.",
+   "suggestion": "Több sor beillesztése?",
+   "catalog": "po:kwi.po",
+   "key": "Paste Multiple Lines?",
+   "english": "Paste Multiple Lines?",
+   "current": "Beilleszti a többsoros szöveget?"
+  },
+  {
+   "i": 2,
+   "locale": "ka",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "This says monitoring both silence and activity, changing the feature’s meaning.",
+   "suggestion": "სიჩუმის მონიტორინგი",
+   "catalog": "po:kwi.po",
+   "key": "@info:tooltipMonitoring silence",
+   "english": "Monitoring silence",
+   "current": "სიჩუმისა და აქტივობის მონიტორინგი"
+  },
+  {
+   "i": 26,
+   "locale": "ka",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "It says a file exists at the destination, narrowing the meaning of “destination.”",
+   "suggestion": "დისტანციური დანიშნულების ადგილი ახლა უკვე არსებობს.",
+   "catalog": "po:kwi.po",
+   "key": "The remote destination now exists.",
+   "english": "The remote destination now exists.",
+   "current": "დისტანციურ დანიშნულების მისამართზე ფაილი უკვე არსებობს."
+  },
+  {
+   "i": 10,
+   "locale": "ms",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Authenticated means the guests are verified, not merely that they have been authenticated.",
+   "suggestion": "%1 tetamu yang telah disahkan. Kongsi satu lagi jemputan sekali guna atau tarik balik akses tetamu secara individu.",
+   "catalog": "po:kwi.po",
+   "key": "%1 authenticated guests. Share another one-time invitation or revoke individual guests.",
+   "english": "%1 authenticated guests. Share another one-time invitation or revoke individual guests.",
+   "current": "%1 tetamu telah disahkan. Kongsi satu lagi jemputan sekali guna atau tarik balik akses tetamu secara individu."
+  },
+  {
+   "i": 31,
+   "locale": "ms",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Had masa” is awkward and does not correctly express a command timeout.",
+   "suggestion": "Had masa untuk perintah yang telah disemak telah dicapai. Terminal milik perintah itu sedang dihentikan; periksa sebarang kesannya.",
+   "catalog": "po:kwi.po",
+   "key": "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.",
+   "english": "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.",
+   "current": "Had masa yang telah disemak untuk perintah ini telah dicapai. Terminal milik perintah itu sedang dihentikan; periksa sebarang kesannya."
+  },
+  {
+   "i": 14,
+   "locale": "nb",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The imperative form is incorrect in Norwegian Bokmål.",
+   "suggestion": "Generer en ny",
+   "catalog": "po:kwi.po",
+   "key": "@action:buttonGenerate new",
+   "english": "Generate new",
+   "current": "Generer ny"
+  },
+  {
+   "i": 15,
+   "locale": "nb",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Overvåkinger” means monitoring or surveillance, not individual watches.",
+   "suggestion": "Denne ruten har allerede nådd maksimum på åtte overvåkere.",
+   "catalog": "po:kwi.po",
+   "key": "@info:accessibilityThis pane already has the maximum of eight watches.",
+   "english": "This pane already has the maximum of eight watches.",
+   "current": "Denne ruten har allerede åtte overvåkinger, som er det maksimale antallet."
+  },
+  {
+   "i": 7,
+   "locale": "nl",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "The translation makes the graphic sound like an inline image, not an inline graphic.",
+   "suggestion": "Er is %1 inlinegrafiek zichtbaar. Er is geen alternatieve tekst beschikbaar.",
+   "catalog": "po:kwi-terminal.po",
+   "key": "%1 inline graphic is visible. No text alternative is available.",
+   "english": "%1 inline graphic is visible. No text alternative is available.",
+   "current": "Er is %1 inlineafbeelding zichtbaar. Er is geen alternatieve tekst beschikbaar."
+  },
+  {
+   "i": 20,
+   "locale": "nl",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Wachtzin” is not the usual term for a passphrase in this security context.",
+   "suggestion": "Voer een wachtwoordzin van minstens 12 tekens in.",
+   "catalog": "po:kwi.po",
+   "key": "@info:accessibilityEnter a passphrase with at least 12 characters.",
+   "english": "Enter a passphrase with at least 12 characters.",
+   "current": "Voer een wachtzin van minstens 12 tekens in."
+  },
+  {
+   "i": 31,
+   "locale": "nl",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Gecontroleerde tijdslimiet” suggests a checked limit rather than the reviewed command timing out.",
+   "suggestion": "De time-out voor het beoordeelde commando is bereikt. De bijbehorende terminal wordt gestopt. Controleer eventuele gevolgen.",
+   "catalog": "po:kwi.po",
+   "key": "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.",
+   "english": "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.",
+   "current": "De gecontroleerde tijdslimiet voor het commando is bereikt. De bijbehorende terminal wordt gestopt. Controleer eventuele gevolgen."
+  },
+  {
+   "i": 14,
+   "locale": "nn",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The imperative form is incorrect in Norwegian Nynorsk.",
+   "suggestion": "Generer ein ny",
+   "catalog": "po:kwi.po",
+   "key": "@action:buttonGenerate new",
+   "english": "Generate new",
+   "current": "Generer ny"
+  },
+  {
+   "i": 15,
+   "locale": "nn",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Overvakingar” means monitoring or surveillance, not individual watches.",
+   "suggestion": "Ruta har allereie nådd maksimum på åtte overvakarar.",
+   "catalog": "po:kwi.po",
+   "key": "@info:accessibilityThis pane already has the maximum of eight watches.",
+   "english": "This pane already has the maximum of eight watches.",
+   "current": "Ruta har allereie nådd grensa på åtte overvakingar."
+  },
+  {
+   "i": 31,
+   "locale": "nn",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "The second sentence says the terminal is being stopped, but the subject is missing.",
+   "suggestion": "Tidsgrensa for den gjennomgåtte kommandoen er nådd. Terminalen som høyrer til kommandoen, vert stoppa. Sjekk eventuelle verknader.",
+   "catalog": "po:kwi.po",
+   "key": "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.",
+   "english": "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects.",
+   "current": "Den gjennomgåtte tidsgrensa for kommandoen er nådd. Stoppar terminalen som høyrer til kommandoen. Sjekk kva kommandoen kan ha gjort."
+  },
+  {
+   "i": 36,
+   "locale": "nn",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Held fram” means continued, not resumed after being paused.",
+   "suggestion": "Delinga er teken opp att med berre teksten i det synlege området. Historikken som er teken vare på, vert ikkje lenger send.",
+   "catalog": "po:kwi.po",
+   "key": "Sharing resumed with viewport-only text; retained history is no longer sent.",
+   "english": "Sharing resumed with viewport-only text; retained history is no longer sent.",
+   "current": "Delinga held fram med berre teksten i det synlege området. Historikken som er teken vare på, vert ikkje lenger send."
+  },
+  {
+   "i": 32,
+   "locale": "pl",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Changes \"include\" to \"share,\" altering the setting's action.",
+   "suggestion": "Uwzględniaj aplikacje korzystające z ekranu alternatywnego (edytory, aplikacje TUI)",
+   "catalog": "po:kwi.po",
+   "key": "@option:checkInclude alternate-screen apps (editors, TUIs)",
+   "english": "Include alternate-screen apps (editors, TUIs)",
+   "current": "Udostępniaj aplikacje korzystające z ekranu alternatywnego (edytory, aplikacje TUI)"
+  },
+  {
+   "i": 6,
+   "locale": "pl",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Adds memory allocation, which the English message does not specify.",
+   "suggestion": "Nie można przydzielić stanu terminala.",
+   "catalog": "po:kwi-terminal.po",
+   "key": "Could not allocate terminal state.",
+   "english": "Could not allocate terminal state.",
+   "current": "Nie można przydzielić pamięci na stan terminala."
+  },
+  {
+   "i": 26,
+   "locale": "pl",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "\"Moduł gościa\" means a guest module, not guest code.",
+   "suggestion": "Wyczyszczono lokalny stan rozszerzenia. Nie uruchomiono żadnego kodu gościa.",
+   "catalog": "po:kwi.po",
+   "key": "Local extension state cleared. No guest was run.",
+   "english": "Local extension state cleared. No guest was run.",
+   "current": "Wyczyszczono lokalny stan rozszerzenia. Nie uruchomiono żadnego modułu gościa."
+  },
+  {
+   "i": 6,
+   "locale": "pt",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Adds memory allocation, which the English message does not specify.",
+   "suggestion": "Não foi possível alocar o estado do terminal.",
+   "catalog": "po:kwi-terminal.po",
+   "key": "Could not allocate terminal state.",
+   "english": "Could not allocate terminal state.",
+   "current": "Não foi possível reservar memória para o estado do terminal."
+  },
+  {
+   "i": 0,
+   "locale": "pt",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "\"Posicionamento\" suggests placement or positioning, not seeking to a location.",
+   "suggestion": "O fornecedor recusou a procura verificada.",
+   "catalog": "po:kwi.po",
+   "key": "Provider refused the verified seek.",
+   "english": "Provider refused the verified seek.",
+   "current": "O fornecedor recusou o posicionamento verificado."
+  },
+  {
+   "i": 37,
+   "locale": "ru",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Adds that the saved item is a snippet, which the English does not say.",
+   "suggestion": "Сохранено локально. Не храните пароли и токены во фрагментах.",
+   "catalog": "po:kwi.po",
+   "key": "@infoSaved locally. Avoid storing passwords or tokens in snippets.",
+   "english": "Saved locally. Avoid storing passwords or tokens in snippets.",
+   "current": "Фрагмент сохранён локально. Не храните пароли и токены во фрагментах."
+  },
+  {
+   "i": 6,
+   "locale": "ru",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Adds memory allocation, which the English message does not specify.",
+   "suggestion": "Не удалось выделить ресурсы для состояния терминала.",
+   "catalog": "po:kwi-terminal.po",
+   "key": "Could not allocate terminal state.",
+   "english": "Could not allocate terminal state.",
+   "current": "Не удалось выделить память под состояние терминала."
+  },
+  {
+   "i": 11,
+   "locale": "ru",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "\"Вне приватного сеанса\" does not clearly mean the pane is non-private.",
+   "suggestion": "Перед запуском этого расширения проверьте текущую неп приватную панель и обновите её метаданные.",
+   "catalog": "po:kwi.po",
+   "key": "Review the current non-private pane and refresh its metadata before running this extension.",
+   "english": "Review the current non-private pane and refresh its metadata before running this extension.",
+   "current": "Перед запуском расширения проверьте текущую панель вне приватного сеанса и обновите её метаданные."
+  },
+  {
+   "i": 18,
+   "locale": "sk",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The word order makes the phrase ungrammatical and unclear.",
+   "suggestion": "hľadať v histórii všetkých výstupov terminála",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "hľadať vo všetkých výstupoch terminálu história panely"
+  },
+  {
+   "i": 18,
+   "locale": "sl",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The word order makes the phrase ungrammatical and unclear.",
+   "suggestion": "iskanje po zgodovini vseh izpisov terminala",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "iskanje po vseh izpisih terminala zgodovina plošče"
+  },
+  {
+   "i": 1,
+   "locale": "sl",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The adjective and noun disagree in gender; \"prednastavitev\" is feminine.",
+   "suggestion": "Privzeto prednastavitev terminala upravlja sistem.",
+   "catalog": "po:kwi.po",
+   "key": "The default terminal preset is managed by the system.",
+   "english": "The default terminal preset is managed by the system.",
+   "current": "Privzeto prednastavitev terminala upravlja sistem."
+  },
+  {
+   "i": 18,
+   "locale": "sr",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The word order makes the phrase ungrammatical and unclear.",
+   "suggestion": "претрага историје целокупног излаза терминала",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "претрага целог излаза терминала историја окна"
+  },
+  {
+   "i": 18,
+   "locale": "sr@ijekavian",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The word order makes the phrase ungrammatical and unclear.",
+   "suggestion": "претрага историје цјелокупног излаза терминала",
+   "catalog": "po:kwi.po",
+   "key": "@info:keywordssearch all terminal output history panes",
+   "english": "search all terminal output history panes",
+   "current": "претрага целог излаза терминала историја окна"
+  },
+  {
+   "i": 38,
+   "locale": "vi",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "“Đặt lại” is awkward here and suggests setting something again rather than resetting changes.",
+   "suggestion": "Không có thay đổi nào chưa lưu trong cấu hình đặt sẵn cần đặt lại.",
+   "catalog": "po:kwi.po",
+   "key": "@info:accessibilityThere are no unsaved preset changes to reset.",
+   "english": "There are no unsaved preset changes to reset.",
+   "current": "Không có thay đổi nào chưa lưu đối với cấu hình đặt sẵn để đặt lại."
+  },
+  {
+   "i": 25,
+   "locale": "vi",
+   "severity": "medium",
+   "type": "wrong-meaning",
+   "note": "Changes the target into a pane and the recipient into a receiving pane.",
+   "suggestion": "Một mục tiêu đã thay đổi hoặc không còn đủ điều kiện. Chưa gửi văn bản nào; hãy làm mới danh sách người nhận.",
+   "catalog": "po:kwi.po",
+   "key": "@infoA target changed or is no longer eligible. No text was sent; refresh the recipient list.",
+   "english": "A target changed or is no longer eligible. No text was sent; refresh the recipient list.",
+   "current": "Một ô đích đã thay đổi hoặc không còn đủ điều kiện. Chưa gửi văn bản nào; hãy làm mới danh sách ô nhận."
+  },
+  {
+   "i": 1,
+   "locale": "vi",
+   "severity": "medium",
+   "type": "grammar",
+   "note": "The word order is unnatural and makes the source of the setting unclear.",
+   "suggestion": "Được đặt bởi ứng dụng đầu cuối",
+   "catalog": "po:kwi.po",
+   "key": "@infoSet by terminal application",
+   "english": "Set by terminal application",
+   "current": "Do ứng dụng chạy trong thiết bị đầu cuối đặt"
+  }
+ ],
+ "scripted": {
+  "missing": [
+   {
+    "catalog": "po:kwi-terminal.po",
+    "key": "Close each placeholder with }. Use {{ and }} for literal braces.",
+    "english": "Close each placeholder with }. Use {{ and }} for literal braces.",
+    "locales": [
+     "de",
+     "hu",
+     "sv"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:buttonClear pinned actions",
+    "english": "Clear pinned actions",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:buttonContinue in private terminal…",
+    "english": "Continue in private terminal…",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:buttonMore Font Actions",
+    "english": "More Font Actions",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:inmenu %1 is the application nameOpen with %1",
+    "english": "Open with %1",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:inmenuOpen Folder With…",
+    "english": "Open Folder With…",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:inmenuOpen With…",
+    "english": "Open With…",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:inmenuOther Application…",
+    "english": "Other Application…",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@action:inmenuSpecify font options…",
+    "english": "Specify font options…",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info%1 pinned action. Pin or unpin in the action picker.",
+    "english": "%1 pinned action. Pin or unpin in the action picker.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityConnection type",
+    "english": "Connection type",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityEnable custom window size to change the number of columns.",
+    "english": "Enable custom window size to change the number of columns.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityEnable custom window size to change the number of rows.",
+    "english": "Enable custom window size to change the number of rows.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityHost reached from the SSH server",
+    "english": "Host reached from the SSH server",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityLoopback listening port",
+    "english": "Loopback listening port",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityRemote target port",
+    "english": "Remote target port",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilityRequested key lifetime",
+    "english": "Requested key lifetime",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:accessibilitySaved connection name",
+    "english": "Saved connection name",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:placeholderAliases from SSH config and static includes…",
+    "english": "Aliases from SSH config and static includes…",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info:placeholderConnection name",
+    "english": "Connection name",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoA bell in an unfocused terminal also sends a desktop notification, which System Settings controls.",
+    "english": "A bell in an unfocused terminal also sends a desktop notification, which System Settings controls.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoA hidden tab bar can be brought back with %1, or you can access application settings from the context menu.",
+    "english": "A hidden tab bar can be brought back with %1, or you can access application settings from the context menu.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoCannot start ssh-add. Check the identity path and provider.",
+    "english": "Cannot start ssh-add. Check the identity path and provider.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoConnection removed.",
+    "english": "Connection removed.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoConnection saved.",
+    "english": "Connection saved.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoCould not remove the connection.",
+    "english": "Could not remove the connection.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoCould not save. Enter a name and a valid SSH destination without command-line options.",
+    "english": "Could not save. Enter a name and a valid SSH destination without command-line options.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoDiscovered names are a static index, not verified routes. Conditional configuration, dynamic tokens and Match commands are evaluated only by SSH when you connect.",
+    "english": "Discovered names are a static index, not verified routes. Conditional configuration, dynamic tokens and Match commands are evaluated only by SSH when you connect.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoInstall the selected provider on this machine before connecting.",
+    "english": "Install the selected provider on this machine before connecting.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoListens only on 127.0.0.1. Keep the tunnel tab open; close it to stop forwarding.",
+    "english": "Listens only on 127.0.0.1. Keep the tunnel tab open; close it to stop forwarding.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoLocking the shared agent may prevent other apps and automated connections from authenticating until it is unlocked.",
+    "english": "Locking the shared agent may prevent other apps and automated connections from authenticating until it is unlocked.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoMiddle-click paste also works with this option off.",
+    "english": "Middle-click paste also works with this option off.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoMosh must also be available on the remote host and permitted by its network.",
+    "english": "Mosh must also be available on the remote host and permitted by its network.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoOpen a new tab using the system's SSH client. Host checks, authentication, ports and jump hosts use your OpenSSH configuration. No password is stored here.",
+    "english": "Open a new tab using the system's SSH client. Host checks, authentication, ports and jump hosts use your OpenSSH configuration. No password is stored here.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoRemoves the chosen identity from the shared agent, not the key file. Existing clients may lose future authentication.",
+    "english": "Removes the chosen identity from the shared agent, not the key file. Existing clients may lose future authentication.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoThe installed ssh-add client prompts for any passphrase in a private terminal pane. Lifetime and confirmation depend on agent support.",
+    "english": "The installed ssh-add client prompts for any passphrase in a private terminal pane. Lifetime and confirmation depend on agent support.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoUnlocking affects the shared agent, not the application window.",
+    "english": "Unlocking affects the shared agent, not the application window.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoUse the interactive SFTP console to list, upload or download files.",
+    "english": "Use the interactive SFTP console to list, upload or download files.",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@infoYou can access application settings from the context menu.",
+    "english": "You can access application settings from the context menu.",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@item1 hour",
+    "english": "1 hour",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@item15 minutes",
+    "english": "15 minutes",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@item8 hours",
+    "english": "8 hours",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@item:inlistboxKonsole Color Schemes (*.colorscheme)",
+    "english": "Konsole Color Schemes (*.colorscheme)",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@item:inlistboxOpen a new tab",
+    "english": "Open a new tab",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@item:inlistboxOpen a new window",
+    "english": "Open a new window",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemAgent default",
+    "english": "Agent default",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemLocal SOCKS proxy (ssh)",
+    "english": "Local SOCKS proxy (ssh)",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemLocal port forwarding (ssh)",
+    "english": "Local port forwarding (ssh)",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemRoaming shell (mosh)",
+    "english": "Roaming shell (mosh)",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemSFTP file-transfer console (sftp)",
+    "english": "SFTP file-transfer console (sftp)",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemSSH terminal (ssh)",
+    "english": "SSH terminal (ssh)",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Black",
+    "english": "Bright Black",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Blue",
+    "english": "Bright Blue",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Cyan",
+    "english": "Bright Cyan",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Green",
+    "english": "Bright Green",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Magenta",
+    "english": "Bright Magenta",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Red",
+    "english": "Bright Red",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright White",
+    "english": "Bright White",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorBright Yellow",
+    "english": "Bright Yellow",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorCursor",
+    "english": "Cursor",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorCursor:",
+    "english": "Cursor:",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorFaint Black",
+    "english": "Faint Black",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorFaint Red",
+    "english": "Faint Red",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorText Under Cursor",
+    "english": "Text Under Cursor",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:colorText under cursor:",
+    "english": "Text under cursor:",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:listboxAgent lifetime",
+    "english": "Agent lifetime",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:listboxWhen opened by other applications:",
+    "english": "When opened by other applications:",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:spinboxLocal port",
+    "english": "Local port",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:textboxFont options",
+    "english": "Font options",
+    "locales": [
+     "nn",
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@label:textboxSaved name (optional)",
+    "english": "Saved name (optional)",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkAlways show KeyToolBar",
+    "english": "Always show KeyToolBar",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkConfirm pasting multiple lines",
+    "english": "Confirm pasting multiple lines",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkConfirm quit when a command is running",
+    "english": "Confirm quit when a command is running",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkCopy mouse-selected text to clipboard",
+    "english": "Copy mouse-selected text to clipboard",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkFlash the terminal border on bell",
+    "english": "Flash the terminal border on bell",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkI reviewed this shared-agent action",
+    "english": "I reviewed this shared-agent action",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkReconnect after interrupted SSH shell",
+    "english": "Reconnect after interrupted SSH shell",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkRequire Ctrl when clicking links",
+    "english": "Require Ctrl when clicking links",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkRequire agent confirmation for each use",
+    "english": "Require agent confirmation for each use",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkShow pane headers",
+    "english": "Show pane headers",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkShow status icons",
+    "english": "Show status icons",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@option:checkUse custom size for new windows",
+    "english": "Use custom size for new windows",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:groupAction palette",
+    "english": "Action palette",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:groupBell",
+    "english": "Bell",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:groupKeyToolBar",
+    "english": "KeyToolBar",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:groupWindows",
+    "english": "Windows",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:menuOpen Folder With",
+    "english": "Open Folder With",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:menuOpen With",
+    "english": "Open With",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:windowClose Pane?",
+    "english": "Close Pane?",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:windowConnections and Tunnels",
+    "english": "Connections and Tunnels",
+    "locales": [
+     "sk"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:windowImport Color Scheme",
+    "english": "Import Color Scheme",
+    "locales": [
+     "nn"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@title:windowSpecify Font Options",
+    "english": "Specify Font Options",
+    "locales": [
+     "nn",
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "Forge Dark High Contrast",
+    "english": "Forge Dark High Contrast",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "Forge Light High Contrast",
+    "english": "Forge Light High Contrast",
+    "locales": [
+     "sr@ijekavian",
+     "sr@ijekavianlatin"
+    ]
+   }
+  ],
+  "untranslated": [
+   {
+    "catalog": "po:kwi.po",
+    "key": "@info color scheme preview. Keep the shell command syntax intact.user@host:~/Documents $ echo \"Hello, world\"",
+    "english": "user@host:~/Documents $ echo \"Hello, world\"",
+    "locales": [
+     "ar",
+     "sl",
+     "zh_CN"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "@itemSSH terminal (ssh)",
+    "english": "SSH terminal (ssh)",
+    "locales": [
+     "sr@latin"
+    ]
+   },
+   {
+    "catalog": "po:kwi.po",
+    "key": "Secret Service (secret-tool)",
+    "english": "Secret Service (secret-tool)",
+    "locales": [
+     "ar",
+     "az",
+     "bg",
+     "bn",
+     "ca",
+     "ca@valencia",
+     "cs",
+     "da",
+     "de",
+     "es",
+     "fa",
+     "fi",
+     "fr",
+     "he",
+     "hi",
+     "hu",
+     "id",
+     "it",
+     "ja",
+     "ka",
+     "kk",
+     "ko",
+     "lt",
+     "lv",
+     "ms",
+     "nb",
+     "nl",
+     "nn",
+     "pl",
+     "pt",
+     "pt_BR",
+     "ru",
+     "sk",
+     "sl",
+     "sr",
+     "sr@latin",
+     "sv",
+     "th",
+     "tr",
+     "ug",
+     "uk",
+     "uz",
+     "vi",
+     "zh_CN",
+     "zh_TW"
+    ]
+   }
+  ]
+ }
+}

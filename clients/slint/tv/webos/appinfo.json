@@ -1,0 +1,11 @@
+{
+  "id": "io.github.snapetech.kwing",
+  "version": "0.1.0",
+  "vendor": "SnapeTech",
+  "type": "web",
+  "main": "index.html",
+  "requiredACG": [],
+  "title": "kwiNG",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png"
+}

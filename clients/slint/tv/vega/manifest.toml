@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+schema-version = 1
+
+[package]
+id = "org.snapetech.kwing"
+title = "kwiNG"
+icon = "@image/kwing.png"
+
+[os.version]
+min = "1.2"
+target = "2.0"
+
+[components]
+[[components.interactive]]
+id = "org.snapetech.kwing.main"
+categories = ["com.amazon.category.main"]
+launch-type = "singleton"
+runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
+
+[wants]
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
+
+[[wants.service]]
+id = "com.amazon.gipc.uuid.*"
+
+[offers]
+[[offers.service]]
+id = "com.amazon.gipc.uuid.*"

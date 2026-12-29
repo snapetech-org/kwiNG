@@ -31,10 +31,12 @@ public:
 
     void setSession(TerminalSession *session);
     void setHostError(const QString &message);
+    [[nodiscard]] bool canFindNext() const;
     void showFind();
     void findNext(bool forward = true);
 
 Q_SIGNALS:
+    void canFindNextChanged();
     void contextMenuRequested(const QPoint &globalPosition, const QUrl &link);
     void multilinePasteRequested(Kwi::Session *origin, const QString &text);
     void linkActivated(const QUrl &url);

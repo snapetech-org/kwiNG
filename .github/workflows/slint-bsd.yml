@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: CC0-1.0
+name: Slint BSD clients
+
+on:
+  pull_request:
+    paths:
+      - 'clients/slint/Cargo.toml'
+      - 'clients/slint/Cargo.lock'
+      - 'clients/slint/build.rs'
+      - 'clients/slint/src/**'
+      - 'clients/slint/ui/**'
+      - '.github/workflows/slint-bsd.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'clients/slint/Cargo.toml'
+      - 'clients/slint/Cargo.lock'
+      - 'clients/slint/build.rs'
+      - 'clients/slint/src/**'
+      - 'clients/slint/ui/**'
+      - '.github/workflows/slint-bsd.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slint-bsd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freebsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the Slint client on FreeBSD
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.2'
+          arch: x86_64
+          copyback: false
+          prepare: |
+            pkg install -y rust pkgconf fontconfig freetype2 libX11 libXcursor libxkbcommon wayland
+          run: |
+            set -eu
+            rustc --version
+            cargo --version
+            cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+
+  netbsd:
+    needs: freebsd
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the Slint client on NetBSD
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          arch: x86_64
+          copyback: false
+          prepare: |
+            ftp -o /tmp/xbase.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xbase.tar.xz
+            ftp -o /tmp/xcomp.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xcomp.tar.xz
+            tar -xJpf /tmp/xbase.tar.xz -C /
+            tar -xJpf /tmp/xcomp.tar.xz -C /
+            # The NetBSD X11 base/development sets above provide libX11 and its headers.
+            /usr/sbin/pkg_add -u rust-bin pkgconf fontconfig freetype2 libXcursor libxkbcommon wayland
+          run: |
+            set -eu
+            rustc --version
+            cargo --version
+            cargo build --locked --release --manifest-path clients/slint/Cargo.toml
+
+  openbsd:
+    needs: netbsd
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the Slint client on OpenBSD
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '8.0'
+          arch: x86_64
+          copyback: false
+          prepare: |
+            pkg_add rust pkgconf fontconfig freetype libX11 libXcursor libxkbcommon wayland
+          run: |
+            set -eu
+            rustc --version
+            cargo --version
+            cargo build --locked --release --manifest-path clients/slint/Cargo.toml

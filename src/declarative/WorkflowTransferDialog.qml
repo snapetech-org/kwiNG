@@ -158,11 +158,15 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth
-                ListView {
+                WorkspaceList {
+                    listName: KI18n.i18nc("@region", "Workflow entries")
                     clip: true
                     model: dialog.revision.length ? dialog.incoming : dialog.localEntries
                     delegate: Controls.CheckDelegate {
                         id: row
+                        Accessible.name: modelData.name
+                        Accessible.description: !dialog.revision.length ? "" : modelData.status === "same" ? KI18n.i18nc("@info", "Already identical")
+                            : modelData.status === "conflict" ? KI18n.i18nc("@info", "Name conflict") : KI18n.i18nc("@info", "New")
                         required property var modelData
                         width: ListView.view.width
                         checkable: !!dialog.revision.length && modelData.status !== "same"
@@ -204,7 +208,7 @@ Controls.Dialog {
                         Layout.fillWidth: true
                         text: dialog.revision.length ? KI18n.i18nc("@label", "Incoming value") : KI18n.i18nc("@label", "Local value")
                     }
-                    Controls.TextArea {
+                    WorkspaceTextArea {
                         Layout.fillWidth: true
                         text: dialog.detail ? dialog.formatValue(dialog.revision.length ? dialog.detail.incoming : dialog.detail.value) : ""
                         readOnly: true
@@ -229,7 +233,7 @@ Controls.Dialog {
                         Layout.fillWidth: true
                         text: KI18n.i18nc("@label", "Existing value (would be replaced)")
                     }
-                    Controls.TextArea {
+                    WorkspaceTextArea {
                         visible: dialog.detail?.status === "conflict"
                         Layout.fillWidth: true
                         text: dialog.formatValue(dialog.detail?.existing ?? "")
@@ -286,7 +290,7 @@ Controls.Dialog {
             text: dialog.message
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
         }
     }
 }

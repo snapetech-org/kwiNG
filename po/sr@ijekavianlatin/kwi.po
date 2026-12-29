@@ -215,9 +215,7 @@ msgid "Switch to Tab %1"
 msgstr "Prebaci na jezičak %1"
 
 #: src/declarative/ActionDefinitions.qml:53
-#, fuzzy, kde-format
-#| msgctxt "@title"
-#| msgid "Presets"
+#, kde-format
 msgctxt "@title:group"
 msgid "Presets"
 msgstr "Pretpodešavanja"
@@ -2811,3 +2809,1172 @@ msgstr "Ciljno okno terminala više nije dostupno."
 
 #~ msgid "Close Terminal"
 #~ msgstr "Zatvori terminal"
+
+#. Workspace help. Use the existing Serbian script fallback where a local translation is absent.
+#: src/declarative/Main.qml
+msgctxt "@action"
+msgid "Review Privacy…"
+msgstr "Pregledaj privatnost…"
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Assign the command kwing --summon to a desktop keyboard shortcut. It reuses "
+"a dedicated shell window and minimizes it when active. X11 supports top "
+"placement; Wayland placement and activation depend on the compositor."
+msgstr ""
+"Dodelite naredbu kwing --summon prečici na tastaturi u okruženju radne "
+"površi. Naredba koristi isti namenski prozor školjke i minimizuje ga ako je "
+"aktivan. X11 podržava postavljanje pri vrhu, dok na Wayland-u položaj i "
+"aktiviranje zavise od kompozitora."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Browse explicit SFTP hosts, preview and review UTF-8 text edits, and plan "
+"file or directory transfers. Pause or retry interrupted files with verified "
+"staging bytes. Unfinished transfers recover when you reconnect to the same "
+"endpoint; review them and explicitly start the queue. Final destinations are"
+" never silently overwritten."
+msgstr ""
+"Pregledajte sadržaj izričito navedenih SFTP računara, pogledajte i proverite"
+" izmene UTF-8 teksta i planirajte prenos fajlova ili direktorijuma. "
+"Pauzirajte prenos fajlova ili ponovo pokrenite prekinute prenose koristeći "
+"proverene privremeno sačuvane bajtove. Nedovršeni prenosi se vraćaju kada se"
+" ponovo povežete sa istim odredištem. Pregledajte ih i izričito pokrenite "
+"red prenosa. Postojeći sadržaj na konačnom odredištu nikada se ne prepisuje "
+"bez obaveštenja."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Browse the local machine, preview bounded UTF-8 files, copy paths, and open "
+"a new local shell in a folder. The inline editor checks whether the original"
+" changed before replacing it."
+msgstr ""
+"Pregledajte sadržaj lokalnog računara, pogledajte UTF-8 fajlove ograničene "
+"veličine, kopirajte putanje i otvorite novu lokalnu školjku u izabranoj "
+"fascikli. Ugrađeni uređivač pre zamene proverava da li je izvorni fajl "
+"izmenjen."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Choose a destination, terminal, SFTP, Mosh or local tunnel. The installed "
+"client owns authentication and verification. Discovered configuration "
+"aliases do not prove a server's identity."
+msgstr ""
+"Izaberite odredište, terminal, SFTP, Mosh ili lokalni tunel. Instalirani "
+"klijent obavlja autentifikaciju i proveru. Alijasi pronađeni u podešavanjima"
+" ne potvrđuju identitet servera."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Choose a temporary Bash, Zsh or Fish hook, review it and run it yourself in "
+"the corresponding shell. Track shell-reported duration, exit status, labels "
+"and one-shot failure notices. Optional 32 KiB output capture stays in "
+"memory. Shell marks are not verified process results."
+msgstr ""
+"Izaberite privremenu zakačku za Bash, Zsh ili Fish, pregledajte je i sami je"
+" pokrenite u odgovarajućoj školjci. Pratite trajanje, izlazni status i "
+"oznake koje prijavljuje školjka, kao i jednokratna obaveštenja o greškama. "
+"Ako uključite beleženje izlaza, do 32 KiB ostaje u memoriji. Oznake školjke "
+"nisu provereni rezultati procesa."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In"
+" tmux Control Workspace, review the live layout and explicitly enable direct"
+" input for one pane; copy mode has separate controls. Choose the exact "
+"provider account, resource or container for cloud sessions and logs. Review "
+"signed sandboxed extensions and their one-time proposed actions. Native and "
+"web console availability depends on installed providers."
+msgstr ""
+"Pronađite Git radna stabla, stavke za praćenje na projektu i sesije tmux-a, "
+"Screen-a i Zellij-a. U radnom prostoru za upravljanje tmux-om pregledajte "
+"trenutni raspored i izričito omogućite direktan unos u jedno okno. Režim "
+"kopiranja ima zasebne kontrole. Za sesije i dnevnike u oblaku izaberite "
+"tačan nalog kod dobavljača, resurs ili kontejner. Pregledajte potpisana "
+"proširenja koja rade u izolovanom okruženju i jednokratne radnje koje "
+"predlažu. Dostupnost izvorne i veb konzole zavisi od instaliranih dobavljača"
+" usluga."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Discover tmux sessions or enter a name. Configure recognized serial devices "
+"on Linux, macOS or Windows with the installed client, or explicitly opt in "
+"to unencrypted Telnet. Install missing providers separately."
+msgstr ""
+"Pronađite sesije tmux-a ili unesite naziv. Podesite prepoznate serijske "
+"uređaje na sistemima Linux, macOS ili Windows pomoću instaliranog klijenta "
+"ili izričito omogućite nešifrovani Telnet. Zasebno instalirajte komponente "
+"dobavljača koje nedostaju."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Explicitly start recording incoming output only. Pause or stop at any time. "
+"Review styled graphical playback or accessible text in a standalone viewer "
+"with adjustable speed and no attached PTY. Separately start a timestamped "
+"log to preserve UTC receipt times and new incoming bytes for JSON Lines "
+"export. Select up to eight segments for bounded rotation and export the "
+"listed consecutive saved segments together. Output may contain secrets, so "
+"recordings stay local."
+msgstr ""
+"Izričito pokrenite snimanje, koje obuhvata samo pristižući izlaz. Snimanje "
+"možete pauzirati ili zaustaviti u svakom trenutku. Pregledajte grafičku "
+"reprodukciju sa oblikovanjem ili pristupačni tekst u zasebnom pregledaču sa "
+"podesivom brzinom, bez povezanog PTY-a. Zasebno pokrenite dnevnik sa "
+"vremenskim oznakama da biste za izvoz u JSON Lines sačuvali nove pristigle "
+"bajtove i vreme njihovog prijema u UTC-u. Izaberite do osam segmenata da "
+"ograničite broj segmenata u rotaciji, pa uzastopne sačuvane segmente sa "
+"spiska izvezite zajedno. Izlaz može sadržati tajne podatke, pa snimci ostaju"
+" lokalni."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Export snippets, SSH bookmarks, serial profiles, watches or runbooks as "
+"local JSON. Review and select exact additions or replacements. Import does "
+"not run commands or arm rules."
+msgstr ""
+"Izvezite isečke, SSH obeleživače, serijske profile, praćenja ili operativna "
+"uputstva u lokalni JSON fajl. Pregledajte stavke i tačno izaberite šta se "
+"dodaje ili zamenjuje. Uvoz ne izvršava naredbe niti aktivira pravila."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"In keyboard selection mode use the arrows to select, Enter to copy or Escape"
+" to cancel. The shell does not receive these keys."
+msgstr ""
+"U režimu biranja tastaturom koristite strjelice za biranje, Enter za "
+"kopiranje i Escape za odustajanje. Ovi tasteri se ne šalju školjci."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Inspect the existing SSH agent's public fingerprints, then explicitly "
+"add/remove a key or lock/unlock the shared agent in a private terminal. "
+"kwiNG does not store passphrases or key material."
+msgstr ""
+"Proverite javne otiske ključeva postojećeg SSH agenta, pa u privatnom "
+"terminalu izričito dodajte ili uklonite ključ, odnosno zaključajte ili "
+"otključajte deljeni agent. kwiNG ne čuva pristupne fraze ni materijal "
+"ključeva."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Manage a window-owned local, SOCKS or reverse SSH tunnel. Requires a trusted"
+" host and noninteractive authentication. Explicit start/stop, diagnostics "
+"and forwarding status; no shell command or persistent secret."
+msgstr ""
+"Upravljajte lokalnim, SOCKS ili obrnutim SSH tunelom vezanim za prozor. "
+"Potrebni su pouzdan SSH domaćin i neinteraktivna autentifikacija. Tunel se "
+"izričito pokreće i zaustavlja, uz dijagnostiku i prikaz stanja "
+"prosleđivanja. Nema naredbi školjke ni trajno sačuvanih tajnih podataka."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Mark the selected text's starting row or the viewport's top row, name it and"
+" add a note. Positions can expire. A process-exit watch retains the pane on "
+"a matching result; it is not a per-command watch."
+msgstr ""
+"Označite početni red izabranog teksta ili gornji red vidljivog dela okna, "
+"dajte oznaci naziv i dodajte belešku. Označene pozicije mogu prestati da "
+"važe. Praćenje završetka procesa zadržava okno ako rezultat odgovara uslovu;"
+" ne prati pojedinačne naredbe."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Move keyboard focus from the active terminal to its nearest pane divider. "
+"Use the indicated arrow keys to resize the panes; hold Shift for larger "
+"steps."
+msgstr ""
+"Prebacite fokus tastature sa aktivnog terminala na najbliži razdelnik okana."
+" Menjajte veličinu okana naznačenim tasterima sa strelicama; držite Shift za"
+" veće pomake."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Pin tabs to keep them at the start and protect from closure, give tabs group"
+" names, sort by group or title, and reopen recently closed local layouts as "
+"fresh shells."
+msgstr ""
+"Zakačite jezičke da ostanu na početku i budu zaštićeni od zatvaranja. "
+"Dodelite im nazive grupa, sortirajte ih po grupi ili naslovu i ponovo "
+"otvorite nedavno zatvorene lokalne rasporede sa novim školjkama."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Private workspace panes are excluded from cross-pane tools, automated "
+"capture and layout saving. Enabling privacy discards marks, captured output "
+"and the timeline and revokes sharing. It leaves shell history, clipboard and"
+" saved recordings intact."
+msgstr ""
+"Privatna okna su izuzeta iz alatki za više okana, automatskog snimanja i "
+"čuvanja rasporeda. Uključivanje privatnosti briše oznake, snimljeni izlaz i "
+"vremensku liniju i prekida dijeljenje. Istorija školjke, klipbord i sačuvani"
+" snimci ostaju netaknuti."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Read local memory, volume, load and process snapshots. Process details "
+"exclude command-line arguments and environments; these are not remote server"
+" metrics."
+msgstr ""
+"Pregledajte trenutno stanje lokalne memorije, volumena, opterećenja i "
+"procesa. Detalji o procesima ne obuhvataju argumente komandne linije ni "
+"okruženja procesa. Ovo nisu pokazatelji udaljenog servera."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Request fixed read-only Linux memory, filesystem, load and uptime metrics "
+"via trusted noninteractive SSH. Optional remote-user process listing and "
+"15-second refresh stop when closed."
+msgstr ""
+"Zatražite unapred određene pokazatelje za memoriju, fajl sisteme, "
+"opterećenje i vreme neprekidnog rada Linux sistema preko pouzdane "
+"neinteraktivne SSH veze, bez izmena na sistemu. Opcionalni prikaz procesa "
+"udaljenog korisnika i osvežavanje na svakih 15 sekundi prestaju kada "
+"zatvorite prikaz."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Review and encrypt presets, layouts, snippets and hosts for sharing. "
+"Synchronize eligible launch profiles continuously across devices through a "
+"folder or your HTTPS relay account; recover missing profiles and review "
+"conflicting edits. Remember credentials only through the native keychain. "
+"Local credentials, environment and profile deletion do not propagate."
+msgstr ""
+"Pregledajte i šifrujte predefinisane postavke, rasporede, isečke i računare "
+"za deljenje. Neprekidno sinhronizujte podržane profile za pokretanje na više"
+" uređaja preko fascikle ili naloga na HTTPS posredniku. Vratite profile koji"
+" nedostaju i pregledajte sukobljene izmene. Pristupne podatke čuvajte "
+"isključivo u sistemskom privesku ključeva. Lokalni pristupni podaci, "
+"okruženje i brisanje profila ne prenose se na druge uređaje."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Review text before paste or copy. Use {{name}} for a quoted POSIX argument, "
+":int for digits, :secret for a masked field and :raw for explicit raw "
+"syntax. For common errors, review a redacted non-private output preview and "
+"request an offline diagnostic draft. Use Edit macros to create command, "
+"delay, draft, note and clipboard steps. Run macros opens a local execution "
+"checkpoint; reviewed command steps run in new terminal tabs and stop at "
+"failures or manual review. Use explicit prerequisites to block dependent "
+"steps when a prerequisite is skipped. Author optional compensation commands;"
+" review and run rollback separately. Find named runbooks in the action "
+"palette. Recover uncertain steps only after inspecting their effects. The "
+"shell may echo pasted values or store them in history."
+msgstr ""
+"Pregledajte tekst pre nalepljivanja ili kopiranja. Koristite {{name}} za "
+"POSIX argument pod navodnicima, :int za cifre, :secret za maskirano polje i "
+":raw da izričito zadate sintaksu bez obrade. Kod čestih grešaka pregledajte "
+"izlaz koji nije privatan i iz kog su uklonjeni osetljivi podaci, pa "
+"zatražite nacrt dijagnostike bez mrežne veze. U odeljku „Uredi makroe“ "
+"dodajte korake za naredbe, čekanje, nacrte, beleške i rad sa klipbordom. "
+"Radnja „Pokreni makroe“ otvara lokalnu kontrolnu tačku za izvršavanje. "
+"Pregledane naredbe izvršavaju se u novim jezičcima terminala, a izvršavanje "
+"se zaustavlja pri grešci ili kada je potreban ručni pregled. Izričito "
+"zadajte preduslove kako se zavisni koraci ne bi izvršili ako je preduslov "
+"preskočen. Po želji pripremite naredbe za poništavanje, pa zasebno "
+"pregledajte i pokrenite vraćanje prethodnog stanja. Operativna uputstva "
+"potražite po nazivu u paleti radnji. Nastavite od koraka sa neizvesnim "
+"ishodom tek pošto proverite njihove efekte. Školjka može prikazati "
+"nalepljene vrednosti ili ih sačuvati u istoriji."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Right-click a tab or double-click its label to rename it. Choose Use "
+"Automatic Title to follow the current pane’s title. Right-click empty tab "
+"bar space for new tabs and recently closed layouts."
+msgstr ""
+"Desnim klikom na jezičak ili dvoklikom na njegov natpis možete mu "
+"promijeniti ime. Izaberite automatski naslov da biste pratili naslov tekućeg"
+" okna. Desni klik na prazan dio trake jezičaka nudi nove jezičke i nedavno "
+"zatvorene rasporede."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid "Run macros in a non-private pane outside a full-screen program."
+msgstr ""
+"Pokrenite makroe u oknu koje nije privatno, izvan programa preko cijelog "
+"ekrana."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Save complete retained text or choose structured JSON Lines with an export-"
+"time timestamp and ordered text chunks. Select text and use Save Selected "
+"Text As to export only that reviewed selection. Times are export times, not "
+"historical command times. Use Print Selected Text for a native print review "
+"of the non-private selection."
+msgstr ""
+"Sačuvajte sav zadržani tekst ili izaberite strukturirani format JSON Lines "
+"sa vremenskom oznakom izvoza i delovima teksta poređanim po redosledu. "
+"Izaberite tekst i upotrebite „Sačuvaj izabrani tekst kao“ da biste izvezli "
+"samo pregledani izbor. Vremenske oznake pokazuju vreme izvoza, a ne vreme "
+"izvršavanja naredbi. Upotrebite „Odštampaj izabrani tekst“ da u sistemskom "
+"dijalogu za štampanje pregledate izbor koji nije privatan."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Save layout templates, not live processes. Review missing directories and "
+"profiles before opening. Customize each pane, skip unwanted panes, or "
+"import/export a portable layout."
+msgstr ""
+"Čuvaju se šabloni rasporeda, a ne aktivni procesi. Pre otvaranja proverite "
+"koji direktorijumi i profili nedostaju. Prilagodite svako okno, preskočite "
+"nepotrebna okna ili uvezite ili izvezite prenosivi raspored."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Search full retained history across every open window or one window. Use "
+"case, whole word, regex and a marked command range, then preview and open an"
+" exact numbered match. Recent mode samples a smaller snapshot. Private and "
+"alternate-screen panes are excluded."
+msgstr ""
+"Pretražite celokupnu zadržanu istoriju u svim otvorenim prozorima ili samo u"
+" jednom. Koristite razlikovanje velikih i malih slova, cele reči, regularne "
+"izraze i označeni opseg naredbi, pa pregledajte i otvorite konkretno "
+"numerisano poklapanje. Režim za nedavnu istoriju koristi manji snimak "
+"stanja. Privatna okna i okna sa alternativnim ekranom su izuzeta."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Select recipients explicitly and paste one line to recognized idle local "
+"shells. No Enter and no live keyboard broadcast. Private, remote or busy "
+"panes are excluded."
+msgstr ""
+"Izričito izaberite odredišna okna i nalepite jedan red u prepoznate lokalne "
+"školjke koje miruju. Ne šalje se Enter, niti se pritisci tastera prenose "
+"uživo. Privatna, udaljena i zauzeta okna su izuzeta."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Share the current graphical viewport with up to eight separately invited "
+"peers. For remote guests, first establish an authenticated SSH forward. "
+"Retained history is opt-in. Independently grant draft suggestions, revoke "
+"guests or pause the stream; resume only after reviewing the viewport. No "
+"remote keyboard control."
+msgstr ""
+"Podelite trenutno vidljivi grafički prikaz sa najviše osam zasebno pozvanih "
+"učesnika. Za udaljene goste prvo uspostavite SSH prosleđivanje uz "
+"autentifikaciju. Zadržana istorija se deli samo ako to izaberete. Zasebno "
+"odobrite predlaganje nacrta, ukinite pristup gostima ili pauzirajte prenos. "
+"Nastavite tek nakon pregleda vidljivog dela okna. Nema udaljenog upravljanja"
+" tastaturom."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid "Show the tab bar or open another tab first."
+msgstr "Prvo prikažite traku jezičaka ili otvorite drugi jezičak."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Store a credential in the system keychain, or retrieve it for a reviewed "
+"private pane. No clipboard or plaintext fallback."
+msgstr ""
+"Sačuvajte akreditiv u sistemskom privesku ključeva ili ga preuzmite za "
+"privatno okno koje ste pregledali. Klipbord i nešifrovani tekst nisu "
+"rezervne opcije."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid "Tabs can only move within their pinned or unpinned group."
+msgstr ""
+"Jezičci se mogu pomjerati samo unutar svoje grupe zakačenih ili nezakačenih "
+"jezičaka."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid "Unpin this tab before closing it."
+msgstr "Otkačite ovaj jezičak prije zatvaranja."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Use Focus Tab Bar and the arrow keys to choose a tab. Shift+F10 opens its "
+"options. Escape returns to the terminal. Focus Toolbar reaches preset, alert"
+" and menu controls. Press F1 inside a workspace tool for its help."
+msgstr ""
+"Izaberite Fokus na traku jezičaka i strjelicama izaberite jezičak. Shift+F10"
+" otvara opcije, a Escape vraća fokus na terminal. Fokus na traku alatki vodi"
+" do postavki, obavještenja i menija. Pritisnite F1 u alatki za pomoć."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Use appearance, behavior, presets and keyboard settings to tailor the "
+"terminal. Search actions and configured shortcuts with Find an Action, and "
+"pin frequently used actions with Alt+P or the bookmark button. In Keyboard "
+"settings, inspect exact and prefix conflicts or likely terminal shortcuts "
+"before saving; external bindings may not be known."
+msgstr ""
+"Prilagodite izgled, ponašanje, postavke i tastaturu. Koristite Nađi radnju "
+"za pretragu radnji i prečica. Prikačite česte radnje pomoću Alt+P ili "
+"dugmeta za obilježavanje. Prije čuvanja provjerite iste prečice i njihove "
+"prefikse u postavkama tastature. Spoljne prečice možda nisu poznate."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Watch up to four literal case-sensitive phrases in new stream bytes with "
+"any, all or ordered matching. Save a named recipe or test a sample without "
+"arming it. Load and review a saved recipe, then arm once or repeat with a "
+"cooldown. Watches never execute commands; recipes never contain sampled "
+"output."
+msgstr ""
+"Pratite do četiri doslovne fraze u novopristiglim bajtovima, uz razlikovanje"
+" velikih i malih slova. Zadajte da se poklopi bilo koja fraza, sve fraze ili"
+" sve fraze zadatim redosledom. Sačuvajte pravilo pod nazivom ili ga "
+"isprobajte na uzorku bez aktiviranja. Učitajte i pregledajte sačuvano "
+"pravilo, pa ga aktivirajte jednokratno ili sa ponavljanjem i pauzom između "
+"okidanja. Praćenja nikada ne izvršavaju naredbe, a pravila ne sadrže uzorke "
+"izlaza."
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "SSH forward reverse socks tunnel port lifecycle"
+msgstr ""
+"SSH prosleđivanje obrnuto prosleđivanje SOCKS tunel port životni ciklus"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid ""
+"SSH key agent identity fingerprint password passphrase lock unlock lifetime"
+msgstr ""
+"SSH ključ agent identitet otisak lozinka pristupna fraza zaključavanje "
+"otključavanje rok važenja"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "backup share export import commands hosts"
+msgstr "rezervna kopija deljenje izvoz uvoz naredbe računari"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "bookmark mark note checkpoint exit status success failure"
+msgstr ""
+"obeleživač oznaka beleška kontrolna tačka izlazni status uspeh neuspeh"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "broadcast multi paste selected terminals"
+msgstr "istovremeno nalepljivanje u više izabranih terminala"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "capture replay transcript playback log"
+msgstr "snimanje ponovna reprodukcija transkript reprodukcija dnevnik"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "command shell result exit runtime failure timeline OSC history"
+msgstr ""
+"naredba shell rezultat izlazni kod trajanje neuspeh vremenska linija OSC "
+"istorija"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "credential vault password keychain secret private paste"
+msgstr ""
+"trezor akreditiva lozinka privezak ključeva tajna privatno nalepljivanje"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "diagnostics resources memory disk process cpu"
+msgstr "dijagnostika resursi memorija disk proces CPU"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "encrypted sync team shared folder collaboration export import profile"
+msgstr ""
+"šifrovana sinhronizacija tim deljena fascikla saradnja izvoz uvoz profil"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "file manager folder browse preview edit"
+msgstr "menadžer fajlova fascikla razgledanje pregled uređivanje"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid ""
+"git worktree IDE project tmux panes cloud AWS Azure Kubernetes extensions"
+msgstr ""
+"git worktree IDE projekat tmux okna oblak AWS Azure Kubernetes proširenja"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "guide documentation tutorial tips how to"
+msgstr "vodič dokumentacija uputstvo saveti kako da"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "layout session save restore workspace template"
+msgstr "raspored sesija čuvanje vraćanje radni prostor šablon"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "macro runbook execute command sequence recovery delay retry checkpoint"
+msgstr ""
+"makro operativno uputstvo izvršavanje niz naredbi oporavak odlaganje ponovni"
+" pokušaj kontrolna tačka"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "pin groups sort reopen closed tabs"
+msgstr "kačenje grupe sortiranje ponovno otvaranje zatvorenih jezičaka"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "privacy sensitive exclude history automation"
+msgstr "privatnost osetljivi podaci izuzimanje istorija automatizacija"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "remote file manager sftp download upload queue preview"
+msgstr ""
+"udaljeni menadžer fajlova SFTP preuzimanje otpremanje red čekanja pregled"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "remote server dashboard SSH CPU load memory disk processes monitoring"
+msgstr ""
+"udaljeni server kontrolna tabla SSH CPU opterećenje memorija disk procesi "
+"nadzor"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "rule automation watch match phrase notification"
+msgstr "pravilo automatizacija praćenje poklapanje fraza obaveštenje"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "save export output selected text transcript JSONL timestamp"
+msgstr "čuvanje izvoz izlaz izabrani tekst transkript JSONL vremenska oznaka"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "search all terminal output history panes"
+msgstr "pretraga celog izlaza terminala istorija okna"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "secure share collaboration invite session viewer SSH"
+msgstr "bezbedno deljenje saradnja poziv sesija posmatrač SSH"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid ""
+"snippet template parameter compose command macro runbook recovery automation"
+msgstr ""
+"isečak šablon parametar sastavljanje naredba makro operativno uputstvo "
+"oporavak automatizacija"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "ssh sftp hosts server mosh tunnel proxy"
+msgstr "SSH SFTP računari server mosh tunel proksi"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "summon dropdown quick terminal hotkey minimize quake"
+msgstr "pozivanje padajući brzi terminal prečica minimiziranje Quake"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "tmux serial picocom telnet multiplexer"
+msgstr "tmux serijska veza picocom telnet multiplekser"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid ""
+"welcome first run tutorial onboarding basics tabs panes keyboard shortcuts"
+msgstr ""
+"dobrodošlica prvo pokretanje uputstvo uvod osnove jezičci okna prečice na "
+"tastaturi"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Enter a search in the Find bar first"
+msgstr "Prvo unesite upit u traku za pretragu"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Exit keyboard selection mode first"
+msgstr "Prvo napustite režim biranja tastaturom"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Focus the terminal first"
+msgstr "Prvo prebacite fokus na terminal"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Open a terminal pane first"
+msgstr "Prvo otvorite okno terminala"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Open tab %1 first"
+msgstr "Prvo otvorite jezičak %1"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Pane is read-only"
+msgstr "Okno je samo za čitanje"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Requires a running process"
+msgstr "Potreban je aktivan proces"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Requires more than one pane"
+msgstr "Potrebno je više okana"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Requires more than one tab"
+msgstr "Potrebno je više jezičaka"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Restore the split layout before focusing a divider"
+msgstr "Vratite podeljeni raspored pre nego što prebacite fokus na razdelnik"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Select terminal text first"
+msgstr "Prvo izaberite tekst u terminalu"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Unavailable in a private pane"
+msgstr "Nije dostupno u privatnom oknu"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Unavailable in this context"
+msgstr "Nije dostupno u ovom kontekstu"
+
+#: src/declarative/Main.qml
+msgctxt "@info:status"
+msgid "Unavailable while a full-screen terminal program is active"
+msgstr "Nije dostupno dok je aktivan program preko cijelog ekrana"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Bookmarks and Exit Watch…"
+msgstr "Obeleživači i praćenje završetka…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Browse Local Files…"
+msgstr "Pregledaj lokalne fajlove…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Connections and Tunnels…"
+msgstr "Veze i tuneli…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Console Tools…"
+msgstr "Alatke konzole…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Draft Command…"
+msgstr "Nacrt naredbe…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Find Across Panes…"
+msgstr "Pretraži sva okna…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Find a Pane…"
+msgstr "Nađi okno…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Find an Action…"
+msgstr "Nađi radnju…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Focus Pane Divider"
+msgstr "Fokusiraj razdelnik između okana"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Focus Tab Bar"
+msgstr "Fokus na traku jezičaka"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Focus Toolbar"
+msgstr "Fokus na traku alatki"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Getting Started…"
+msgstr "Prvi koraci…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Import and Export Workflows…"
+msgstr "Uvoz i izvoz radnih tokova…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Local System Overview…"
+msgstr "Pregled lokalnog sistema…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Monitor Next Activity"
+msgstr "Prati sledeću aktivnost"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Monitor Next Period of Silence"
+msgstr "Prati sledeći period mirovanja"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Output Watches…"
+msgstr "Praćenje izlaza…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Print Selected Text…"
+msgstr "Odštampaj izabrani tekst…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Private Workspace Pane"
+msgstr "Okno privatnog radnog prostora"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Run Macros and Runbooks…"
+msgstr "Pokreni makroe i operativna uputstva…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Save Selected Text As…"
+msgstr "Sačuvaj izabrani tekst kao…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Send Text to Selected Panes…"
+msgstr "Pošalji tekst u izabrana okna…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Session Details…"
+msgstr "Detalji sesije…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Terminal Recordings…"
+msgstr "Snimci terminala…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Workspace Tools Help…"
+msgstr "Pomoć za alatke radnog prostora…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Workspaces…"
+msgstr "Radni prostori…"
+
+#: src/declarative/GuideFailure.qml
+msgctxt "@action:button"
+msgid "Copy link"
+msgstr "Kopiraj vezu"
+
+#: src/declarative/GuideFailure.qml
+msgctxt "@info"
+msgid "Could not open a browser. Copy the guide link and open it later."
+msgstr ""
+"Pregledač se ne može otvoriti. Kopirajte vezu ka vodiču i otvorite je "
+"kasnije."
+
+#: src/declarative/GuideFailure.qml
+msgctxt "@info"
+msgid "Guide address"
+msgstr "Adresa vodiča"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@action:button"
+msgid "All Documentation"
+msgstr "Sva dokumentacija"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@action:button"
+msgid "Clear search"
+msgstr "Očisti pretragu"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@action:button"
+msgid "Close"
+msgstr "Zatvori"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@action:button"
+msgid "Open Tool"
+msgstr "Otvori alatku"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@action:button"
+msgid "Open full guide"
+msgstr "Otvori ceo vodič"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@action:button"
+msgid "Open the full guide for %1"
+msgstr "Otvori ceo vodič za %1"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid "%1 topics. Use arrows to browse and Enter to read."
+msgstr ""
+"Broj tema je %1. Krećite se strjelicama, a za čitanje pritisnite Enter."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid "Choose a topic"
+msgstr "Izaberite temu"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid "No matching help topics."
+msgstr "Nema odgovarajućih tema pomoći."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid "No results. Try a shorter name or clear the search."
+msgstr "Nema rezultata. Pokušajte kraće ime ili očistite pretragu."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info:accessibility"
+msgid "Open the documentation index in the default browser."
+msgstr "Otvara pregled dokumentacije u podrazumevanom pregledaču."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info:accessibility"
+msgid "Searches tool names, descriptions, and related terms."
+msgstr "Pretražuje nazive i opise alatki, kao i srodne pojmove."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info:placeholder"
+msgid "Find a tool or how to use it"
+msgstr "Pronađi alatku ili uputstvo za njeno korišćenje"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@region"
+msgid "Help topics"
+msgstr "Teme pomoći"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title:window"
+msgid "Workspace Tools Help"
+msgstr "Pomoć za alatke radnog prostora"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@action:button"
+msgid "Back"
+msgstr "Nazad"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@action:button"
+msgid "Finish"
+msgstr "Završi"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@action:button"
+msgid "Next"
+msgstr "Dalje"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@action:button"
+msgid "Open matching guide"
+msgstr "Otvori odgovarajući vodič"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@action:button"
+msgid "Workspace Tools Help"
+msgstr "Pomoć za alate radnog prostora"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@info"
+msgid ""
+"Find an Action (%1) searches names and shortcuts. Search Tabs (%2) finds "
+"tabs. Choose Find a Pane to search hosts and folders. A bell beside a tab "
+"marks a pane that needs attention. The bell count opens the list."
+msgstr ""
+"Nađi radnju (%1) traži imena i prečice. Pretraga jezičaka (%2) pronalazi "
+"jezičke. Pretraga okana pronalazi domaćine i fascikle. Zvonce kraj jezička "
+"označava okno koje traži pažnju. Broj zvona otvara spisak."
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@info"
+msgid "Hide the startup hint. Reopen Getting Started from Help."
+msgstr "Sakrijte početni savjet. Prve korake ponovo otvorite iz pomoći."
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@info"
+msgid ""
+"New Tab (%1), Split Right (%2) and Split Below (%3) arrange your workspace. "
+"Focus Tab Bar lets you reach tab options with the keyboard. Use Focus Pane "
+"Divider to resize with the arrow keys. Hold Shift for larger changes and "
+"press Escape to return."
+msgstr ""
+"Novi jezičak (%1), podjela udesno (%2) i podjela nadolje (%3) uređuju radni "
+"prostor. Fokus na traku jezičaka otvara pristup opcijama tastaturom. "
+"Fokusirajte razdjelnik i koristite strjelice za promjenu veličine. Držite "
+"Shift za veće korake, a Escape za povratak."
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@info"
+msgid ""
+"Workspace Tools Help explains connections, file transfers, workflows, "
+"sharing, and recovery. Review a command or destination before starting work."
+" Making a pane private stops recording and sharing and removes its temporary"
+" bookmarks, output rules and command timeline."
+msgstr ""
+"Pomoć za alatke radnog prostora objašnjava veze, prenos datoteka, tokove "
+"rada, dijeljenje i oporavak. Provjerite naredbu ili odredište prije početka."
+" Privatnost okna zaustavlja snimanje i dijeljenje i uklanja privremene "
+"oznake, pravila izlaza i vremensku liniju naredbi."
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@info"
+msgid "use the menu"
+msgstr "koristite meni"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@info:status"
+msgid "Step %1 of %2"
+msgstr "Korak %1 od %2"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@title"
+msgid "Find an action or pane"
+msgstr "Pronalaženje radnje ili okna"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@title"
+msgid "Open tabs and arrange panes"
+msgstr "Otvaranje jezičaka i raspoređivanje okana"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@title"
+msgid "Review tools and privacy"
+msgstr "Alati i privatnost"
+
+#: src/declarative/GettingStartedDialog.qml
+msgctxt "@title:window"
+msgid "Getting Started with kwiNG"
+msgstr "Prvi koraci u programu kwiNG"
+
+#. Workspace help. Use the existing Serbian script fallback where a local translation is absent.
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Choose an extension and read the requested actions and permissions. Check "
+"the publisher and the target pane before approving a command. Cancel and "
+"return to the manifest if the request differs from what you expected."
+msgstr ""
+"Izaberite proširenje i pročitajte tražene radnje i dozvole. Provjerite "
+"izdavača i odredišno okno prije odobravanja naredbe. Ako zahtjev nije "
+"očekivan, odustanite i vratite se na manifest."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Choose the bell count on the toolbar. Select a pane to visit it. A bell can "
+"belong to another split in the same tab. Visiting one pane leaves the others"
+" marked."
+msgstr ""
+"Izaberite broj zvona na traci alatki i otvorite okno. Može zvoniti i drugo "
+"okno istog jezička. Ostala okna ostaju označena."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Choose the receiving shell first. Leave full-screen programs and turn off "
+"read-only mode. Review the effects of making the pane private, then reopen "
+"the vault. Confirm the label and target before unlocking. If authentication "
+"fails, retry in the system keychain."
+msgstr ""
+"Izaberite odredišnu školjku, napustite programe preko cijelog ekrana i "
+"isključite režim samo za čitanje. Provjerite posljedice uključivanja "
+"privatnosti, pa ponovo otvorite trezor. Potvrdite oznaku i odredište prije "
+"otključavanja. Po potrebi ponovite prijavu u sistemskom privjesku ključeva."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Enter keyboard selection mode and use arrows to move. Hold Shift to extend. "
+"Enter copies and exits. Escape exits without copying. If output invalidates "
+"the selection, select the text again."
+msgstr ""
+"Uključite biranje tastaturom. Krećite se strjelicama. Shift proširuje izbor."
+" Enter kopira i izlazi, a Escape izlazi bez kopiranja. Ako novi izlaz "
+"poništi izbor, izaberite tekst ponovo."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"In Keyboard settings, enter the sequence. Check both the primary and "
+"alternate bindings. Change one action if the sequence matches or starts "
+"another shortcut. Check desktop shortcuts and terminal programs separately."
+msgstr ""
+"U postavkama tastature unesite niz tastera. Provjerite glavne i alternativne"
+" prečice. Ako je niz isti ili započinje drugu prečicu, promijenite jednu "
+"radnju. Odvojeno provjerite prečice okruženja i programa u terminalu."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Keep this editor open. Copy the draft before reconnecting. If the original "
+"changed, save a copy with a new name and compare the files. If a rename "
+"failed, inspect the staged path before retrying. Approve the destination "
+"again."
+msgstr ""
+"Ostavite uređivač otvoren i kopirajte nacrt prije ponovnog povezivanja. Ako "
+"je izvor izmijenjen, sačuvajte primjerak pod novim imenom i uporedite "
+"datoteke. Poslije neuspjelog preimenovanja provjerite privremenu putanju. "
+"Ponovo potvrdite odredište."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Pick a release shortcut before arming direct input. Check the selected pane."
+" Press the displayed shortcut or use Release direct input to return to "
+"review controls. If the pane changes, check it again before rearming."
+msgstr ""
+"Izaberite prečicu za oslobađanje prije uključivanja direktnog unosa. "
+"Provjerite okno. Prikazana prečica ili dugme za oslobađanje vraćaju vas na "
+"kontrole. Provjerite novo okno prije ponovnog uključivanja."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@info"
+msgid ""
+"Select a provider, then verify the account and region before opening a "
+"resource. If sign-in needs a redirect or a pop-up, open the official console"
+" in the system browser."
+msgstr ""
+"Izaberite dobavljača i provjerite nalog i oblast prije otvaranja resursa. "
+"Ako prijava traži preusmjeravanje ili iskačući prozor, otvorite zvaničnu "
+"konzolu u sistemskom pregledaču."
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Choose a cloud account"
+msgstr "Izaberite nalog u oblaku"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Find a ringing pane"
+msgstr "Pronađite okno koje zvoni"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Recover an unsaved remote edit"
+msgstr "Povratite nesačuvane udaljene izmjene"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Release tmux direct input"
+msgstr "Oslobodite direktan unos u tmux"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Resolve a shortcut conflict"
+msgstr "Riješite sukob prečica"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Review an extension"
+msgstr "Pregledajte proširenje"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Review terminal output"
+msgstr "Pregledajte izlaz terminala"
+
+#: src/declarative/WorkflowHelpDialog.qml
+msgctxt "@title"
+msgid "Unlock and paste a credential"
+msgstr "Otključajte i nalijepite akreditiv"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Tab Bar Options…"
+msgstr "Opcije trake jezičaka…"
+
+#: src/declarative/ActionDefinitions.qml
+msgctxt "@action"
+msgid "Tab Options…"
+msgstr "Opcije jezička…"
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Choose a tab bar position, create a tab or review recently closed layouts, "
+"even when the bar is full."
+msgstr ""
+"Izaberite položaj trake jezičaka, napravite jezičak ili pregledajte nedavno "
+"zatvorene rasporede čak i kad je traka puna."
+
+#: src/declarative/Main.qml
+msgctxt "@info"
+msgid ""
+"Open the active tab’s menu even when the tab bar is hidden. Search Tabs and "
+"Organize Tabs also offer options for each result."
+msgstr ""
+"Otvorite meni aktivnog jezička čak i kad je traka jezičaka skrivena. Pri "
+"pretrazi i organizovanju jezičaka dostupne su i opcije za svaki rezultat."
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid "tab bar position top bottom left new preset recently closed"
+msgstr ""
+"traka jezičaka položaj gore dolje lijevo nova postavka nedavno zatvoreni"
+
+#: src/declarative/Main.qml
+msgctxt "@info:keywords"
+msgid ""
+"tab context menu pin rename automatic title colour icon group duplicate "
+"layout move window close other tabs"
+msgstr ""
+"jezičak kontekstni meni zakači preimenuj automatski naslov boja ikonica "
+"grupa dupliraj raspored premjesti prozor zatvori ostale jezičke"

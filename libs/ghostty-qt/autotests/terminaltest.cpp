@@ -261,6 +261,120 @@ private Q_SLOTS:
         QVERIFY(terminal.historyText().contains(QStringLiteral("A界é")));
     }
 
+    // Newly visible rows track their cell content after scrolling on either screen.
+    void snapshotTracksRowsAfterScrolling()
+    {
+        for (const bool alternateScreen : {false, true}) {
+            Terminal terminal{12, 3};
+            if (alternateScreen)
+                QVERIFY(terminal.feed("\x1b[?1049h"));
+
+            QVERIFY(terminal.feed("one\r\ntwo\r\nthree"));
+            Frame frame;
+            QVERIFY(terminal.snapshot(frame));
+
+            QVERIFY(terminal.feed("\r\nfour"));
+            QVERIFY(terminal.snapshot(frame));
+
+            const auto rowText = [](const QVector<Cell> &row) {
+                QString text;
+                for (const auto &cell : row)
+                    text += cell.text;
+                return text.trimmed();
+            };
+            QCOMPARE(rowText(frame.rows[0]), QStringLiteral("two"));
+            QCOMPARE(rowText(frame.rows[1]), QStringLiteral("three"));
+            QCOMPARE(rowText(frame.rows[2]), QStringLiteral("four"));
+        }
+    }
+
+    // Selection and blink metadata follow a clean row when scrolling moves it to another viewport position.
+    void snapshotTracksSelectionAndBlinkingOnMovedRows()
+    {
+        Terminal terminal{12, 3};
+        QVERIFY(terminal.feed("first\r\n\x1b[5mblink\x1b[0m\r\nlast"));
+        QVERIFY(terminal.select({0, 1}, {3, 1}));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QVERIFY(frame.rows[1][0].flags & Selected);
+        QVERIFY(frame.rows[1][0].flags & Blink);
+
+        const auto previousIdentities = frame.rowIdentities;
+        QVERIFY(terminal.feed("\r\nnew"));
+        QVERIFY(terminal.snapshot(frame));
+
+        const auto rowText = [](const QVector<Cell> &row) {
+            QString text;
+            for (const auto &cell : row)
+                text += cell.text;
+            return text.trimmed();
+        };
+        QCOMPARE(rowText(frame.rows[0]), QStringLiteral("blink"));
+        QVERIFY(frame.rows[0][0].flags & Selected);
+        QVERIFY(frame.rows[0][0].flags & Blink);
+        QVERIFY(!(frame.rows[1][0].flags & Selected));
+        QVERIFY(frame.hasBlinkingText);
+        QVERIFY(frame.rowIdentities[0] != previousIdentities[0]);
+        QVERIFY(frame.rowVersions[0] == frame.generation);
+    }
+
+    // Render snapshots stay aligned with the terminal grid through line edits near scrollback page boundaries.
+    void snapshotTracksLineEditsInLargeScrollback()
+    {
+        Terminal terminal{20, 5};
+        QByteArray output;
+        for (int line = 0; line < 512; ++line)
+            output += "line-" + QByteArray::number(line) + "\r\n";
+        QVERIFY(terminal.feed(output));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        const auto matchesHistory = [&] {
+            for (qsizetype y = 0; y < frame.rows.size(); ++y) {
+                const auto history = terminal.historyGridRow(int(frame.scrollOffset) + int(y));
+                if (!history)
+                    return false;
+                QString text;
+                for (const auto &cell : frame.rows[y])
+                    text += cell.text;
+                while (text.endsWith(QLatin1Char(' ')))
+                    text.chop(1);
+                if (text != history->text)
+                    return false;
+            }
+            return true;
+        };
+        QVERIFY(matchesHistory());
+
+        for (int line = 0; line < 128; ++line) {
+            auto rowIdentities = frame.rowIdentities;
+            QVERIFY(terminal.feed("\x1b[2;1H\x1b[L"));
+            QVERIFY(terminal.snapshot(frame));
+            QVERIFY(matchesHistory());
+            for (qsizetype y = 0; y < frame.rowIdentities.size(); ++y) {
+                if (frame.rowIdentities[y] != rowIdentities[y])
+                    QCOMPARE(frame.rowVersions[y], frame.generation);
+            }
+
+            rowIdentities = frame.rowIdentities;
+            QVERIFY(terminal.feed("\x1b[2;1H\x1b[M"));
+            QVERIFY(terminal.snapshot(frame));
+            QVERIFY(matchesHistory());
+            for (qsizetype y = 0; y < frame.rowIdentities.size(); ++y) {
+                if (frame.rowIdentities[y] != rowIdentities[y])
+                    QCOMPARE(frame.rowVersions[y], frame.generation);
+            }
+
+            QByteArray nextLine{"line-"};
+            nextLine += QByteArray::number(512 + line);
+            nextLine += "\r\n";
+            QVERIFY(terminal.feed(nextLine));
+            QVERIFY(terminal.snapshot(frame));
+            QVERIFY(matchesHistory());
+        }
+    }
+
     // Application color overrides survive palette updates until their reset sequences restore the configured colors.
     void colorsAndDecorations()
     {
@@ -1024,6 +1138,163 @@ private Q_SLOTS:
         QCOMPARE(frame.rows.at(1).at(1).text,QStringLiteral("C"));
         QCOMPARE(frame.rows.at(2).at(1).text,QStringLiteral("D"));
         QCOMPARE(frame.rows.at(4).at(1).text,QStringLiteral("E"));
+    }
+
+// Fragmented DECRQSS requests report default and changed SGR, cursor and scroll-region state.
+    void decrqssStateQueriesSupportFragmentedDcs()
+    {
+        Terminal terminal{30,12};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray request="\x1bP$qm\x1b\\";
+
+        for(qsizetype index=0;index<request.size();++index){
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+            if(index<request.size()-2)QVERIFY(replies.isEmpty());
+        }
+
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+
+        QVERIFY(terminal.feed("\x1b[1;31m"));
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0;1;31m\x1b\\"));
+
+        QVERIFY(terminal.feed("\x1b[5 q"));
+        const QByteArray cursorRequest="\x1bP$q q\x1b\\";
+        for(qsizetype index=0;index<cursorRequest.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(cursorRequest.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r5 q\x1b\\"));
+
+        QVERIFY(terminal.feed("\x1b[2;8r"));
+        const QByteArray scrollRegionRequest="\x1bP$qr\x1b\\";
+        for(qsizetype index=0;index<scrollRegionRequest.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(scrollRegionRequest.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r2;8r\x1b\\"));
+    }
+
+    // CAN and SUB cancellation return a probed DCS parser to ground.
+    void cancelledDcsRecoversForNextDecrqss()
+    {
+        Terminal terminal{30,12};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray request="\x1bP$qm\x1b\\";
+        for(const char cancellation:{'\x18','\x1a'}){
+            QVERIFY(terminal.feed("\x1bP1"));
+            QVERIFY(terminal.feed(QByteArray(1,cancellation)));
+            QVERIFY(replies.isEmpty());
+
+            for(qsizetype index=0;index<request.size();++index)
+                QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+
+            QCOMPARE(replies.size(),1);
+            QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1bP1$r0m\x1b\\"));
+        }
+    }
+
+    // Repeated grid and cell-size changes leave terminal status replies usable.
+    void resizeStormPreservesTerminalReplies()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        for(int index=0;index<256;++index){
+            const int columns=20+index%60;
+            const int rows=8+index%17;
+            const QSize cellSize{8+index%7,16+index%9};
+            QVERIFY(terminal.resize(columns,rows,cellSize));
+        }
+
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // A large unknown OSC split across feeds closes cleanly and leaves DSR usable.
+    void largeUnknownOscRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1b]999;"));
+
+        const QByteArray payload(256*1024,'x');
+        constexpr qsizetype chunkSize=4096;
+        for(qsizetype offset=0;offset<payload.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,payload.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(payload.constData()+offset,length)));
+        }
+
+        QVERIFY(terminal.feed("\x1b"));
+        QVERIFY(replies.isEmpty());
+        QVERIFY(terminal.feed("\\"));
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // The bounded private-CSI probe releases its state after malformed input.
+    void overlongPrivateCsiRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        const QByteArray malformed="\x1b[?"+QByteArray(512,'9')+'S';
+        constexpr qsizetype chunkSize=31;
+        for(qsizetype offset=0;offset<malformed.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,malformed.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(malformed.constData()+offset,length)));
+        }
+
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+    }
+
+    // CAN/SUB abort and BEL terminates an unknown OSC without trapping later input.
+    void cancelledOscRecoversForNextQuery()
+    {
+        for(const char terminator:{'\x18','\x1a','\x07'}){
+            Terminal terminal{80,24};
+            QSignalSpy replies(&terminal,&Terminal::writeRequested);
+            QVERIFY(terminal.feed("\x1b]999;partial"));
+            QVERIFY(terminal.feed(QByteArray(1,terminator)));
+
+            const QByteArray request="\x1b[6n";
+            for(qsizetype index=0;index<request.size();++index)
+                QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+            QCOMPARE(replies.size(),1);
+            QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
+        }
+    }
+
+    // An overlong unknown DCS exits the bounded probe and leaves the parser usable.
+    void overlongDcsRecoversForNextQuery()
+    {
+        Terminal terminal{80,24};
+        QSignalSpy replies(&terminal,&Terminal::writeRequested);
+        QVERIFY(terminal.feed("\x1bP"));
+        const QByteArray payload(512,'9');
+        constexpr qsizetype chunkSize=29;
+        for(qsizetype offset=0;offset<payload.size();offset+=chunkSize){
+            const auto length=qMin(chunkSize,payload.size()-offset);
+            QVERIFY(terminal.feed(QByteArrayView(payload.constData()+offset,length)));
+        }
+        QVERIFY(terminal.feed("\x1b"));
+        QVERIFY(replies.isEmpty());
+        QVERIFY(terminal.feed("\\"));
+
+        const QByteArray request="\x1b[6n";
+        for(qsizetype index=0;index<request.size();++index)
+            QVERIFY(terminal.feed(QByteArrayView(request.constData()+index,1)));
+        QCOMPARE(replies.size(),1);
+        QCOMPARE(replies.takeFirst().first().toByteArray(),QByteArray("\x1b[1;1R"));
     }
 
     // Prompt markers support command output and history navigation, and clearing scrollback preserves modes until reset.

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "PaneNode.h"
+#include "TabModel.h"
+#include "TerminalTab.h"
+#include <KLocalizedString>
 #include "TerminalSession.h"
 
 #include <cmath>
@@ -34,6 +37,20 @@ PaneNode::PaneNode(Qt::Orientation orientation, PaneNode *first, PaneNode *secon
 {
     first->setParent(this);
     second->setParent(this);
+}
+
+QString PaneNode::bellLocation() const
+{
+    // Look up the live owner at delivery time. Inactive tabs have no workspace
+    // item and a split may have moved to another tab or window.
+    const PaneNode *node = this;
+    while (node->parentNode()) node = node->parentNode();
+    auto *tab = qobject_cast<TerminalTab *>(node->parent());
+    auto *model = tab ? qobject_cast<TabModel *>(tab->parent()) : nullptr;
+    const int index = model ? model->indexOfTab(tab) : -1;
+    const int pane = tab ? tab->indexOf(m_session) : -1;
+    if (index < 0 || pane < 0) return {};
+    return i18nc("@info:accessibility", "Terminal bell, tab %1, pane %2", index + 1, pane + 1);
 }
 
 PaneNode *PaneNode::parentNode() const

@@ -72,6 +72,8 @@ TerminalWidget::TerminalWidget(QWidget *parent)
     }
 
     m_terminal->installEventFilter(this);
+    // The search bar lives in QML. Follow focus as well as text and visibility.
+    connect(rootObject(), SIGNAL(canFindNextChanged()), this, SIGNAL(canFindNextChanged()));
 
     connect(m_terminal, &TerminalView::contextMenuRequested, this, [this](QPointF position) {
         Q_EMIT contextMenuRequested(m_terminal->mapToGlobal(position).toPoint(), m_terminal->hoveredLink());
@@ -132,6 +134,11 @@ void TerminalWidget::setHostError(const QString &message)
     }
 }
 
+bool TerminalWidget::canFindNext() const
+{
+    return rootObject() && rootObject()->property("canFindNext").toBool();
+}
+
 void TerminalWidget::showFind()
 {
     setFocus(Qt::ShortcutFocusReason);
@@ -181,6 +188,10 @@ bool TerminalWidget::handleShortcutOverride(QEvent *incomingEvent)
 {
     if (incomingEvent->type() == QEvent::ShortcutOverride && m_terminal && m_terminal->hasActiveFocus()) {
         auto *key = static_cast<QKeyEvent *>(incomingEvent);
+        if (m_terminal->reservesShortcut(*key)) {
+            key->accept();
+            return true;
+        }
         const auto modifiers = key->modifiers();
 
         if (modifiers != Qt::NoModifier && std::popcount(static_cast<unsigned>(modifiers.toInt())) == 1

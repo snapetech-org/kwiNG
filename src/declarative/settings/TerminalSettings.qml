@@ -15,6 +15,7 @@ SettingsPage {
     id: root
 
     required property AppSettings appSettings
+    preferences: appSettings
 
     objectName: "terminalSettings"
     title: KI18n.i18nc("@title:window", "Terminal")
@@ -23,12 +24,56 @@ SettingsPage {
 
     onRestoreDefaultsRequested: {
         root.appSettings.resetTerminalDefaults();
-        root.appSettings.save();
+        root.appSettings.saveChanges();
         titleFormatField.text = Qt.binding(() => root.appSettings.titleFormat);
         remoteTitleFormatField.text = Qt.binding(() => root.appSettings.remoteTitleFormat);
     }
 
     property int limitedScrollbackLines: root.appSettings.scrollbackLines > 0 ? root.appSettings.scrollbackLines : 10000
+
+    function setHistory(lines: int): void {
+        if (root.appSettings.isScrollbackLinesImmutable) return;
+        const old = root.appSettings.scrollbackLines;
+        if (old > 0) limitedScrollbackLines = old;
+        if (lines >= 0 && (old === -1 || lines < old)) {
+            historyReview.lines = lines;
+            historyReview.open();
+        } else {
+            root.appSettings.scrollbackLines = lines;
+            root.appSettings.saveChanges();
+        }
+    }
+
+    Controls.Dialog {
+        id: historyReview
+        objectName: "historyReductionReview"
+        property int lines: 0
+        parent: Controls.Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(parent.width - 24, Kirigami.Units.gridUnit * 26)
+        title: KI18n.i18nc("@title:window", "Reduce terminal history?")
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                text: historyReview.lines === 0
+                    ? KI18n.i18nc("@info", "Turning off history discards retained output in open terminals.")
+                    : KI18n.i18ncp("@info", "Keep only %1 line? Older output will be lost.", "Keep only %1 lines? Older output will be lost.", historyReview.lines)
+                wrapMode: Text.WordWrap
+            }
+        }
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Ok
+        onOpened: standardButton(Controls.Dialog.Cancel).forceActiveFocus()
+        onAccepted: {
+            if (root.appSettings.isScrollbackLinesImmutable) return;
+            root.appSettings.scrollbackLines = lines;
+            root.appSettings.saveChanges();
+        }
+        onClosed: {
+            historyMode.currentIndex = Qt.binding(() => root.appSettings.scrollbackLines === -1 ? 2 : (root.appSettings.scrollbackLines === 0 ? 0 : 1));
+            scrollbackLines.value = Qt.binding(() => root.appSettings.scrollbackLines > 0 ? root.appSettings.scrollbackLines : root.limitedScrollbackLines);
+        }
+    }
 
     function insertTitlePart(part: string): void {
         const field = titlePartMenu.remote ? remoteTitleFormatField : titleFormatField;
@@ -48,7 +93,7 @@ SettingsPage {
             else
                 root.appSettings.titleFormat = field.text;
 
-            root.appSettings.save();
+            root.appSettings.saveChanges();
         }
 
         field.forceActiveFocus(Qt.OtherFocusReason);
@@ -136,7 +181,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Session Titles")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:textbox", "Tab title format:")
+                title: KI18n.i18nc("@label:textbox", "Tab title format:") + root.lockSuffix(root.appSettings.isTitleFormatImmutable)
                 enabled: !root.appSettings.isTitleFormatImmutable
                 subtitle: KI18n.i18nc("@info", "Renamed tabs keep their names.")
 
@@ -161,7 +206,7 @@ SettingsPage {
                         onTextEdited: {
                             if (root.appSettings.titleFormatError(text).length === 0) {
                                 root.appSettings.titleFormat = text;
-                                root.appSettings.save();
+                                root.appSettings.saveChanges();
                             }
                         }
                     }
@@ -193,7 +238,7 @@ SettingsPage {
                     text: TextFormatting.plainTextToHtml(root.appSettings.titleFormatError(titleFormatField.text))
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: root.appSettings.titleFormatError(titleFormatField.text)
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(root.appSettings.titleFormatError(titleFormatField.text), Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.appSettings.titleFormatError(titleFormatField.text), Accessible.Polite)
                     type: Kirigami.MessageType.Error
                 }
             }
@@ -212,7 +257,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:textbox", "Remote tab title format:")
+                title: KI18n.i18nc("@label:textbox", "Remote tab title format:") + root.lockSuffix(root.appSettings.isRemoteTitleFormatImmutable)
                 enabled: !root.appSettings.isRemoteTitleFormatImmutable
 
                 contentItem: RowLayout {
@@ -236,7 +281,7 @@ SettingsPage {
                         onTextEdited: {
                             if (root.appSettings.titleFormatError(text).length === 0) {
                                 root.appSettings.remoteTitleFormat = text;
-                                root.appSettings.save();
+                                root.appSettings.saveChanges();
                             }
                         }
                     }
@@ -268,7 +313,7 @@ SettingsPage {
                     text: TextFormatting.plainTextToHtml(root.appSettings.titleFormatError(remoteTitleFormatField.text))
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: root.appSettings.titleFormatError(remoteTitleFormatField.text)
-                    onTextChanged: if (visible && text.length > 0) Accessible.announce(root.appSettings.titleFormatError(remoteTitleFormatField.text), Accessible.Polite)
+                    onTextChanged: if (visible && this.text.length > 0) Accessible.announce(root.appSettings.titleFormatError(remoteTitleFormatField.text), Accessible.Polite)
                     type: Kirigami.MessageType.Error
                 }
             }
@@ -287,7 +332,7 @@ SettingsPage {
             }
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Local GNU Screen tabs:")
+                title: KI18n.i18nc("@label:listbox", "Local GNU Screen tabs:") + root.lockSuffix(root.appSettings.isScreenTitleModeImmutable)
                 subtitle: KI18n.i18nc("@info", "Screen must export its session as “Screen: name”. This setting changes what {title} shows.")
 
                 contentItem: Controls.ComboBox {
@@ -303,7 +348,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.screenTitleMode = index;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -312,13 +357,13 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "windowTitleFromApplication"
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isWindowTitleFromApplicationImmutable)
-                    text: KI18n.i18nc("@option:check", "Use application title for the window")
+                    text: KI18n.i18nc("@option:check", "Use application title for the window") + root.lockSuffix(root.appSettings.isWindowTitleFromApplicationImmutable)
                     enabled: !root.appSettings.isWindowTitleFromApplicationImmutable
                     checked: root.appSettings.windowTitleFromApplication
 
                     onToggled: {
                         root.appSettings.windowTitleFromApplication = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -328,7 +373,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Scrollback")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "History:")
+                title: KI18n.i18nc("@label:listbox", "History:") + root.lockSuffix(root.appSettings.isScrollbackLinesImmutable)
                 enabled: !root.appSettings.isScrollbackLinesImmutable
 
                 contentItem: RowLayout {
@@ -344,11 +389,7 @@ SettingsPage {
                         currentIndex: root.appSettings.scrollbackLines === -1 ? 2 : (root.appSettings.scrollbackLines === 0 ? 0 : 1)
 
                         onActivated: index => {
-                            if (root.appSettings.scrollbackLines > 0)
-                                root.limitedScrollbackLines = root.appSettings.scrollbackLines;
-
-                            root.appSettings.scrollbackLines = index === 2 ? -1 : (index === 0 ? 0 : root.limitedScrollbackLines);
-                            root.appSettings.save();
+                            root.setHistory(index === 2 ? -1 : (index === 0 ? 0 : root.limitedScrollbackLines));
                         }
                     }
 
@@ -370,8 +411,7 @@ SettingsPage {
                         value: root.appSettings.scrollbackLines > 0 ? root.appSettings.scrollbackLines : root.limitedScrollbackLines
 
                         onValueModified: {
-                            root.appSettings.scrollbackLines = value;
-                            root.appSettings.save();
+                            root.setHistory(value);
                         }
                     }
 
@@ -387,7 +427,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Monitoring")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:spinbox", "Silence timeout (seconds):")
+                title: KI18n.i18nc("@label:spinbox", "Silence timeout (seconds):") + root.lockSuffix(root.appSettings.isSilenceSecondsImmutable)
 
                 contentItem: Controls.SpinBox {
                     objectName: "silenceInterval"
@@ -400,7 +440,7 @@ SettingsPage {
 
                     onValueModified: {
                         root.appSettings.silenceSeconds = value;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -432,7 +472,7 @@ SettingsPage {
             title: KI18n.i18nc("@title:group", "Cursor")
 
             Forms.FormEntry {
-                title: KI18n.i18nc("@label:listbox", "Shape:")
+                title: KI18n.i18nc("@label:listbox", "Shape:") + root.lockSuffix(root.appSettings.isCursorStyleImmutable)
 
                 contentItem: Controls.ComboBox {
                     objectName: "cursorStyleSetting"
@@ -458,7 +498,7 @@ SettingsPage {
 
                     onActivated: index => {
                         root.appSettings.cursorStyle = model[index].value;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }
@@ -467,13 +507,13 @@ SettingsPage {
                 contentItem: Controls.CheckBox {
                     objectName: "cursorBlinkingSetting"
                     Accessible.description: root.lockedSettingDescription(root.appSettings.isCursorBlinkingImmutable)
-                    text: KI18n.i18nc("@option:check", "Blink cursor")
+                    text: KI18n.i18nc("@option:check", "Blink cursor") + root.lockSuffix(root.appSettings.isCursorBlinkingImmutable)
                     enabled: !root.appSettings.isCursorBlinkingImmutable
                     checked: root.appSettings.cursorBlinking
 
                     onToggled: {
                         root.appSettings.cursorBlinking = checked;
-                        root.appSettings.save();
+                        root.appSettings.saveChanges();
                     }
                 }
             }

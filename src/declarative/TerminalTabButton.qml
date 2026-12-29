@@ -11,7 +11,7 @@ import org.kde.ki18n
 import org.kde.kirigami as Kirigami
 import io.github.snapetech_org.kwing
 
-Controls.TabButton {
+AccentedTabButton {
     id: control
 
     required property int index
@@ -21,19 +21,21 @@ Controls.TabButton {
     readonly property string pinDescription: tab?.pinned ? KI18n.i18nc("@info:tooltip", "Pinned tab — unpin to close") : ""
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
-    readonly property string statusIcon: programStatusIcon.length > 0 ? programStatusIcon : (tab?.attention ? "notifications" : (session?.iconName ?? ""))
-    property bool sidebar: false
-    property real outerPadding: 0
+    readonly property string statusIcon: !showStatusIcons ? "" : tab?.attention ? "notifications"
+        : programStatusIcon.length > 0 ? programStatusIcon : (session?.iconName ?? "")
+    readonly property string statusDescription: [bell.description, tab?.paneStatus ?? "", tab?.hasUnreadOutput ? KI18n.i18nc("@info", "New output") : "", programStatusDescription, progressDescription, pinDescription, monitoringDescription].filter(text => text.length > 0).join("\n")
     property bool showStatusIcons: true
+    property string renameShortcut: ""
     property bool draggable: false
     property bool dragging: false
     readonly property bool dragGestureActive: tabDrag.active
     readonly property string monitoringDescription: !session ? "" : session.monitorActivity && session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring activity and silence") : session.monitorActivity ? KI18n.i18nc("@info:tooltip", "Monitoring activity") : session.monitorSilence ? KI18n.i18nc("@info:tooltip", "Monitoring silence") : ""
-    readonly property string contextMenuHint: KI18n.i18nc("@info:accessibility", "Press Shift+F10 or the Menu key for tab options.")
+    readonly property string contextMenuHint: KI18n.i18nc("@info:accessibility", "Right-click for tab options or double-click the label to rename. Keyboard users can press Shift+F10 or the Menu key.")
+        + (renameShortcut.length ? " " + KI18n.i18nc("@info", "Rename the current tab with %1.", renameShortcut) : "")
     readonly property alias progressDescription: progress.description
 
     signal closeRequested
-    signal contextRequested
+    signal contextRequested(bool keyboard)
     signal renameRequested
     signal dragRequested(point hotSpot, point scenePosition)
     signal dragMoved(point scenePosition)
@@ -58,42 +60,53 @@ Controls.TabButton {
     // Reserve progress space even when hidden to keep the tab height stable.
     implicitHeight: Math.max(implicitBackgroundHeight, implicitContentHeight + topPadding + bottomPadding, titleLabel.implicitHeight + 2 * (progress.height + progress.frameMargin) + Kirigami.Units.smallSpacing / 2) + outerPadding
     Accessible.role: Accessible.PageTab
-    Accessible.name: tab?.attention ? KI18n.i18nc("@info:accessibility", "%1, needs attention", title) : tab?.hasUnreadOutput ? KI18n.i18nc("@info:accessibility", "%1, new output", title) : title
+    Accessible.name: {
+        let label = title || KI18n.i18nc("@info:accessibility", "Tab %1", index + 1);
+        if (tab?.attention) label = KI18n.i18nc("@info:accessibility", "%1, needs attention", label);
+        if (tab?.hasUnreadOutput) label = KI18n.i18nc("@info:accessibility", "%1, new output", label);
+        return tab?.paneStatus ? label + ", " + tab.paneStatus : label;
+    }
     Accessible.description: [programStatusDescription, progressDescription, pinDescription, monitoringDescription, contextMenuHint].filter(text => text.length > 0).join("\n")
     Accessible.selected: checked
+
+    // Only a focused tab overrides the application menu shortcut.
+    Keys.onShortcutOverride: event => {
+        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))
+            event.accepted = true;
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
             control.navigationRequested(event.key);
             event.accepted = true;
-        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-            control.contextRequested();
+        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+            control.contextRequested(true);
             event.accepted = true;
         }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        visible: control.sidebar
-        z: -1
-        radius: Kirigami.Units.smallSpacing
-        color: control.checked || control.hovered
-            ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.highlightColor, control.checked ? 0.20 : 0.12))
-            : Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.07))
-        border.color: control.visualFocus ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.19)
-        border.width: 1
+    selectionSurface: checked
+        ? WindowColorSchemes.withContrast(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(selectionAccent, 0.34)),
+                                         Kirigami.Theme.textColor, Kirigami.Theme.backgroundColor, 4.5)
+        : Kirigami.Theme.backgroundColor
 
-        // Breeze marks the active document tab at its outer edge.
-        Rectangle {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: 2
-            width: 3
-            height: parent.height - 2 * Kirigami.Units.smallSpacing
-            radius: width / 2
-            color: Kirigami.Theme.highlightColor
-            visible: control.checked
-        }
+    Rectangle {
+        id: tabSurface
+        objectName: "terminalTabSurface"
+        anchors.fill: parent
+        anchors.margins: control.sidebar ? 0 : 1
+        visible: control.sidebar || control.checked || bell.pending
+        // Above the native frame, below the label, icons and progress bar.
+        z: -0.5
+        radius: Kirigami.Units.smallSpacing
+        color: control.checked ? control.selectionSurface
+            : bell.pending ? WindowColorSchemes.withContrast(Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.neutralTextColor, control.hovered ? 0.26 : 0.16)),
+                                                            Kirigami.Theme.textColor, Kirigami.Theme.backgroundColor, 4.5)
+            : control.hovered ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(control.selectionAccent, 0.12))
+            : Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.05))
+        border.color: control.visualFocus ? Kirigami.Theme.textColor
+            : control.checked ? Qt.alpha(control.selectionAccent, 0.65) : Qt.alpha(Kirigami.Theme.textColor, 0.19)
+        border.width: control.visualFocus ? 2 : 1
     }
 
     contentItem: Item {
@@ -108,19 +121,42 @@ Controls.TabButton {
             height: control.height - control.topInset - control.bottomInset - control.topPadding - control.bottomPadding
             spacing: Kirigami.Units.smallSpacing
 
+            // Reuse the leading icon slot, even in compact tabs. Keep the program
+            // description available while the bell takes visual precedence.
+            BellIndicator {
+                id: bell
+                objectName: "terminalTabBell" + control.index
+                pending: control.tab?.bellPending ?? false
+                surface: tabSurface.color
+            }
+
+            Rectangle {
+                visible: !!control.tab?.tabColor
+                color: control.tab?.tabColor || "transparent"
+                Layout.preferredWidth: Kirigami.Units.smallSpacing * 2
+                Layout.preferredHeight: Layout.preferredWidth
+                radius: width / 2
+                border.width: 1
+                border.color: Qt.alpha(titleLabel.color, 0.45)
+                Accessible.ignored: true
+            }
+
             Kirigami.Icon {
                 objectName: "terminalTabIcon" + control.index
-                visible: control.sidebar || (control.showStatusIcons && control.statusIcon.length > 0)
+                visible: !bell.pending && (control.sidebar || control.showStatusIcons || !!control.tab?.customIcon)
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                source: control.showStatusIcons && control.statusIcon.length > 0 ? control.statusIcon : "utilities-terminal"
+                source: TabIcons.terminal(control.statusIcon, control.tab?.customIcon ?? "")
+                animated: false
                 Kirigami.Theme.textColor: titleLabel.color
                 Accessible.ignored: true
             }
 
             Kirigami.Icon {
                 visible: control.tab?.pinned ?? false
-                source: "pin"
+                source: visible ? TabIcons.pin() : ""
+                isMask: true
+                color: titleLabel.color
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 Accessible.ignored: true
@@ -137,17 +173,14 @@ Controls.TabButton {
                 elide: Text.ElideLeft
                 Accessible.ignored: true
 
-                states: State {
-                    when: control.tab?.hasUnreadOutput ?? false
-                    PropertyChanges {
-                        // HACK: Use a 50/50 blend of normal and active text colors. This works
-                        // around many (especially light) color schemes not providing pleasing
-                        // contrast between `activeTextColor` and the background. It's not great
-                        // to let the color schemes get away with this, but it's pragmatic for
-                        // now. On the back of Union theming, we may revisit tab button theming
-                        // later on and perhaps move toward background effects.
-                        titleLabel.color: Qt.tint(titleLabel.Kirigami.Theme.textColor, Qt.alpha(titleLabel.Kirigami.Theme.activeTextColor, 0.5))
-                    }
+                color: {
+                    const normal = Kirigami.Theme.textColor;
+                    if (bell.pending || !control.tab?.hasUnreadOutput)
+                        return normal;
+
+                    // Another pane can have unread output even on the active tab.
+                    const unread = Qt.tint(normal, Qt.alpha(Kirigami.Theme.activeTextColor, 0.5));
+                    return control.checked ? WindowColorSchemes.withContrast(unread, control.selectionSurface, normal, 4.5) : unread;
                 }
             }
 
@@ -160,8 +193,11 @@ Controls.TabButton {
                 readonly property string closeLabel: KI18n.i18nc("@action:button", "Close %1", control.title)
 
                 Layout.alignment: Qt.AlignVCenter
+                // Some styles allocate most of a compact tab to an invisible close target.
+                Layout.maximumWidth: Math.round(Kirigami.Units.iconSizes.small * 1.5)
                 selected: control.checked
                 enabled: !(control.tab?.pinned ?? false)
+                visible: enabled
                 opacity: enabled && (control.checked || control.hovered || hovered || activeFocus) ? 1 : 0
                 icon.name: control.sidebar ? "window-close" : "tab-close-other"
                 focusPolicy: Qt.TabFocus
@@ -170,13 +206,27 @@ Controls.TabButton {
                 text: closeLabel.replace(/&/g, "&&")
                 Accessible.name: closeLabel
                 Accessible.description: control.tab?.pinned ? control.pinDescription : ""
-                onClicked: control.closeRequested()
+                onClicked: if (opacity > 0) control.closeRequested()
 
                 Controls.ToolTip.text: control.tab?.pinned ? control.pinDescription : TextFormatting.plainTextToHtml(closeLabel)
                 Controls.ToolTip.visible: hovered || activeFocus
                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
         }
+    }
+
+    Rectangle {
+        objectName: "unreadMarker" + control.index
+        visible: control.tab?.hasUnreadOutput ?? false
+        width: Math.max(5, Kirigami.Units.smallSpacing * 1.5)
+        height: width
+        radius: width / 2
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 2
+        color: Kirigami.Theme.textColor
+        border.color: Kirigami.Theme.backgroundColor
+        Accessible.ignored: true
     }
 
     SessionProgress {
@@ -204,7 +254,7 @@ Controls.TabButton {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
 
         onActiveChanged: {
-            if (active && !closeButton.contains(closeButton.mapFromItem(control, centroid.pressPosition)))
+            if (active && (!closeButton.visible || !closeButton.contains(closeButton.mapFromItem(control, centroid.pressPosition))))
                 control.dragRequested(centroid.pressPosition, centroid.scenePosition);
         }
 
@@ -230,19 +280,27 @@ Controls.TabButton {
     TapHandler {
         acceptedButtons: Qt.RightButton
 
-        onTapped: control.contextRequested()
+        onTapped: control.contextRequested(false)
     }
 
     TapHandler {
-        onDoubleTapped: control.renameRequested()
+        acceptedButtons: Qt.LeftButton
+        onDoubleTapped: point => {
+            if (!closeButton.visible || !closeButton.contains(closeButton.mapFromItem(control, point.position)))
+                control.renameRequested();
+        }
+        onLongPressed: {
+            if (point.device.type === PointerDevice.TouchScreen)
+                control.contextRequested(true);
+        }
     }
 
     opacity: dragging ? 0.6 : 1
 
     Controls.ToolTip {
         objectName: "terminalTabToolTip" + control.index
-        text: TextFormatting.plainTextToHtml(control.title + "\n" + control.contextMenuHint + (control.pinDescription.length ? "\n" + control.pinDescription : "") + (control.programStatusDescription.length > 0 ? "\n" + control.programStatusDescription : "") + (control.progressDescription.length > 0 ? "\n" + control.progressDescription : "") + (control.monitoringDescription.length > 0 ? "\n" + control.monitoringDescription : ""))
-        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus && (titleLabel.truncated || control.pinDescription.length > 0 || control.programStatusDescription.length > 0 || control.progressDescription.length > 0 || control.monitoringDescription.length > 0)
+        text: TextFormatting.plainTextToHtml([control.title, control.statusDescription, control.contextMenuHint].filter(text => text.length > 0).join("\n"))
+        visible: (control.hovered || control.activeFocus) && !closeButton.hovered && !closeButton.activeFocus
         delay: Kirigami.Units.toolTipDelay
     }
 }

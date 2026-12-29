@@ -69,9 +69,20 @@ endif()
 set_target_properties(kwi-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(kwi-ui STATIC)
+# Release builders can pin the online manual to a published tag or commit.
+set(_kwi_default_guide "main")
+if("$ENV{GITHUB_REF_TYPE}" STREQUAL "tag" AND "$ENV{GITHUB_REF_NAME}" MATCHES "^v[0-9]+[.][0-9]+[.][0-9]+([.-][A-Za-z0-9.-]+)?$")
+    set(_kwi_default_guide "$ENV{GITHUB_REF_NAME}")
+endif()
+set(KWI_GUIDE_REVISION "${_kwi_default_guide}" CACHE STRING "Published revision for documentation links")
+if(NOT KWI_GUIDE_REVISION MATCHES "^[a-zA-Z0-9._-]+$")
+    message(FATAL_ERROR "Invalid guide revision")
+endif()
+target_compile_definitions(kwi-ui PRIVATE KWI_GUIDE_REVISION="${KWI_GUIDE_REVISION}")
 
 set(kwi_qml_files
     declarative/TerminalPane.qml
+    declarative/WorkspaceTextArea.qml
     declarative/TerminalSearchBar.qml
     declarative/TerminalSearchField.qml
     declarative/TerminalKeyToolBar.qml
@@ -89,6 +100,7 @@ set(kwi_qml_files
 
 set(kwi_ui_sources
     ui/LinkActions.cpp ui/LinkActions.h
+    ui/TabIcons.cpp ui/TabIcons.h
     ui/TextFormatting.cpp ui/TextFormatting.h
     settings/WindowColorSchemes.cpp settings/WindowColorSchemes.h
     ui/WebShortcutModel.cpp ui/WebShortcutModel.h)
@@ -103,6 +115,7 @@ if(BUILD_APP)
         declarative/ActionDefinitions.qml
         declarative/Main.qml
         declarative/GettingStartedDialog.qml
+        declarative/GuideFailure.qml
         declarative/CommandDraft.qml
         declarative/RunbookExecutionDialog.qml
         declarative/SshConnections.qml
@@ -117,7 +130,11 @@ if(BUILD_APP)
         declarative/WorkflowTransferDialog.qml
         declarative/LocalSystemDialog.qml
         declarative/WorkflowHelpDialog.qml
+        declarative/WorkspaceList.qml
         declarative/TabOrganizer.qml
+        declarative/TabContextMenu.qml
+        declarative/TabPopupMenu.qml
+        declarative/TabOptionsButton.qml
         declarative/ManagedTunnelDialog.qml
         declarative/RemoteFilesDialog.qml
         declarative/CommandTimelineDialog.qml
@@ -143,6 +160,8 @@ if(BUILD_APP)
         declarative/SessionProgress.qml
         declarative/WallpaperBackground.qml
         declarative/TabCloseButton.qml
+        declarative/AccentedTabButton.qml
+        declarative/BellIndicator.qml
         declarative/TerminalTabButton.qml
         declarative/TerminalTabs.qml
         declarative/+org.kde.desktop/TabCloseButton.qml
@@ -193,7 +212,7 @@ set_target_properties(kwi-ui kwi-uiplugin ${kwi_ui_generated_targets}
 target_link_libraries(kwi-ui INTERFACE kwi-uiplugin)
 target_compile_definitions(kwi-ui PRIVATE TRANSLATION_DOMAIN="kwi")
 target_link_libraries(kwi-ui PUBLIC kwi-core Qt6::Quick
-    PRIVATE Qt6::QuickControls2 Qt6::Widgets Qt6::DBus KF6::CoreAddons KF6::GuiAddons KF6::KIOWidgets KF6::I18nQml KF6::Kirigami KF6::KirigamiPlatform KF6::WindowSystem KF6::ColorScheme)
+    PRIVATE Qt6::QuickControls2 Qt6::Widgets Qt6::DBus Qt6::GuiPrivate KF6::CoreAddons KF6::GuiAddons KF6::KIOWidgets KF6::I18nQml KF6::Kirigami KF6::KirigamiPlatform KF6::WindowSystem KF6::ColorScheme)
 target_include_directories(kwi-ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" PRIVATE settings ui)
 
 if(BUILD_APP)

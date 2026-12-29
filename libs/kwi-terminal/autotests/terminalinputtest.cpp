@@ -4,6 +4,7 @@
 #include "Frame.h"
 #include "ProcessTestSupport.h"
 #include "Session.h"
+#include "Terminal.h"
 #include "TerminalView.h"
 
 #include <KLocalizedString>
@@ -34,6 +35,7 @@
 #include <QQuickWindow>
 #include <QRectF>
 #include <QScopeGuard>
+#include <QShortcut>
 #include <QSignalSpy>
 #include <QSizeF>
 #include <QString>
@@ -158,6 +160,10 @@ public:
 
 private Q_SLOTS:
     void controlAndUnicodeKeys();
+    void interruptStaysInTerminal();
+    void focusedShortcutPriority();
+    void controlWheelReachesMouseClient();
+    void interruptReturnsToShell();
     void tabStaysInTerminal();
     void applicationCursorAndKeypad();
     void contextMenuDoesNotSendInput();
@@ -198,6 +204,7 @@ private Q_SLOTS:
     void shiftClickWithoutAnchor();
     void keyboardSelectionFollowsOutput();
     void keyboardSelectionDoesNotSendInput();
+    void fontSizeAndZoom();
     void paddingUpdatesLayoutAndClamps();
 };
 
@@ -217,6 +224,101 @@ void TerminalInputTest::controlAndUnicodeKeys()
     fixture.key(QEvent::KeyPress, 0x00e9, Qt::NoModifier, QStringLiteral("é"));
     fixture.key(QEvent::KeyRelease, 0x00e9, Qt::NoModifier, QStringLiteral("é"));
     QTRY_COMPARE(fixture.captured(), QByteArray::fromHex("03001b7840c3a9"));
+}
+
+void TerminalInputTest::interruptStaysInTerminal()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    QVERIFY(QTest::qWaitForWindowActive(&fixture.window));
+    QShortcut conflict{QKeySequence(Qt::CTRL | Qt::Key_C), &fixture.window};
+    QSignalSpy triggered{&conflict, &QShortcut::activated};
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier);
+    QTRY_COMPARE(fixture.captured(), QByteArray(1, '\x03'));
+    QCOMPARE(triggered.size(), 0);
+
+    conflict.setKey(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(triggered.size(), 1);
+    QCOMPARE(fixture.captured(), QByteArray(1, '\x03'));
+}
+
+void TerminalInputTest::focusedShortcutPriority()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    QVERIFY(QTest::qWaitForWindowActive(&fixture.window));
+    QShortcut conflict{QKeySequence(QStringLiteral("Ctrl+K, Ctrl+C")), &fixture.window};
+    QSignalSpy triggered{&conflict, &QShortcut::activated};
+    QTest::keyClick(&fixture.window, Qt::Key_K, Qt::ControlModifier);
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier);
+    conflict.setKey(QKeySequence(Qt::ALT | Qt::Key_L));
+    QTest::keyClick(&fixture.window, Qt::Key_L, Qt::AltModifier);
+    conflict.setKey(QKeySequence(Qt::SHIFT | Qt::Key_Left));
+    QTest::keyClick(&fixture.window, Qt::Key_Left, Qt::ShiftModifier);
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::keyClick(&fixture.window, Qt::Key_D, Qt::ControlModifier);
+    QTRY_COMPARE(fixture.captured(), QByteArray::fromHex("0b031b6c1b5b313b324404"));
+    QCOMPARE(triggered.size(), 0);
+
+    QVERIFY(fixture.view.setProperty("shortcutMode", int(TerminalView::ApplicationFirst)));
+    QTest::keyClick(&fixture.window, Qt::Key_Left, Qt::ShiftModifier);
+    QCOMPARE(triggered.size(), 1);
+    conflict.setKey(QKeySequence(Qt::CTRL | Qt::Key_C));
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(triggered.size(), 1);
+    QVERIFY(fixture.view.setProperty("shortcutMode", int(TerminalView::PassThrough)));
+    conflict.setKey(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
+    QTest::keyClick(&fixture.window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+    QTRY_COMPARE(fixture.captured(), QByteArray::fromHex("0b031b6c1b5b313b3244040314"));
+    QCOMPARE(triggered.size(), 1);
+}
+
+void TerminalInputTest::controlWheelReachesMouseClient()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?1003h\x1b[?1006h");
+    const auto zoom = fixture.view.effectiveFontPointSize();
+    fixture.wheel({}, {0, 120}, Qt::ControlModifier);
+    QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[<80;1;1M"));
+    QCOMPARE(fixture.view.effectiveFontPointSize(), zoom);
+}
+
+// A raw-mode CLI can handle one interrupt, then exit on the next one.
+// The original shell must still own the PTY and be able to run commands.
+void TerminalInputTest::interruptReturnsToShell()
+{
+    InputFixture fixture;
+    QVERIFY(QTest::qWaitForWindowExposed(&fixture.window));
+    QVERIFY(QTest::qWaitForWindowActive(&fixture.window));
+    const auto cli = QStringLiteral("import os,tty,termios\n"
+                                    "old=termios.tcgetattr(0)\n"
+                                    "tty.setraw(0)\n"
+                                    "try:\n"
+                                    " os.write(1,b'CLI-READY')\n"
+                                    " assert os.read(0,1)==b'\\x03'\n"
+                                    " os.write(1,b'CLI-CANCELLED')\n"
+                                    " assert os.read(0,1)==b'\\x03'\n"
+                                    "finally:\n"
+                                    " termios.tcsetattr(0,termios.TCSANOW,old)\n");
+    QVERIFY(fixture.session.start(testLaunch(QStringLiteral("/bin/sh"),
+                                             {QStringLiteral("-i")},
+                                             fixture.directory.path(),
+                                             {QStringLiteral("ENV="), QStringLiteral("PS1=TEST-PROMPT> "),
+                                              QStringLiteral("CLI_SCRIPT=") + cli,
+                                              QStringLiteral("CLI_PYTHON=") + QStringLiteral(KWI_TEST_PYTHON)})));
+    QTRY_VERIFY(fixture.session.historyText().contains(QStringLiteral("TEST-PROMPT>")));
+    const auto shell = fixture.session.processId();
+    QVERIFY(fixture.session.send("\"$CLI_PYTHON\" -c \"$CLI_SCRIPT\" && echo SHELL-$(echo READY)\r"));
+    QTRY_VERIFY(fixture.session.historyText().contains(QStringLiteral("CLI-READY")));
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier);
+    QTRY_VERIFY(fixture.session.historyText().contains(QStringLiteral("CLI-CANCELLED")));
+    QTest::keyClick(&fixture.window, Qt::Key_C, Qt::ControlModifier);
+    QTRY_VERIFY(fixture.session.historyText().contains(QStringLiteral("SHELL-READY")));
+    QCOMPARE(fixture.session.processId(), shell);
+    QVERIFY(fixture.session.send("echo STILL-$(echo RUNNING)\r"));
+    QTRY_VERIFY(fixture.session.historyText().contains(QStringLiteral("STILL-RUNNING")));
 }
 
 // Tab and Shift+Tab reach the child while terminal focus stays in place.
@@ -836,7 +938,7 @@ void TerminalInputTest::dropsQuotedPathsAndTextWithoutExecuting()
         QVERIFY(!files.hasText());
     }
 
-    QDragEnterEvent enter{fixture.position(), Qt::CopyAction | Qt::MoveAction, &files, Qt::LeftButton, Qt::NoModifier};
+    QDragEnterEvent enter{fixture.position().toPoint(), Qt::CopyAction | Qt::MoveAction, &files, Qt::LeftButton, Qt::NoModifier};
     QCoreApplication::sendEvent(&fixture.view, &enter);
     QVERIFY(enter.isAccepted());
     QCOMPARE(enter.dropAction(), Qt::CopyAction);
@@ -1145,8 +1247,58 @@ void TerminalInputTest::keyboardSelectionDoesNotSendInput()
     QCOMPARE(fixture.view.selectedText(), QStringLiteral("B"));
     fixture.key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
     QVERIFY(!fixture.view.keyboardSelectionMode());
+
+    // A frame can be stale when output removes the native selection. Neither
+    // the copy gesture nor a held Return may reach the foreground process.
+    for (const int key : {Qt::Key_C, Qt::Key_Return}) {
+        fixture.view.setKeyboardSelectionMode(true);
+        fixture.session.terminal()->clearSelection();
+        const auto mods = key == Qt::Key_C ? Qt::ControlModifier : Qt::NoModifier;
+        const QString text = key == Qt::Key_C ? QString(QChar(3)) : QStringLiteral("\r");
+        fixture.key(QEvent::KeyPress, key, mods, text);
+        QVERIFY(!fixture.view.keyboardSelectionMode());
+        QKeyEvent repeat(QEvent::KeyPress, key, mods, text, true);
+        QCoreApplication::sendEvent(&fixture.view, &repeat);
+        fixture.key(QEvent::KeyRelease, key, mods, text);
+    }
     fixture.session.feed("\x1b[5n");
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[0n"));
+}
+
+void TerminalInputTest::fontSizeAndZoom()
+{
+    InputFixture fixture;
+    auto &view = fixture.view;
+    view.setFontPointSize(13.5);
+    QSignalSpy changed(&view, &TerminalView::fontChanged);
+    view.zoomIn();
+    QCOMPARE(view.fontPointSize(), 13.5);
+    QCOMPARE(view.effectiveFontPointSize(), 14.5);
+    QVERIFY(!changed.isEmpty());
+    const auto grid = view.sizeForGrid(80, 24);
+    view.setFontPointSize(view.effectiveFontPointSize());
+    QCOMPARE(fixture.session.zoomOffset(), 0.0);
+    QCOMPARE(view.effectiveFontPointSize(), 14.5);
+    QCOMPARE(view.sizeForGrid(80, 24), grid);
+
+    view.zoomOut();
+    view.setFontPointSize(20);
+    QCOMPARE(view.effectiveFontPointSize(), 13.5);
+    view.resetZoom();
+    QCOMPARE(view.effectiveFontPointSize(), 20.0);
+    view.setFontPointSize(71.5);
+    view.zoomIn();
+    QCOMPARE(view.effectiveFontPointSize(), 72.0);
+    view.setFontPointSize(72);
+    QCOMPARE(view.effectiveFontPointSize(), 72.0);
+    view.zoomOut();
+    QCOMPARE(view.effectiveFontPointSize(), 71.0);
+    view.resetZoom();
+    view.setFontPointSize(6);
+    view.zoomOut();
+    QCOMPARE(view.effectiveFontPointSize(), 6.0);
+    view.zoomIn();
+    QCOMPARE(view.effectiveFontPointSize(), 7.0);
 }
 
 // Padding shifts cell geometry, updates sizeForGrid, clamps out-of-range values, and ignores non-finite input.

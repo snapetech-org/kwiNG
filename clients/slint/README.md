@@ -1,0 +1,168 @@
+<!-- SPDX-FileCopyrightText: 2026 SnapeTech contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+# kwiNG Slint client
+
+This is the portable client foundation for kwiNG. The UI is written in Slint.
+Desktop builds start a local PTY; native desktop, Android and iOS builds can
+connect to SSH. `portable-pty` provides the desktop process transport and
+`vt100` maintains the current terminal screen.
+
+## Terminal text size
+
+Use **−** and **+** above the terminal for half-point adjustments. Click the
+point value to return to the last saved size. In **App** mode, **Ctrl+−**
+and **Ctrl++** adjust whole points and **Ctrl+0** restores the saved size. **Set Default** saves the current
+size (6–72 pt) for future launches on this device. The initial size is 10.5 pt.
+The grid and cursor use the same cell measurements as the text.
+
+The Slint preference is separate from the Qt desktop configuration. It lives
+in the user's configuration directory (app storage on mobile) or browser
+local storage. If storage is unavailable, zoom still works and the control
+offers to retry saving.
+
+## Build and run
+
+Install Rust 1.95 or newer and the native build prerequisites for Slint’s Winit
+backend (on Linux, X11/Wayland development headers and `libxkbcommon`), then run:
+
+```sh
+cargo run --manifest-path clients/slint/Cargo.toml
+```
+
+The client uses the shell from `SHELL` (or `cmd.exe` on Windows) and
+`TERM=xterm-256color`. The terminal view draws ANSI colors, common text styles,
+inverse video and the cursor. Click the terminal area to focus keyboard input.
+
+The **CLI** button shows the default keyboard mode. Modified navigation
+keys, function keys, Ctrl combinations and Alt combinations go to the
+program. Click **CLI** to switch to **App** for local zoom shortcuts and
+Shift+PageUp or Shift+PageDown scrollback. On the alternate screen the
+program still receives those page keys. Click **App** to switch back.
+A browser or operating system may reserve shortcuts before the client
+receives them.
+
+Scroll the wheel over the terminal or use the history arrows in the status
+bar. **Latest** returns to the live prompt. These controls work in both
+keyboard modes and stay out of full-screen applications. Sending input
+successfully also returns to the live prompt. The terminal accepts keyboard
+and touch input only while a session is ready. Nothing typed during connection
+setup is queued for the new shell. Scroll the status area to read a long
+failure message on a narrow display.
+
+On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
+password connection form. Enter the server's SHA256 host-key fingerprint from
+a trusted channel; the client checks it before sending the password. For an
+OpenSSH server, an administrator can read it on that server with
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
+after each attempt and is not saved. An invalid port keeps the form open
+and focuses the port field so you can correct it before attempting a connection.
+After a successful connection, the host, port and verified fingerprint are saved
+in the app's private configuration directory or browser local storage. Use
+**Use saved host key** on the next connection. Passwords and gateway tokens are
+never stored. Key-agent, private-key and keyboard-interactive authentication
+are not implemented yet.
+
+To switch from a running native shell, check **Replace the current session**.
+The current shell continues running until the SSH server accepts both
+the terminal and the shell. **Cancel** during startup keeps the original
+session. Press Escape in the connection form to clear the password and
+gateway token and return to the terminal.
+
+**Disconnect** asks before ending a live session and clearing its history.
+On desktop, **Local shell** opens a fresh shell after disconnecting or exiting.
+The browser uses one gateway session at a time. Disconnect before connecting
+to another host.
+
+On Android and iOS builds, the terminal also has a tap-to-type field for touch
+keyboards. It masks text as it is entered and sends characters immediately; a
+small key strip supplies Escape, Tab, Ctrl+C, Ctrl+D and all four arrow keys.
+
+The WebAssembly build connects through the separately hosted gateway in
+[`gateway`](gateway/README.md). The gateway opens SSH after checking the
+manually supplied host-key fingerprint. It receives the SSH password, so only
+use a gateway you operate and trust. The browser requires HTTPS for the ticket
+request and WSS for the terminal stream. The gateway must use TLS, explicit
+browser-origin and SSH-target allowlists, and a strong access token.
+
+The other build entry points are:
+
+```sh
+# WebAssembly; serve clients/slint/web over HTTP(S) after the build.
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack
+cd clients/slint && wasm-pack build --target web --out-dir web/pkg
+
+# Android arm64 APK; requires Android SDK API 35, NDK r30+, Gradle 8.10.2,
+# and cargo-ndk.
+cargo install cargo-ndk
+export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/30.0.16248370"
+export ANDROID_PLATFORM=35
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+cd clients/slint/android && gradle :app:assembleDebug
+
+# iOS simulator and unsigned arm64 device app; run on macOS with Xcode and XcodeGen installed.
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cd clients/slint/ios && xcodegen generate
+xcodebuild -project kwiNG.xcodeproj -scheme kwiNG -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+# User-managed browser SSH gateway.
+cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
+```
+
+Successful **Slint clients** workflow runs upload Linux x64 and arm64 plus the
+Windows desktop executable, macOS native executable plus an x86_64 build on Apple
+Silicon runners, WebAssembly site, Android debug APK, unsigned iOS
+simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
+14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
+configured Samsung TV certificate profile and its distributor package ID.
+The mobile artifacts are for device qualification; signed store packages are
+not produced by this workflow. The gateway artifact is an unsigned server
+binary and still needs an operator-managed TLS proxy and deployment.
+
+## Current platform status
+
+| Target | UI/build path | Session transport |
+| --- | --- | --- |
+| Linux desktop | Slint Winit, X11 or Wayland | Local PTY |
+| Windows desktop | Slint Winit | ConPTY through `portable-pty` |
+| macOS desktop | Slint Winit | Local PTY |
+| BSD desktop | FreeBSD 15.2 passed; NetBSD/OpenBSD qualification is pending after correcting the NetBSD X11 set downloads | Local PTY, compositor and device qualification pending |
+| Android | NativeActivity and Gradle project; Slint Android backend; arm64, Android API 26+ | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
+| iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Password-authenticated SSH with a manually entered SHA256 host-key pin; touch keyboard input |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Gateway deployment and end-to-end session qualification pending |
+| Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
+| LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
+| Amazon Fire TV (Fire OS) | Android arm64 debug APK build; Android API 26+; Fire OS installation is unqualified | Remote-control navigation, Fire OS qualification, and signed Appstore package pending |
+| Amazon Fire TV (Vega OS) | React Native WebView wrapper embeds the shared WebAssembly build into one HTML asset; OS minimum 1.2, target 2.0; hosted VPKG lane | Package run, D-pad, text-entry, accessibility and physical Fire TV qualification pending |
+
+Slint supports desktop, mobile, and WebAssembly applications, but that does not
+make the terminal transport, app-store packaging, or remote-control behavior
+automatic. Samsung documents a WebAssembly TV app container from Tizen 5.5;
+LG ships different Chromium versions by webOS TV generation; and Amazon's Vega
+WebView is a React Native component that can load packaged HTML. These are
+routes for embedding the shared WebAssembly UI, not qualified kwiNG TV apps.
+Each still needs a vendor package, remote navigation and text entry, secure
+gateway use, and real-device qualification. See Samsung's
+[WebAssembly TV guide](https://developer.samsung.com/smarttv/develop/extension-libraries/webassembly/overview.html),
+LG's [web engine matrix](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine),
+and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/overview-of-webview).
+
+Native terminal surfaces expose the visible text viewport to screen readers as
+a single accessible text value. In the browser, Tab from the terminal canvas to
+the **Terminal output** region to open a focusable text transcript; Shift+Tab
+returns to the canvas. These surfaces do not yet provide semantic terminal
+ranges, selection actions, or qualified screen-reader behavior on every target.
+
+This client is an initial transport and UI slice, not feature parity with the
+existing Qt/KDE application. Its native SSH path supports password
+authentication after an exact host-key fingerprint match and saves verified
+host pins, but it has no key or agent authentication, keyboard-interactive/MFA,
+settings, tabs, panes, terminal selection, or search. The browser path uses the
+separately hosted SSH gateway described above. The client also does not include
+the existing libghostty-vt engine. These areas need to move behind portable
+session and UI interfaces before this client can replace the Linux application.
+
+The WebAssembly backend draws its interactive controls into a canvas. The HTML
+host exposes terminal output in a separate focusable transcript region, but
+connection, toolbar and status controls still need an accessible browser
+interaction surface and screen-reader qualification.

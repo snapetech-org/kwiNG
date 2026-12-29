@@ -11,14 +11,18 @@
 #include "TerminalTab.h"
 #include "TerminalView.h"
 #include "WorkflowStore.h"
+#include "ui/TabIcons.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/PresetEditor.h"
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 
+#include <KColorUtils>
 #include <KLocalizedString>
+#include <KNotification>
 #include <KirigamiAppDefaults>
 #include <QAbstractItemModelTester>
+#include <QAccessible>
 #include <QAction>
 #include <QStandardItemModel>
 #include <QKeySequence>
@@ -30,6 +34,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QJSValue>
 #include <QLatin1StringView>
 #include <QObject>
@@ -38,6 +43,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -69,6 +75,43 @@ QQuickItem *findVisualItem(QQuickItem *item, const QString &name)
 
     for (auto *child : item->childItems()) {
         if (auto *match = findVisualItem(child, name)) {
+            return match;
+        }
+    }
+
+    return nullptr;
+}
+
+class AccessibleActivation
+{
+public:
+    AccessibleActivation()
+        : m_wasActive(QAccessible::isActive())
+    {
+        QAccessible::setActive(true);
+    }
+
+    ~AccessibleActivation()
+    {
+        QAccessible::setActive(m_wasActive);
+    }
+
+private:
+    bool m_wasActive;
+};
+
+QAccessibleInterface *findAccessibleDescendant(QAccessibleInterface *parent, const QString &name, QAccessible::Role role)
+{
+    if (!parent) {
+        return nullptr;
+    }
+
+    if (parent->text(QAccessible::Name) == name && parent->role() == role) {
+        return parent;
+    }
+
+    for (int index = 0; index < parent->childCount(); ++index) {
+        if (auto *match = findAccessibleDescendant(parent->child(index), name, role)) {
             return match;
         }
     }
@@ -144,6 +187,19 @@ public:
 private Q_SLOTS:
     void movesPaneWithinTab();
     void compactTabGeometry();
+    void defaultFontSize();
+    void searchPreferences();
+    void protectUnsavedWork();
+    void reviewPasteAndResizeTabs();
+    void tabBarWheel_data();
+    void tabBarWheel();
+    void tabContextMenu();
+    void bellIndicators();
+    void crossWindowPanePicker();
+    void bellBurst_data();
+    void bellBurst();
+    void terminalTabIcons();
+    void missingTabIconTheme();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -156,6 +212,7 @@ private Q_SLOTS:
     void commandDraftSnippetSearch();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
+    void terminalShortcutPriority();
     void movesPaneBetweenTabs_data();
     void movesPaneBetweenTabs();
     void movesPaneToTabBar_data();
@@ -178,6 +235,374 @@ private Q_SLOTS:
     void splitPreservesDialogFocus();
 };
 
+void WindowManagerTest::searchPreferences()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    const bool original = fixture.settings.cursorBlinking();
+    auto *action = window->findChild<QObject *>(QStringLiteral("actionPickerAction"));
+    auto *configuration = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(action && configuration);
+    QTRY_VERIFY(action->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    auto *picker = window->findChild<QObject *>(QStringLiteral("actionPicker"));
+    QVERIFY(picker);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    for (const auto key : {Qt::Key_B, Qt::Key_L, Qt::Key_I, Qt::Key_N, Qt::Key_K}) {
+        QTest::keyClick(window, key);
+    }
+    QTRY_VERIFY(picker->property("count").toInt() > 0);
+    QTRY_VERIFY(picker->property("currentItem").value<QObject *>());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    auto *dialog = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QTRY_VERIFY(findVisualItem(dialog->contentItem(), QStringLiteral("cursorBlinkingSetting")));
+    auto *target = findVisualItem(dialog->contentItem(), QStringLiteral("cursorBlinkingSetting"));
+    QTRY_VERIFY(target->hasActiveFocus());
+    QCOMPARE(fixture.settings.cursorBlinking(), original);
+    dialog->close();
+}
+
+void WindowManagerTest::defaultFontSize()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *sessions = fixture.manager.sessions(window);
+    const auto activeView = [&] {
+        return view(fixture.manager, sessions->currentTab()->paneForSession(sessions->currentSession()));
+    };
+    auto *first = activeView();
+    QVERIFY(first);
+    QVERIFY(fixture.settings.useSystemFont());
+    auto *open = window->findChild<QObject *>(QStringLiteral("defaultFontSizeAction"));
+    auto *configuration = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(open && configuration);
+    QTRY_VERIFY(open->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(open, "trigger"));
+    QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    auto *dialog = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QTRY_VERIFY(findVisualItem(dialog->contentItem(), QStringLiteral("fontSizeSetting")));
+    auto *size = findVisualItem(dialog->contentItem(), QStringLiteral("fontSizeSetting"));
+    QTRY_VERIFY(size->isEnabled());
+    QVERIFY(fixture.settings.saveFontSize(15.0));
+    QTRY_COMPARE(size->property("value").toInt(), 150);
+    size->forceActiveFocus();
+    QTest::keyClick(dialog, Qt::Key_Up);
+    QTRY_COMPARE(first->fontPointSize(), 15.5);
+    QVERIFY(fixture.settings.useSystemFont());
+    auto *reset = findVisualItem(dialog->contentItem(), QStringLiteral("resetFontSizeButton"));
+    QVERIFY(reset && reset->isEnabled());
+    QVERIFY(QMetaObject::invokeMethod(reset, "click"));
+    QTRY_VERIFY(fixture.settings.followsSystemFontSize());
+    QVERIFY(fixture.settings.saveFontSize(15.5));
+    QVERIFY(dialog->close());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+
+    first->zoomIn();
+    QCOMPARE(first->effectiveFontPointSize(), 16.5);
+    sessions->newTab();
+    QTRY_VERIFY(activeView() && activeView() != first);
+    auto *second = activeView();
+    QCOMPARE(second->effectiveFontPointSize(), 15.5);
+    second->zoomOut();
+    sessions->setCurrentIndex(0);
+    QTRY_COMPARE(activeView(), first);
+    auto *save = window->findChild<QObject *>(QStringLiteral("saveFontSizeAction"));
+    QVERIFY(save && save->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(save, "trigger"));
+    QTRY_COMPARE(fixture.settings.fontPointSize(), 16.5);
+    QCOMPARE(first->effectiveFontPointSize(), 16.5);
+    QCOMPARE(second->effectiveFontPointSize(), 14.5);
+    second->resetZoom();
+    QCOMPARE(second->effectiveFontPointSize(), 16.5);
+    QVERIFY(sessions->splitPane(Qt::RightEdge));
+    QTRY_VERIFY(activeView() && activeView() != first);
+    QCOMPARE(activeView()->effectiveFontPointSize(), 16.5);
+
+    QTRY_VERIFY(!configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("behavior"))));
+    QTRY_VERIFY(configuration->property("configViewItem").value<QObject *>());
+    auto *behavior = qobject_cast<QQuickWindow *>(configuration->property("configViewItem").value<QObject *>());
+    QVERIFY(behavior);
+    QTRY_VERIFY(findVisualItem(behavior->contentItem(), QStringLiteral("useCurrentGridButton")));
+    auto *copy = findVisualItem(behavior->contentItem(), QStringLiteral("useCurrentGridButton"));
+    QTRY_VERIFY(copy->isVisible() && copy->isEnabled());
+    const auto grid = sessions->currentSession()->gridSize();
+    QVERIFY(QMetaObject::invokeMethod(copy, "click"));
+    QVERIFY(fixture.settings.useCustomWindowSize());
+    QCOMPARE(fixture.settings.windowColumns(), grid.width());
+    QCOMPARE(fixture.settings.windowRows(), grid.height());
+    QVERIFY(behavior->close());
+
+    fixture.settings.setAutoHideTabBar(true);
+    fixture.settings.setShowKeyToolBar(true);
+    QVERIFY(fixture.settings.saveWindowGrid(48, 16));
+    auto *next = fixture.manager.launch({.launch = {}, .presetName = QStringLiteral("Transfer test")});
+    QVERIFY(next && next != window);
+    QVERIFY(QTest::qWaitForWindowExposed(next));
+    auto *other = fixture.manager.sessions(next);
+    auto *fresh = view(fixture.manager, other->currentTab()->paneForSession(other->currentSession()));
+    QVERIFY(fresh);
+    QCOMPARE(fresh->effectiveFontPointSize(), 16.5);
+    QSizeF requested;
+    QVERIFY(QMetaObject::invokeMethod(next, "initialWindowSize", Q_RETURN_ARG(QSizeF, requested)));
+    const QSize actual = next->size();
+    if (actual.width() > next->minimumWidth() && actual.height() > next->minimumHeight()
+        && actual.width() >= requested.width() && actual.height() >= requested.height()) {
+        QTRY_COMPARE(other->currentSession()->gridSize(), QSize(48, 16));
+    }
+    TerminalSettings reloaded;
+    QCOMPARE(reloaded.fontPointSize(), 16.5);
+}
+
+void WindowManagerTest::protectUnsavedWork()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *sessions = fixture.manager.sessions(window);
+    auto *action = window->findChild<QObject *>(QStringLiteral("draftAction"));
+    QVERIFY(action && QMetaObject::invokeMethod(action, "trigger"));
+    auto *draft = window->findChild<QObject *>(QStringLiteral("commandDraft"));
+    QVERIFY(draft);
+    QTRY_VERIFY(draft->property("opened").toBool());
+    auto *editor = draft->findChild<QQuickItem *>(QStringLiteral("draftEditor"));
+    QVERIFY(editor);
+    const auto text = QStringLiteral("unsubmitted example");
+    editor->setProperty("text", text);
+    QTRY_VERIFY(sessions->property("unsavedWork").toBool());
+    editor->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Escape);
+    auto *review = draft->findChild<QObject *>(QStringLiteral("discardDraftReview"));
+    QVERIFY(review);
+    QTRY_VERIFY(review->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "reject"));
+    QTRY_VERIFY(!review->property("visible").toBool());
+    QCOMPARE(editor->property("text").toString(), text);
+    auto *other = fixture.manager.launch({.launch = {}, .presetName = QStringLiteral("Transfer test")});
+    QVERIFY(other && other != window);
+    const auto destinations = fixture.manager.tabDestinations(sessions);
+    QCOMPARE(destinations.size(), 1);
+    const QString destination = destinations.first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!fixture.manager.moveTabToWindow(sessions, sessions->currentTab(), destination));
+    QTRY_VERIFY(review->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "reject"));
+    QTRY_VERIFY(!review->property("visible").toBool());
+    sessions->closePane(sessions->currentSession());
+    QTRY_VERIFY(review->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(review, "reject"));
+    QTRY_VERIFY(!review->property("visible").toBool());
+    QCOMPARE(sessions->count(), 1);
+    QCOMPARE(editor->property("text").toString(), text);
+    fixture.manager.sessions(other)->closeApplication();
+    QTRY_VERIFY(review->property("opened").toBool());
+    QCOMPARE(fixture.manager.count(), 2);
+    QCOMPARE(fixture.manager.sessions(other)->count(), 1);
+    QVERIFY(QMetaObject::invokeMethod(review, "accept"));
+    QTRY_VERIFY(!sessions->property("unsavedWork").toBool());
+    QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    QTRY_VERIFY(editor->property("text").toString().isEmpty());
+
+    auto *files = window->findChild<QObject *>(QStringLiteral("localFilesAction"));
+    QVERIFY(files && QMetaObject::invokeMethod(files, "trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("localFilesDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QFile file(folder.filePath(QStringLiteral("sample.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("original");
+    file.close();
+    const QVariantMap record{{QStringLiteral("path"), file.fileName()}, {QStringLiteral("previewable"), true}};
+    QVERIFY(QMetaObject::invokeMethod(dialog, "choose", Q_ARG(QVariant, QVariant(record))));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "openSelected"));
+    dialog->setProperty("editing", true);
+    auto *fileEditor = dialog->findChild<QObject *>(QStringLiteral("localFileEditor"));
+    QVERIFY(fileEditor);
+    fileEditor->setProperty("text", text);
+    QTRY_VERIFY(sessions->property("unsavedWork").toBool());
+    window->close();
+    auto *discard = dialog->findChild<QObject *>(QStringLiteral("localDiscardReview"));
+    QVERIFY(discard);
+    QTRY_VERIFY(discard->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(discard, "reject"));
+    QTRY_VERIFY(!discard->property("visible").toBool());
+    QCOMPARE(fileEditor->property("text").toString(), text);
+    QCOMPARE(sessions->count(), 1);
+    window->close();
+    QTRY_VERIFY(discard->property("opened").toBool());
+    QVERIFY(QMetaObject::invokeMethod(discard, "accept"));
+    QTRY_VERIFY(!sessions->property("unsavedWork").toBool());
+    QCOMPARE(fileEditor->property("text").toString(), QStringLiteral("original"));
+}
+
+void WindowManagerTest::reviewPasteAndResizeTabs()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *sessions = fixture.manager.sessions(window);
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    fixture.settings.setAutoHideTabBar(false);
+    auto *handle = findVisualItem(window->contentItem(), QStringLiteral("tabRailResize"));
+    QVERIFY(handle);
+    QTRY_VERIFY(handle->isVisible());
+    handle->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Right);
+    QTRY_COMPARE(fixture.settings.tabRailWidth(), 9);
+    TerminalSettings reloaded;
+    QCOMPARE(reloaded.tabRailWidth(), 9);
+    QTest::keyClick(window, Qt::Key_Home);
+    QTRY_COMPARE(fixture.settings.tabRailWidth(), 8);
+    auto *terminal = view(fixture.manager, sessions->currentTab()->paneForSession(sessions->currentSession()));
+    QVERIFY(terminal);
+    const auto prefix = QString(8191, QLatin1Char('x'));
+    const auto ending = QStringLiteral("👋\ntail-\u202e\r\n");
+    terminal->requestPaste(prefix + ending);
+    auto *paste = window->findChild<QObject *>(QStringLiteral("pasteConfirmation"));
+    QVERIFY(paste);
+    QTRY_VERIFY(paste->property("opened").toBool());
+    auto *preview = paste->findChild<QObject *>(QStringLiteral("pastePreview"));
+    QVERIFY(preview);
+    QCOMPARE(paste->property("pages").toInt(), 2);
+    QCOMPARE(preview->property("text").toString(), prefix);
+    paste->setProperty("page", 1);
+    paste->setProperty("stripEnding", true);
+    QCOMPARE(preview->property("text").toString(), QStringLiteral("👋\ntail-\\u202e"));
+    QCOMPARE(paste->property("approved").toString(), prefix + ending.chopped(2));
+    terminal->requestPaste(QStringLiteral("changed\n"));
+    QCOMPARE(paste->property("pasteContent").toString(), prefix + ending);
+    sessions->newTab();
+    QTRY_VERIFY(!paste->property("visible").toBool());
+    QVERIFY(paste->property("pasteContent").toString().isEmpty());
+}
+
+void WindowManagerTest::tabContextMenu()
+{
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Top);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *background = model->currentTab();
+    fixture.settings.setAutoHideTabBar(true);
+    QTRY_VERIFY(!window->property("tabBarVisible").toBool());
+    const auto checkAction = [window, background](const QString &actionName, const QString &menuName) {
+        auto *action = window->findChild<QObject *>(actionName);
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        auto *popup = window->findChild<QObject *>(menuName);
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        if (menuName == QStringLiteral("tabContextMenu")) {
+            QCOMPARE(popup->property("targetTab").value<TerminalTab *>(), background);
+        }
+        QVERIFY(QMetaObject::invokeMethod(popup, "close"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+    };
+    checkAction(QStringLiteral("tabOptionsAction"), QStringLiteral("tabContextMenu"));
+    checkAction(QStringLiteral("tabBarOptionsAction"), QStringLiteral("tabStripContextMenu"));
+    background->setCustomTitle(QStringLiteral("R&D"));
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    auto *active = model->currentTab();
+    const auto first = [window] { return findVisualItem(window->contentItem(), QStringLiteral("terminalTab0")); };
+    const auto menu = [window] { return window->findChild<QObject *>(QStringLiteral("tabContextMenu")); };
+    const auto opened = [&menu] { return menu() && menu()->property("opened").toBool(); };
+    QTRY_VERIFY(first() && first()->width() > 0);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, first()->mapToScene(first()->boundingRect().center()).toPoint());
+    QTRY_VERIFY(opened());
+    QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
+    QCOMPARE(model->currentTab(), active);
+    auto *restore = window->findChild<QQuickItem *>(QStringLiteral("tabContextRestoreTitle"));
+    QVERIFY(restore);
+    background->setLaunchTitle({});
+    QVERIFY(!restore->isVisible() && !restore->isEnabled());
+    background->setLaunchTitle(QStringLiteral("Launch name"));
+    QTRY_VERIFY(restore->isVisible() && restore->isEnabled() && restore->height() > 0);
+    background->setLaunchTitle({});
+    QTRY_VERIFY(!restore->isEnabled() && restore->height() == 0);
+    auto *next = window->findChild<QObject *>(QStringLiteral("tabContextMoveRight"));
+    auto *close = window->findChild<QObject *>(QStringLiteral("tabContextClose"));
+    QVERIFY(next && close);
+    QVERIFY(next->property("enabled").toBool());
+    QVERIFY(model->setTabPinned(background, true));
+    QTRY_VERIFY(!next->property("enabled").toBool() && !close->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(menu(), "close"));
+    QTRY_VERIFY(!menu()->property("visible").toBool());
+
+    auto *strip = findVisualItem(window->contentItem(), QStringLiteral("terminalTabList"));
+    QVERIFY(strip);
+    const auto empty = strip->mapToScene(QPointF(strip->width() * 0.85, strip->height() / 2)).toPoint();
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, empty);
+    auto *stripMenu = window->findChild<QObject *>(QStringLiteral("tabStripContextMenu"));
+    QVERIFY(stripMenu);
+    QTRY_VERIFY(stripMenu->property("opened").toBool());
+    QVERIFY(!opened());
+    QVERIFY(QMetaObject::invokeMethod(stripMenu, "close"));
+    QTRY_VERIFY(!stripMenu->property("visible").toBool());
+
+    // Both pickers must preserve the selected session when opening another tab's menu.
+    const auto optionsFor = [background](auto &&self, QQuickItem *item) -> QQuickItem * {
+        if (item->isVisible() && item->objectName() == QStringLiteral("tabOptionsButton")
+            && item->property("tab").value<TerminalTab *>() == background) {
+            return item;
+        }
+        for (auto *child : item->childItems()) {
+            if (auto *match = self(self, child)) return match;
+        }
+        return nullptr;
+    };
+    const auto button = [&] { return optionsFor(optionsFor, window->contentItem()); };
+    for (const auto &name : {QStringLiteral("organizeTabsAction"), QStringLiteral("searchTabsAction")}) {
+        auto *action = window->findChild<QObject *>(name);
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        const auto dialogName = name == QStringLiteral("organizeTabsAction") ? QStringLiteral("tabOrganizer") : QStringLiteral("chooserDialog");
+        auto *dialog = window->findChild<QObject *>(dialogName);
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(button() && button()->width() > 0);
+        QTest::mouseClick(window, name == QStringLiteral("organizeTabsAction") ? Qt::LeftButton : Qt::RightButton,
+                          Qt::NoModifier, button()->mapToScene(button()->boundingRect().center()).toPoint());
+        QTRY_VERIFY(opened());
+        QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
+        QCOMPARE(model->currentTab(), active);
+        QVERIFY(QMetaObject::invokeMethod(menu(), "close"));
+        QTRY_VERIFY(!menu()->property("visible").toBool());
+    }
+
+    auto *other = fixture.open();
+    QVERIFY(other);
+    auto *destination = fixture.manager.sessions(other);
+    const auto choices = fixture.manager.tabDestinations(model);
+    QCOMPARE(choices.size(), 1);
+    const auto id = choices.first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(!fixture.manager.moveTabToWindow(model, background, QStringLiteral("expired")));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    first()->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+    QTRY_VERIFY(opened());
+    QCOMPARE(menu()->property("targetTab").value<TerminalTab *>(), background);
+    auto *pane = background->currentSession();
+    QVERIFY(fixture.manager.moveTabToWindow(model, background, id));
+    QTRY_VERIFY(!menu()->property("visible").toBool());
+    QCOMPARE(model->currentTab(), active);
+    QCOMPARE(destination->currentTab(), background);
+    QCOMPARE(destination->currentSession(), pane);
+    QCOMPARE(destination->pinnedCount(), 1);
+    QVERIFY(!fixture.manager.moveTabToWindow(model, background, id));
+}
+
 void WindowManagerTest::compactTabGeometry()
 {
     Windows fixture;
@@ -198,6 +623,25 @@ void WindowManagerTest::compactTabGeometry()
     const auto shortWidth = tab(0)->width();
     const auto longWidth = tab(1)->width();
 
+    auto *firstMarker = findVisualItem(tab(0), QStringLiteral("tabSelectionIndicator"));
+    auto *secondMarker = findVisualItem(tab(1), QStringLiteral("tabSelectionIndicator"));
+    auto *surface = findVisualItem(tab(0), QStringLiteral("terminalTabSurface"));
+    auto *label = findVisualItem(tab(0), QStringLiteral("terminalTabLabel0"));
+    QVERIFY(firstMarker && secondMarker && surface && label);
+    model->setCurrentIndex(0);
+    QTRY_VERIFY(firstMarker->isVisible() && !secondMarker->isVisible());
+    QVERIFY(surface->isVisible());
+    QVERIFY(firstMarker->width() > firstMarker->height());
+    QVERIFY(firstMarker->y() < tab(0)->height() / 2);
+    const auto fill = surface->property("color").value<QColor>();
+    QVERIFY(KColorUtils::contrastRatio(firstMarker->property("color").value<QColor>(), fill) >= 3.0);
+    QVERIFY(KColorUtils::contrastRatio(label->property("color").value<QColor>(), fill) >= 4.5);
+    QCOMPARE(tab(0)->width(), shortWidth);
+    QCOMPARE(tab(1)->width(), longWidth);
+    model->setCurrentIndex(1);
+    QTRY_VERIFY(!firstMarker->isVisible() && secondMarker->isVisible());
+    QVERIFY(!surface->isVisible());
+
     for (int i = 0; i < 5; ++i) {
         QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("another long workspace name: codex")));
     }
@@ -209,17 +653,449 @@ void WindowManagerTest::compactTabGeometry()
     fixture.settings.setTabBarPosition(TerminalSettings::Left);
     QTRY_VERIFY(tab(0)->width() > shortWidth && qFuzzyCompare(tab(0)->width(), tab(1)->width()));
     QVERIFY(tab(0)->height() > 0);
+    model->setCurrentIndex(0);
+    QTRY_VERIFY(firstMarker->isVisible() && !secondMarker->isVisible());
+    QVERIFY(firstMarker->height() > firstMarker->width());
     const auto sidebarWidth = tab(0)->width();
     fixture.settings.setTabBarPosition(TerminalSettings::Bottom);
     QTRY_VERIFY(tab(0)->width() < sidebarWidth && tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->height() > 0);
     QCOMPARE(tab(0)->height(), tab(1)->height());
+    QTRY_VERIFY(firstMarker->isVisible() && firstMarker->width() > firstMarker->height());
+    QVERIFY(firstMarker->y() > tab(0)->height() / 2);
+}
+
+void WindowManagerTest::tabBarWheel_data()
+{
+    QTest::addColumn<TerminalSettings::TabBarPosition>("position");
+    QTest::newRow("sidebar") << TerminalSettings::Left;
+    QTest::newRow("top") << TerminalSettings::Top;
+    QTest::newRow("bottom") << TerminalSettings::Bottom;
+}
+
+void WindowManagerTest::tabBarWheel()
+{
+    QFETCH(TerminalSettings::TabBarPosition, position);
+    Windows fixture;
+    fixture.settings.setTabBarPosition(position);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *tabs = findVisualItem(window->contentItem(), QStringLiteral("terminalTabs"));
+    QVERIFY(tabs);
+    auto *list = findVisualItem(tabs, QStringLiteral("terminalTabList"));
+    QVERIFY(list);
+    const auto center = [list] { return list->mapToScene(list->boundingRect().center()); };
+    const auto offset = [tabs] { return tabs->property("contentOffset").toReal(); };
+    const bool vertical = position == TerminalSettings::Left;
+
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    QTRY_VERIFY(list->isVisible() && list->width() > 0 && list->height() > 0);
+    QVERIFY(!tabs->property("overflowing").toBool());
+    QTest::wheelEvent(window, center(), QPoint(0, 120));
+    QCOMPARE(model->currentIndex(), 1);
+
+    window->resize(520, 320);
+    while (model->count() < 16) {
+        QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    }
+    model->setCurrentIndex(0);
+    // Finish the deferred reveal triggered by the changes in size and tab count.
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(tabs->property("overflowing").toBool());
+    QTRY_VERIFY(list->property(vertical ? "atYBeginning" : "atXBeginning").toBool());
+    const auto start = offset();
+    QSignalSpy changes(model, &TabModel::currentIndexChanged);
+    const auto point = center();
+    QTest::wheelEvent(window, point, QPoint(0, -120));
+    QVERIFY(offset() > start);
+    const auto afterNotch = offset();
+    const QPoint pixels = vertical ? QPoint(0, -7) : QPoint(-7, 0);
+    QTest::wheelEvent(window, point, QPoint(0, -1), pixels, Qt::NoModifier, Qt::ScrollUpdate);
+    QCOMPARE(offset(), afterNotch + 7);
+
+    for (int i = 0; i < model->count(); ++i) {
+        QTest::wheelEvent(window, point, QPoint(0, -120));
+    }
+    QTRY_VERIFY(list->property(vertical ? "atYEnd" : "atXEnd").toBool());
+    const auto end = offset();
+    QTest::wheelEvent(window, point, QPoint(0, -120));
+    QCOMPARE(offset(), end);
+    for (int i = 0; i < model->count(); ++i) {
+        QTest::wheelEvent(window, point, QPoint(0, 120));
+    }
+    QCOMPARE(offset(), start);
+    QCOMPARE(changes.count(), 0);
+    QCOMPARE(model->currentIndex(), 0);
+
+    // Explicit keyboard focus must still reveal the selected tab after browsing.
+    QTest::wheelEvent(window, point, QPoint(0, -360));
+    QVERIFY(offset() > start);
+    QVERIFY(QMetaObject::invokeMethod(tabs, "focusCurrentTab"));
+    QTRY_COMPARE(offset(), start);
+    QCOMPARE(changes.count(), 0);
+}
+
+void WindowManagerTest::bellIndicators()
+{
+    Windows fixture;
+    fixture.settings.setVisualBell(false);
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *model = fixture.manager.sessions(window);
+    auto *first = model->currentSession();
+    first->feed("\a");
+    QVERIFY(!first->bellPending());
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("Second")));
+    auto *second = model->currentSession();
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("Third")));
+    auto *third = model->currentSession();
+    const auto item = [window](const QString &name) {
+        return findVisualItem(window->contentItem(), name);
+    };
+    QTRY_VERIFY(item(QStringLiteral("terminalTabBell0")) && item(QStringLiteral("terminalTabBell1")));
+    auto *bell = item(QStringLiteral("terminalTabBell0"));
+    auto *other = item(QStringLiteral("terminalTabBell1"));
+    auto *status = item(QStringLiteral("terminalTabIcon0"));
+    auto *button = item(QStringLiteral("terminalTab0"));
+    QVERIFY(button && status);
+    auto *tip = button->findChild<QObject *>(QStringLiteral("terminalTabToolTip0"));
+    auto *surface = findVisualItem(button, QStringLiteral("terminalTabSurface"));
+    QVERIFY(tip && surface);
+    const auto restingColor = surface->property("color").value<QColor>();
+    QVERIFY(!bell->isVisible());
+
+    // A program badge and the desktop notification cooldown must not mask a bell.
+    first->feed("\033]7501;state=blocked:kind=permission:app=terraform:msg=QXBwbHk/\033\\");
+    QVERIFY(!first->programStatusIcon().isEmpty());
+    first->feed("\a\a");
+    second->feed("\a");
+    QTRY_VERIFY(bell->isVisible() && other->isVisible() && !status->isVisible());
+    QTRY_VERIFY(surface->property("color").value<QColor>() != restingColor);
+    QVERIFY(KColorUtils::contrastRatio(bell->property("color").value<QColor>(), surface->property("color").value<QColor>()) >= 3.0);
+    QVERIFY(tip->property("text").toString().contains(QStringLiteral("Terminal bell")));
+    QCOMPARE(model->currentSession(), third);
+    fixture.settings.setShowTabStatusIcons(false);
+    for (auto position : {TerminalSettings::Top, TerminalSettings::Bottom, TerminalSettings::Left}) {
+        fixture.settings.setTabBarPosition(position);
+        QTRY_VERIFY(bell->isVisible() && other->isVisible() && bell->width() > 0);
+    }
+
+    // The current tab may itself ring while the user is in another window.
+    QQuickWindow away;
+    away.show();
+    away.requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(&away));
+    third->feed("\a");
+    QVERIFY(third->bellPending());
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QVERIFY(third->bellPending());
+
+    // Inspecting a list must not acknowledge anything.
+    const auto checkList = [&](const QString &actionName, const QString &dialogName, const QString &marker) {
+        auto *action = window->findChild<QObject *>(actionName);
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        if (actionName == QStringLiteral("searchTabsAction")) {
+            QTest::keyClick(window, Qt::Key_O, Qt::ControlModifier | Qt::ShiftModifier);
+        } else {
+            QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        }
+        auto *dialog = window->findChild<QObject *>(dialogName);
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(item(marker) && item(marker)->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
+    };
+    checkList(QStringLiteral("searchTabsAction"), QStringLiteral("chooserDialog"), QStringLiteral("searchTabBell"));
+    checkList(QStringLiteral("organizeTabsAction"), QStringLiteral("tabOrganizer"), QStringLiteral("organizerBell"));
+    checkList(QStringLiteral("searchPanesAction"), QStringLiteral("panePicker"), QStringLiteral("searchPaneBell"));
+    QVERIFY(first->bellPending() && second->bellPending() && third->bellPending());
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QSignalSpy output(third, &Session::outputChunkReceived);
+    QTest::keyClick(window, Qt::Key_X);
+    QTRY_VERIFY(!third->bellPending());
+    QTRY_VERIFY(!output.isEmpty());
+    const auto click = [window](QQuickItem *target) {
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, target->mapToScene(target->boundingRect().center()).toPoint());
+    };
+    auto *selectedTab = item(QStringLiteral("terminalTab2"));
+    auto *terminal = qobject_cast<TerminalView *>(window->activeFocusItem());
+    QVERIFY(selectedTab && terminal);
+    third->markBellPending();
+    click(terminal);
+    QTRY_VERIFY(!third->bellPending());
+    third->markBellPending();
+    click(selectedTab);
+    QTRY_VERIFY(!third->bellPending());
+    QVERIFY(first->bellPending() && second->bellPending());
+    click(button);
+    QTRY_VERIFY(!bell->isVisible() && other->isVisible());
+    fixture.settings.setShowTabStatusIcons(true);
+    QTRY_VERIFY(status->isVisible());
+    QVERIFY(!first->programStatusIcon().isEmpty());
+
+    // An alert in a sibling pane remains visible on the selected tab.
+    QVERIFY(model->splitPane(Qt::RightEdge));
+    auto *sibling = model->currentSession();
+    first->feed("\a");
+    QTRY_VERIFY(bell->isVisible());
+    auto *content = fixture.manager.paneContent(model->currentTab()->paneForSession(first));
+    QVERIFY(content);
+    auto *headerBell = findVisualItem(content, QStringLiteral("paneHeaderBell"));
+    QVERIFY(headerBell);
+    QTRY_VERIFY(headerBell->isVisible());
+    model->activateSession(first);
+    QTRY_VERIFY(!bell->isVisible() && !headerBell->isVisible() && other->isVisible());
+    model->activateSession(second);
+    QTRY_VERIFY(!other->isVisible());
+
+    // Two ringing panes in the same tab have one badge and two destinations.
+    auto *counter = item(QStringLiteral("pendingBellsButton"));
+    QVERIFY(counter && !counter->isVisible());
+    first->feed("\a");
+    sibling->feed("\a");
+    QTRY_COMPARE(counter->property("ringingTabCount").toInt(), 1);
+    QTRY_VERIFY(counter->isVisible() && counter->width() > 0);
+    click(counter);
+    auto *picker = window->findChild<QObject *>(QStringLiteral("panePicker"));
+    QVERIFY(picker);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    QTRY_COMPARE(picker->property("count").toInt(), 2);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(model->currentSession(), first);
+    QVERIFY(!first->bellPending() && sibling->bellPending());
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 1);
+    model->activateSession(sibling);
+    QTRY_VERIFY(!counter->isVisible());
+}
+
+void WindowManagerTest::crossWindowPanePicker()
+{
+    Windows fixture;
+    auto *first = fixture.open();
+    auto *second = fixture.open();
+    QVERIFY(first && second && first != second);
+    auto *source = fixture.manager.sessions(first);
+    auto *other = fixture.manager.sessions(second);
+    auto *remote = other->currentSession();
+    const QString id = remote->id().toString(QUuid::WithoutBraces);
+    QVERIFY(other->splitPane(Qt::RightEdge));
+    auto *sibling = other->currentSession();
+    sibling->setPrivatePane(true);
+    QCOMPARE(fixture.manager.panePickerEntries(source).size(), 2);
+    QCOMPARE(fixture.manager.panePickerEntries(other).size(), 3);
+    first->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(first));
+    auto *counter = findVisualItem(first->contentItem(), QStringLiteral("pendingBellsButton"));
+    QVERIFY(counter);
+    sibling->feed("\a");
+    QVERIFY(sibling->bellPending());
+    QCOMPARE(fixture.manager.pendingBellTabs(other), 1);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 0);
+    remote->feed("\a");
+    QTRY_COMPARE(counter->property("ringingTabCount").toInt(), 1);
+    remote->setPrivatePane(true);
+    QCOMPARE(fixture.manager.panePickerEntries(source).size(), 1);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 0);
+    QVERIFY(!fixture.manager.focusPickedPane(source, id));
+    remote->setPrivatePane(false);
+    QVERIFY(fixture.manager.focusPickedPane(source, id));
+    QTRY_COMPARE(other->currentSession(), remote);
+    QTRY_VERIFY(!remote->bellPending());
+    QVERIFY(sibling->bellPending());
+    sibling->setPrivatePane(false);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 1);
+    other->closePane(sibling);
+    QCOMPARE(other->currentTab()->paneCount(), 1);
+    QCOMPARE(counter->property("ringingTabCount").toInt(), 0);
+}
+
+void WindowManagerTest::bellBurst_data()
+{
+    QTest::addColumn<bool>("clickPopup");
+    QTest::newRow("ignore-all") << false;
+    QTest::newRow("open-one") << true;
+}
+
+void WindowManagerTest::bellBurst()
+{
+    QFETCH(bool, clickPopup);
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Top);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->resize(520, 720);
+    auto *model = fixture.manager.sessions(window);
+    auto *desktop = window->property("desktopIntegration").value<DesktopIntegration *>();
+    QVERIFY(desktop);
+    for (int i = 1; i < 10; ++i) {
+        QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("Job %1").arg(i + 1)));
+    }
+    auto *button = findVisualItem(window->contentItem(), QStringLiteral("pendingBellsButton"));
+    QVERIFY(button && !button->isVisible());
+    auto *tabs = findVisualItem(window->contentItem(), QStringLiteral("terminalTabs"));
+    QVERIFY(tabs);
+    QTRY_VERIFY(tabs->property("overflowing").toBool());
+
+    QQuickWindow away;
+    away.show();
+    away.requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(&away));
+    for (int i = 0; i < 10; ++i) {
+        model->tabAt(i)->currentSession()->feed("\a\a");
+    }
+    QCOMPARE(button->property("ringingTabCount").toInt(), 10);
+    auto *notification = desktop->findChild<KNotification *>();
+    QVERIFY(notification && notification->defaultAction());
+    if (clickPopup) {
+        // Exercise the same action the desktop invokes, without a notification server.
+        QVERIFY(QMetaObject::invokeMethod(notification->defaultAction(), "activated"));
+    } else {
+        notification->close();
+    }
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    const int remaining = clickPopup ? 9 : 10;
+    QTRY_COMPARE(button->property("ringingTabCount").toInt(), remaining);
+    QCOMPARE(model->currentIndex(), clickPopup ? 0 : 9);
+    for (int i = 0; i < 10; ++i) {
+        auto *bell = findVisualItem(window->contentItem(), QStringLiteral("terminalTabBell%1").arg(i));
+        QVERIFY(bell);
+        QCOMPARE(bell->isVisible(), !clickPopup || i != 0);
+    }
+
+    QTRY_VERIFY(button->isVisible() && button->width() > 0);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, button->mapToScene(button->boundingRect().center()).toPoint());
+    auto *picker = window->findChild<QObject *>(QStringLiteral("panePicker"));
+    QVERIFY(picker);
+    QTRY_VERIFY(picker->property("opened").toBool());
+    QTRY_COMPARE(picker->property("count").toInt(), remaining);
+    QCOMPARE(button->property("ringingTabCount").toInt(), remaining);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(model->currentIndex(), clickPopup ? 1 : 0);
+    QTRY_COMPARE(button->property("ringingTabCount").toInt(), remaining - 1);
+    for (int i = 0; i < 10; ++i) {
+        QCOMPARE(model->tabAt(i)->bellPending(), i > model->currentIndex());
+    }
+    auto *selected = model->currentSession();
+    selected->markBellPending();
+    model->closeTab(9);
+    QTRY_COMPARE(model->count(), 9);
+    QCOMPARE(model->currentSession(), selected);
+    QVERIFY(selected->bellPending());
+    QCOMPARE(button->property("ringingTabCount").toInt(), remaining - 1);
+}
+
+void WindowManagerTest::terminalTabIcons()
+{
+    Windows fixture;
+    fixture.settings.setTabBarPosition(TerminalSettings::Left);
+    fixture.settings.setShowTabStatusIcons(true);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *model = fixture.manager.sessions(window);
+    auto *session = model->currentSession();
+    auto *tab = findVisualItem(window->contentItem(), QStringLiteral("terminalTab0"));
+    QVERIFY(tab);
+    auto *icon = findVisualItem(tab, QStringLiteral("terminalTabIcon0"));
+    auto *label = findVisualItem(tab, QStringLiteral("terminalTabLabel0"));
+    QVERIFY(icon && label);
+    QTRY_VERIFY(icon->isVisible() && icon->width() > 0);
+    const auto image = [icon] {
+        return icon->property("source").value<QIcon>().pixmap(QSize(16, 16), 1).toImage();
+    };
+    const auto normal = image();
+    QVERIFY(!normal.isNull());
+    const auto top = normal.copy(0, 0, 16, 6);
+    const auto titleX = label->x();
+
+    session->setReadOnly(true);
+    QTRY_VERIFY(image() != normal);
+    QCOMPARE(image().copy(0, 0, 16, 6), top);
+    fixture.settings.setShowTabStatusIcons(false);
+    QTRY_COMPARE(image(), normal);
+    QVERIFY(icon->isVisible());
+    QCOMPARE(label->x(), titleX);
+    session->setReadOnly(false);
+    fixture.settings.setShowTabStatusIcons(true);
+
+    for (auto position : {TerminalSettings::Top, TerminalSettings::Bottom, TerminalSettings::Left}) {
+        fixture.settings.setTabBarPosition(position);
+        QTRY_VERIFY(icon->isVisible() && tab->property("sidebar").toBool() == (position == TerminalSettings::Left));
+        QTRY_COMPARE(image(), normal);
+        session->feed("\033]9;4;4;32\033\\");
+        QTRY_VERIFY(image() != normal);
+        QCOMPARE(image().copy(0, 0, 16, 6), top);
+        QVERIFY(!tab->property("progressDescription").toString().isEmpty());
+        session->feed("\033]9;4;0;\033\\");
+        QTRY_COMPARE(image(), normal);
+    }
+
+#ifdef KWI_TEST_PROGRAM_STATUS
+    const auto width = icon->width();
+    QList<QImage> states;
+    for (const auto *state : {"working", "blocked", "done", "error"}) {
+        session->feed(QByteArray("\033]7501;state=") + state + ":app=build\033\\");
+        QTRY_VERIFY(!tab->property("programStatusDescription").toString().isEmpty());
+        const auto marked = image();
+        QCOMPARE(marked.copy(0, 0, 16, 6), top);
+        QVERIFY(marked != normal && !states.contains(marked));
+        states.append(marked);
+        QCOMPARE(icon->width(), width);
+        QCOMPARE(label->x(), titleX);
+    }
+    session->feed("\033]7501;state=clear\033\\");
+    QTRY_COMPARE(image(), normal);
+#endif
+}
+
+void WindowManagerTest::missingTabIconTheme()
+{
+    const auto theme = QIcon::themeName();
+    const auto paths = QIcon::themeSearchPaths();
+    const auto fallback = QIcon::fallbackThemeName();
+    const auto restore = qScopeGuard([&] {
+        QIcon::setThemeSearchPaths(paths);
+        QIcon::setFallbackThemeName(fallback);
+        QIcon::setThemeName(theme);
+    });
+    QIcon::setThemeSearchPaths({QStringLiteral(":/no-such-theme")});
+    QIcon::setFallbackThemeName({});
+    QIcon::setThemeName(QStringLiteral("kwi-missing-test-theme"));
+
+    for (const qreal scale : {1.0, 1.5, 2.0}) {
+        QVERIFY(!TabIcons::bell().pixmap(QSize(16, 16), scale).isNull());
+        QVERIFY(!TabIcons::pin().pixmap(QSize(16, 16), scale).isNull());
+        const auto icon = TabIcons::terminal({}).pixmap(QSize(16, 16), scale);
+        const auto marked = TabIcons::terminal(QStringLiteral("nonexistent-emblem")).pixmap(QSize(16, 16), scale);
+        QCOMPARE(icon.deviceIndependentSize(), QSizeF(16, 16));
+        QVERIFY(icon.toImage().pixelColor(icon.width() / 2, icon.height() / 2).alpha() > 0);
+        QCOMPARE(icon.toImage().copy(0, 0, icon.width(), int(6 * scale)), marked.toImage().copy(0, 0, icon.width(), int(6 * scale)));
+        QVERIFY(icon.toImage() != marked.toImage());
+
+        QList<QImage> choices;
+        for (const auto &choice : TabIcons::choices()) {
+            const auto name = choice.toMap().value(QStringLiteral("name")).toString();
+            const auto image = TabIcons::terminal({}, name).pixmap(QSize(16, 16), scale).toImage();
+            QVERIFY2(!image.isNull(), qPrintable(name));
+            QVERIFY2(!choices.contains(image), qPrintable(name));
+            choices.append(image);
+        }
+        QCOMPARE(choices.size(), 8);
+    }
 }
 
 void WindowManagerTest::workflowDialogs()
 {
     Windows fixture;
     fixture.settings.setGettingStartedTourSeen(false);
+    QVERIFY(fixture.settings.save());
     QVERIFY(!fixture.manager.launch({.presetName=QStringLiteral("not-an-existing-qualification-preset")}));
     QCOMPARE(fixture.manager.count(),0);
     QVERIFY(!fixture.manager.launch({.launch={.container=QStringLiteral("unknown-provider:missing")}}));
@@ -241,6 +1117,8 @@ void WindowManagerTest::workflowDialogs()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     QVERIFY(model && model->currentSession());
+    const auto bindings = fixture.manager.appliedShortcutNames();
+    QVERIFY(bindings.value(QStringLiteral("io.github.snapetech_org.kwing.tabs/focus_tabs")).toStringList().contains(QStringLiteral("Ctrl+Shift+F6")));
     auto *hint=findVisualItem(window->contentItem(),QStringLiteral("gettingStartedHint"));
     QVERIFY(hint);
     auto *hintLoader = window->findChild<QObject *>(QStringLiteral("gettingStartedHintLoader"));
@@ -328,6 +1206,34 @@ void WindowManagerTest::workflowDialogs()
             QTRY_VERIFY(!review->property("visible").toBool());
         }
         QVERIFY(!window->property("terminalActionsEnabled").toBool());
+        if (item.first == QLatin1String("localFilesAction")) {
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            const QPointer<QQuickItem> invoker = window->activeFocusItem();
+            QVERIFY(invoker);
+            QTest::keyClick(window, Qt::Key_F1);
+            auto *help = window->findChild<QObject *>(QStringLiteral("workflowHelpDialog"));
+            QVERIFY(help);
+            QTRY_VERIFY(help->property("opened").toBool());
+            QVERIFY(help->property("referenceOnly").toBool());
+            QCOMPARE(help->property("initialTopic").toString(), item.first);
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!help->property("visible").toBool());
+            QVERIFY(dialog->property("opened").toBool());
+            QTRY_VERIFY(invoker && invoker->hasActiveFocus());
+        }
+        if (item.first == QLatin1String("gettingStartedAction")) {
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_COMPARE(dialog->property("currentStep").toInt(), 1);
+            QVERIFY(dialog->property("visible").toBool());
+            QVERIFY(!fixture.settings.gettingStartedTourSeen());
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_COMPARE(dialog->property("currentStep").toInt(), 2);
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+            QTRY_VERIFY(fixture.settings.gettingStartedTourSeen());
+            continue;
+        }
         QVERIFY(!model->currentSession()->recording());
         QVERIFY(!model->currentSession()->commandTracking());
         QCOMPARE(model->count(), 1);
@@ -462,6 +1368,20 @@ void WindowManagerTest::workflowDialogs()
     QTRY_VERIFY(!hint->isVisible());
     QTRY_VERIFY(window->property("terminalActionsEnabled").toBool());
     QVERIFY(fixture.settings.gettingStartedTourSeen());
+    for (const auto *name : {"privatePaneAction", "clearHistoryAction", "resetTerminalAction"}) {
+        auto *action = window->findChild<QObject *>(QString::fromLatin1(name));
+        QVERIFY(action);
+        QTRY_VERIFY(action->property("enabled").toBool());
+        const auto originalPrivacy = model->currentSession()->privatePane();
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        auto *review = window->findChild<QObject *>(QStringLiteral("paneChangeReview"));
+        QVERIFY(review);
+        QTRY_VERIFY(review->property("opened").toBool());
+        QCOMPARE(model->currentSession()->privatePane(), originalPrivacy);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!review->property("visible").toBool());
+        QCOMPARE(model->currentSession()->privatePane(), originalPrivacy);
+    }
     // A dedicated quick terminal must reuse its session, even when minimized.
     auto *quick = fixture.manager.launch({.quickTerminal = true});
     QVERIFY(quick && quick != window);
@@ -1156,6 +2076,59 @@ void WindowManagerTest::privatePaneAutomation()
     QVERIFY(fixture.manager.focusSession(privateSession->id()));
 }
 
+void WindowManagerTest::terminalShortcutPriority()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model->launchTab({}, QStringLiteral("Transfer test")));
+    QVERIFY(model->splitPane(model->currentSession(), Qt::RightEdge, {}, QStringLiteral("Transfer test")));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QPointer<TerminalSession> current = model->currentSession();
+    QTRY_COMPARE(current->state(), Session::State::Running);
+    const auto check = [&] {
+        QCOMPARE(model->count(), 2);
+        QCOMPARE(model->currentIndex(), 1);
+        QCOMPARE(model->currentTab()->paneCount(), 2);
+        QCOMPARE(model->currentSession(), current.data());
+        QVERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    };
+    for (const bool toolbar : {false, true}) {
+        fixture.settings.setShowKeyToolBar(toolbar);
+        if (toolbar) {
+            current->feed("\x1b[?1049h");
+        }
+        QTest::qWait(80);
+        for (int key = Qt::Key_A; key <= Qt::Key_Z; ++key) {
+            QTest::keyClick(window, Qt::Key(key), Qt::AltModifier);
+        }
+        QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_1, Qt::AltModifier);
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_PageUp, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::AltModifier);
+        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::qWait(200); // Include delayed ToolButton.animateClick activation.
+        check();
+        QVERIFY(current);
+    }
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
+    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+    QTRY_COMPARE(model->currentIndex(), 0);
+    fixture.settings.setShortcutMode(TerminalView::TerminalFirst);
+    QVERIFY(QMetaObject::invokeMethod(window, "showFind"));
+    QTest::keyClick(window, Qt::Key_A);
+    auto *next = window->findChild<QObject *>(QStringLiteral("findNextAction"));
+    QVERIFY(next);
+    QTRY_VERIFY(next->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "focusTerminal"));
+    QTRY_VERIFY(!next->property("enabled").toBool());
+}
+
 void WindowManagerTest::shortcutRouteDiagnostics()
 {
     Windows fixture;
@@ -1228,6 +2201,9 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     // Export exactly this selection and refuse a stale review token.
     auto *desktop=qobject_cast<DesktopIntegration *>(firstWindow->property("desktopIntegration").value<QObject *>());
     QVERIFY(desktop);
+    auto *errorMessageLoader = firstWindow->findChild<QObject *>(QStringLiteral("desktopErrorMessageLoader"));
+    QVERIFY(errorMessageLoader);
+    QVERIFY(!errorMessageLoader->property("item").value<QObject *>());
     QTemporaryDir exportDir;
     QVERIFY(exportDir.isValid());
     const auto revision=desktop->selectionExportRevision(a);
@@ -1262,7 +2238,12 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     desktop->exportOutput(QUrl::fromLocalFile(stalePath),a,false,revision+QLatin1Char('x'));
     QVERIFY(!QFile::exists(stalePath));
     QVERIFY(!desktop->errorString().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(errorMessageLoader->property("item").value<QObject *>(), 5000);
+    auto *errorMessage = errorMessageLoader->property("item").value<QObject *>();
+    QCOMPARE(errorMessage->objectName(), QStringLiteral("desktopErrorMessage"));
+    QVERIFY(errorMessage->property("visible").toBool());
     desktop->clearError();
+    QTRY_VERIFY_WITH_TIMEOUT(!errorMessageLoader->property("item").value<QObject *>(), 5000);
     desktop->printSelectedText(a,QStringLiteral("stale-review"));
     QVERIFY(!desktop->errorString().isEmpty());
     desktop->clearError();
@@ -1996,8 +2977,39 @@ void WindowManagerTest::windowPopups()
     auto *menu = find(QStringLiteral("applicationMenu"));
     QVERIFY(menu);
     QTRY_VERIFY(menu->property("opened").toBool());
-    QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+    auto *menuItems = menu->property("contentItem").value<QQuickItem *>();
+    QVERIFY(menuItems);
+    auto *menuWindow = menuItems->window();
+    QVERIFY(menuWindow);
+    QCOMPARE(menuWindow, window);
+    {
+        AccessibleActivation accessibility;
+        auto *popupAccessible = QAccessible::queryAccessibleInterface(menuWindow);
+        QVERIFY(popupAccessible);
+        auto *accessibleMenu = findAccessibleDescendant(popupAccessible, QStringLiteral("Application Menu"), QAccessible::PopupMenu);
+        QVERIFY(accessibleMenu);
+        const QStringList accessibleNames{
+            QStringLiteral("Find an Action…"),
+            QStringLiteral("File"),
+            QStringLiteral("Edit"),
+            QStringLiteral("View"),
+            QStringLiteral("Tabs"),
+            QStringLiteral("Panes"),
+            QStringLiteral("Output"),
+            QStringLiteral("Tools"),
+            QStringLiteral("Settings"),
+            QStringLiteral("Help"),
+            QStringLiteral("Quit"),
+        };
+        for (const auto &name : accessibleNames) {
+            auto *item = findAccessibleDescendant(popupAccessible, name, QAccessible::MenuItem);
+            QVERIFY2(item, qPrintable(QStringLiteral("Missing accessible menu item: %1").arg(name)));
+            QCOMPARE(item->role(), QAccessible::MenuItem);
+        }
+    }
+    QTest::keyClick(menuWindow, Qt::Key_Escape);
     QTRY_VERIFY(!menu->property("visible").toBool());
+    QTRY_COMPARE(window->activeFocusItem(), terminal);
     auto *button = find(QStringLiteral("applicationMenuButton"));
     QVERIFY(button);
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
@@ -2058,11 +3070,11 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(items);
     auto *popupWindow = items->window();
     QVERIFY(popupWindow);
-    QVERIFY(popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
-    // The grouped application menu is intentionally shorter than the old
-    // flat list. A natural-size popup may now fit the terminal; test the
-    // independent popup and screen bounds, not an obsolete minimum height.
+    // The grouped application menu is shorter than the old flat list. A
+    // natural-size popup may now fit the terminal; test independent popup and
+    // screen bounds, not an obsolete minimum height.
     QTRY_VERIFY(popupWindow->height() > 0 && items->height() > 0);
     QVERIFY(popupWindow->screen());
     QTRY_VERIFY(popupWindow->height() <= popupWindow->screen()->availableGeometry().height());
@@ -2130,7 +3142,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());
     popupWindow = items->window();
-    QVERIFY(popupWindow && popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
 
     // Dispatch File > New Tab through the popup, including the nested menu.
@@ -2141,6 +3153,14 @@ void WindowManagerTest::applicationMenuStaysVisible()
     auto *newTab = itemAt(fileMenu, 0);
     QVERIFY(newTab && newTab->isEnabled() && newTab->window());
     QVERIFY(QTest::qWaitForWindowExposed(newTab->window()));
+    {
+        AccessibleActivation accessibility;
+        auto *submenuAccessible = QAccessible::queryAccessibleInterface(newTab->window());
+        QVERIFY(submenuAccessible);
+        auto *accessibleNewTab = findAccessibleDescendant(submenuAccessible, QStringLiteral("New Tab"), QAccessible::MenuItem);
+        QVERIFY(accessibleNewTab);
+        QCOMPARE(accessibleNewTab->role(), QAccessible::MenuItem);
+    }
     QTest::mouseClick(newTab->window(), Qt::LeftButton, Qt::NoModifier, newTab->mapToScene(newTab->boundingRect().center()).toPoint());
     QTRY_COMPARE(fixture.manager.sessions(window)->count(), 2);
     QTRY_VERIFY(!menu->property("visible").toBool());
@@ -2148,7 +3168,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(QMetaObject::invokeMethod(button, "click"));
     QTRY_VERIFY(menu->property("opened").toBool());
     popupWindow = items->window();
-    QVERIFY(popupWindow && popupWindow != window);
+    QCOMPARE(popupWindow, window);
     QVERIFY(QTest::qWaitForWindowExposed(popupWindow));
 
     // Exercise the actual screen-limited viewport. Only constrain menus that
@@ -2165,7 +3185,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     popupWindow->update();
     QTRY_VERIFY(!frames.isEmpty());
     QTRY_VERIFY(items->property("contentHeight").toReal() > items->height());
-    QVERIFY(items->property("interactive").toBool());
+    // The menu's WheelHandler owns scrolling, so check the content offset directly.
     const auto start = items->property("contentY").toReal();
     const auto wheelPosition = items->mapToScene(items->boundingRect().center());
     QTest::wheelEvent(popupWindow, wheelPosition, QPoint(0, -120));
@@ -2280,6 +3300,9 @@ void WindowManagerTest::splitPreservesDialogFocus()
     QVERIFY(QTest::qWaitForWindowActive(window));
     auto *model = fixture.manager.sessions(window);
     auto *target = model->currentSession();
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    // Rename is deliberately an application-priority shortcut.
+    fixture.settings.setShortcutMode(TerminalView::ApplicationFirst);
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::AltModifier);
     auto *dialog = window->findChild<QObject *>(QStringLiteral("renameDialog"));
     QVERIFY(dialog);
@@ -2311,6 +3334,7 @@ int main(int argc, char **argv)
     QQuickWindow::setDefaultAlphaBuffer(true);
     QApplication application{argc, argv};
     KirigamiAppDefaults::apply(&application);
+    application.setOrganizationDomain(QStringLiteral("snapetech_org.github.io"));
     application.setQuitOnLastWindowClosed(false);
     KLocalizedString::setApplicationDomain("kwi");
     DesktopIntegration::initializeApplicationIcon();

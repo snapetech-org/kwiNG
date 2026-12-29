@@ -68,6 +68,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::fontFamilyChanged,
                                 &TerminalPreferences::fontOptionsChanged,
                                 &TerminalPreferences::fontPointSizeChanged,
+                                &TerminalPreferences::overrideSystemFontSizeChanged,
                                 &TerminalPreferences::colorSchemeChanged,
                                 &TerminalPreferences::lightColorSchemeChanged,
                                 &TerminalPreferences::darkColorSchemeChanged,
@@ -80,6 +81,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::quickSelectPatternsChanged,
                                 &TerminalPreferences::paddingChanged,
                                 &TerminalPreferences::tabBarPositionChanged,
+                                &TerminalPreferences::tabRailWidthChanged,
                                 &TerminalPreferences::autoHideTabBarChanged,
                                 &TerminalPreferences::showTabStatusIconsChanged,
                                 &TerminalPreferences::showPaneHeadersChanged,
@@ -98,6 +100,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::windowTitleFromApplicationChanged,
                                 &TerminalPreferences::cursorStyleChanged,
                                 &TerminalPreferences::cursorBlinkingChanged,
+                                &TerminalPreferences::shortcutModeChanged,
                                 &TerminalPreferences::openNewInstancesInTabsChanged,
                                 &TerminalPreferences::quickTerminalScreenChanged,
                                 &TerminalPreferences::quickTerminalWidthPercentChanged,
@@ -125,6 +128,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
 
     connect(this, &TerminalPreferences::useSystemFontChanged, this, &TerminalPreferences::fontFamilyChanged);
     connect(this, &TerminalPreferences::useSystemFontChanged, this, &TerminalPreferences::fontPointSizeChanged);
+    connect(this, &TerminalPreferences::overrideSystemFontSizeChanged, this, &TerminalPreferences::fontPointSizeChanged);
     connect(this, &TerminalSettings::fixedWidthFontsChanged, this, &TerminalPreferences::fontFamilyChanged);
     connect(this, &TerminalPreferences::fontFamilyChanged, this, &TerminalSettings::terminalFontChanged);
     connect(this, &TerminalPreferences::fontPointSizeChanged, this, &TerminalSettings::terminalFontChanged);
@@ -261,7 +265,7 @@ bool TerminalSettings::clearPalettePins()
 
 void TerminalSettings::usrRead()
 {
-    if (!std::isfinite(TerminalPreferences::fontPointSize())) {
+    if (!std::isfinite(TerminalPreferences::fontPointSize()) || TerminalPreferences::fontPointSize() < 0) {
         TerminalPreferences::setFontPointSize(defaultFontPointSizeValue());
     }
 
@@ -299,17 +303,25 @@ QString TerminalSettings::fontFamily() const
     return useSystemFont() || !isFixedWidthFamily(family) ? QFontDatabase::systemFont(QFontDatabase::FixedFont).family() : family;
 }
 
+bool TerminalSettings::followsSystemFontSize() const
+{
+    const qreal size = TerminalPreferences::fontPointSize();
+    return !std::isfinite(size) || size <= 0 || (useSystemFont() && !overrideSystemFontSize());
+}
+
+bool TerminalSettings::fontSizeLocked() const
+{
+    return isFontPointSizeImmutable() || (useSystemFont() && isOverrideSystemFontSizeImmutable() && !overrideSystemFontSize());
+}
+
 qreal TerminalSettings::fontPointSize() const
 {
-    const qreal size{TerminalPreferences::fontPointSize()};
-
-    if (!useSystemFont() && std::isfinite(size) && size != 0) {
-        return std::clamp(size, SettingsConstraints::MinimumFontPointSize, SettingsConstraints::MaximumFontPointSize);
+    qreal size = TerminalPreferences::fontPointSize();
+    if (followsSystemFontSize()) {
+        const QFont systemFont{QFontDatabase::systemFont(QFontDatabase::FixedFont)};
+        size = systemFont.pointSizeF() > 0 ? systemFont.pointSizeF() : QFontInfo(systemFont).pointSizeF();
     }
-
-    const QFont systemFont{QFontDatabase::systemFont(QFontDatabase::FixedFont)};
-
-    return systemFont.pointSizeF() > 0 ? systemFont.pointSizeF() : QFontInfo(systemFont).pointSizeF();
+    return std::clamp(size, SettingsConstraints::MinimumFontPointSize, SettingsConstraints::MaximumFontPointSize);
 }
 
 QFont TerminalSettings::terminalFont() const
@@ -458,18 +470,12 @@ void TerminalSettings::setUseSystemFont(bool value)
         return;
     }
 
-    if (!value) {
-        // Save the system font on first opt-out, then preserve the user's font across toggles.
-        if (!isFixedWidthFamily(TerminalPreferences::fontFamily())) {
-            TerminalPreferences::setFontFamily(fontFamily());
-        }
-
-        const qreal size{TerminalPreferences::fontPointSize()};
-
-        if (!std::isfinite(size) || size == 0) {
-            TerminalPreferences::setFontPointSize(
-                std::clamp(fontPointSize(), SettingsConstraints::MinimumFontPointSize, SettingsConstraints::MaximumFontPointSize));
-        }
+    if (!value && !isFontFamilyImmutable() && !isFixedWidthFamily(TerminalPreferences::fontFamily())) {
+        TerminalPreferences::setFontFamily(fontFamily());
+    }
+    // Preserve an existing custom size when switching back to the system family.
+    if (value && !followsSystemFontSize() && !isOverrideSystemFontSizeImmutable()) {
+        TerminalPreferences::setOverrideSystemFontSize(true);
     }
 
     TerminalPreferences::setUseSystemFont(value);
@@ -487,12 +493,50 @@ void TerminalSettings::setFontFamily(const QString &value)
 
 void TerminalSettings::setFontPointSize(qreal value)
 {
-    if (!std::isfinite(value) || isFontPointSizeImmutable() || (useSystemFont() && isUseSystemFontImmutable())) {
+    if (!std::isfinite(value) || value < 0 || fontSizeLocked()) {
         return;
     }
 
-    TerminalPreferences::setFontPointSize(std::clamp(value, SettingsConstraints::MinimumFontPointSize, SettingsConstraints::MaximumFontPointSize));
-    setUseSystemFont(false);
+    // Zero follows desktop size changes, independently of the selected family.
+    TerminalPreferences::setFontPointSize(value == 0 ? 0 : std::clamp(value, SettingsConstraints::MinimumFontPointSize, SettingsConstraints::MaximumFontPointSize));
+    if (!isOverrideSystemFontSizeImmutable()) {
+        TerminalPreferences::setOverrideSystemFontSize(value > 0);
+    }
+}
+
+bool TerminalSettings::saveChanges()
+{
+    // Include any deferred KConfig writes when reporting the result of Retry.
+    const bool failed = !save() || !syncConfig(*sharedConfig());
+    if (failed != m_saveFailed) {
+        m_saveFailed = failed;
+        Q_EMIT saveFailedChanged();
+    }
+    return !failed;
+}
+
+bool TerminalSettings::saveFontSize(qreal points)
+{
+    if (fontSizeLocked() || !std::isfinite(points)
+        || (points != 0 && (points < SettingsConstraints::MinimumFontPointSize || points > SettingsConstraints::MaximumFontPointSize))) {
+        return false;
+    }
+    setFontPointSize(points);
+    return saveChanges();
+}
+
+bool TerminalSettings::saveWindowGrid(int columns, int rows)
+{
+    if (isWindowColumnsImmutable() || isWindowRowsImmutable() || (!useCustomWindowSize() && isUseCustomWindowSizeImmutable())
+        || columns < 2 || columns > 999 || rows < 1 || rows > 999) {
+        return false;
+    }
+    setWindowColumns(columns);
+    setWindowRows(rows);
+    if (!useCustomWindowSize()) {
+        setUseCustomWindowSize(true);
+    }
+    return saveChanges();
 }
 
 void TerminalSettings::invalidateFixedWidthFonts()
