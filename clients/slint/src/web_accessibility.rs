@@ -44,6 +44,146 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         if (canvas) canvas.focus();
     }
 
+    export function installConnectionControls() {
+        const panel = document.getElementById("kwing-connection-panel");
+        const disconnectPanel = document.getElementById("kwing-disconnect-panel");
+        if (!panel || panel.dataset.initialized === "true") return;
+        panel.dataset.initialized = "true";
+        const dispatch = (name, detail = {}) => window.dispatchEvent(new CustomEvent(`kwing-connection-${name}`, { detail }));
+        const button = (id, action) => {
+            const element = document.getElementById(id);
+            if (element) element.addEventListener("click", action);
+        };
+        button("kwing-open-connection", () => dispatch("open"));
+        button("kwing-cancel-connection", () => dispatch("disconnect-request"));
+        button("kwing-request-disconnect", () => dispatch("disconnect-request"));
+        button("kwing-show-terminal-output", () => {
+            const transcript = document.getElementById("kwing-terminal-transcript");
+            if (transcript) transcript.focus();
+        });
+        button("kwing-cancel-connection-panel", () => dispatch("cancel"));
+        button("kwing-load-host-key", () => dispatch("lookup-host-key", {
+            host: value("kwing-ssh-host"),
+            port: value("kwing-ssh-port"),
+        }));
+        button("kwing-keep-session", () => dispatch("keep"));
+        button("kwing-confirm-disconnect", () => dispatch("confirm-disconnect"));
+
+        panel.addEventListener("submit", event => {
+            event.preventDefault();
+            dispatch("submit", {
+                gatewayUrl: value("kwing-gateway-url"),
+                gatewayToken: value("kwing-gateway-token"),
+                host: value("kwing-ssh-host"),
+                port: value("kwing-ssh-port"),
+                username: value("kwing-ssh-user"),
+                fingerprint: value("kwing-ssh-fingerprint"),
+                password: value("kwing-ssh-password"),
+            });
+            setValue("kwing-gateway-token", "");
+            setValue("kwing-ssh-password", "");
+        });
+        panel.addEventListener("keydown", event => trapDialogKeys(event, panel, () => dispatch("cancel")));
+        disconnectPanel.addEventListener("keydown", event => trapDialogKeys(event, disconnectPanel, () => dispatch("keep")));
+    }
+
+    export function installConnectionActionEvents(callback) {
+        for (const name of ["open", "cancel", "submit", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect"]) {
+            window.addEventListener(`kwing-connection-${name}`, callback);
+        }
+    }
+
+    export function updateConnectionControls(panelVisible, connecting, sessionActive, disconnectReview, status, portError, sessionTitle, host, port, username, fingerprint, gatewayUrl) {
+        const panel = document.getElementById("kwing-connection-panel");
+        const disconnectPanel = document.getElementById("kwing-disconnect-panel");
+        const wasPanelVisible = panel && panel.dataset.visible === "true";
+        const wasDisconnectReview = disconnectPanel && disconnectPanel.dataset.visible === "true";
+        const open = document.getElementById("kwing-open-connection");
+        const cancel = document.getElementById("kwing-cancel-connection");
+        const disconnect = document.getElementById("kwing-request-disconnect");
+        const submit = document.getElementById("kwing-submit-connection");
+        const modalVisible = panelVisible || disconnectReview;
+        const backdrop = document.getElementById("kwing-modal-backdrop");
+        const controls = document.getElementById("kwing-browser-controls");
+        const canvas = document.getElementById("canvas");
+        const transcript = document.getElementById("kwing-terminal-transcript");
+        if (backdrop) backdrop.hidden = !modalVisible;
+        if (controls) controls.inert = modalVisible;
+        if (canvas) canvas.inert = modalVisible;
+        if (transcript) transcript.inert = modalVisible;
+        if (open) open.hidden = connecting || sessionActive;
+        if (cancel) cancel.hidden = !connecting;
+        if (disconnect) disconnect.hidden = !sessionActive;
+        if (submit) submit.disabled = connecting || sessionActive;
+        if (panel) {
+            panel.hidden = !panelVisible;
+            panel.dataset.visible = panelVisible ? "true" : "false";
+            if (panelVisible && !wasPanelVisible) {
+                setValue("kwing-gateway-url", gatewayUrl);
+                setValue("kwing-ssh-host", host);
+                setValue("kwing-ssh-port", port);
+                setValue("kwing-ssh-user", username);
+                setValue("kwing-ssh-fingerprint", fingerprint);
+                setValue("kwing-gateway-token", "");
+                setValue("kwing-ssh-password", "");
+                focus("kwing-ssh-host");
+            } else if (!panelVisible && wasPanelVisible) {
+                setValue("kwing-gateway-token", "");
+                setValue("kwing-ssh-password", "");
+                if (!disconnectReview) focus("canvas");
+            }
+            const statusElement = document.getElementById("kwing-connection-status");
+            if (statusElement) statusElement.textContent = portError ? "Enter an SSH port from 1 to 65535." : status;
+        }
+        if (disconnectPanel) {
+            disconnectPanel.hidden = !disconnectReview;
+            disconnectPanel.dataset.visible = disconnectReview ? "true" : "false";
+            const title = document.getElementById("kwing-disconnect-session");
+            if (title) title.textContent = sessionTitle;
+            if (disconnectReview && !wasDisconnectReview) focus("kwing-keep-session");
+            if (!disconnectReview && wasDisconnectReview && !panelVisible) focus("canvas");
+        }
+    }
+
+    export function setSavedHostKey(fingerprint, status) {
+        setValue("kwing-ssh-fingerprint", fingerprint);
+        const statusElement = document.getElementById("kwing-connection-status");
+        if (statusElement) statusElement.textContent = status;
+    }
+
+    function value(id) {
+        const element = document.getElementById(id);
+        return element ? element.value : "";
+    }
+
+    function setValue(id, text) {
+        const element = document.getElementById(id);
+        if (element) element.value = text;
+    }
+
+    function focus(id) {
+        const element = document.getElementById(id);
+        if (element && element.focus) element.focus();
+    }
+
+    function trapDialogKeys(event, panel, close) {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+        } else if (event.key === "Tab") {
+            const focusable = Array.from(panel.querySelectorAll("input:not(:disabled), button:not(:disabled)"));
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                if (last) last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                if (first) first.focus();
+            }
+        }
+    }
+
     export function installTerminalReviewClose(callback) {
         window.addEventListener("kwing-review-close", callback);
     }
@@ -164,6 +304,31 @@ extern "C" {
 
     #[wasm_bindgen(js_name = installTerminalReviewClose)]
     fn install_terminal_review_close(callback: &js_sys::Function);
+
+    #[wasm_bindgen(js_name = installConnectionControls)]
+    fn install_connection_controls();
+
+    #[wasm_bindgen(js_name = installConnectionActionEvents)]
+    fn install_connection_action_events(callback: &js_sys::Function);
+
+    #[wasm_bindgen(js_name = updateConnectionControls)]
+    fn update_connection_controls(
+        panel_visible: bool,
+        connecting: bool,
+        session_active: bool,
+        disconnect_review: bool,
+        status: &str,
+        port_error: bool,
+        session_title: &str,
+        host: &str,
+        port: &str,
+        username: &str,
+        fingerprint: &str,
+        gateway_url: &str,
+    );
+
+    #[wasm_bindgen(js_name = setSavedHostKey)]
+    fn set_saved_host_key(fingerprint: &str, status: &str);
 }
 
 pub fn update(text: &str) {
@@ -189,4 +354,108 @@ pub fn install_review_close(window: &super::MainWindow) {
     });
     install_terminal_review_close(callback.as_ref().unchecked_ref());
     callback.forget();
+}
+
+pub fn install_connection_events(window: &super::MainWindow) {
+    install_connection_controls();
+    let weak_window = window.as_weak();
+    let callback = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        match event.type_().as_str() {
+            "kwing-connection-open" => window.invoke_open_panel(),
+            "kwing-connection-cancel" => window.invoke_cancel_panel(),
+            "kwing-connection-submit" => {
+                let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
+                    return;
+                };
+                let field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                let gateway_url = field("gatewayUrl");
+                let gateway_token = field("gatewayToken");
+                let host = field("host");
+                let port = field("port");
+                let username = field("username");
+                let fingerprint = field("fingerprint");
+                let password = field("password");
+                window.set_gateway_url(gateway_url.clone().into());
+                window.set_gateway_token(gateway_token.clone().into());
+                window.set_ssh_host(host.clone().into());
+                window.set_ssh_port(port.clone().into());
+                window.set_ssh_user(username.clone().into());
+                window.set_ssh_fingerprint(fingerprint.clone().into());
+                window.set_ssh_password(password.clone().into());
+                window.invoke_connect_ssh(
+                    gateway_url.into(),
+                    gateway_token.into(),
+                    host.into(),
+                    port.into(),
+                    username.into(),
+                    fingerprint.into(),
+                    password.into(),
+                );
+            }
+            "kwing-connection-lookup-host-key" => {
+                let Some(detail) = js_sys::Reflect::get(&event, &"detail".into()).ok() else {
+                    return;
+                };
+                let field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                let host = field("host");
+                let port = field("port");
+                let fingerprint = window.invoke_lookup_host_key(host.into(), port.into());
+                let status = if fingerprint.is_empty() {
+                    "No saved host key for this host and port."
+                } else {
+                    "Loaded saved host key."
+                };
+                window.set_ssh_fingerprint(fingerprint.clone());
+                window.set_status(status.into());
+                set_saved_host_key(fingerprint.as_str(), status);
+            }
+            "kwing-connection-disconnect-request" => {
+                if window.get_connecting() {
+                    window.invoke_disconnect_session();
+                } else {
+                    window.invoke_open_disconnect_review();
+                }
+            }
+            "kwing-connection-keep" => window.invoke_keep_session(),
+            "kwing-connection-confirm-disconnect" => {
+                window.invoke_keep_session();
+                if window.get_session_active() {
+                    window.invoke_disconnect_session();
+                }
+            }
+            _ => {}
+        }
+    });
+    install_connection_action_events(callback.as_ref().unchecked_ref());
+    callback.forget();
+}
+
+pub fn sync_connection_controls(window: &super::MainWindow) {
+    update_connection_controls(
+        window.get_connection_panel_visible(),
+        window.get_connecting(),
+        window.get_session_active(),
+        window.get_disconnect_review(),
+        window.get_status().as_str(),
+        window.get_port_error(),
+        window.get_session_title().as_str(),
+        window.get_ssh_host().as_str(),
+        window.get_ssh_port().as_str(),
+        window.get_ssh_user().as_str(),
+        window.get_ssh_fingerprint().as_str(),
+        window.get_gateway_url().as_str(),
+    );
 }

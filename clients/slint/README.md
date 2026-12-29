@@ -148,11 +148,13 @@ LG's [web engine matrix](https://webostv.developer.lge.com/develop/specification
 and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/overview-of-webview).
 
 Native terminal surfaces expose the visible text viewport to screen readers as
-a single accessible text value. In the browser, Tab from the terminal canvas to
-the **Terminal output** region to open a focusable text transcript; Shift+Tab
-returns to the canvas. The browser review dialog uses labeled HTML controls and
-a read-only text area so selection, search and copy use browser-native input.
-Screen-reader behavior still needs qualification on every target.
+a single accessible text value. In the browser, the HTML controls provide
+keyboard-accessible Connect SSH, cancel, disconnect confirmation, and terminal
+transcript actions. The connection form has labeled gateway and SSH fields,
+saved-host-key lookup, validation status, Escape handling, and a focus trap.
+The terminal transcript and review dialog use DOM text and controls so browser
+assistive technology can reach and select output. Screen-reader behavior still
+needs qualification on every browser and TV target.
 
 Drag across terminal cells or choose **Select** in the status bar to review a
 read-only snapshot. In App mode, Ctrl+Shift+C also opens it. The shell keeps
@@ -178,9 +180,9 @@ above. The client also does not include the existing libghostty-vt engine.
 These areas need to move behind portable session and UI interfaces before this
 client can replace the Linux application.
 
-The WebAssembly backend draws its main interactive controls into a canvas. The
-HTML host exposes terminal output in a separate focusable transcript region and
-provides a DOM-backed review dialog for selection, search and copy. Connection,
-toolbar and status controls still need an accessible browser interaction
-surface, and the browser transcript and review dialog need screen-reader
-qualification.
+The WebAssembly backend draws its main terminal surface into a canvas. The HTML
+host provides DOM-backed session controls, an SSH dialog, disconnect
+confirmation, a transcript region, and a review dialog for selection, search
+and copy. The browser SSH form uses the same gateway ticket flow as the Slint
+canvas dialog; its password and gateway token fields are cleared on submission
+or close. Screen-reader and real-browser behavior still need qualification.

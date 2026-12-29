@@ -714,6 +714,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     };
 
     web_accessibility::install_review_close(window);
+    web_accessibility::install_connection_events(window);
     use zeroize::Zeroize;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -852,6 +853,8 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
+            window.set_ssh_password("".into());
+            window.set_gateway_token("".into());
             if matches!(*connect_state.borrow(), BrowserState::Connecting | BrowserState::Running) {
                 window.set_status("Disconnect the current gateway session first".into());
                 return;
@@ -1293,6 +1296,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                     window.set_status(status.into());
                 }
             }
+            web_accessibility::sync_connection_controls(&window);
         },
     );
     timer

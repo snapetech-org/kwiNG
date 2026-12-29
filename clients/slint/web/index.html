@@ -91,11 +91,142 @@
         white-space: pre;
       }
       #kwing-terminal-review :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
+      #kwing-browser-controls {
+        position: fixed;
+        z-index: 1;
+        inset: auto 8px 8px auto;
+        display: flex;
+        gap: 6px;
+        padding: 6px;
+        color: #e6edf3;
+        background: #11151b;
+        border: 1px solid #394453;
+        border-radius: 6px;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #kwing-browser-controls button,
+      #kwing-connection-panel input,
+      #kwing-connection-panel button,
+      #kwing-disconnect-panel button {
+        min-height: 38px;
+        box-sizing: border-box;
+        padding: 6px 10px;
+        color: inherit;
+        background: #202833;
+        border: 1px solid #526071;
+        border-radius: 4px;
+        font: inherit;
+      }
+      #kwing-browser-controls button:disabled { opacity: .55; }
+      #kwing-connection-panel[hidden],
+      #kwing-disconnect-panel[hidden] { display: none !important; }
+      #kwing-modal-backdrop[hidden] { display: none !important; }
+      #kwing-modal-backdrop {
+        position: fixed;
+        z-index: 2;
+        inset: 0;
+        background: #0008;
+      }
+      #kwing-connection-panel,
+      #kwing-disconnect-panel {
+        position: fixed;
+        z-index: 3;
+        inset: 8px;
+        inset: clamp(8px, 2vw, 24px);
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 560px;
+        max-height: calc(100% - 16px);
+        margin: auto;
+        padding: 14px;
+        overflow: auto;
+        color: #e6edf3;
+        background: #11151b;
+        border: 1px solid #394453;
+        border-radius: 8px;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #kwing-connection-panel h1,
+      #kwing-disconnect-panel h1 { margin: 0; font-size: 1.15rem; }
+      #kwing-connection-panel p,
+      #kwing-disconnect-panel p { margin: 0; color: #a9b5c3; }
+      #kwing-connection-panel .connection-fields,
+      #kwing-connection-panel .connection-actions,
+      #kwing-disconnect-panel .connection-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      #kwing-connection-panel label { display: flex; flex: 1 1 12rem; flex-direction: column; gap: 3px; }
+      #kwing-connection-panel input { width: 100%; }
+      #kwing-connection-panel .connection-fields > label { flex-basis: 100%; }
+      #kwing-connection-panel #kwing-ssh-port { flex-basis: 6rem; }
+      #kwing-connection-panel #kwing-ssh-user { flex-basis: 12rem; }
+      #kwing-connection-status { min-height: 1.4em; color: #e7bf79; }
+      #kwing-connection-panel :focus-visible,
+      #kwing-disconnect-panel :focus-visible,
+      #kwing-browser-controls :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
+      @media (max-width: 420px) {
+        #kwing-browser-controls { inset: auto 4px 4px 4px; justify-content: center; }
+        #kwing-browser-controls button { flex: 1; padding-inline: 5px; }
+      }
     </style>
   </head>
   <body>
     <canvas id="canvas" role="application" aria-label="kwiNG terminal" tabindex="0"></canvas>
     <div id="kwing-terminal-transcript" role="region" aria-label="Terminal output" tabindex="0"></div>
+    <nav id="kwing-browser-controls" aria-label="Terminal session controls">
+      <button id="kwing-open-connection" type="button">Connect SSH</button>
+      <button id="kwing-cancel-connection" type="button" hidden>Cancel connection</button>
+      <button id="kwing-request-disconnect" type="button" hidden>Disconnect</button>
+      <button id="kwing-show-terminal-output" type="button">Read terminal output</button>
+    </nav>
+    <div id="kwing-modal-backdrop" aria-hidden="true" hidden></div>
+    <form id="kwing-connection-panel" role="dialog" aria-modal="true" aria-labelledby="kwing-connection-title" hidden>
+      <h1 id="kwing-connection-title">Connect to SSH</h1>
+      <p>Use a SHA256 host-key fingerprint from a trusted channel or load a saved host key. The SSH password is sent after the host key matches and is not saved.</p>
+      <p>Browser access requires a trusted HTTPS gateway. The gateway receives the SSH password to open the connection.</p>
+      <div class="connection-fields">
+        <label for="kwing-gateway-url">HTTPS gateway URL
+          <input id="kwing-gateway-url" type="url" autocomplete="url" placeholder="https://gateway.example" />
+        </label>
+        <label for="kwing-gateway-token">Gateway access token
+          <input id="kwing-gateway-token" type="password" autocomplete="off" />
+        </label>
+        <label for="kwing-ssh-host">SSH host name or IP address
+          <input id="kwing-ssh-host" type="text" autocomplete="off" required />
+        </label>
+        <label for="kwing-ssh-port">SSH port
+          <input id="kwing-ssh-port" type="text" inputmode="numeric" value="22" autocomplete="off" required />
+        </label>
+        <label for="kwing-ssh-user">SSH user name
+          <input id="kwing-ssh-user" type="text" autocomplete="username" required />
+        </label>
+        <label for="kwing-ssh-fingerprint">Expected SSH host-key SHA256 fingerprint
+          <input id="kwing-ssh-fingerprint" type="text" autocomplete="off" required />
+        </label>
+        <button id="kwing-load-host-key" type="button">Use saved host key</button>
+        <label for="kwing-ssh-password">SSH password
+          <input id="kwing-ssh-password" type="password" autocomplete="current-password" />
+        </label>
+      </div>
+      <p id="kwing-connection-status" role="status" aria-live="polite"></p>
+      <div class="connection-actions">
+        <button id="kwing-cancel-connection-panel" type="button">Cancel</button>
+        <button id="kwing-submit-connection" type="submit">Connect</button>
+      </div>
+    </form>
+    <section id="kwing-disconnect-panel" role="alertdialog" aria-modal="true" aria-labelledby="kwing-disconnect-title" aria-describedby="kwing-disconnect-description" hidden>
+      <h1 id="kwing-disconnect-title">Disconnect this session?</h1>
+      <p id="kwing-disconnect-session"></p>
+      <p id="kwing-disconnect-description">This clears terminal history and may stop running commands.</p>
+      <div class="connection-actions">
+        <button id="kwing-keep-session" type="button">Keep session</button>
+        <button id="kwing-confirm-disconnect" type="button">Disconnect</button>
+      </div>
+    </section>
     <section id="kwing-terminal-review" role="dialog" aria-modal="true" aria-labelledby="kwing-review-title" hidden>
       <h1 id="kwing-review-title">Select and copy terminal output</h1>
       <p id="kwing-review-status" role="status" aria-live="polite">Select text to copy it.</p>

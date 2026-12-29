@@ -312,23 +312,27 @@ export component MainWindow inherits Window {
     out property <bool> disconnect-review: false;
     private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.review-visible;
 
-    function keep-session() {
+    public function keep-session() {
         root.disconnect-review = false;
         terminal-area.focus();
+    }
+
+    public function open-disconnect-review() {
+        if (root.session-active) { root.disconnect-review = true; }
     }
 
     changed session-active => {
         if (!self.session-active && root.disconnect-review) { root.keep-session(); }
     }
 
-    function open-panel() {
+    public function open-panel() {
         root.port-error = false;
         replace-session.checked = false;
         root.connection-panel-visible = true;
         host-input.focus();
     }
 
-    function cancel-panel() {
+    public function cancel-panel() {
         root.port-error = false;
         root.ssh-password = "";
         root.gateway-token = "";
