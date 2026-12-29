@@ -44,14 +44,19 @@ receives them.
 Scroll the wheel over the terminal or use the history arrows in the status
 bar. **Latest** returns to the live prompt. These controls work in both
 keyboard modes and stay out of full-screen applications. Sending input
-successfully also returns to the live prompt.
+successfully also returns to the live prompt. The terminal accepts keyboard
+and touch input only while a session is ready. Nothing typed during connection
+setup is queued for the new shell. Scroll the status area to read a long
+failure message on a narrow display.
 
 On native desktop, Android and iOS builds, **Connect SSH** opens a one-session
 password connection form. Enter the server's SHA256 host-key fingerprint from
 a trusted channel; the client checks it before sending the password. For an
 OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
-after each attempt and is not saved. Key-agent, private-key and
+after each attempt and is not saved. An invalid port keeps the form open
+and focuses the port field so you can correct it before attempting a connection.
+Key-agent, private-key and
 keyboard-interactive authentication are not implemented yet.
 
 To switch from a running native shell, check **Replace the current session**.

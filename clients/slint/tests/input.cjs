@@ -55,6 +55,11 @@ function wheel(deltaY) {
 window.show();
 try {
     click(450, 270);
+    assert.equal(window.input_ready, false);
+    key("a");
+    assert.deepEqual(events, []);
+    window.session_active = true;
+    assert.equal(window.input_ready, true);
     key("a");
     assert.deepEqual(events, [["literal", "a"]]);
     events.length = 0;
@@ -102,6 +107,13 @@ try {
     assert.equal(window.ssh_host, "x");
     window.ssh_password = "test";
     window.gateway_token = "test";
+    window.port_error = true;
+    key("3");
+    assert.equal(window.port_error, false);
+    assert.ok(window.ssh_port.includes("3"));
+    assert.equal(window.ssh_host, "x");
+    assert.equal(window.ssh_password, "test");
+    assert.equal(window.gateway_token, "test");
     click(1045, 24);
     key("\u001b");
     assert.equal(window.connection_panel_visible, false);
@@ -123,12 +135,22 @@ try {
     assert.deepEqual(events, ["disconnect"]);
     events.length = 0;
     window.connecting = true;
+    assert.equal(window.input_ready, false);
+    click(450, 270);
+    key("b");
+    chord([keys.ctrl], "c");
+    assert.deepEqual(events, []);
     click(1045, 24);
     assert.deepEqual(events, ["disconnect"]);
     window.connecting = false;
     events.length = 0;
     window.mobile_input_supported = true;
     window.window.logicalSize = { width: 360, height: 680 };
+    window.connecting = true;
+    click(155, 104);
+    key("enter");
+    assert.deepEqual(events, []);
+    window.connecting = false;
     click(155, 104);
     key("enter");
     assert.deepEqual(events.splice(0), [["literal", "enter"]]);

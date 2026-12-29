@@ -67,6 +67,11 @@ export component MainWindow inherits Window {
     in-out property <bool> connection-panel-visible: false;
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
+    in-out property <bool> port-error: false;
+    changed ssh-port => { root.port-error = false; }
+    changed port-error => {
+        if (root.port-error && root.connection-panel-visible) { port-input.focus(); }
+    }
     in-out property <string> ssh-user: "";
     in-out property <string> ssh-fingerprint: "";
     in-out property <string> ssh-password: "";
@@ -106,6 +111,10 @@ export component MainWindow inherits Window {
     }
 
     in-out property <bool> session-active: false;
+    out property <bool> input-ready: root.session-active && !root.connecting && !root.modal-active;
+    changed input-ready => {
+        if (!root.input-ready) { mobile-input.text = ""; }
+    }
     in-out property <bool> connecting: false;
     in-out property <string> input-error: "";
     in-out property <bool> local-supported: false;
@@ -174,6 +183,8 @@ export component MainWindow inherits Window {
         }
         if (root.app-shortcuts && !root.alternate-screen && shift && !control && !alt && (value == Key.PageUp || value == Key.PageDown)) {
             root.scroll-history(value == Key.PageUp ? root.page-lines : -root.page-lines);
+        } else if (!root.input-ready) {
+            return;
         } else if (!control && !alt && root.key-name(value).is-empty) {
             root.send-text(value);
         } else {
@@ -195,12 +206,14 @@ export component MainWindow inherits Window {
     }
 
     function open-panel() {
+        root.port-error = false;
         replace-session.checked = false;
         root.connection-panel-visible = true;
         host-input.focus();
     }
 
     function cancel-panel() {
+        root.port-error = false;
         root.ssh-password = "";
         root.gateway-token = "";
         root.connection-panel-visible = false;
@@ -401,23 +414,26 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    LineEdit {
-                        enabled: !root.modal-active;
+                    mobile-input := LineEdit {
+                        enabled: root.input-ready;
                         min-width: 0px;
                         visible: root.mobile-input-supported;
                         height: root.mobile-input-supported ? 40px : 0px;
                         input-type: password;
                         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
-                        placeholder-text: "Tap to type · characters go directly to the terminal";
-                        accessible-label: "Terminal keyboard input. Characters are sent immediately.";
+                        placeholder-text: root.connecting ? "Input paused while connecting"
+                            : root.session-active ? "Tap to type · characters go directly to the terminal" : "Connect to enable terminal input";
+                        accessible-label: root.input-ready ? "Terminal keyboard input. Characters are sent immediately." : self.placeholder-text;
                         accessible-value: "";
                         edited(text) => {
+                            if (!root.input-ready) { self.text = ""; return; }
                             if (!text.is-empty) {
                                 root.send-text(text);
                                 self.text = "";
                             }
                         }
                         accepted(text) => {
+                            if (!root.input-ready) { self.text = ""; return; }
                             if (!text.is-empty) {
                                 root.send-text(text);
                             }
@@ -425,7 +441,7 @@ export component MainWindow inherits Window {
                             self.text = "";
                         }
                         key-pressed(event) => {
-                            if (root.modal-active) { return accept; }
+                            if (!root.input-ready) { return accept; }
                             // Leave ordinary typing and IME commits to the text field.
                             if (root.macos && event.modifiers.control) { return reject; }
                             if (root.terminal-control(event.modifiers) || event.modifiers.alt
@@ -447,35 +463,35 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 3px;
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "Esc";
                                 width: 36px;
                                 height: 40px;
                                 clicked => { root.send-key("", "escape", false, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "Tab";
                                 width: 36px;
                                 height: 40px;
                                 clicked => { root.send-key("", "tab", false, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "Ctrl+C";
                                 width: 48px;
                                 height: 40px;
                                 clicked => { root.send-key("c", "", true, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "Ctrl+D";
                                 width: 48px;
                                 height: 40px;
                                 clicked => { root.send-key("d", "", true, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "↑";
                                 width: 30px;
                                 height: 40px;
@@ -483,7 +499,7 @@ export component MainWindow inherits Window {
                                 clicked => { root.send-key("", "up", false, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "↓";
                                 width: 30px;
                                 height: 40px;
@@ -491,7 +507,7 @@ export component MainWindow inherits Window {
                                 clicked => { root.send-key("", "down", false, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "←";
                                 width: 30px;
                                 height: 40px;
@@ -499,7 +515,7 @@ export component MainWindow inherits Window {
                                 clicked => { root.send-key("", "left", false, false, false); }
                             }
                             Button {
-                                enabled: !root.modal-active;
+                                enabled: root.input-ready;
                                 text: "→";
                                 width: 30px;
                                 height: 40px;
@@ -591,21 +607,29 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: 30px;
+            height: !root.input-error.is-empty || (!root.session-active && root.width < 600px) ? 60px : 30px;
             background: #151b23;
             HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 3px;
-                Text {
+                status-view := ScrollView {
                     min-width: 0px;
                     horizontal-stretch: 1;
-                    accessible-role: text;
-                    text: root.input-error != "" ? root.input-error : root.save-failed ? "Could not save the font size" : root.status;
-                    overflow: elide;
-                    color: #91a0b1;
-                    font-size: 11px;
-                    vertical-alignment: center;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    content-height: max(self.visible-height, status-text.preferred-height + 6px);
+                    status-text := Text {
+                        width: max(1px, status-view.visible-width - 12px);
+                        height: status-view.content-height;
+                        accessible-role: text;
+                        text: root.connecting ? "Connecting · input is paused" : !root.input-error.is-empty
+                            ? root.input-error : root.save-failed ? "Could not save the font size" : root.status;
+                        changed text => { status-view.content-y = 0px; }
+                        wrap: word-wrap;
+                        color: !root.input-error.is-empty || root.save-failed ? #e7bf79 : #a9b5c3;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
                 }
                 if root.history-lines > 0 && !root.alternate-screen: Button {
                     width: 38px;
@@ -754,7 +778,7 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        LineEdit {
+                        port-input := LineEdit {
                             text <=> root.ssh-port;
                             placeholder-text: "Port";
                             accessible-label: "SSH port";
@@ -768,6 +792,13 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             height: 42px;
                         }
+                    }
+                    if root.port-error: Text {
+                        text: "Enter an SSH port from 1 to 65535.";
+                        accessible-role: text;
+                        color: #e7bf79;
+                        wrap: word-wrap;
+                        font-size: 12px;
                     }
                     LineEdit {
                         text <=> root.ssh-fingerprint;
@@ -784,7 +815,7 @@ export component MainWindow inherits Window {
                         text: "Replace the current session";
                     }
                     Text {
-                        text: root.status;
+                        text: root.port-error ? "" : root.status;
                         color: #e7bf79;
                         wrap: word-wrap;
                         font-size: 12px;

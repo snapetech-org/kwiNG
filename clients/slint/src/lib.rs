@@ -76,7 +76,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             match spawn_local_shell(initial_size.0, initial_size.1) {
                 Ok(transport) => Some(transport),
                 Err(error) => {
-                    window.set_status(format!("Could not start local shell: {error}").into());
+                    window.set_input_error(format!("Could not start local shell: {error}").into());
                     None
                 }
             }
@@ -193,12 +193,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             }
             window.set_input_error("".into());
             let _ = (gateway_url, gateway_token);
-            let port = match port.as_str().parse::<u16>() {
+            let port = match port.as_str().trim().parse::<u16>() {
                 Ok(port) if port != 0 => port,
                 _ => {
-                    window.set_ssh_password("".into());
-                    window.set_gateway_token("".into());
-                    window.set_status("Enter an SSH port from 1 to 65535".into());
+                    // The form is still open and no connection was attempted.
+                    window.set_port_error(true);
                     return;
                 }
             };
@@ -706,12 +705,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             let username = username.to_string();
             let expected_fingerprint = expected_fingerprint.to_string();
             let password = zeroize::Zeroizing::new(password.to_string());
-            let port = match port.as_str().parse::<u16>() {
+            let port = match port.as_str().trim().parse::<u16>() {
                 Ok(port) if port != 0 => port,
                 _ => {
-                    window.set_ssh_password("".into());
-                    window.set_gateway_token("".into());
-                    window.set_status("Enter an SSH port from 1 to 65535".into());
+                    // The form is still open and no connection was attempted.
+                    window.set_port_error(true);
                     return;
                 }
             };
@@ -1073,7 +1071,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                         "Connect through a user-managed secure gateway".to_owned()
                     }
                 };
-                window.set_status(status.into());
+                if !window.get_connection_panel_visible() {
+                    window.set_status(status.into());
+                }
             }
         },
     );
