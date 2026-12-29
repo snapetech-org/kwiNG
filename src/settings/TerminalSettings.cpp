@@ -81,6 +81,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::quickSelectPatternsChanged,
                                 &TerminalPreferences::paddingChanged,
                                 &TerminalPreferences::tabBarPositionChanged,
+                                &TerminalPreferences::tabWidthModeChanged,
                                 &TerminalPreferences::autoHideTabBarChanged,
                                 &TerminalPreferences::showTabStatusIconsChanged,
                                 &TerminalPreferences::showPaneHeadersChanged,

@@ -65,6 +65,14 @@
             </choices>
             <default>Left</default>
         </entry>
+        <entry name="tabWidthMode" key="TabWidthMode" type="Enum">
+            <choices name="TabWidthMode">
+                <choice name="Equal"/>
+                <choice name="TitleLength"/>
+                <choice name="Compact"/>
+            </choices>
+            <default>Equal</default>
+        </entry>
         <entry name="autoHideTabBar" key="AutoHideTabBar" type="Bool">
             <default>false</default>
         </entry>

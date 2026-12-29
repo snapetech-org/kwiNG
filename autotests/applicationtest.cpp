@@ -639,6 +639,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     const QJsonObject defaultProfile{{QStringLiteral("guid"), QStringLiteral("{66666666-6666-6666-6666-666666666666}")},
                                      {QStringLiteral("name"), QStringLiteral("Windows Terminal Default")}};
     const QJsonObject root{
+        {QStringLiteral("tabWidthMode"), QStringLiteral("titleLength")},
         {QStringLiteral("profiles"),
          QJsonObject{{QStringLiteral("defaults"), QJsonObject{{QStringLiteral("experimental"),
                                            QJsonObject{{QStringLiteral("retroTerminalEffect"), true}}},
@@ -684,6 +685,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("retroTerminalEffect")).toInt(), 1);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedRetroTerminalEffect")).toInt(), 0);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("profileBackgroundImageAcrossWindow")).toInt(), 1);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabWidthMode")).toInt(), 1);
     QVERIFY(review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList()
                 .contains(QStringLiteral("experimental.unmappedWindowEffect")));
     const auto imageIconReview = fixture.presets.reviewWindowsTerminalProfile(
@@ -702,12 +704,17 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *windowImageSetting = page->findChild<QObject *>(QStringLiteral("presetImportWindowImageAcrossPanes"));
     QVERIFY(windowImageSetting && windowImageSetting->property("visible").toBool());
     QVERIFY(!windowImageSetting->property("checked").toBool());
+    auto *tabWidthModeSetting = page->findChild<QObject *>(QStringLiteral("presetImportTabWidthMode"));
+    QVERIFY(tabWidthModeSetting && tabWidthModeSetting->property("visible").toBool());
+    QVERIFY(!tabWidthModeSetting->property("checked").toBool());
     const auto originalPalette = fixture.settings.colorScheme();
     appearance->setProperty("checked", true);
     windowImageSetting->setProperty("checked", true);
+    tabWidthModeSetting->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
     QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Reviewed Windows Preset")));
     QVERIFY(fixture.settings.profileBackgroundImageAcrossWindow());
+    QCOMPARE(fixture.settings.tabWidthMode(), TerminalSettings::TitleLength);
     const auto imported = fixture.presets.preset(QStringLiteral("Reviewed Windows Preset"));
     QVERIFY(imported->launch.command.isEmpty());
     QVERIFY(imported->colorScheme.isEmpty());

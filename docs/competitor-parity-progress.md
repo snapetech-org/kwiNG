@@ -1318,3 +1318,20 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   the preview without changing settings. Eight recently applied local schemes
   are promoted in the list. This change is in the source tree and was not built
   or runtime-qualified here.
+
+## December 29 continuation: Windows Terminal tab width modes
+
+- Added the documented `equal`, `titleLength`, and `compact` root setting to
+  kwiNG's Appearance page and persistent KConfig. Equal widths share the
+  horizontal row, title-length widths follow each tab's content, and compact
+  mode reduces inactive tabs to an icon while preserving the active title.
+  The left sidebar keeps its uniform-width rows and existing overflow controls.
+- Windows Terminal `settings.json` review now displays the root tab-width mode
+  as a separate opt-in app-wide choice, validates the three documented strings,
+  and applies it only after the selected profile imports successfully against
+  the reviewed source revision.
+- Headless build passed. `terminalpresetstest`, `terminalsettingstest`,
+  `application-windowsTerminalPresetImportReview`, and
+  `windowmanager-tabWidthModesAndCompactGeometry` passed. This qualifies the
+  settings, import flow, and layout behavior in the Linux test environment;
+  it does not establish parity for other outstanding competitor capabilities.

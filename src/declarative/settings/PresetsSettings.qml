@@ -1335,6 +1335,7 @@ SettingsPage {
             includeContainer.checked = false;
             includeAppearance.checked = false;
             includeWindowImage.checked = false;
+            includeTabWidthMode.checked = false;
             message = "";
         }
         function openImport(file: url, profileId: string): void {
@@ -1488,8 +1489,11 @@ SettingsPage {
                     : root.terminalPresets.importReviewedPreset(sourceFile, review.revision, nameField.text.trim(),
                         includeCommand.checked, includeDirectory.checked, includeContainer.checked, includeAppearance.checked);
                 if (imported) {
-                    if (includeWindowImage.checked) {
-                        root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
+                    if (includeWindowImage.checked || includeTabWidthMode.checked) {
+                        if (includeWindowImage.checked)
+                            root.appSettings.profileBackgroundImageAcrossWindow = review.profileBackgroundImageAcrossWindow === 1;
+                        if (includeTabWidthMode.checked)
+                            root.appSettings.tabWidthMode = review.tabWidthMode;
                         root.appSettings.save();
                     }
                     root.editor.load(nameField.text.trim());
@@ -1669,6 +1673,28 @@ SettingsPage {
                     text: transferReview.review.profileBackgroundImageAcrossWindow === 1
                         ? KI18n.i18nc("@info", "Windows Terminal image-across-panes setting: enabled")
                         : KI18n.i18nc("@info", "Windows Terminal image-across-panes setting: disabled")
+                }
+                Controls.CheckBox {
+                    id: includeTabWidthMode
+                    objectName: "presetImportTabWidthMode"
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.tabWidthMode >= 0
+                    text: KI18n.i18nc("@option:check", "Also apply the app-wide tab width mode")
+                    Accessible.description: transferReview.review.tabWidthMode === 0
+                        ? KI18n.i18nc("@info:accessibility", "The source setting uses equal-width tabs. Applying it affects all kwiNG windows.")
+                        : transferReview.review.tabWidthMode === 1
+                            ? KI18n.i18nc("@info:accessibility", "The source setting sizes tabs by title length. Applying it affects all kwiNG windows.")
+                            : KI18n.i18nc("@info:accessibility", "The source setting compacts inactive tabs. Applying it affects all kwiNG windows.")
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.sourceFormat === "Windows Terminal"
+                        && transferReview.review.tabWidthMode >= 0
+                    text: transferReview.review.tabWidthMode === 0
+                        ? KI18n.i18nc("@info", "Windows Terminal tab width mode: equal")
+                        : transferReview.review.tabWidthMode === 1
+                            ? KI18n.i18nc("@info", "Windows Terminal tab width mode: title length")
+                            : KI18n.i18nc("@info", "Windows Terminal tab width mode: compact")
                 }
                 Controls.Label {
                     Layout.fillWidth: true

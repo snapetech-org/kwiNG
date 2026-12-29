@@ -33,6 +33,7 @@ private Q_SLOTS:
     void attentionNotificationFiltersPersist();
     void palettePinsPersistAndValidate();
     void profileBackgroundImageAcrossWindowPersistsAndTracksDefaults();
+    void tabWidthModePersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
 };
 
@@ -166,6 +167,28 @@ void TerminalSettingsTest::profileBackgroundImageAcrossWindowPersistsAndTracksDe
     QVERIFY(reopened.canResetAppearance());
     reopened.resetAppearanceDefaults();
     QVERIFY(!reopened.profileBackgroundImageAcrossWindow());
+    QVERIFY(!reopened.canResetAppearance());
+}
+
+void TerminalSettingsTest::tabWidthModePersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QCOMPARE(settings.tabWidthMode(), TerminalSettings::Equal);
+        QSignalSpy changed{&settings, &TerminalPreferences::tabWidthModeChanged};
+        settings.setTabWidthMode(TerminalSettings::Compact);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("TabWidthMode", QStringLiteral("Equal")), QStringLiteral("Compact"));
+
+    TerminalSettings reopened;
+    QCOMPARE(reopened.tabWidthMode(), TerminalSettings::Compact);
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QCOMPARE(reopened.tabWidthMode(), TerminalSettings::Equal);
     QVERIFY(!reopened.canResetAppearance());
 }
 

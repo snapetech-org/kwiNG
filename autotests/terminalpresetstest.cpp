@@ -322,6 +322,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto commandJson = QString::fromUtf8(encodedCommand.left(encodedCommand.size() - 1));
     const auto jsonc = QStringLiteral(R"JSON({
   // Windows Terminal settings support comments and trailing commas.
+  "tabWidthMode": "titleLength",
   "profiles": {
     "defaults": {
       "environment": { "DEFAULT_TOKEN": "default-secret", },
@@ -390,6 +391,7 @@ void TerminalPresetsTest::reviewedWindowsTerminalProfiles()
     const auto shellId = profiles.first().toMap().value(QStringLiteral("id")).toString();
     const auto review = presets.reviewWindowsTerminalProfile(file, shellId);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(review.value(QStringLiteral("tabWidthMode")).toInt(), 1);
     QCOMPARE(review.value(QStringLiteral("command")).toStringList(),
              QStringList({QStringLiteral("/bin/sh"), QStringLiteral("-c"), QStringLiteral("touch %1").arg(marker)}));
     QCOMPARE(review.value(QStringLiteral("directoryMode")).toInt(), static_cast<int>(LaunchSettings::DirectoryMode::Custom));

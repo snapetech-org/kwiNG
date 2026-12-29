@@ -3128,6 +3128,7 @@ Kirigami.ApplicationWindow {
                 sessions: root.sessionModel
                 dragController: root.windowManager
                 position: root.appSettings.tabBarPosition === AppSettings.Bottom ? Controls.TabBar.Footer : Controls.TabBar.Header
+                tabWidthMode: root.appSettings.tabWidthMode
                 outerPadding: root.tabsOnLeft || root.visibility === Window.FullScreen ? 0 : tabFrame.height
                 showStatusIcons: root.appSettings.showTabStatusIcons
 

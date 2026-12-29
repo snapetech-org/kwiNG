@@ -145,7 +145,7 @@ public:
 
 private Q_SLOTS:
     void movesPaneWithinTab();
-    void compactTabGeometry();
+    void tabWidthModesAndCompactGeometry();
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -182,7 +182,7 @@ private Q_SLOTS:
     void splitPreservesDialogFocus();
 };
 
-void WindowManagerTest::compactTabGeometry()
+void WindowManagerTest::tabWidthModesAndCompactGeometry()
 {
     Windows fixture;
     fixture.settings.setTabBarPosition(TerminalSettings::Top);
@@ -196,25 +196,33 @@ void WindowManagerTest::compactTabGeometry()
         return findVisualItem(window->contentItem(), QStringLiteral("terminalTab%1").arg(index));
     };
     QTRY_VERIFY(tab(0) && tab(1));
+    QTRY_VERIFY(qFuzzyCompare(tab(0)->width(), tab(1)->width()));
+    QVERIFY(tab(0)->height() > 0);
+    fixture.settings.setTabWidthMode(TerminalSettings::TitleLength);
     QTRY_VERIFY(tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->width() + tab(1)->width() < window->width() / 2.0);
-    QVERIFY(tab(0)->height() > 0);
-    const auto shortWidth = tab(0)->width();
-    const auto longWidth = tab(1)->width();
 
     for (int i = 0; i < 5; ++i) {
         QVERIFY(model->launchTab({}, QStringLiteral("Transfer test"), false, QStringLiteral("another long workspace name: codex")));
     }
+    fixture.settings.setTabWidthMode(TerminalSettings::Equal);
     window->setWidth(500);
-    QTRY_VERIFY(tab(1)->width() < longWidth);
+    QTRY_VERIFY(qFuzzyCompare(tab(1)->width(), tab(5)->width()));
+    const auto narrowEqualWidth = tab(1)->width();
     window->setWidth(1500);
-    QTRY_VERIFY(qFuzzyCompare(tab(1)->width(), longWidth));
+    QTRY_VERIFY(tab(1)->width() > narrowEqualWidth);
+
+    fixture.settings.setTabWidthMode(TerminalSettings::Compact);
+    QTRY_VERIFY(tab(0)->width() < tab(6)->width());
+    auto *compactLabel = findVisualItem(window->contentItem(), QStringLiteral("terminalTabLabel0"));
+    QTRY_VERIFY(compactLabel && !compactLabel->isVisible());
 
     fixture.settings.setTabBarPosition(TerminalSettings::Left);
-    QTRY_VERIFY(tab(0)->width() > shortWidth && qFuzzyCompare(tab(0)->width(), tab(1)->width()));
+    QTRY_VERIFY(qFuzzyCompare(tab(0)->width(), tab(1)->width()));
     QVERIFY(tab(0)->height() > 0);
     const auto sidebarWidth = tab(0)->width();
     fixture.settings.setTabBarPosition(TerminalSettings::Bottom);
+    fixture.settings.setTabWidthMode(TerminalSettings::TitleLength);
     QTRY_VERIFY(tab(0)->width() < sidebarWidth && tab(0)->width() < tab(1)->width());
     QVERIFY(tab(0)->height() > 0);
     QCOMPARE(tab(0)->height(), tab(1)->height());

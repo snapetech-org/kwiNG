@@ -563,6 +563,25 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Tab width:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "tabWidthModeSetting"
+                    enabled: !root.appSettings.isTabWidthModeImmutable && root.appSettings.tabBarPosition !== AppSettings.Left
+                    Accessible.description: root.appSettings.tabBarPosition === AppSettings.Left
+                        ? KI18n.i18nc("@info:accessibility", "Tab width modes apply when tabs are across the top or bottom of the window.")
+                        : root.lockedSettingDescription(root.appSettings.isTabWidthModeImmutable)
+                    model: [KI18n.i18nc("@item:inlistbox tab width mode", "Equal"), KI18n.i18nc("@item:inlistbox tab width mode", "Title length"), KI18n.i18nc("@item:inlistbox tab width mode", "Compact")]
+                    currentIndex: root.appSettings.tabWidthMode
+
+                    onActivated: index => {
+                        root.appSettings.tabWidthMode = index;
+                        root.appSettings.save();
+                    }
+                }
+            }
+
+            Forms.FormEntry {
                 contentItem: Controls.CheckBox {
                     objectName: "autoHideTabBarSetting"
                     Layout.fillWidth: true

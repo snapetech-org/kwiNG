@@ -23,7 +23,9 @@ Controls.TabButton {
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
     readonly property string programStatusDescription: showStatusIcons ? (session?.programStatusDescription ?? "") : ""
     readonly property string statusIcon: programStatusIcon.length > 0 ? programStatusIcon : (tab?.attention ? "notifications" : (session?.iconName ?? ""))
+    readonly property bool hasPresetIcon: (session?.presetIcon?.length ?? 0) > 0
     property bool sidebar: false
+    property bool compact: false
     property real outerPadding: 0
     property bool showStatusIcons: true
     property bool draggable: false
@@ -149,7 +151,7 @@ Controls.TabButton {
 
             Kirigami.Icon {
                 objectName: "terminalTabIcon" + control.index
-                visible: control.sidebar || (control.showStatusIcons && control.statusIcon.length > 0)
+                visible: control.sidebar || (control.compact ? !control.hasPresetIcon : (control.showStatusIcons && control.statusIcon.length > 0))
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 source: control.showStatusIcons && control.statusIcon.length > 0 ? control.statusIcon : "utilities-terminal"
@@ -158,7 +160,7 @@ Controls.TabButton {
             }
 
             Kirigami.Icon {
-                visible: control.tab?.pinned ?? false
+                visible: !control.compact && (control.tab?.pinned ?? false)
                 source: "pin"
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
@@ -169,6 +171,7 @@ Controls.TabButton {
                 id: titleLabel
 
                 objectName: "terminalTabLabel" + control.index
+                visible: !control.compact
                 Layout.fillWidth: true
                 text: control.title
                 font: control.font
@@ -200,6 +203,7 @@ Controls.TabButton {
 
                 Layout.alignment: Qt.AlignVCenter
                 selected: control.checked
+                visible: !control.compact
                 enabled: !(control.tab?.pinned ?? false)
                 opacity: enabled && (control.checked || control.hovered || hovered || activeFocus) ? 1 : 0
                 icon.name: control.sidebar ? "window-close" : "tab-close-other"

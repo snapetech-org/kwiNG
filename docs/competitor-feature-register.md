@@ -43,6 +43,8 @@ schema v16 and map pane rectangles to compositor blur regions. The `desktopWallp
 KDE Plasma's per-screen wallpaper catalog for focused and unfocused profiles.
 The built-in `experimental.retroTerminalEffect` maps to a focused/unfocused CRT
 scanline and soft-focus overlay through schema v17.
+The root `tabWidthMode` choice is imported as an explicitly reviewed,
+app-wide setting and drives equal, title-length, or compact horizontal tabs.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
 app-data files, custom pixel shaders, and the remaining appearance
@@ -500,6 +502,18 @@ all panes**. When enabled and the selected profile has a usable image, kwiNG
 renders that image beneath the whole window using the profile's opacity,
 alignment and stretch mode, and keeps terminal pane backgrounds transparent to
 reveal it. Turning the setting off restores each pane's own profile image. The reviewed Windows Terminal import presents the root-level setting separately from per-profile appearance and applies it app-wide only when explicitly selected.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
+
+## Implementation slice: Windows Terminal tab width mode
+
+Windows Terminal's root `tabWidthMode` supports `equal`, `titleLength`, and
+`compact`. kwiNG exposes these in Appearance for top and bottom tab rows: equal
+shares available width across tabs, title length sizes each tab to its label
+and controls, and compact reduces inactive tabs to their profile or terminal
+icon while leaving the active tab expanded. The left sidebar keeps its uniform
+row width. Overflow continues to use the existing scroll controls. Reviewed
+Windows Terminal profile import presents the root-level mode as a separate
+app-wide choice and applies it only after a successful, revision-checked import.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/appearance)
 
 ## Implementation slice: Windows Terminal profile icons
