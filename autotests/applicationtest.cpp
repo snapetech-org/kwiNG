@@ -522,9 +522,10 @@ void ApplicationTest::firstShortcutLatency()
     }
 
     auto *windowActionsLoader = window->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
-    QVERIFY(windowActionsLoader);
-    QTRY_VERIFY(windowActionsLoader->property("active").toBool());
-    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    if (windowActionsLoader) {
+        QTRY_VERIFY(windowActionsLoader->property("active").toBool());
+        QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    }
     QTRY_VERIFY(paneActionsLoader->property("active").toBool());
     QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
     const double actionsReadyMs = timer.nsecsElapsed() / 1'000'000.0;
@@ -556,17 +557,19 @@ void ApplicationTest::secondWindowLatency()
     QTRY_VERIFY_WITH_TIMEOUT(frameSpy.count() > 0, 5000);
     const double frameLatencyMs = timer.nsecsElapsed() / 1'000'000.0;
 
+    auto *secondSessions = fixture.windows.sessions(secondWindow);
+    QVERIFY(secondSessions);
+    QTRY_COMPARE(secondSessions->count(), 1);
+    QTRY_VERIFY(secondWindow->property("terminalActionsEnabled").toBool());
     auto *windowActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("windowActionsLoader"));
-    QVERIFY(windowActionsLoader);
-    QTRY_VERIFY(windowActionsLoader->property("active").toBool());
-    QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    if (windowActionsLoader) {
+        QTRY_VERIFY(windowActionsLoader->property("active").toBool());
+        QTRY_VERIFY(windowActionsLoader->property("item").value<QObject *>());
+    }
     auto *paneActionsLoader = secondWindow->findChild<QObject *>(QStringLiteral("paneActionsLoader"));
     QVERIFY(paneActionsLoader);
     QTRY_VERIFY(paneActionsLoader->property("active").toBool());
     QTRY_VERIFY(paneActionsLoader->property("item").value<QObject *>());
-    auto *secondSessions = fixture.windows.sessions(secondWindow);
-    QVERIFY(secondSessions);
-    QTRY_COMPARE(secondSessions->count(), 1);
     if (qEnvironmentVariableIsSet("KWI_SECOND_WINDOW_BENCHMARK")) {
         qInfo().noquote() << QStringLiteral("kwing-second-window latency_ms=%1").arg(frameLatencyMs, 0, 'f', 3);
     }

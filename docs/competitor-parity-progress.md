@@ -1933,17 +1933,24 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   (**[+0.56%, +8.14%]**), while the local paired result was **+0.80%**
   (**[-1.56%, +1.67%]**). The then-current shortcut marker was emitted after
   both the picker opened and the pane-actions loader finished, so it did not
-  isolate those intervals. The benchmark now records picker-open and both
-  action-loader-ready times separately; the next hosted paired run will check
-  both on the same runner.
+  isolate those intervals. The benchmark now records picker-open and
+  available action-loader-ready times separately; the next hosted paired run
+  will check both intervals on the same runner. The `5b92abb` baseline has a
+  pane-actions loader but predates the window-actions loader. An initial
+  comparison attempt (`52537294485`) was canceled before measurement after its
+  copied current test harness failed that baseline-only assumption. The probe
+  now accepts the loader set each revision actually has; the corrected
+  comparison is still required.
 
 ### December 29 second-window startup probe
 
 - The paired-startup harness now includes a randomized before/after probe for
   opening a second window after the first window and shared manager are ready.
   It records the time from the `WindowManager::launch` call to that new
-  window's first `QQuickWindow::frameSwapped` signal, then verifies its window
-  and pane action loaders and session model finish setup. The measurement is
+  window's first `QQuickWindow::frameSwapped` signal, then verifies its
+  session model and available deferred action loaders finish setup. The
+  baseline predates the window-actions loader, so the shared test checks that
+  loader only when the tested revision provides it. The measurement is
   app-internal and does not represent compositor presentation or a usable
   shell prompt.
 - The focused Release/offscreen probe passed at **118.074 ms**; a later
