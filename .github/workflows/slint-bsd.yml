@@ -5,12 +5,20 @@ name: Slint BSD clients
 on:
   pull_request:
     paths:
-      - 'clients/slint/**'
+      - 'clients/slint/Cargo.toml'
+      - 'clients/slint/Cargo.lock'
+      - 'clients/slint/build.rs'
+      - 'clients/slint/src/**'
+      - 'clients/slint/ui/**'
       - '.github/workflows/slint-bsd.yml'
   push:
     branches: [main]
     paths:
-      - 'clients/slint/**'
+      - 'clients/slint/Cargo.toml'
+      - 'clients/slint/Cargo.lock'
+      - 'clients/slint/build.rs'
+      - 'clients/slint/src/**'
+      - 'clients/slint/ui/**'
       - '.github/workflows/slint-bsd.yml'
 
 permissions:
