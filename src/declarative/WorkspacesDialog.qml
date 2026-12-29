@@ -31,6 +31,7 @@ Controls.Dialog {
     property var choices: []
     property var selectedPane: null
     property var presetRecords: []
+    property var muxProviderRecords: [{id: "tmux", label: "tmux"}, {id: "zellij", label: "Zellij"}]
     property var planReview: ({})
     property string requestedMuxSession: ""
     readonly property bool planReady: !!planReview.valid && !editingChoices
@@ -39,8 +40,10 @@ Controls.Dialog {
     readonly property bool choiceDirty: editingChoices && selectedPane !== null
         && (skipPane.checked !== (currentChoice?.skip ?? false) || locateField.text !== (currentChoice?.directory ?? "")
             || (presetBox.currentValue ?? "") !== (currentChoice?.presetId ?? "")
-            || attachTmux.checked !== ((currentChoice?.muxSession ?? "").length > 0)
-            || (attachTmux.checked ? (tmuxSessionBox.currentValue ?? "") : "") !== (currentChoice?.muxSession ?? ""))
+            || attachMux.checked !== ((currentChoice?.muxSession ?? "").length > 0)
+            || (attachMux.checked ? muxProviderBox.currentValue : "") !== ((currentChoice?.muxSession ?? "").length > 0 ? currentChoice.context : "")
+            || (attachMux.checked ? (muxSessionBox.currentValue ?? "") : "") !== (currentChoice?.muxSession ?? ""))
+    readonly property var selectedMuxSessions: muxProviderBox.currentValue === "zellij" ? muxProbe.zellijSessions : muxProbe.sessions
     readonly property string selectedName: workspaceBox.currentIndex >= 0 ? records[workspaceBox.currentIndex]?.name ?? "" : ""
     readonly property bool selectedIsRecovery: workspaceBox.currentIndex >= 0 && records[workspaceBox.currentIndex]?.kind === "recovery"
 
@@ -52,8 +55,8 @@ Controls.Dialog {
         target: muxProbe
         function onChanged(): void {
             if (!dialog.selectedPane || dialog.requestedMuxSession.length === 0) return;
-            const index = muxProbe.sessions.findIndex(session => session.name === dialog.requestedMuxSession);
-            if (index >= 0) tmuxSessionBox.currentIndex = index;
+            const index = dialog.selectedMuxSessions.findIndex(session => session.name === dialog.requestedMuxSession);
+            if (index >= 0) muxSessionBox.currentIndex = index;
         }
     }
 
@@ -83,6 +86,11 @@ Controls.Dialog {
         return records.some(record => record.name === name);
     }
 
+    function discoverMux(): void {
+        if (muxProviderBox.currentValue === "zellij") muxProbe.discoverZellij();
+        else muxProbe.discoverTmux();
+    }
+
     function resetPlan(): void {
         editingChoices = false;
         choices = [];
@@ -101,7 +109,7 @@ Controls.Dialog {
         planReview = ({});
         replacement.checked = false;
         message = "";
-        muxProbe.discoverTmux();
+        discoverMux();
     }
 
     function selectPane(row: var): void {
@@ -114,10 +122,13 @@ Controls.Dialog {
         skipPane.checked = choice?.skip ?? false;
         locateField.text = choice?.directory ?? "";
         presetBox.currentIndex = Math.max(0, presetRecords.findIndex(preset => preset.id === (choice?.presetId ?? "")));
-        attachTmux.checked = (choice?.muxSession ?? "").length > 0;
+        attachMux.checked = (choice?.muxSession ?? "").length > 0;
+        const provider = attachMux.checked ? choice.context : "tmux";
+        muxProviderBox.currentIndex = Math.max(0, muxProviderRecords.findIndex(item => item.id === provider));
         requestedMuxSession = choice?.muxSession ?? "";
         tmuxSessionBox.currentIndex = requestedMuxSession.length > 0
-            ? muxProbe.sessions.findIndex(session => session.name === requestedMuxSession) : -1;
+            ? selectedMuxSessions.findIndex(session => session.name === requestedMuxSession) : -1;
+        discoverMux();
         message = "";
     }
 
@@ -125,9 +136,10 @@ Controls.Dialog {
         if (!selectedPane) return;
         const override = {key: selectedPane.key, skip: skipPane.checked, directory: skipPane.checked ? "" : locateField.text,
             presetId: skipPane.checked ? "" : presetBox.currentValue ?? "",
-            muxSession: skipPane.checked || !attachTmux.checked ? "" : tmuxSessionBox.currentValue ?? ""};
-        if (!override.skip && attachTmux.checked && override.muxSession.length === 0) {
-            message = KI18n.i18nc("@info", "Choose a discovered tmux session or turn off reattachment.");
+            muxProvider: skipPane.checked || !attachMux.checked ? "" : muxProviderBox.currentValue,
+            muxSession: skipPane.checked || !attachMux.checked ? "" : muxSessionBox.currentValue ?? ""};
+        if (!override.skip && attachMux.checked && override.muxSession.length === 0) {
+            message = KI18n.i18nc("@info", "Choose a discovered tmux or Zellij session, or turn off reattachment.");
             return;
         }
         const next = choices.filter(item => item.key !== selectedPane.key);
@@ -562,7 +574,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             text: dialog.selectedIsRecovery
                 ? KI18n.i18nc("@info", "This checkpoint came from an uncleanly closed window. Review every pane before opening fresh local shells; running processes, commands, terminal output and remote sessions are never restored.")
-                : KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. A reviewed pane choice can attach to an existing local tmux session; all other panes start fresh local shells.")
+                : KI18n.i18nc("@info", "Save tab titles, split shapes, directories and presets. A reviewed pane choice can attach to an existing local tmux or Zellij session; all other panes start fresh local shells.")
             wrapMode: Text.WordWrap
         }
 
@@ -671,7 +683,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             text: visible ? (dialog.importing ? KI18n.i18nc("@info", "Import as %1: %2 tabs, %3 panes", dialog.importTarget, dialog.activeReview.tabs, dialog.activeReview.panes.length)
                 : dialog.planReady && dialog.activeReview.muxAttachments > 0
-                    ? KI18n.i18nc("@info", "Reviewed plan: %1 tabs, %2 panes, %3 tmux attachments", dialog.activeReview.tabs, dialog.activeReview.panes.length, dialog.activeReview.muxAttachments)
+                    ? KI18n.i18nc("@info", "Reviewed plan: %1 tabs, %2 panes, %3 multiplexer attachments", dialog.activeReview.tabs, dialog.activeReview.panes.length, dialog.activeReview.muxAttachments)
                 : dialog.planReady ? KI18n.i18nc("@info", "Reviewed plan: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)
                 : KI18n.i18nc("@info", "Preview: %1 tabs, %2 panes", dialog.activeReview.tabs, dialog.activeReview.panes.length)) : ""
             textFormat: Text.PlainText
@@ -804,7 +816,7 @@ Controls.Dialog {
                 Controls.TextField {
                     id: locateField
                     Layout.fillWidth: true
-                    enabled: !skipPane.checked && !attachTmux.checked
+                    enabled: !skipPane.checked && !attachMux.checked
                     placeholderText: dialog.selectedPane?.directory || KI18n.i18nc("@info:placeholder", "Absolute replacement directory")
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Replacement directory")
                 }
@@ -821,32 +833,45 @@ Controls.Dialog {
             RowLayout {
                 Layout.fillWidth: true
                 Controls.CheckBox {
-                    id: attachTmux
-                    objectName: "attachTmuxToWorkspace"
+                    id: attachMux
+                    objectName: "attachMuxToWorkspace"
                     enabled: !skipPane.checked
-                    text: KI18n.i18nc("@option:check", "Attach existing local tmux session")
+                    text: KI18n.i18nc("@option:check", "Attach existing local multiplexer session")
                 }
                 Controls.ComboBox {
-                    id: tmuxSessionBox
-                    objectName: "workspaceTmuxSession"
+                    id: muxProviderBox
+                    objectName: "workspaceMuxProvider"
+                    enabled: attachMux.checked && !skipPane.checked
+                    model: dialog.muxProviderRecords
+                    textRole: "label"
+                    valueRole: "id"
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Local multiplexer")
+                    onActivated: dialog.discoverMux()
+                }
+                Controls.ComboBox {
+                    id: muxSessionBox
+                    objectName: "workspaceMuxSession"
                     Layout.fillWidth: true
-                    enabled: attachTmux.checked && !skipPane.checked && !muxProbe.busy
-                    model: muxProbe.sessions
-                    textRole: "name"
+                    enabled: attachMux.checked && !skipPane.checked && !muxProbe.busy
+                    model: dialog.selectedMuxSessions
+                    textRole: "label"
                     valueRole: "name"
-                    Accessible.name: KI18n.i18nc("@info:accessibility", "Discovered local tmux session")
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Discovered local multiplexer session")
+                    onActivated: dialog.requestedMuxSession = currentValue ?? ""
                 }
                 Controls.Button {
-                    objectName: "discoverWorkspaceTmux"
+                    objectName: "discoverWorkspaceMux"
                     text: muxProbe.busy ? KI18n.i18nc("@action:button", "Discovering…") : KI18n.i18nc("@action:button", "Discover")
                     enabled: !muxProbe.busy
-                    onClicked: muxProbe.discoverTmux()
+                    onClicked: dialog.discoverMux()
                 }
             }
             Controls.Label {
                 Layout.fillWidth: true
-                visible: attachTmux.checked
+                visible: attachMux.checked
                 text: muxProbe.message.length > 0 ? muxProbe.message
+                    : muxProviderBox.currentValue === "zellij"
+                    ? KI18n.i18nc("@info", "Running Zellij sessions keep their panes and processes. Exited sessions restore their layout; commands stay behind Zellij's Enter confirmation. kwiNG checks that the session exists before opening any workspace panes.")
                     : KI18n.i18nc("@info", "The tmux session keeps its existing panes and processes. kwiNG checks that it still exists before opening any workspace panes.")
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
@@ -860,7 +885,7 @@ Controls.Dialog {
                 }
                 Controls.Button {
                     text: KI18n.i18nc("@action:button", "Apply Pane Choice")
-                    enabled: !attachTmux.checked || skipPane.checked || tmuxSessionBox.currentIndex >= 0
+                    enabled: !attachMux.checked || skipPane.checked || muxSessionBox.currentIndex >= 0
                     onClicked: dialog.applyChoice()
                 }
             }
@@ -878,7 +903,7 @@ Controls.Dialog {
             visible: dialog.importing ? !!dialog.importedReview.exists : !dialog.editingChoices && !!dialog.activeReview.needsReplacement
             text: dialog.importing ? KI18n.i18nc("@option:check", "Replace existing saved workspace")
                 : dialog.planReady && dialog.activeReview.muxAttachments > 0
-                    ? KI18n.i18nc("@option:check", "Use listed replacements and attach selected tmux sessions")
+                    ? KI18n.i18nc("@option:check", "Use listed replacements and attach selected multiplexer sessions")
                     : KI18n.i18nc("@option:check", "Accept listed replacements and local shells")
         }
 

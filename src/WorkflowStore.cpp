@@ -823,33 +823,123 @@ QStringList remoteCommand(const QString &mode, const QString &destination, int l
     return command;
 }
 
-QStringList muxCommand(const QString &name, bool create)
+namespace
+{
+bool validMuxSessionName(const QString &name)
 {
     static const QRegularExpression pattern(QStringLiteral("\\A[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}\\z"));
-    if (!pattern.match(name).hasMatch()) {
-        return {};
-    }
+    return pattern.match(name).hasMatch();
+}
+}
+
+QStringList muxCommand(const QString &name, bool create)
+{
+    if (!validMuxSessionName(name)) return {};
     return create ? QStringList{QStringLiteral("tmux"), QStringLiteral("new-session"), QStringLiteral("-A"), QStringLiteral("-s"), name}
                   : QStringList{QStringLiteral("tmux"), QStringLiteral("attach-session"), QStringLiteral("-t"), QStringLiteral("=") + name};
 }
 
 bool muxSessionExists(const QString &name)
 {
-    if (muxCommand(name, false).isEmpty()) return false;
+    return muxSessionsExist({name});
+}
+
+bool muxSessionsExist(const QStringList &names)
+{
+    if (names.isEmpty()) return true;
+    QSet<QString> required;
+    for (const auto &name : names) {
+        if (muxCommand(name, false).isEmpty()) return false;
+        required.insert(name);
+    }
     const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
     if (binary.isEmpty()) return false;
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
-    process.setStandardOutputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
-    process.start(binary, {QStringLiteral("has-session"), QStringLiteral("-t"), QStringLiteral("=") + name}, QIODevice::ReadOnly);
-    if (!process.waitForStarted(500)) return false;
-    if (!process.waitForFinished(1000)) {
+    process.start(binary, {QStringLiteral("list-sessions"), QStringLiteral("-F"),
+                           QStringLiteral("#{session_name}|#{session_windows}|#{session_attached}")}, QIODevice::ReadOnly);
+    if (!process.waitForStarted(250)) {
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(250);
+        }
+        return false;
+    }
+    if (!process.waitForFinished(500)) {
         process.kill();
         process.waitForFinished(250);
         return false;
     }
-    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
+    const auto sessions = parseMuxSessions(process.readAllStandardOutput());
+    QSet<QString> found;
+    for (const auto &session : sessions) found.insert(session.toMap().value(QStringLiteral("name")).toString());
+    return std::all_of(required.cbegin(), required.cend(), [&found](const QString &name) { return found.contains(name); });
+}
+
+QStringList zellijCommand(const QString &name)
+{
+    if (!validMuxSessionName(name)) return {};
+    return {QStringLiteral("zellij"), QStringLiteral("attach"), name};
+}
+
+QVariantList parseZellijSessions(const QByteArray &bytes)
+{
+    if (bytes.size() > 65536) return {};
+    QVariantList sessions;
+    QSet<QString> seen;
+    for (const auto &rawLine : bytes.split('\n')) {
+        const auto line = QString::fromUtf8(rawLine).trimmed();
+        const auto details = line.indexOf(QStringLiteral(" [Created "));
+        if (details <= 0) continue;
+        const auto name = line.left(details);
+        if (!validMuxSessionName(name) || seen.contains(name)) continue;
+        const bool exited = line.contains(QStringLiteral("EXITED"), Qt::CaseInsensitive);
+        seen.insert(name);
+        sessions.append(QVariantMap{{QStringLiteral("name"), name},
+                                    {QStringLiteral("exited"), exited},
+                                    {QStringLiteral("label"), exited ? name + QStringLiteral(" · exited; resurrect") : name}});
+        if (sessions.size() >= 256) break;
+    }
+    return sessions;
+}
+
+bool zellijSessionExists(const QString &name)
+{
+    return zellijSessionsExist({name});
+}
+
+bool zellijSessionsExist(const QStringList &names)
+{
+    if (names.isEmpty()) return true;
+    QSet<QString> required;
+    for (const auto &name : names) {
+        if (zellijCommand(name).isEmpty()) return false;
+        required.insert(name);
+    }
+    const auto binary = QStandardPaths::findExecutable(QStringLiteral("zellij"));
+    if (binary.isEmpty()) return false;
+    QProcess process;
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start(binary, {QStringLiteral("list-sessions"), QStringLiteral("--no-formatting")}, QIODevice::ReadOnly);
+    if (!process.waitForStarted(250) || !process.waitForFinished(500)) {
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(250);
+        }
+        return false;
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
+    const auto bytes = process.readAllStandardOutput();
+    if (bytes.size() > 65536) return false;
+    const auto sessions = parseZellijSessions(bytes);
+    QSet<QString> found;
+    for (const auto &session : sessions) found.insert(session.toMap().value(QStringLiteral("name")).toString());
+    return std::all_of(required.cbegin(), required.cend(), [&found](const QString &name) {
+        return found.contains(name);
+    });
 }
 
 namespace
@@ -1195,7 +1285,8 @@ QVariantList parseMuxSessions(const QByteArray &bytes)
         const int attached = columns.at(2).toInt(&attachedOk);
         if (muxCommand(name, false).isEmpty() || !windowsOk || !attachedOk || windows < 0 || attached < 0 || seen.contains(name)) continue;
         seen.insert(name);
-        sessions.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("windows"), windows}, {QStringLiteral("attached"), attached}});
+        sessions.append(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("label"), name},
+                                    {QStringLiteral("windows"), windows}, {QStringLiteral("attached"), attached}});
         if (sessions.size() >= 256) break;
     }
     return sessions;

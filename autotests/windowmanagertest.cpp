@@ -147,7 +147,7 @@ private Q_SLOTS:
     void workflowDialogs();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
-    void workspacePlanTmuxReattach();
+    void workspacePlanMultiplexerReattach();
     void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
@@ -628,7 +628,7 @@ void WindowManagerTest::workspaceSetPortableTemplate()
     QVERIFY(fixture.manager.removeWorkspaceSet(originalName, sourceReview.value(QStringLiteral("revision")).toString()));
 }
 
-void WindowManagerTest::workspacePlanTmuxReattach()
+void WindowManagerTest::workspacePlanMultiplexerReattach()
 {
 #if !defined(Q_OS_UNIX)
     QSKIP("The fake tmux provider test requires a Unix executable script.");
@@ -655,6 +655,19 @@ void WindowManagerTest::workspacePlanTmuxReattach()
     QCOMPARE(script.write(contents), contents.size());
     script.close();
     QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    const auto zellijBinary = directory.filePath(QStringLiteral("zellij"));
+    QFile zellijScript(zellijBinary);
+    QVERIFY(zellijScript.open(QIODevice::WriteOnly));
+    const QByteArray zellijContents = QByteArrayLiteral(
+        "#!/bin/sh\n"
+        "case \"$1\" in\n"
+        "  list-sessions) printf 'parity-zellij [Created 2m ago]\\nresurrect-zellij [Created 1h ago] (EXITED - attach to resurrect)\\n' ;;\n"
+        "  attach) case \"$2\" in parity-zellij|resurrect-zellij) printf 'KWI_ZELLIJ_RESURRECT_REVIEWED\\r\\n'; exec /bin/cat ;; esac; exit 1 ;;\n"
+        "  *) exit 2 ;;\n"
+        "esac\n");
+    QCOMPARE(zellijScript.write(zellijContents), zellijContents.size());
+    zellijScript.close();
+    QVERIFY(zellijScript.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
 
     const bool pathWasSet = qEnvironmentVariableIsSet("PATH");
     const QByteArray originalPath = qgetenv("PATH");
@@ -672,6 +685,11 @@ void WindowManagerTest::workspacePlanTmuxReattach()
     QVERIFY(WorkflowStore::muxSessionExists(QStringLiteral("parity-session")));
     QVERIFY(!WorkflowStore::muxSessionExists(QStringLiteral("absent-session")));
     QVERIFY(WorkflowStore::muxCommand(QStringLiteral("bad;session"), false).isEmpty());
+    QCOMPARE(WorkflowStore::zellijCommand(QStringLiteral("resurrect-zellij")),
+             QStringList({QStringLiteral("zellij"), QStringLiteral("attach"), QStringLiteral("resurrect-zellij")}));
+    QVERIFY(WorkflowStore::zellijSessionExists(QStringLiteral("resurrect-zellij")));
+    QVERIFY(!WorkflowStore::zellijSessionExists(QStringLiteral("absent-zellij")));
+    QVERIFY(WorkflowStore::zellijCommand(QStringLiteral("-not-a-session")).isEmpty());
 
     const auto name = QStringLiteral("Reviewed tmux reattach");
     QVERIFY(model->saveWorkspace(name));
@@ -687,9 +705,10 @@ void WindowManagerTest::workspacePlanTmuxReattach()
     QVERIFY(QMetaObject::invokeMethod(dialog, "refresh", Q_ARG(QString, name)));
     QVERIFY(QMetaObject::invokeMethod(dialog, "customize"));
     auto *probe = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxProbe"));
-    auto *attachChoice = dialog->findChild<QObject *>(QStringLiteral("attachTmuxToWorkspace"));
-    auto *sessionChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceTmuxSession"));
-    QVERIFY(probe && attachChoice && sessionChoice);
+    auto *attachChoice = dialog->findChild<QObject *>(QStringLiteral("attachMuxToWorkspace"));
+    auto *providerChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxProvider"));
+    auto *sessionChoice = dialog->findChild<QObject *>(QStringLiteral("workspaceMuxSession"));
+    QVERIFY(probe && attachChoice && providerChoice && sessionChoice);
     const auto hasDiscoveredSession = [probe] {
         const auto sessions = probe->property("sessions").toList();
         return std::any_of(sessions.cbegin(), sessions.cend(), [](const QVariant &entry) {
@@ -697,6 +716,17 @@ void WindowManagerTest::workspacePlanTmuxReattach()
         });
     };
     QTRY_VERIFY_WITH_TIMEOUT(hasDiscoveredSession(), 3000);
+    QVERIFY(providerChoice->setProperty("currentIndex", 1));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "discoverMux"));
+    const auto hasExitedZellijSession = [probe] {
+        const auto sessions = probe->property("zellijSessions").toList();
+        return std::any_of(sessions.cbegin(), sessions.cend(), [](const QVariant &entry) {
+            const auto row = entry.toMap();
+            return row.value(QStringLiteral("name")).toString() == QLatin1String("resurrect-zellij")
+                && row.value(QStringLiteral("exited")).toBool();
+        });
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasExitedZellijSession(), 3000);
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     QTRY_VERIFY(!dialog->property("visible").toBool());
 
@@ -717,6 +747,25 @@ void WindowManagerTest::workspacePlanTmuxReattach()
         return attached->recentHistorySample(complete).contains(QStringLiteral("KWI_TMUX_ATTACH_REVIEWED")) && complete;
     };
     QTRY_VERIFY_WITH_TIMEOUT(hasAttachMarker(), 5000);
+
+    const QVariantList zellijChoices{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")},
+                                                 {QStringLiteral("muxProvider"), QStringLiteral("zellij")},
+                                                 {QStringLiteral("muxSession"), QStringLiteral("resurrect-zellij")}}};
+    const auto zellijPlan = model->reviewWorkspacePlan(name, sourceRevision, zellijChoices);
+    QVERIFY(zellijPlan.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(zellijPlan.value(QStringLiteral("muxAttachments")).toInt(), 1);
+    QVERIFY(zellijPlan.value(QStringLiteral("panes")).toList().constFirst().toMap().value(QStringLiteral("description")).toString()
+                .contains(QStringLiteral("resurrect-zellij")));
+    const int sessionsBeforeResurrection = model->count();
+    QVERIFY(model->restoreWorkspacePlan(name, sourceRevision, zellijPlan.value(QStringLiteral("planRevision")).toString(), zellijChoices, false));
+    QCOMPARE(model->count(), sessionsBeforeResurrection + 1);
+    auto *resurrected = model->currentSession();
+    QVERIFY(resurrected);
+    const auto hasResurrectionMarker = [resurrected] {
+        bool complete{false};
+        return resurrected->recentHistorySample(complete).contains(QStringLiteral("KWI_ZELLIJ_RESURRECT_REVIEWED")) && complete;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hasResurrectionMarker(), 5000);
 
     const QVariantList missingChoices{QVariantMap{{QStringLiteral("key"), QStringLiteral("1:1")},
                                                   {QStringLiteral("muxSession"), QStringLiteral("absent-session")}}};

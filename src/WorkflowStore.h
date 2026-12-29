@@ -62,6 +62,10 @@ constexpr qsizetype MaxText = 16384;
                                         const QString &targetHost, int targetPort);
 [[nodiscard]] QStringList muxCommand(const QString &name, bool create);
 [[nodiscard]] bool muxSessionExists(const QString &name);
+[[nodiscard]] bool muxSessionsExist(const QStringList &names);
+[[nodiscard]] QStringList zellijCommand(const QString &name);
+[[nodiscard]] bool zellijSessionExists(const QString &name);
+[[nodiscard]] bool zellijSessionsExist(const QStringList &names);
 [[nodiscard]] QStringList serialDevices();
 [[nodiscard]] QVariantList serialProfiles();
 // Empty revision creates a new profile; replace/remove must match reviewed data.
@@ -73,4 +77,5 @@ constexpr qsizetype MaxText = 16384;
                                        const QString &parity = QStringLiteral("n"), const QString &flow = QStringLiteral("n"));
 [[nodiscard]] QStringList telnetCommand(const QString &host, int port, bool confirmed);
 [[nodiscard]] QVariantList parseMuxSessions(const QByteArray &bytes);
+[[nodiscard]] QVariantList parseZellijSessions(const QByteArray &bytes);
 }

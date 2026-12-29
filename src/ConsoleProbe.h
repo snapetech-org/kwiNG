@@ -15,13 +15,16 @@ class ConsoleProbe : public QObject
     QML_ELEMENT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed)
+    Q_PROPERTY(QVariantList zellijSessions READ zellijSessions NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
 public:
     explicit ConsoleProbe(QObject *parent = nullptr);
     [[nodiscard]] bool busy() const { return m_busy; }
     [[nodiscard]] QVariantList sessions() const { return m_sessions; }
+    [[nodiscard]] QVariantList zellijSessions() const { return m_zellijSessions; }
     [[nodiscard]] QString message() const { return m_message; }
     Q_INVOKABLE void discoverTmux();
+    Q_INVOKABLE void discoverZellij();
     Q_INVOKABLE void cancel();
 Q_SIGNALS:
     void changed();
@@ -30,8 +33,10 @@ private:
     QTimer m_timeout;
     QByteArray m_bytes;
     QVariantList m_sessions;
+    QVariantList m_zellijSessions;
     QString m_message;
     bool m_busy{};
     bool m_aborted{};
+    bool m_zellijProbe{};
 };
 }

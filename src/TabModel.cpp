@@ -242,11 +242,14 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
             const auto preset = layoutPreset(leaf, presets);
             const auto context = leaf.value(QStringLiteral("context")).toString();
             const bool tmuxAttach = context == QLatin1String("tmux");
+            const bool zellijAttach = context == QLatin1String("zellij");
+            const bool muxAttach = tmuxAttach || zellijAttach;
             const auto muxSession = leaf.value(QStringLiteral("muxSession")).toString();
-            if (tmuxAttach && WorkflowStore::muxCommand(muxSession, false).isEmpty()) return failure();
-            muxAttachments += tmuxAttach ? 1 : 0;
+            if ((tmuxAttach && WorkflowStore::muxCommand(muxSession, false).isEmpty())
+                || (zellijAttach && WorkflowStore::zellijCommand(muxSession).isEmpty())) return failure();
+            muxAttachments += muxAttach ? 1 : 0;
             QStringList issues;
-            if (!tmuxAttach && !validDirectory(directory)) {
+            if (!muxAttach && !validDirectory(directory)) {
                 issues.append(i18nc("@info", "Missing directory: use Home"));
             }
             if (!preset) {
@@ -259,6 +262,8 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
             const auto title = i18nc("@info", "Tab %1, pane %2", tabNumber, paneNumber);
             const auto description = tmuxAttach
                 ? i18nc("@info", "Attach tmux session %1 · %2", muxSession, preset ? preset->name : leaf.value(QStringLiteral("preset")).toString())
+                : zellijAttach
+                ? i18nc("@info", "Attach or resurrect Zellij session %1 · %2", muxSession, preset ? preset->name : leaf.value(QStringLiteral("preset")).toString())
                 : i18nc("@info", "%1 · %2", directory, preset ? preset->name : leaf.value(QStringLiteral("preset")).toString());
             const QString key = QString::number(tabNumber) + QLatin1Char(':') + QString::number(paneNumber);
             rows.append(QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("directory"), directory},
@@ -399,11 +404,17 @@ std::optional<QJsonObject> choosePane(QJsonObject tree, int tab, int &pane, int 
         }
         const auto muxSession = choice.value(QStringLiteral("muxSession")).toString();
         if (!muxSession.isEmpty()) {
-            if (WorkflowStore::muxCommand(muxSession, false).isEmpty()) return std::nullopt;
-            tree.insert(QStringLiteral("context"), QStringLiteral("tmux"));
+            const auto muxProvider = choice.value(QStringLiteral("muxProvider")).toString().isEmpty()
+                ? QStringLiteral("tmux") : choice.value(QStringLiteral("muxProvider")).toString();
+            if ((muxProvider == QLatin1String("tmux") && WorkflowStore::muxCommand(muxSession, false).isEmpty())
+                || (muxProvider == QLatin1String("zellij") && WorkflowStore::zellijCommand(muxSession).isEmpty())
+                || (muxProvider != QLatin1String("tmux") && muxProvider != QLatin1String("zellij"))) return std::nullopt;
+            tree.insert(QStringLiteral("context"), muxProvider);
             tree.insert(QStringLiteral("muxSession"), muxSession);
         } else {
             tree.remove(QStringLiteral("muxSession"));
+            const auto context = tree.value(QStringLiteral("context")).toString();
+            if (context == QLatin1String("tmux") || context == QLatin1String("zellij")) tree.insert(QStringLiteral("context"), QStringLiteral("local"));
         }
         if (oldIndex == oldActive) newActive = kept;
         ++kept;
@@ -1598,21 +1609,27 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
 {
     const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto entries = layout.value(QStringLiteral("tabs")).toArray();
-    QSet<QString> requestedMuxSessions;
+    QSet<QString> requestedTmuxSessions;
+    QSet<QString> requestedZellijSessions;
     int preflightRemaining = MaxLayoutPanes;
     for (const auto &value : entries) {
         QList<QJsonObject> leaves;
         if (!decodePane(value.toObject().value(QStringLiteral("tree")).toObject(), leaves, 0, preflightRemaining)) return false;
         for (const auto &leaf : leaves) {
-            if (leaf.value(QStringLiteral("context")).toString() != QLatin1String("tmux")) continue;
+            const auto context = leaf.value(QStringLiteral("context")).toString();
+            if (context != QLatin1String("tmux") && context != QLatin1String("zellij")) continue;
             const auto name = leaf.value(QStringLiteral("muxSession")).toString();
-            if (WorkflowStore::muxCommand(name, false).isEmpty()) return false;
-            requestedMuxSessions.insert(name);
+            if (context == QLatin1String("tmux")) {
+                if (WorkflowStore::muxCommand(name, false).isEmpty()) return false;
+                requestedTmuxSessions.insert(name);
+            } else {
+                if (WorkflowStore::zellijCommand(name).isEmpty()) return false;
+                requestedZellijSessions.insert(name);
+            }
         }
     }
-    for (const auto &name : requestedMuxSessions) {
-        if (!WorkflowStore::muxSessionExists(name)) return false;
-    }
+    if (!WorkflowStore::muxSessionsExist(requestedTmuxSessions.values())) return false;
+    if (!WorkflowStore::zellijSessionsExist(requestedZellijSessions.values())) return false;
 
     int remaining = MaxLayoutPanes;
     std::vector<std::unique_ptr<TerminalTab>> tabs;
@@ -1626,16 +1643,18 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
         std::vector<std::unique_ptr<TerminalSession>> owners;
         QList<TerminalSession *> handles;
         for (const auto &leaf : leaves) {
-            const bool tmuxAttach = leaf.value(QStringLiteral("context")).toString() == QLatin1String("tmux");
+            const auto context = leaf.value(QStringLiteral("context")).toString();
+            const bool muxAttach = context == QLatin1String("tmux") || context == QLatin1String("zellij");
             const auto path = leaf.value(QStringLiteral("directory")).toString();
-            const bool directoryExists = tmuxAttach || validDirectory(path);
-            const auto directory = tmuxAttach ? QDir::homePath() : directoryExists ? path : QDir::homePath();
+            const bool directoryExists = muxAttach || validDirectory(path);
+            const auto directory = muxAttach ? QDir::homePath() : directoryExists ? path : QDir::homePath();
             const auto preset = layoutPreset(leaf, m_presets);
             if ((!directoryExists || !preset) && !allowReplacement) {
                 return false;
             }
-            const auto muxSession = tmuxAttach ? leaf.value(QStringLiteral("muxSession")).toString() : QString{};
-            const auto command = muxSession.isEmpty() ? QStringList{} : WorkflowStore::muxCommand(muxSession, false);
+            const auto muxSession = muxAttach ? leaf.value(QStringLiteral("muxSession")).toString() : QString{};
+            const auto command = muxSession.isEmpty() ? QStringList{}
+                : context == QLatin1String("tmux") ? WorkflowStore::muxCommand(muxSession, false) : WorkflowStore::zellijCommand(muxSession);
             auto session = makeSession(m_settings,
                                        m_presets,
                                        {.command = command, .directory = directory},
