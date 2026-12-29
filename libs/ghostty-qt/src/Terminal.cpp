@@ -176,6 +176,8 @@ constexpr GhosttyCursorStyle cursorStyle(CursorStyle value)
     case CursorStyle::HollowBlock:
         return GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW;
     case CursorStyle::Block:
+    case CursorStyle::Vintage:
+    case CursorStyle::DoubleUnderline:
         return GHOSTTY_CURSOR_STYLE_BLOCK;
     }
 

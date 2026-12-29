@@ -47,7 +47,9 @@ enum class CursorStyle {
     Beam,
     Block,
     Underline,
-    HollowBlock
+    HollowBlock,
+    Vintage,
+    DoubleUnderline
 };
 
 enum class ImageLayer {
@@ -89,6 +91,7 @@ struct Frame {
     bool cursorBlinking{false};
     bool hasBlinkingText{false}; // Maintained incrementally by the renderer state producer.
     bool cursorWideTail{false};
+    int cursorHeight{25};
     CursorStyle cursorStyle{CursorStyle::Block};
 
     QColor foreground;

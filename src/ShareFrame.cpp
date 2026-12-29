@@ -100,6 +100,8 @@ QImage renderSharedFrame(const GhosttyQt::Frame &frame){
         p.setPen(frame.cursorColor.isValid()?frame.cursorColor:QColor(Qt::white));
         if(frame.cursorStyle==CursorStyle::Beam)p.drawLine(rect.topLeft(),rect.bottomLeft());
         else if(frame.cursorStyle==CursorStyle::Underline)p.drawLine(rect.bottomLeft(),rect.bottomRight());
+        else if(frame.cursorStyle==CursorStyle::DoubleUnderline){p.drawLine(rect.bottomLeft(),rect.bottomRight());p.drawLine(rect.left(),rect.bottom()-height*.25,rect.right(),rect.bottom()-height*.25);}
+        else if(frame.cursorStyle==CursorStyle::Vintage){const qreal cursorHeight=height*qBound(1,frame.cursorHeight,100)/100.0;p.fillRect(QRectF(rect.left(),rect.bottom()-cursorHeight,width,cursorHeight),p.pen().color());}
         else p.drawRect(rect.adjusted(.5,.5,-.5,-.5));
     }
     return image;

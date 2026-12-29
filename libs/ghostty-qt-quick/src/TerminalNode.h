@@ -30,6 +30,7 @@ public:
         qreal backgroundOpacity{1};
         bool backgroundImageVisible{false};
         bool focused{false};
+        bool cursorShapeOverrideWhenUnfocused{false};
         bool cursorBlinkVisible{true};
         bool textBlinkVisible{true};
         QRegion searchMatches; // Viewport cell coordinates.

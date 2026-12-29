@@ -49,6 +49,10 @@ struct TerminalPreset {
     QString padding{};
     QString scrollbarState{};
     QString intenseTextStyle{};
+    QString cursorShape{};
+    int cursorHeight{};
+    QString unfocusedCursorShape{};
+    int unfocusedCursorHeight{};
     TerminalBackgroundImage backgroundImage{};
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage{};
@@ -86,7 +90,8 @@ public:
                     const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1, const QString &padding = {},
                     const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {},
                     bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
-                    const QString &intenseTextStyle = {});
+                    const QString &intenseTextStyle = {}, const QString &cursorShape = {}, int cursorHeight = 0,
+                    const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0);
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
@@ -95,7 +100,8 @@ public:
                       const QVariantMap &fontAxes = {}, qreal unfocusedBackgroundOpacity = -1, const QString &padding = {},
                       const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {},
                       bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
-                      const QString &intenseTextStyle = {});
+                      const QString &intenseTextStyle = {}, const QString &cursorShape = {}, int cursorHeight = 0,
+                      const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0);
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;

@@ -128,6 +128,14 @@ QString PresetEditor::backgroundImageAlignment() const { return m_backgroundImag
 
 QString PresetEditor::intenseTextStyle() const { return m_intenseTextStyle; }
 
+QString PresetEditor::cursorShape() const { return m_cursorShape; }
+
+int PresetEditor::cursorHeight() const { return m_cursorHeight; }
+
+QString PresetEditor::unfocusedCursorShape() const { return m_unfocusedCursorShape; }
+
+int PresetEditor::unfocusedCursorHeight() const { return m_unfocusedCursorHeight; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -180,6 +188,8 @@ bool PresetEditor::isDirty() const
         || !qFuzzyCompare(m_unfocusedBackgroundOpacity + 2, m_savedUnfocusedBackgroundOpacity + 2)
         || m_padding != m_savedPadding || m_scrollbarState != m_savedScrollbarState || m_backgroundImage != m_savedBackgroundImage
         || m_intenseTextStyle != m_savedIntenseTextStyle
+        || m_cursorShape != m_savedCursorShape || m_cursorHeight != m_savedCursorHeight
+        || m_unfocusedCursorShape != m_savedUnfocusedCursorShape || m_unfocusedCursorHeight != m_savedUnfocusedCursorHeight
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -472,6 +482,46 @@ void PresetEditor::setIntenseTextStyle(const QString &style)
     Q_EMIT changed();
 }
 
+void PresetEditor::setCursorShape(const QString &shape)
+{
+    if (!shape.isEmpty() && shape != QLatin1String("bar") && shape != QLatin1String("vintage")
+        && shape != QLatin1String("underscore") && shape != QLatin1String("filledBox") && shape != QLatin1String("emptyBox")
+        && shape != QLatin1String("doubleUnderscore"))
+        return;
+    if (m_cursorShape == shape)
+        return;
+    m_cursorShape = shape;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setCursorHeight(int height)
+{
+    if (height < 0 || height > 100 || m_cursorHeight == height)
+        return;
+    m_cursorHeight = height;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedCursorShape(const QString &shape)
+{
+    if (!shape.isEmpty() && shape != QLatin1String("bar") && shape != QLatin1String("vintage")
+        && shape != QLatin1String("underscore") && shape != QLatin1String("filledBox") && shape != QLatin1String("emptyBox")
+        && shape != QLatin1String("doubleUnderscore"))
+        return;
+    if (m_unfocusedCursorShape == shape)
+        return;
+    m_unfocusedCursorShape = shape;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setUnfocusedCursorHeight(int height)
+{
+    if (height < 0 || height > 100 || m_unfocusedCursorHeight == height)
+        return;
+    m_unfocusedCursorHeight = height;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -610,6 +660,14 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedBackgroundImage = m_backgroundImage;
     m_intenseTextStyle = preset->intenseTextStyle;
     m_savedIntenseTextStyle = m_intenseTextStyle;
+    m_cursorShape = preset->cursorShape;
+    m_savedCursorShape = m_cursorShape;
+    m_cursorHeight = preset->cursorHeight;
+    m_savedCursorHeight = m_cursorHeight;
+    m_unfocusedCursorShape = preset->unfocusedCursorShape;
+    m_savedUnfocusedCursorShape = m_unfocusedCursorShape;
+    m_unfocusedCursorHeight = preset->unfocusedCursorHeight;
+    m_savedUnfocusedCursorHeight = m_unfocusedCursorHeight;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -728,7 +786,11 @@ bool PresetEditor::save()
                                                                    m_backgroundImage,
                                                                    m_unfocusedBackgroundImageOverride,
                                                                    m_unfocusedBackgroundImage,
-                                                                   m_intenseTextStyle)
+                                                                   m_intenseTextStyle,
+                                                                   m_cursorShape,
+                                                                   m_cursorHeight,
+                                                                   m_unfocusedCursorShape,
+                                                                   m_unfocusedCursorHeight)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -750,7 +812,11 @@ bool PresetEditor::save()
                                                                  m_backgroundImage,
                                                                  m_unfocusedBackgroundImageOverride,
                                                                  m_unfocusedBackgroundImage,
-                                                                 m_intenseTextStyle)};
+                                                                 m_intenseTextStyle,
+                                                                 m_cursorShape,
+                                                                 m_cursorHeight,
+                                                                 m_unfocusedCursorShape,
+                                                                 m_unfocusedCursorHeight)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

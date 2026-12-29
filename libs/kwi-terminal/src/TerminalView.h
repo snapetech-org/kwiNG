@@ -187,11 +187,14 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
     Q_PROPERTY(QVariantList paddingMargins READ paddingMargins WRITE setPaddingMargins NOTIFY paddingChanged)
     /*!
      * \qmlproperty string TerminalView::cursorStyle
-     * The default cursor shape: \c block, \c beam or \c underline.
-     * The default is \c block. Other values are ignored. The terminal process
-     * can override the shape through escape sequences.
+     * The default cursor shape: \c block, \c beam, \c underline, \c bar,
+     * \c vintage, \c underscore, \c filledBox, \c emptyBox or
+     * \c doubleUnderscore. The terminal process can override the shape through
+     * escape sequences.
      */
     Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY appearanceChanged)
+    Q_PROPERTY(int cursorHeight READ cursorHeight WRITE setCursorHeight NOTIFY appearanceChanged)
+    Q_PROPERTY(bool cursorShapeOverrideWhenUnfocused READ cursorShapeOverrideWhenUnfocused WRITE setCursorShapeOverrideWhenUnfocused NOTIFY appearanceChanged)
     /*!
      * \qmlproperty bool TerminalView::cursorBlinking
      * Whether the cursor blinks by default. The default is false. The terminal
@@ -370,6 +373,10 @@ public:
     void setPaddingMargins(const QVariantList &padding);
     [[nodiscard]] QString cursorStyle() const;
     void setCursorStyle(const QString &style);
+    [[nodiscard]] int cursorHeight() const;
+    void setCursorHeight(int height);
+    [[nodiscard]] bool cursorShapeOverrideWhenUnfocused() const;
+    void setCursorShapeOverrideWhenUnfocused(bool enabled);
     [[nodiscard]] bool cursorBlinking() const;
     void setCursorBlinking(bool blinking);
     [[nodiscard]] bool requireCtrlForLinks() const;
@@ -687,6 +694,8 @@ private:
     bool m_boldFontEnabled{true};
     bool m_boldIsBright{false};
     QString m_cursorStyle{QStringLiteral("block")};
+    int m_cursorHeight{25};
+    bool m_cursorShapeOverrideWhenUnfocused{false};
 
     TerminalSearch *ensureSearch();
     TerminalSearch *m_search{};

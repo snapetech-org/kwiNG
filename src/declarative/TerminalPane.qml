@@ -79,7 +79,18 @@ TerminalComponents.Terminal {
         const padding = applicationSession ? applicationSession.presetPadding : "";
         return padding.length ? padding.split(",").map(value => Number(value.trim())) : [];
     }
-    view.cursorStyle: settings ? settings.cursorStyle : "block"
+    view.cursorStyle: {
+        const focused = applicationSession?.presetCursorShape.length
+            ? applicationSession.presetCursorShape : settings ? settings.cursorStyle : "block";
+        const unfocused = !activePane || !view.activeFocus;
+        return unfocused && applicationSession?.presetUnfocusedCursorShape.length
+            ? applicationSession.presetUnfocusedCursorShape : focused;
+    }
+    view.cursorHeight: (!activePane || !view.activeFocus) && applicationSession?.presetUnfocusedCursorHeight > 0
+        ? applicationSession.presetUnfocusedCursorHeight
+        : applicationSession?.presetCursorHeight > 0 ? applicationSession.presetCursorHeight : 25
+    view.cursorShapeOverrideWhenUnfocused: applicationSession
+        && (applicationSession.presetUnfocusedCursorShape.length > 0 || applicationSession.presetUnfocusedCursorHeight > 0)
     view.cursorBlinking: settings ? settings.cursorBlinking : false
     view.confirmMultilinePaste: settings ? settings.confirmMultilinePaste : true
     view.copyOnSelect: settings ? settings.copyOnSelect : false

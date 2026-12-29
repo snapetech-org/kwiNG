@@ -52,6 +52,10 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetPadding READ presetPadding NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetScrollbarState READ presetScrollbarState NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetIntenseTextStyle READ presetIntenseTextStyle NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetCursorShape READ presetCursorShape NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetCursorHeight READ presetCursorHeight NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetUnfocusedCursorShape READ presetUnfocusedCursorShape NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetUnfocusedCursorHeight READ presetUnfocusedCursorHeight NOTIFY currentPresetChanged)
     Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundImageOpacity READ presetBackgroundImageOpacity NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetBackgroundImageStretchMode READ presetBackgroundImageStretchMode NOTIFY currentPresetChanged)
@@ -155,6 +159,10 @@ public:
     [[nodiscard]] QString presetPadding() const;
     [[nodiscard]] QString presetScrollbarState() const;
     [[nodiscard]] QString presetIntenseTextStyle() const;
+    [[nodiscard]] QString presetCursorShape() const;
+    [[nodiscard]] int presetCursorHeight() const;
+    [[nodiscard]] QString presetUnfocusedCursorShape() const;
+    [[nodiscard]] int presetUnfocusedCursorHeight() const;
     [[nodiscard]] QUrl presetBackgroundImageSource() const;
     [[nodiscard]] qreal presetBackgroundImageOpacity() const;
     [[nodiscard]] QString presetBackgroundImageStretchMode() const;

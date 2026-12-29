@@ -719,8 +719,10 @@ QString TerminalView::cursorStyle() const
 
 void TerminalView::setCursorStyle(const QString &style)
 {
-    if (style != QLatin1String("block") && style != QLatin1String("beam") && style != QLatin1String("underline")) {
-        qmlWarning(this) << "cursorStyle must be block, beam or underline.";
+    if (style != QLatin1String("block") && style != QLatin1String("beam") && style != QLatin1String("underline")
+        && style != QLatin1String("bar") && style != QLatin1String("vintage") && style != QLatin1String("underscore")
+        && style != QLatin1String("filledBox") && style != QLatin1String("emptyBox") && style != QLatin1String("doubleUnderscore")) {
+        qmlWarning(this) << "cursorStyle must be a supported Windows Terminal or kwiNG cursor shape.";
 
         return;
     }
@@ -733,6 +735,35 @@ void TerminalView::setCursorStyle(const QString &style)
     updateCursorDefaults();
     update();
 
+    Q_EMIT appearanceChanged();
+}
+
+int TerminalView::cursorHeight() const
+{
+    return m_cursorHeight;
+}
+
+void TerminalView::setCursorHeight(int height)
+{
+    if (height < 1 || height > 100 || m_cursorHeight == height)
+        return;
+    m_cursorHeight = height;
+    refresh();
+    update();
+    Q_EMIT appearanceChanged();
+}
+
+bool TerminalView::cursorShapeOverrideWhenUnfocused() const
+{
+    return m_cursorShapeOverrideWhenUnfocused;
+}
+
+void TerminalView::setCursorShapeOverrideWhenUnfocused(bool enabled)
+{
+    if (m_cursorShapeOverrideWhenUnfocused == enabled)
+        return;
+    m_cursorShapeOverrideWhenUnfocused = enabled;
+    update();
     Q_EMIT appearanceChanged();
 }
 
@@ -830,6 +861,13 @@ void TerminalView::updatePolish()
     if (!isVisible()) return;
 
     if (m_session && m_session->snapshot(m_frame)) {
+        if (m_frame.cursorStyle == GhosttyQt::CursorStyle::Block) {
+            if (m_cursorStyle == QLatin1String("vintage"))
+                m_frame.cursorStyle = GhosttyQt::CursorStyle::Vintage;
+            else if (m_cursorStyle == QLatin1String("doubleUnderscore"))
+                m_frame.cursorStyle = GhosttyQt::CursorStyle::DoubleUnderline;
+        }
+        m_frame.cursorHeight = m_cursorHeight;
         if (m_frame.images.size() != previousInlineGraphicsCount) {
             Q_EMIT inlineGraphicsDescriptionChanged();
         }
@@ -1079,6 +1117,7 @@ QSGNode *TerminalView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     options.contentRect = QRectF(QPointF(left, top), QSizeF(qMax(0.0, width() - leftPadding() - rightPadding()),
                                                            qMax(0.0, height() - topPadding() - bottomPadding())));
     options.focused = hasActiveFocus();
+    options.cursorShapeOverrideWhenUnfocused = m_cursorShapeOverrideWhenUnfocused;
     options.cursorBlinkVisible = m_cursorBlinkVisible || !hasActiveFocus();
     options.textBlinkVisible = m_textBlinkVisible;
     options.preedit = m_preedit;

@@ -677,7 +677,8 @@ public:
 
         if (colored) {
             color = Qt::white;
-        } else if (isCursorCell(column, rowCursorColumn, cells) && options.focused && frame.cursorStyle == CursorStyle::Block) {
+        } else if (isCursorCell(column, rowCursorColumn, cells) && (options.focused || options.cursorShapeOverrideWhenUnfocused)
+                   && (frame.cursorStyle == CursorStyle::Block || frame.cursorStyle == CursorStyle::Vintage)) {
             color = frame.cursorTextColor.isValid() ? frame.cursorTextColor : QColor{cells[column].background};
         } else if (cells[column].flags & Selected) {
             color = frame.selectionForeground.isValid() ? frame.selectionForeground : frame.background;
@@ -877,7 +878,8 @@ public:
             const Cell &cell = cells[column];
             QColor color;
 
-            if (isCursorCell(column, rowCursorColumn, cells) && options.focused && frame.cursorStyle == CursorStyle::Block) {
+            if (isCursorCell(column, rowCursorColumn, cells) && (options.focused || options.cursorShapeOverrideWhenUnfocused)
+                && (frame.cursorStyle == CursorStyle::Block || frame.cursorStyle == CursorStyle::Vintage)) {
                 color = frame.cursorColor.isValid() ? frame.cursorColor : QColor{cell.foreground};
             } else if (cell.flags & Selected) {
                 color = frame.selectionBackground.isValid() ? frame.selectionBackground : frame.foreground;
@@ -1113,7 +1115,7 @@ public:
         QVector<ColorQuad> quads;
         const QColor color{frame.cursorColor.isValid() ? frame.cursorColor : QColor{frame.rows.at(frame.cursor.y()).at(column).foreground}};
 
-        if (!options.focused || frame.cursorStyle == CursorStyle::HollowBlock) {
+        if ((!options.focused && !options.cursorShapeOverrideWhenUnfocused) || frame.cursorStyle == CursorStyle::HollowBlock) {
             quads += {QRectF(position, QSizeF(width, stroke)), color};
             quads += {QRectF(position + QPointF(0, ch - stroke), QSizeF(width, stroke)), color};
             quads += {QRectF(position + QPointF(0, stroke), QSizeF(stroke, ch - 2 * stroke)), color};
@@ -1122,10 +1124,15 @@ public:
             quads += {QRectF(position, QSizeF(stroke, ch)), color};
         } else if (frame.cursorStyle == CursorStyle::Underline) {
             quads += {QRectF(position + QPointF(0, ch - stroke), QSizeF(width, stroke)), color};
-        } else if (frame.cursorStyle == CursorStyle::Block) {
+        } else if (frame.cursorStyle == CursorStyle::DoubleUnderline) {
+            quads += {QRectF(position + QPointF(0, ch - stroke), QSizeF(width, stroke)), color};
+            quads += {QRectF(position + QPointF(0, qMax(qreal(0), ch - stroke * 3)), QSizeF(width, stroke)), color};
+        } else if (frame.cursorStyle == CursorStyle::Block || frame.cursorStyle == CursorStyle::Vintage) {
             // Clip the shaped row to the cursor cell to preserve ligatures crossing its edges.
             auto *cursorClip = new QSGClipNode;
-            setClipRect(cursorClip, QRectF(position, QSizeF(width, ch)));
+            const qreal cursorHeight = frame.cursorStyle == CursorStyle::Vintage
+                ? ch * qBound(1, frame.cursorHeight, 100) / 100.0 : ch;
+            setClipRect(cursorClip, QRectF(position + QPointF(0, ch - cursorHeight), QSizeF(width, cursorHeight)));
             cursor->appendChildNode(cursorClip);
             Row overlay;
             overlay.background = new QSGTransformNode;
@@ -1220,7 +1227,9 @@ void TerminalNode::prepare(const Frame &frame, const Options &options)
         || options.searchForeground != d->options.searchForeground
         || options.searchBackground != d->options.searchBackground;
     const bool cursorChanged = frame.cursor != d->frame.cursor || frame.cursorStyle != d->frame.cursorStyle || frame.cursorVisible != d->frame.cursorVisible
-        || frame.cursorBlinking != d->frame.cursorBlinking || frame.cursorWideTail != d->frame.cursorWideTail || options.focused != d->options.focused
+        || frame.cursorBlinking != d->frame.cursorBlinking || frame.cursorWideTail != d->frame.cursorWideTail
+        || frame.cursorHeight != d->frame.cursorHeight || options.cursorShapeOverrideWhenUnfocused != d->options.cursorShapeOverrideWhenUnfocused
+        || options.focused != d->options.focused
         || options.cursorBlinkVisible != d->options.cursorBlinkVisible || options.preedit.isEmpty() != d->options.preedit.isEmpty();
     const bool blinkChanged{options.textBlinkVisible != d->options.textBlinkVisible};
     const bool positionChanged{options.contentRect != d->options.contentRect};

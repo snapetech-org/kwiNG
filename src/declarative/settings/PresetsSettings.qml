@@ -549,6 +549,80 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Cursor shape:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetCursorShape"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Application default"), value: ""},
+                        {label: KI18n.i18nc("@item", "Bar"), value: "bar"},
+                        {label: KI18n.i18nc("@item", "Vintage"), value: "vintage"},
+                        {label: KI18n.i18nc("@item", "Underscore"), value: "underscore"},
+                        {label: KI18n.i18nc("@item", "Filled box"), value: "filledBox"},
+                        {label: KI18n.i18nc("@item", "Empty box"), value: "emptyBox"},
+                        {label: KI18n.i18nc("@item", "Double underscore"), value: "doubleUnderscore"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.cursorShape))
+                    onActivated: index => root.editor.cursorShape = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Cursor height (vintage only):")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "presetCursorHeight"
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 100
+                    value: root.editor.cursorHeight
+                    textFromValue: value => value === 0 ? KI18n.i18nc("@item", "Default 25%") : KI18n.i18nc("@label", "%1%", value)
+                    valueFromText: text => text === KI18n.i18nc("@item", "Default 25%") ? 0 : Number.parseInt(text)
+                    onValueModified: root.editor.cursorHeight = value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Unfocused cursor shape:")
+
+                contentItem: Controls.ComboBox {
+                    objectName: "presetUnfocusedCursorShape"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        {label: KI18n.i18nc("@item", "Follow focused shape"), value: ""},
+                        {label: KI18n.i18nc("@item", "Bar"), value: "bar"},
+                        {label: KI18n.i18nc("@item", "Vintage"), value: "vintage"},
+                        {label: KI18n.i18nc("@item", "Underscore"), value: "underscore"},
+                        {label: KI18n.i18nc("@item", "Filled box"), value: "filledBox"},
+                        {label: KI18n.i18nc("@item", "Empty box"), value: "emptyBox"},
+                        {label: KI18n.i18nc("@item", "Double underscore"), value: "doubleUnderscore"}
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.unfocusedCursorShape))
+                    onActivated: index => root.editor.unfocusedCursorShape = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:spinbox", "Unfocused cursor height:")
+
+                contentItem: Controls.SpinBox {
+                    objectName: "presetUnfocusedCursorHeight"
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 100
+                    value: root.editor.unfocusedCursorHeight
+                    textFromValue: value => value === 0 ? KI18n.i18nc("@item", "Follow focused height") : KI18n.i18nc("@label", "%1%", value)
+                    valueFromText: text => text === KI18n.i18nc("@item", "Follow focused height") ? 0 : Number.parseInt(text)
+                    onValueModified: root.editor.unfocusedCursorHeight = value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:slider", "Background opacity:")
 
                 contentItem: ColumnLayout {
@@ -1442,6 +1516,10 @@ SettingsPage {
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.fontWeight > 0 ? KI18n.i18nc("@info", "Weight %1", transferReview.review.fontWeight) : KI18n.i18nc("@info", "Application font weight"),
                            transferReview.review.intenseTextStyle ? KI18n.i18nc("@info", "Intense text: %1", transferReview.review.intenseTextStyle) : KI18n.i18nc("@info", "Application intense text style"),
+                           transferReview.review.cursorShape ? KI18n.i18nc("@info", "Cursor: %1", transferReview.review.cursorShape) : KI18n.i18nc("@info", "Application cursor shape"),
+                           transferReview.review.cursorHeight > 0 ? KI18n.i18nc("@info", "%1% vintage cursor height", transferReview.review.cursorHeight) : KI18n.i18nc("@info", "Default cursor height"),
+                           transferReview.review.unfocusedCursorShape ? KI18n.i18nc("@info", "Unfocused cursor: %1", transferReview.review.unfocusedCursorShape) : KI18n.i18nc("@info", "Unfocused cursor shape follows focused"),
+                           transferReview.review.unfocusedCursorHeight > 0 ? KI18n.i18nc("@info", "%1% unfocused cursor height", transferReview.review.unfocusedCursorHeight) : KI18n.i18nc("@info", "Unfocused cursor height follows focused"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1466,6 +1544,10 @@ SettingsPage {
                            transferReview.review.fontPointSize > 0 ? KI18n.i18nc("@info", "%1 pt", transferReview.review.fontPointSize) : KI18n.i18nc("@info", "Application font size"),
                            transferReview.review.fontWeight > 0 ? KI18n.i18nc("@info", "Weight %1", transferReview.review.fontWeight) : KI18n.i18nc("@info", "Application font weight"),
                            transferReview.review.intenseTextStyle ? KI18n.i18nc("@info", "Intense text: %1", transferReview.review.intenseTextStyle) : KI18n.i18nc("@info", "Application intense text style"),
+                           transferReview.review.cursorShape ? KI18n.i18nc("@info", "Cursor: %1", transferReview.review.cursorShape) : KI18n.i18nc("@info", "Application cursor shape"),
+                           transferReview.review.cursorHeight > 0 ? KI18n.i18nc("@info", "%1% vintage cursor height", transferReview.review.cursorHeight) : KI18n.i18nc("@info", "Default cursor height"),
+                           transferReview.review.unfocusedCursorShape ? KI18n.i18nc("@info", "Unfocused cursor: %1", transferReview.review.unfocusedCursorShape) : KI18n.i18nc("@info", "Unfocused cursor shape follows focused"),
+                           transferReview.review.unfocusedCursorHeight > 0 ? KI18n.i18nc("@info", "%1% unfocused cursor height", transferReview.review.unfocusedCursorHeight) : KI18n.i18nc("@info", "Unfocused cursor height follows focused"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),

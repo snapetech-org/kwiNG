@@ -596,6 +596,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("padding"), QStringLiteral("1, 2, 3, 4")},
         {QStringLiteral("scrollbarState"), QStringLiteral("hidden")},
         {QStringLiteral("intenseTextStyle"), QStringLiteral("all")},
+        {QStringLiteral("cursorShape"), QStringLiteral("vintage")},
+        {QStringLiteral("cursorHeight"), 73},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -608,7 +610,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
                      {QStringLiteral("backgroundImage"), QStringLiteral("unfocused-background.png")},
                      {QStringLiteral("backgroundImageOpacity"), 0.65},
                      {QStringLiteral("backgroundImageAlignment"), QStringLiteral("topLeft")},
-                     {QStringLiteral("backgroundImageStretchMode"), QStringLiteral("fill")}}},
+                     {QStringLiteral("backgroundImageStretchMode"), QStringLiteral("fill")},
+                     {QStringLiteral("cursorShape"), QStringLiteral("emptyBox")},
+                     {QStringLiteral("cursorHeight"), 42}}},
         {QStringLiteral("commandline"), QStringLiteral("/bin/sh -c \"touch %1\"").arg(marker)}};
     const QJsonObject builtInProfile{{QStringLiteral("guid"), QStringLiteral("{33333333-3333-3333-3333-333333333333}")},
                                      {QStringLiteral("name"), QStringLiteral("Windows Built-in")},
@@ -649,6 +653,10 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(review->property("review").toMap().value(QStringLiteral("unfocusedBackgroundImageOverride")).toBool());
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedBackgroundImageSource")).toString(), unfocusedBackgroundImagePath);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("intenseTextStyle")).toString(), QStringLiteral("all"));
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("cursorShape")).toString(), QStringLiteral("vintage"));
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("cursorHeight")).toInt(), 73);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedCursorShape")).toString(), QStringLiteral("emptyBox"));
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedCursorHeight")).toInt(), 42);
     QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
@@ -688,12 +696,28 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->unfocusedBackgroundImage.alignment, QStringLiteral("topLeft"));
     QCOMPARE(imported->unfocusedBackgroundImage.stretchMode, QStringLiteral("fill"));
     QCOMPARE(imported->intenseTextStyle, QStringLiteral("all"));
+    QCOMPARE(imported->cursorShape, QStringLiteral("vintage"));
+    QCOMPARE(imported->cursorHeight, 73);
+    QCOMPARE(imported->unfocusedCursorShape, QStringLiteral("emptyBox"));
+    QCOMPARE(imported->unfocusedCursorHeight, 42);
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
     auto *intenseTextStyle = page->findChild<QObject *>(QStringLiteral("presetIntenseTextStyle"));
     QVERIFY(intenseTextStyle);
     QCOMPARE(intenseTextStyle->property("currentIndex").toInt(), 4);
+    auto *cursorShape = page->findChild<QObject *>(QStringLiteral("presetCursorShape"));
+    QVERIFY(cursorShape);
+    QCOMPARE(cursorShape->property("currentIndex").toInt(), 2);
+    auto *cursorHeight = page->findChild<QObject *>(QStringLiteral("presetCursorHeight"));
+    QVERIFY(cursorHeight);
+    QCOMPARE(cursorHeight->property("value").toInt(), 73);
+    auto *unfocusedCursorShape = page->findChild<QObject *>(QStringLiteral("presetUnfocusedCursorShape"));
+    QVERIFY(unfocusedCursorShape);
+    QCOMPARE(unfocusedCursorShape->property("currentIndex").toInt(), 5);
+    auto *unfocusedCursorHeight = page->findChild<QObject *>(QStringLiteral("presetUnfocusedCursorHeight"));
+    QVERIFY(unfocusedCursorHeight);
+    QCOMPARE(unfocusedCursorHeight->property("value").toInt(), 42);
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));
@@ -755,6 +779,10 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(session->presetUnfocusedBackgroundImageSource().toLocalFile(), unfocusedBackgroundImagePath);
     QCOMPARE(session->presetUnfocusedBackgroundImageOpacity(), 0.65);
     QCOMPARE(session->presetIntenseTextStyle(), QStringLiteral("all"));
+    QCOMPARE(session->presetCursorShape(), QStringLiteral("vintage"));
+    QCOMPARE(session->presetCursorHeight(), 73);
+    QCOMPARE(session->presetUnfocusedCursorShape(), QStringLiteral("emptyBox"));
+    QCOMPARE(session->presetUnfocusedCursorHeight(), 42);
 
     selector->setProperty("currentIndex", 1);
     QVERIFY(QMetaObject::invokeMethod(review, "chooseWindowsTerminalProfile"));
@@ -777,6 +805,8 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QVERIFY(importedBuiltIn);
     QCOMPARE(importedBuiltIn->colorScheme, QStringLiteral("konsole:WindowsTerminal-Campbell-Powershell.colorscheme"));
     QCOMPARE(importedBuiltIn->intenseTextStyle, QStringLiteral("bright"));
+    QCOMPARE(importedBuiltIn->cursorShape, QStringLiteral("bar"));
+    QCOMPARE(importedBuiltIn->cursorHeight, 25);
     QVERIFY(session->setCurrentPreset(QStringLiteral("Reviewed Windows Built-in")));
     const auto builtInColors = fixture.palettes.schemeData(importedBuiltIn->colorScheme);
     QCOMPARE(builtInColors.value(QStringLiteral("foreground")).value<QColor>(), QColor{QStringLiteral("#CCCCCC")});
@@ -852,20 +882,27 @@ void ApplicationTest::windowsTerminalIntenseTextStyle()
     auto *terminalView = qobject_cast<TerminalView *>(window->activeFocusItem());
 
     struct StyleCase {
-        QString style;
+        QString textStyle;
         bool bold;
         bool bright;
+        QString cursorShape;
+        int cursorHeight;
     };
-    const QList<StyleCase> cases{{QStringLiteral("none"), false, false},
-                                 {QStringLiteral("bold"), true, false},
-                                 {QStringLiteral("bright"), false, true},
-                                 {QStringLiteral("all"), true, true}};
+    const QList<StyleCase> cases{{QStringLiteral("none"), false, false, QStringLiteral("bar"), 25},
+                                 {QStringLiteral("bold"), true, false, QStringLiteral("vintage"), 73},
+                                 {QStringLiteral("bright"), false, true, QStringLiteral("underscore"), 35},
+                                 {QStringLiteral("all"), true, true, QStringLiteral("filledBox"), 25},
+                                 {QStringLiteral("none"), false, false, QStringLiteral("emptyBox"), 25},
+                                 {QStringLiteral("bold"), true, false, QStringLiteral("doubleUnderscore"), 25}};
     for (const auto &style : cases) {
-        const auto name = QStringLiteral("Intense style %1").arg(style.style);
-        QVERIFY(fixture.presets.savePreset(name, {}, true, {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, {}, false, {}, style.style));
+        const auto name = QStringLiteral("Intense style %1 %2").arg(style.textStyle, style.cursorShape);
+        QVERIFY(fixture.presets.savePreset(name, {}, true, {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, {}, false, {},
+                                           style.textStyle, style.cursorShape, style.cursorHeight));
         QVERIFY(session->setCurrentPreset(name));
         QTRY_COMPARE(terminalView->boldFontEnabled(), style.bold);
         QTRY_COMPARE(terminalView->boldIsBright(), style.bright);
+        QTRY_COMPARE(terminalView->cursorStyle(), style.cursorShape);
+        QTRY_COMPARE(terminalView->cursorHeight(), style.cursorHeight);
     }
 }
 
