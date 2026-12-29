@@ -86,6 +86,7 @@ export component MainWindow inherits Window {
     out property <length> cell-width: glyph-probe.preferred-width / 10;
     out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
     callback save-font(float) -> bool;
+    callback lookup-host-key(string, string) -> string;
 
     glyph-probe := Text {
         visible: false;
@@ -743,7 +744,7 @@ export component MainWindow inherits Window {
                         font-weight: 700;
                     }
                     Text {
-                        text: "Use a SHA256 fingerprint obtained through a trusted channel. The password is sent only after the host key matches and is not saved.";
+                        text: "Use a SHA256 fingerprint from a trusted channel or load a saved host key. The password is sent only after the host key matches and is not saved.";
                         color: #a9b5c3;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -805,6 +806,19 @@ export component MainWindow inherits Window {
                         placeholder-text: "SHA256 host-key fingerprint";
                         accessible-label: "Expected SSH host-key SHA256 fingerprint";
                         height: 42px;
+                    }
+                    Button {
+                        text: "Use saved host key";
+                        enabled: !root.ssh-host.is-empty;
+                        clicked => {
+                            let saved = root.lookup-host-key(root.ssh-host, root.ssh-port);
+                            if saved.is-empty {
+                                root.status = "No saved host key for this host and port.";
+                            } else {
+                                root.ssh-fingerprint = saved;
+                                root.status = "Loaded saved host key.";
+                            }
+                        }
                     }
                     PasswordInput {
                         text <=> root.ssh-password;

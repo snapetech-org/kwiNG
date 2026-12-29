@@ -56,8 +56,11 @@ OpenSSH server, an administrator can read it on that server with
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. The password is cleared
 after each attempt and is not saved. An invalid port keeps the form open
 and focuses the port field so you can correct it before attempting a connection.
-Key-agent, private-key and
-keyboard-interactive authentication are not implemented yet.
+After a successful connection, the host, port and verified fingerprint are saved
+in the app's private configuration directory or browser local storage. Use
+**Use saved host key** on the next connection. Passwords and gateway tokens are
+never stored. Key-agent, private-key and keyboard-interactive authentication
+are not implemented yet.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both

@@ -3,6 +3,7 @@
 slint::include_modules!();
 
 mod appearance;
+mod host_keys;
 mod input;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -13,6 +14,14 @@ pub fn run() {
     window.set_macos(cfg!(target_os = "macos"));
     window.set_default_font_pt(appearance::load());
     window.on_save_font(appearance::save);
+    window.on_lookup_host_key(|host, port| {
+        let Ok(port) = port.as_str().trim().parse::<u16>() else {
+            return "".into();
+        };
+        host_keys::lookup(host.as_str(), port)
+            .unwrap_or_default()
+            .into()
+    });
     window.set_status("Starting local shell…".into());
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -99,7 +108,11 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     window.set_session_active(initial_transport.is_some());
     let transport = Arc::new(Mutex::new(initial_transport));
     let pending = std::rc::Rc::new(std::cell::RefCell::new(
-        None::<(Box<dyn session::SessionTransport>, String)>,
+        None::<(
+            Box<dyn session::SessionTransport>,
+            String,
+            Option<(String, u16, String)>,
+        )>,
     ));
     let reset = std::rc::Rc::new(std::cell::Cell::new(false));
     let session_label = Arc::new(Mutex::new(initial_label));
@@ -173,7 +186,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             let (rows, cols) = terminal_grid(&window);
             match spawn_local_shell(rows, cols) {
                 Ok(shell) => {
-                    *local_pending.borrow_mut() = Some((shell, "Local shell".to_owned()));
+                    *local_pending.borrow_mut() = Some((shell, "Local shell".to_owned(), None));
                     window.set_connecting(true);
                 }
                 Err(error) => window.set_input_error(format!("Could not start local shell: {error}").into()),
@@ -203,19 +216,24 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             };
             let host = host.to_string();
             let username = username.to_string();
+            let expected_fingerprint = expected_fingerprint.to_string();
             let label = format!("SSH · {username}@{host}:{port}");
             let (rows, cols) = terminal_grid(&window);
             match spawn_ssh_session(
-                host,
+                host.clone(),
                 port,
                 username,
-                expected_fingerprint.to_string(),
+                expected_fingerprint.clone(),
                 password.to_string(),
                 rows,
                 cols,
             ) {
                 Ok(next_transport) => {
-                    *connect_pending.borrow_mut() = Some((next_transport, label));
+                    *connect_pending.borrow_mut() = Some((
+                        next_transport,
+                        label,
+                        Some((host, port, expected_fingerprint)),
+                    ));
                     window.set_connecting(true);
                     window.set_ssh_password("".into());
                     window.set_gateway_token("".into());
@@ -237,7 +255,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let disconnect_label = Arc::clone(&session_label);
     let disconnect_window = window.as_weak();
     window.on_disconnect_session(move || {
-        if let Some((mut candidate, _)) = disconnect_pending.borrow_mut().take() {
+        if let Some((mut candidate, _, _)) = disconnect_pending.borrow_mut().take() {
             candidate.close();
             if let Some(window) = disconnect_window.upgrade() {
                 window.set_connecting(false);
@@ -288,14 +306,20 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 let panel_visible = window.get_connection_panel_visible();
                 changed |= previous_panel_visible && !panel_visible && !window.get_connecting();
                 previous_panel_visible = panel_visible;
-                let candidate_state = pending.borrow().as_ref().map(|(next, _)| next.state());
+                let candidate_state = pending
+                    .borrow()
+                    .as_ref()
+                    .map(|(next, _, _)| next.state());
                 if let Some(state) = candidate_state
                     && state != TransportState::Connecting
-                    && let Some((next, label)) = pending.borrow_mut().take()
+                    && let Some((next, label, known_host_pin)) = pending.borrow_mut().take()
                 {
                     window.set_connecting(false);
                     match state {
                         TransportState::Running => {
+                            if let Some((host, port, fingerprint)) = known_host_pin {
+                                let _ = host_keys::remember(&host, port, &fingerprint);
+                            }
                             if let Ok(mut active) = transport.lock() {
                                 if let Some(mut old) = active.replace(next) {
                                     old.close();
@@ -841,6 +865,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                 };
                 ws.set_binary_type(BinaryType::Arraybuffer);
 
+                let pin_host = host.clone();
+                let pin_port = port;
+                let pin_fingerprint = expected_fingerprint.clone();
                 let connect_request = match serde_json::to_string(&serde_json::json!({
                     "host": host,
                     "port": port,
@@ -890,7 +917,12 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                                         *message_state.borrow_mut() = BrowserState::Connecting
                                     }
                                     "running" => {
-                                        *message_state.borrow_mut() = BrowserState::Running
+                                        *message_state.borrow_mut() = BrowserState::Running;
+                                        let _ = host_keys::remember(
+                                            &pin_host,
+                                            pin_port,
+                                            &pin_fingerprint,
+                                        );
                                     }
                                     "closed" => *message_state.borrow_mut() = BrowserState::Closed,
                                     "failed" => {
