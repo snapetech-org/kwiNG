@@ -100,6 +100,7 @@ private Q_SLOTS:
     void desktopWallpaperReuse();
     void automationSettingsCreateAndRevokeFocusGrant();
     void groupInputKeyboardBroadcastReview();
+    void keyboardRouteInspectorLayers();
 };
 
 void ApplicationTest::pastePreview_data()
@@ -333,6 +334,32 @@ void ApplicationTest::groupInputKeyboardBroadcastReview()
     QVERIFY(QMetaObject::invokeMethod(stopButton, "clicked"));
     QTRY_VERIFY(!sessions->keyboardBroadcastActive());
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+}
+
+void ApplicationTest::keyboardRouteInspectorLayers()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+
+    auto *settings = window->findChild<QObject *>(QStringLiteral("settingsView"));
+    QVERIFY(settings);
+    QVERIFY(QMetaObject::invokeMethod(settings, "open", Q_ARG(QVariant, QVariant(QStringLiteral("keyboard")))));
+    auto *page = window->findChild<QObject *>(QStringLiteral("keyboardSettings"));
+    QTRY_VERIFY(page);
+    auto *probe = window->findChild<QObject *>(QStringLiteral("shortcutRouteProbe"));
+    QVERIFY(probe);
+    probe->setProperty("text", QStringLiteral("Ctrl+B, C"));
+    QTRY_VERIFY(!page->property("diagnostics").toList().isEmpty());
+    bool sawMultiplexer = false;
+    for (const auto &entry : page->property("diagnostics").toList())
+        sawMultiplexer = sawMultiplexer || entry.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("multiplexer");
+    QVERIFY(sawMultiplexer);
+    auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
+    QVERIFY(dialog);
+    QVERIFY(dialog->close());
 }
 
 // Keyboard shortcuts open, switch and close tabs and return focus from search to the terminal.

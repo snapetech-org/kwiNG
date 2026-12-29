@@ -427,6 +427,27 @@ QString terminalRoute(const QKeySequence &key)
         return i18n("Ordinary terminal typing or navigation");
     return {};
 }
+QList<QPair<QString, QString>> commonExternalRoutes(const QKeySequence &key)
+{
+    QList<QPair<QString, QString>> routes;
+    if (key.isEmpty()) return routes;
+    const auto first = key[0];
+    const auto modifiers = first.keyboardModifiers();
+    const auto code = first.key();
+    if (modifiers == Qt::ControlModifier && code == Qt::Key_B)
+        routes.append({QStringLiteral("multiplexer"), i18n("Possible tmux prefix (default Ctrl+B; configuration can change it)")});
+    if (modifiers == Qt::ControlModifier && code == Qt::Key_A) {
+        routes.append({QStringLiteral("multiplexer"), i18n("Possible GNU Screen command prefix (default Ctrl+A; configuration can change it)")});
+        routes.append({QStringLiteral("shell"), i18n("Possible shell beginning-of-line command")});
+    }
+    if (modifiers == Qt::ControlModifier && (code == Qt::Key_P || code == Qt::Key_G))
+        routes.append({QStringLiteral("multiplexer"), i18n("Possible Zellij mode shortcut (default bindings can be customized)")});
+    if (modifiers == Qt::ControlModifier && (code == Qt::Key_C || code == Qt::Key_D || code == Qt::Key_Z || code == Qt::Key_R
+            || code == Qt::Key_S || code == Qt::Key_Q || code == Qt::Key_E || code == Qt::Key_U || code == Qt::Key_K
+            || code == Qt::Key_W || code == Qt::Key_F || code == Qt::Key_N))
+        routes.append({QStringLiteral("shell"), i18n("Common shell, line-editor or foreground-program key (application-dependent)")});
+    return routes;
+}
 }
 QVariantMap WindowManager::pendingShortcutEdits(QAbstractItemModel *model) const
 {
@@ -467,9 +488,9 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
             bindings.append({row.id,slot ? i18n("%1 (alternate)",row.label) : row.label,row.pending[slot]});
     }
     QVariantList result;
-    const auto add=[&](const QString &kind,const QString &key,const QString &first,const QString &second) {
+    const auto add=[&](const QString &kind,const QString &key,const QString &first,const QString &second,const QString &layer = QString()) {
         if(result.size()<512)result.append(QVariantMap{{QStringLiteral("kind"),kind},{QStringLiteral("key"),key},
-            {QStringLiteral("first"),first},{QStringLiteral("second"),second}});
+            {QStringLiteral("first"),first},{QStringLiteral("second"),second},{QStringLiteral("layer"),layer}});
     };
     const auto inspect=QKeySequence::fromString(probe,QKeySequence::PortableText);
     if(!probe.trimmed().isEmpty() && inspect.isEmpty()){
@@ -479,10 +500,31 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
     if(!inspect.isEmpty()){
         for(const auto &binding:bindings){
             const auto conflict=relation(inspect,binding.key);
-            if(!conflict.isEmpty())add(conflict,binding.key.toString(QKeySequence::NativeText),binding.label,i18n("Inspected sequence"));
+            if(!conflict.isEmpty())add(conflict,binding.key.toString(QKeySequence::NativeText),binding.label,i18n("Inspected sequence"),QStringLiteral("application"));
         }
         const auto route=terminalRoute(inspect);
-        if(!route.isEmpty())add(QStringLiteral("terminal"),inspect.toString(QKeySequence::NativeText),i18n("Terminal or shell"),route);
+        if(!route.isEmpty())add(QStringLiteral("terminal"),inspect.toString(QKeySequence::NativeText),i18n("Terminal"),route,QStringLiteral("terminal"));
+        for (const auto &external : commonExternalRoutes(inspect))
+            add(external.first, inspect.toString(QKeySequence::NativeText), i18n("Possible external route"), external.second, external.first);
+#ifdef KWI_HAVE_GLOBAL_ACCEL
+        QSet<QString> seenGlobal;
+        for (const auto match : {KGlobalAccel::Equal, KGlobalAccel::Shadows, KGlobalAccel::Shadowed}) {
+            for (const auto &shortcut : KGlobalAccel::globalShortcutsByKey(inspect, match)) {
+                const auto component = shortcut.componentFriendlyName();
+                const auto label = shortcut.friendlyName();
+                const QString action = component.isEmpty() ? label : label.isEmpty() ? component : component + QStringLiteral(" · ") + label;
+                for (const auto &registered : shortcut.keys()) {
+                    if (relation(inspect, registered).isEmpty()) continue;
+                    const auto identity = shortcut.componentUniqueName() + QLatin1Char('/') + shortcut.uniqueName()
+                        + QLatin1Char('/') + registered.toString(QKeySequence::PortableText);
+                    if (seenGlobal.contains(identity)) continue;
+                    seenGlobal.insert(identity);
+                    add(QStringLiteral("global"), registered.toString(QKeySequence::NativeText), action,
+                        i18n("Registered desktop-wide shortcut; the desktop manager owns dispatch"), QStringLiteral("desktop"));
+                }
+            }
+        }
+#endif
         return result;
     }
     for(qsizetype i=0;i<bindings.size();++i){
@@ -494,7 +536,7 @@ QVariantList WindowManager::shortcutDiagnostics(QAbstractItemModel *model,const 
         }
         const auto route=terminalRoute(a.key);
         if(!route.isEmpty() && !(a.id.endsWith(QStringLiteral("/hamburger_menu")) && route==i18n("Terminal context menu")))
-            add(QStringLiteral("terminal"),a.key.toString(QKeySequence::NativeText),a.label,route);
+            add(QStringLiteral("terminal"),a.key.toString(QKeySequence::NativeText),a.label,route,QStringLiteral("terminal"));
     }
     return result;
 }

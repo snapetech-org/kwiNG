@@ -1187,6 +1187,14 @@ void WindowManagerTest::shortcutRouteDiagnostics()
     QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model)).contains(QStringLiteral("prefix")));
     QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model)).contains(QStringLiteral("terminal")));
     QVERIFY(kinds(fixture.manager.shortcutDiagnostics(&model,QStringLiteral("Ctrl+K, Ctrl+C"))).contains(QStringLiteral("exact")));
+    const auto tmuxRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+B, C"));
+    QVERIFY(kinds(tmuxRoutes).contains(QStringLiteral("multiplexer")));
+    QVERIFY(kinds(tmuxRoutes).contains(QStringLiteral("terminal")));
+    const auto screenRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+A, A"));
+    QVERIFY(kinds(screenRoutes).contains(QStringLiteral("multiplexer")));
+    QVERIFY(kinds(screenRoutes).contains(QStringLiteral("shell")));
+    const auto zellijRoutes = fixture.manager.shortcutDiagnostics(&model, QStringLiteral("Ctrl+P, N"));
+    QVERIFY(kinds(zellijRoutes).contains(QStringLiteral("multiplexer")));
     model.setData(model.index(1,0),QVariant::fromValue(QKeySequence(QStringLiteral("Ctrl+Shift+B"))),shortcut);
     const auto edits=fixture.manager.pendingShortcutEdits(&model);
     QCOMPARE(edits.size(),1);

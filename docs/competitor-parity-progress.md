@@ -89,7 +89,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
 | K08 | Action discovery | Real action palette, ranking, transient recency, synonyms, contextual disabled reasons | Persistent pins, richer shortcut conflict feedback, complete keyboard/AT qualification. |
-| K09 | Keys | Existing configurable key routing | Conflict reports across layers, key chord editor, terminal/application routing help. |
+| K09 | Keys | App-wide sequence editor with primary/alternate bindings, exact and prefix conflict reports, stable pending edits across preset changes; typed route inspection checks the KDE global shortcut registry when available and flags common terminal, shell, tmux, Screen and Zellij routes as possibilities | Editable modes and timeout, profile-scoped terminal input maps, AltGr/IME/key-release/native platform qualification, and actual OS/compositor or arbitrary remote route discovery. External route hints are not proof. |
 | K10 | Help | Searchable in-app workflow topics with direct tool actions; workspace guide | Onboarding, expanded terminal/key/protocol tutorials and translation QA. |
 | K11 | Tabs | Protected pins, named groups, title/group sorting, bounded fresh-local reopen; Duplicate Tab opens a fresh session with current preset, working-directory context and container; persistence in layouts | Keyboard/AT qualification, cross-window organization, richer drag/drop and runtime qualification. |
 | K12 | Panes | Existing split/move/resize; exact-pane chooser; Duplicate Pane opens a fresh pane with the current preset and working-directory context, disabled for private panes | Template layouts, spatial hints, richer drag/drop affordances, multi-window search and build/runtime qualification. |
@@ -538,11 +538,15 @@ hardware, deployment or external-provider qualification.
 - **Shortcuts (K08/K09):** the keyboard editor inspects its real action model,
   including unsaved primary/alternate shortcuts, normalized Qt sequences,
   duplicate and prefix collisions and potential terminal/shell intercepts. The
-  typed route inspector does not mutate bindings. Pending edits survive preset
-  insertion/removal by stable collection/action identity, not row position.
-  OS global keys and arbitrary remote editor/multiplexer bindings remain
-  unobservable without provider context; warnings do not claim those routes
-  are definitive.
+  typed route inspector does not mutate bindings. On builds with KDE Global
+  Accelerator it queries registered desktop-wide sequences and shows the
+  owning component/action. It also flags common default prefixes for tmux,
+  GNU Screen and Zellij plus common shell routes; those are clues because all
+  are configurable and the current remote process may differ. Pending edits
+  survive preset insertion/removal by stable collection/action identity, not
+  row position. OS/compositor shortcuts outside the KDE registry and arbitrary
+  remote bindings remain unobservable. Editable modes, profile-scoped input
+  maps and native AltGr/IME/key-release qualification remain open.
 - **Output (K25):** native selected-text printing reviews a bounded plain-text
   selection and refuses a changed/closed/private target after the system print
   dialog. Timestamped output capture is separately initiated, records real UTC
@@ -630,7 +634,7 @@ gates. The full expanded capability backlog is not a claim of complete parity.
 | Area | Implemented code boundary | Still open |
 | --- | --- | --- |
 | K01 | Lazy services, incremental compression, attributable comparative and phase benchmark | Native hardware traces, idle/ten-pane and latency matrix, performance parity; headless CPU and startup remain slower |
-| K08/K09 | Exact/prefix action conflicts, stable edits, route inspection | Global desktop and arbitrary shell/editor routes, native key/AT lab |
+| K08/K09 | Exact/prefix action conflicts, stable edits, KDE desktop registry lookup, possible terminal/shell/multiplexer routes | Editable modes and profile keymaps; non-KDE global shortcuts, arbitrary remote routes, native key/AT lab |
 | K12/K22 | Exact indexed full-history literal/regex/word/case search and bounded marked-command ranges | Million-line multi-window responsiveness, native mixed-script/reflow qualification and latest revision CI |
 | K25 | Reviewed print, selected/retained structured and literal-redacted exports, and opt-in live UTC JSONL | Physical printer qualification, larger log rotation and richer formats |
 | K33 | Real tmux keyboard, SGR/UTF-8/classic mouse and copy-mode search/selection with reviewed paste-buffer copy | Older/newer tmux releases, graphics and other key protocols; native Attach compatibility path |

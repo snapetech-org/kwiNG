@@ -228,8 +228,13 @@ selects the reviewed revision and never starts it.
 
 In **Settings → Keyboard**, use the route inspector to check the actual
 primary and alternative sequences, exact and prefix collisions, and likely
-terminal intercepts before saving. The inspector is read-only; external
-desktop, shell and multiplexer bindings are not fully observable.
+terminal intercepts before saving. On KDE builds it checks registered desktop
+shortcuts for the entered sequence and shows the owning component and action.
+It also flags common defaults such as tmux Ctrl+B, GNU Screen Ctrl+A and
+Zellij mode keys, plus common shell routes. These external routes are
+possibilities: users can customize them, remote foreground programs are not
+inspected, and most compositors and operating systems do not expose a complete
+shortcut registry to kwiNG. The inspector does not change bindings.
 
 ## Keyboard and accessibility
 

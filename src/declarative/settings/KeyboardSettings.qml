@@ -95,7 +95,7 @@ Kirigami.Page {
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: KI18n.i18nc("@info", "Identical bindings and chord prefixes may compete. Terminal routes are potential conflicts: your shell, remote application, multiplexer and operating-system global shortcuts can differ. No binding is changed by inspection.")
+                text: KI18n.i18nc("@info", "Identical bindings and chord prefixes may compete. The inspector checks registered KDE desktop shortcuts when available and flags common terminal, shell and multiplexer routes. Other compositor and operating-system shortcuts may not be exposed, and remote programs can differ. These are route clues, not proof of what received a key. Inspection never changes a binding.")
             }
             Controls.ScrollView {
                 Layout.fillWidth: true
@@ -113,12 +113,18 @@ Kirigami.Page {
                             + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")
                             : modelData.kind === "prefix" ? KI18n.i18nc("@info", "Overlapping chord prefix")
                             : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
+                            : modelData.kind === "global" ? KI18n.i18nc("@info", "Registered desktop shortcut")
+                            : modelData.kind === "multiplexer" ? KI18n.i18nc("@info", "Possible multiplexer route")
+                            : modelData.kind === "shell" ? KI18n.i18nc("@info", "Possible shell route")
                             : KI18n.i18nc("@info", "Check the sequence"))
                         contentItem: Controls.Label {
                             text: modelData.key + " · " + modelData.first + (modelData.second ? " / " + modelData.second : "") + "\n"
                                 + (modelData.kind === "exact" ? KI18n.i18nc("@info", "Identical binding")
                                 : modelData.kind === "prefix" ? KI18n.i18nc("@info", "Overlapping chord prefix")
                                 : modelData.kind === "terminal" ? KI18n.i18nc("@info", "Potential terminal routing conflict")
+                                : modelData.kind === "global" ? KI18n.i18nc("@info", "Registered desktop shortcut")
+                                : modelData.kind === "multiplexer" ? KI18n.i18nc("@info", "Possible multiplexer route")
+                                : modelData.kind === "shell" ? KI18n.i18nc("@info", "Possible shell route")
                                 : KI18n.i18nc("@info", "Check the sequence"))
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
