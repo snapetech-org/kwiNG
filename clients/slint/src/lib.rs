@@ -5,6 +5,7 @@ slint::include_modules!();
 mod appearance;
 mod host_keys;
 mod input;
+mod terminal_search;
 #[cfg(target_arch = "wasm32")]
 mod web_accessibility;
 
@@ -75,12 +76,19 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
     use session::spawn_local_shell;
     use session::{TransportState, spawn_ssh_session};
+    use std::cell::RefCell;
     use std::num::NonZeroU16;
+    use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     let initial_size = terminal_grid(window);
+    let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
+    let callback_search_request = Rc::clone(&search_request);
+    window.on_search_terminal(move |query, backwards| {
+        *callback_search_request.borrow_mut() = Some((query.to_string(), backwards));
+    });
     let initial_transport: Option<Box<dyn session::SessionTransport>> = {
         #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
         {
@@ -293,6 +301,9 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let resize_transport = Arc::clone(&transport);
     let timer_application_cursor = Arc::clone(&application_cursor);
     let timer_session_label = Arc::clone(&session_label);
+    let timer_search_request = Rc::clone(&search_request);
+    let mut search_query = String::new();
+    let mut selected_search_row = None;
     let mut previous_state = None;
     let mut previous_size = initial_size;
     let mut previous_panel_visible = false;
@@ -346,6 +357,9 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         10_000,
                     );
                     window.set_history_offset(0);
+                    window.set_search_query("".into());
+                    window.set_search_status("".into());
+                    *timer_search_request.borrow_mut() = Some((String::new(), false));
                     previous_size = if transport.lock().is_ok_and(|t| t.is_some()) {
                         (0, 0)
                     } else {
@@ -388,13 +402,44 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             previous_state = current_state.clone();
             timer_application_cursor.store(parser.screen().application_cursor(), Ordering::Relaxed);
             let Some(window) = weak_window.upgrade() else { return };
+            if let Some((query, backwards)) = timer_search_request.borrow_mut().take() {
+                if query.is_empty() {
+                    search_query.clear();
+                    selected_search_row = None;
+                    window.set_search_status("".into());
+                } else {
+                    if query != search_query {
+                        search_query = query;
+                        selected_search_row = None;
+                    }
+                    if let Some(found) = terminal_search::navigate(
+                        parser.screen_mut(),
+                        &search_query,
+                        selected_search_row,
+                        backwards,
+                    ) {
+                        selected_search_row = Some(found.absolute_row);
+                        window.set_history_offset(found.scrollback_offset as i32);
+                        window.set_search_status(
+                            format!("Match {} of {}", found.index, found.total).into(),
+                        );
+                    } else {
+                        selected_search_row = None;
+                        window.set_search_status("No matches".into());
+                    }
+                }
+                changed = true;
+            }
             let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
             changed |= scrolled;
             if changed {
                 window.set_terminal_accessible_text(terminal_accessible_text(parser.screen()).into());
                 window.set_terminal_rows(
-                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen())))
-                        .into(),
+                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(
+                        parser.screen(),
+                        selected_search_row,
+                    )))
+                    .into(),
                 );
                 let label = timer_session_label
                     .lock()
@@ -423,7 +468,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     Ok(timer)
 }
 
-fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
+fn terminal_rows(screen: &vt100::Screen, search_row: Option<usize>) -> Vec<TerminalRow> {
     use slint::Color;
 
     #[derive(Clone, Copy, PartialEq)]
@@ -437,6 +482,7 @@ fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
     }
 
     let (row_count, column_count) = screen.size();
+    let first_absolute_row = screen.scrollback_len().saturating_sub(screen.scrollback());
     let (cursor_row, cursor_column) = screen.cursor_position();
     let cursor_visible = screen.scrollback() == 0 && !screen.hide_cursor();
     let default_foreground = Color::from_rgb_u8(216, 222, 232);
@@ -501,6 +547,7 @@ fn terminal_rows(screen: &vt100::Screen) -> Vec<TerminalRow> {
                 -1
             },
             cursor_visible: cursor_visible && row_index == cursor_row,
+            search_highlight: search_row == Some(first_absolute_row + usize::from(row_index)),
             segments: std::rc::Rc::new(slint::VecModel::from(segments)).into(),
         });
     }
@@ -671,6 +718,8 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         10_000,
     )));
     let application_cursor = Rc::new(Cell::new(false));
+    let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
+    let search_generation = Rc::new(Cell::new(0_u64));
 
     fn detach(socket: WebSocket) {
         socket.set_onopen(None);
@@ -686,6 +735,8 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         let output = output.clone();
         let queued_bytes = queued_bytes.clone();
         let application_cursor = application_cursor.clone();
+        let search_request = Rc::clone(&search_request);
+        let search_generation = Rc::clone(&search_generation);
         Rc::new(move |window: &MainWindow| {
             let (rows, cols) = terminal_grid(window);
             *parser.borrow_mut() = vt100::Parser::new(
@@ -697,6 +748,10 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             queued_bytes.set(0);
             window.set_history_offset(0);
             window.set_history_lines(0);
+            window.set_search_query("".into());
+            window.set_search_status("".into());
+            *search_request.borrow_mut() = Some((String::new(), false));
+            search_generation.set(search_generation.get().wrapping_add(1));
             application_cursor.set(false);
             window.set_terminal_rows(Default::default());
             window.set_input_error("".into());
@@ -704,6 +759,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     };
     window.set_session_title("No session".into());
     window.set_status("Connect through a user-managed secure gateway".into());
+
+    let callback_search_request = Rc::clone(&search_request);
+    window.on_search_terminal(move |query, backwards| {
+        *callback_search_request.borrow_mut() = Some((query.to_string(), backwards));
+    });
 
     let key_socket = Rc::clone(&socket);
     let key_state = state.clone();
@@ -1065,6 +1125,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let timer_label = Rc::clone(&session_label);
     let timer_socket = Rc::clone(&socket);
     let timer_application_cursor = Rc::clone(&application_cursor);
+    let timer_search_request = Rc::clone(&search_request);
+    let timer_search_generation = Rc::clone(&search_generation);
+    let mut search_query = String::new();
+    let mut selected_search_row = None;
+    let mut previous_search_generation = timer_search_generation.get();
     let mut previous_state = BrowserState::Idle;
     let mut reported_size = None;
     let timer = slint::Timer::default();
@@ -1114,6 +1179,40 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             previous_state = current_state.clone();
             timer_application_cursor.set(parser.screen().application_cursor());
             let Some(window) = weak_window.upgrade() else { return };
+            let current_search_generation = timer_search_generation.get();
+            if current_search_generation != previous_search_generation {
+                previous_search_generation = current_search_generation;
+                search_query.clear();
+                selected_search_row = None;
+            }
+            if let Some((query, backwards)) = timer_search_request.borrow_mut().take() {
+                if query.is_empty() {
+                    search_query.clear();
+                    selected_search_row = None;
+                    window.set_search_status("".into());
+                } else {
+                    if query != search_query {
+                        search_query = query;
+                        selected_search_row = None;
+                    }
+                    if let Some(found) = terminal_search::navigate(
+                        parser.screen_mut(),
+                        &search_query,
+                        selected_search_row,
+                        backwards,
+                    ) {
+                        selected_search_row = Some(found.absolute_row);
+                        window.set_history_offset(found.scrollback_offset as i32);
+                        window.set_search_status(
+                            format!("Match {} of {}", found.index, found.total).into(),
+                        );
+                    } else {
+                        selected_search_row = None;
+                        window.set_search_status("No matches".into());
+                    }
+                }
+                changed = true;
+            }
             let (actual_scrollback, history_limit, scrolled) = update_history(&window, &mut parser);
             changed |= scrolled;
 
@@ -1122,7 +1221,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                 window.set_terminal_accessible_text(accessible_text.clone().into());
                 web_accessibility::update(&accessible_text);
                 window.set_terminal_rows(
-                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen()))).into(),
+                    std::rc::Rc::new(slint::VecModel::from(terminal_rows(
+                        parser.screen(),
+                        selected_search_row,
+                    )))
+                    .into(),
                 );
                 let label = timer_label.borrow().clone();
                 let status = match &current_state {

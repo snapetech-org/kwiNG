@@ -157,10 +157,12 @@ This client is an initial transport and UI slice, not feature parity with the
 existing Qt/KDE application. Its native SSH path supports password
 authentication after an exact host-key fingerprint match and saves verified
 host pins, but it has no key or agent authentication, keyboard-interactive/MFA,
-settings, tabs, panes, terminal selection, or search. The browser path uses the
-separately hosted SSH gateway described above. The client also does not include
-the existing libghostty-vt engine. These areas need to move behind portable
-session and UI interfaces before this client can replace the Linux application.
+settings, tabs, panes, or terminal selection. Find searches the bounded
+scrollback one terminal row at a time; Ctrl+F opens it while App shortcuts are
+active. The browser path uses the separately hosted SSH gateway described
+above. The client also does not include the existing libghostty-vt engine.
+These areas need to move behind portable session and UI interfaces before this
+client can replace the Linux application.
 
 The WebAssembly backend draws its interactive controls into a canvas. The HTML
 host exposes terminal output in a separate focusable transcript region, but

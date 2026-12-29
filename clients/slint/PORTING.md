@@ -12,7 +12,7 @@ what the Slint tree actually implements.
 
 | Area | Current implementation | Work required before parity |
 | --- | --- | --- |
-| Terminal protocol and rendering | `vt100` screen with ANSI colors, common text styles, inverse video, a visible cursor, resize and bounded scrollback; native touch keyboard input and common control keys | Replace the prototype parser with the production Ghostty VT behavior; add graphics, selection, links, search, marks, IME, clipboard, mouse and complete keyboard protocols. |
+| Terminal protocol and rendering | `vt100` screen with ANSI colors, common text styles, inverse video, a visible cursor, resize and bounded scrollback; case-insensitive row search with previous/next navigation, match counts and a visible result outline; native touch keyboard input and common control keys | Replace the prototype parser with the production Ghostty VT behavior; add graphics, selection, links, marks, IME, clipboard, mouse and complete keyboard protocols. Search currently matches one visible terminal row at a time and does not cross soft-wrapped rows. |
 | Session lifecycle | Local PTY on desktop; password-authenticated SSH on native targets with an exact SHA256 host-key pin; browser gateway with one-use tickets, origin and target allowlists, and bounded sessions | Add public-key and agent auth, keyboard-interactive/MFA, multiplexer and remote-console sessions, reconnect rules and end-to-end gateway deployment qualification. |
 | Workspace | One terminal view | Port tabs, panes, windows, layouts, reordering, recently closed state and automation IDs. |
 | Configuration | No profile or settings store | Port versioned profiles, themes, key bindings, searchable settings, import/export and safe migration. |
