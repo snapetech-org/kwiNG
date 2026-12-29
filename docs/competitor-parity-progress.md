@@ -1862,7 +1862,18 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   and layout only; it is not comparable Release performance evidence. Its
   artifact is
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-image-qualification-20261229/visible-ten-pane-image-smoke-debug.json`.
-- Hosted ten-pane image qualification is pending. K01 remains open for paired
-  ten-pane comparisons, first usable prompt and compositor presentation,
+- Hosted image qualification passed in [comparative run
+  52509397892](https://github.com/snapetech-org/kwiNG/actions/runs/52509397892)
+  on `8a89ea0`. The ten-tab and ten-visible-pane runs each used nine writers,
+  each sending 100,000 Unicode lines and eight PNG frames. Each run parsed all
+  72 frames and returned all nine cursor reports. The visible-pane run reached
+  its first pane in 768.7 ms and added panes in 152–182 ms; sampled RSS was
+  253.2 MiB at ten-pane idle, 287.5 MiB peak while writing and 285.9 MiB after
+  settling. Its writers each took 2.16–2.22 s. The tab run's writers each took
+  1.10–1.15 s; sampled ten-tab idle, write-peak and settled RSS were 253.2,
+  446.0 and 266.9 MiB. These are single-run software-display baselines, not a
+  paired performance comparison. The cursor reply confirms parser progress,
+  not compositor presentation or image-frame completion. K01 remains open for
+  paired ten-pane comparisons, first usable prompt and compositor presentation,
   sustained idle/latency, image placement/fidelity checks, and native hardware
   measurement.
