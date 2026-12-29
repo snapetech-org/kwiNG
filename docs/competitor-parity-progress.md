@@ -1890,3 +1890,37 @@ The stream fixture checks the new mark event separately from unchanged VT bytes.
   the next profiling target; this small local sample is not a paired
   improvement claim. The complete records are in
   `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-phase-baseline-make-dfc13b3/startup-phases.json`.
+
+### December 29 deferred action and pane UI startup comparison (`2087689`)
+
+- `Main.qml` now loads the 98 window-level actions from `WindowActions.qml`
+  after shared action definitions are ready. `PaneContent.qml` loads its pane
+  header only for visible multi-pane headers, and its `Kirigami.InlineMessage`
+  status tree only after a session reports an error or exits. The action route
+  inventory includes the extracted actions. New lifecycle checks verify the
+  first single pane starts without these objects and that splitting and a
+  completed shell load them when needed.
+- The full Release CTest suite passed **58/58** on Qt's offscreen platform with
+  a private runtime directory. It also passed **58/58** under Xvfb and Openbox.
+  Benchmark analysis passed **33/33**. Bare Xvfb without a window manager
+  caused three `qWaitForWindowActive` failures in `terminalinputtest`; that
+  same test passed under both offscreen Qt and Xvfb/Openbox. The reproducible
+  entry point above now uses the fully offscreen setup.
+- A local Release comparison on `kspld0` paired `5b92abb` with the `2087689`
+  candidate for 30 trials per workload (120 pairs total). All 240 records
+  contain an app first-frame sample. Launch-to-child changed **-5.41%** (95%
+  bootstrap interval **[-7.52%, -3.70%]**); `QQuickWindow::frameSwapped`
+  changed **-7.48%** (**[-9.13%, -5.21%]**). Both changes are statistically
+  supported but remain below the 10% K01 bar. First-input latency changed
+  **+0.24 ms** (**+4.41%**, interval for percent change **[+1.54%, +11.84%]**);
+  first-shortcut changed **+0.80%** (**[-1.56%, +1.67%]**). Writer throughput
+  was neutral and sampled peak RSS changed **-1.14%** (**[-1.28%, -0.91%]**).
+  The frame measure is app-internal; it does not measure compositor
+  presentation or first usable prompt.
+- The exact paired data is retained at
+  `/home/keith/.codex/task-scratch/kwing-fullscope-20261224-f709952/k01-pane-chrome-lazy-paired-startup.json`.
+  The candidate binary SHA-256 is
+  `c163735ade1a80a1f437ed59a6a9d9d771146d4fe2fb529f8c006f06c0ab1a9e`.
+  K01 remains open for the 10% comparative bar, compositor and first-prompt
+  measurements, warm launches, multi-pane and idle behavior, and native
+  hardware qualification.
