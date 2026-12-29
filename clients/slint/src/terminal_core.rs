@@ -9,16 +9,19 @@ use ghostty_vt::{
     key::{Action, Encoder as KeyEncoder, Event as KeyEvent, Key, Mods},
     render::{CellIterator, RenderState, RowIterator},
     screen::CellWide,
-    search::Search,
+    search::{Search, Status as SearchStatus},
     selection::Selection,
     style::RgbColor,
     terminal::{Point, PointCoordinate, PointSpace, ScrollViewport},
 };
 use slint::Color;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 const MAX_SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
 const MAX_SCROLLBACK_LINES: usize = 10_000;
+const SEARCH_STEPS_PER_CALL: usize = 4;
+const MAX_QUEUED_SEARCH_STEPS: usize = 128;
 const DEFAULT_FOREGROUND: RgbColor = RgbColor {
     r: 216,
     g: 222,
@@ -40,6 +43,7 @@ pub struct TerminalCore {
     cell_iterator: CellIterator,
     search: Search,
     search_query: String,
+    pending_search_steps: VecDeque<bool>,
     selected_search_row: Option<usize>,
 }
 
@@ -75,6 +79,7 @@ impl TerminalCore {
                 .expect("libghostty-vt cell iterator allocation failed"),
             search,
             search_query: String::new(),
+            pending_search_steps: VecDeque::new(),
             selected_search_row: None,
         }
     }
@@ -191,6 +196,7 @@ impl TerminalCore {
         if query.is_empty() {
             let _ = self.search.set_needle(&self.terminal, None);
             self.search_query.clear();
+            self.pending_search_steps.clear();
             self.selected_search_row = None;
             return None;
         }
@@ -199,41 +205,83 @@ impl TerminalCore {
         if changed_query {
             self.search.set_needle(&self.terminal, Some(query)).ok()?;
             self.search_query = query.to_owned();
+            self.pending_search_steps.clear();
             self.selected_search_row = None;
         }
-        // Search::run is only called after a user asks to navigate. Output
-        // processing itself feeds searches incrementally without stalling the
-        // terminal event loop.
-        self.search.run(&self.terminal).ok()?;
+        if self.pending_search_steps.len() < MAX_QUEUED_SEARCH_STEPS {
+            self.pending_search_steps
+                .push_back(if changed_query { !backwards } else { backwards });
+        }
+        self.advance_search()
+    }
+
+    /// Make bounded progress on an active search and apply any queued
+    /// navigation once the index is caught up with the terminal.
+    pub fn advance_search(&mut self) -> Option<SearchMatch> {
+        if self.search_query.is_empty() {
+            return None;
+        }
+
+        for _ in 0..SEARCH_STEPS_PER_CALL {
+            match self.search.status().ok()? {
+                SearchStatus::Complete => break,
+                SearchStatus::FeedRequired => self.search.feed(&self.terminal).ok()?,
+                SearchStatus::Running => {
+                    if self.search.tick().ok()? == SearchStatus::Complete {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if self.search.status().ok()? != SearchStatus::Complete
+            || self.pending_search_steps.is_empty()
+        {
+            return None;
+        }
 
         let total = self.search.total_matches().ok()?;
         if total == 0 {
+            self.pending_search_steps.clear();
             self.selected_search_row = None;
             return None;
         }
 
-        let moved = if changed_query {
-            if backwards {
-                self.search.select_prev(&self.terminal)
-            } else {
+        let mut selected = None;
+        while let Some(select_next) = self.pending_search_steps.pop_front() {
+            let moved = if select_next {
                 self.search.select_next(&self.terminal)
+            } else {
+                self.search.select_prev(&self.terminal)
             }
-        } else if backwards {
-            self.search.select_next(&self.terminal)
-        } else {
-            self.search.select_prev(&self.terminal)
+            .ok()?;
+            if !moved && self.search.selected_index().ok()?.is_none() {
+                self.pending_search_steps.clear();
+                self.selected_search_row = None;
+                return None;
+            }
+            selected = self.current_search_match(total);
         }
-        .ok()?;
-        if !moved && self.search.selected_index().ok()?.is_none() {
+        selected
+    }
+
+    pub fn search_pending(&self) -> bool {
+        !self.pending_search_steps.is_empty()
+    }
+
+    pub fn search_has_matches(&self) -> Option<bool> {
+        if self.search_query.is_empty() || self.search.status().ok()? != SearchStatus::Complete {
             return None;
         }
+        Some(self.search.total_matches().ok()? > 0)
+    }
 
+    fn current_search_match(&mut self, total: usize) -> Option<SearchMatch> {
         let selected_index = self
             .search
             .selected_index()
-            .ok()?
-            .unwrap_or(0)
-            .min(total - 1);
+            .ok()??
+            .min(total.saturating_sub(1));
         let selection = self.search.selected_match(&self.terminal).ok()??;
         let start = self
             .terminal
@@ -598,6 +646,25 @@ fn unshifted_key(ch: char) -> Option<char> {
 mod tests {
     use super::TerminalCore;
 
+    fn finish_search(
+        terminal: &mut TerminalCore,
+        query: &str,
+        backwards: bool,
+    ) -> Option<super::SearchMatch> {
+        if let Some(found) = terminal.navigate_search(query, backwards) {
+            return Some(found);
+        }
+        for _ in 0..512 {
+            if let Some(found) = terminal.advance_search() {
+                return Some(found);
+            }
+            if !terminal.search_pending() {
+                return None;
+            }
+        }
+        None
+    }
+
     #[test]
     fn renders_plain_text_unicode_and_application_cursor_mode() {
         let mut terminal = TerminalCore::new(2, 8);
@@ -637,19 +704,46 @@ mod tests {
         let mut terminal = TerminalCore::new(3, 20);
         terminal.process(b"needle oldest\r\nmiddle\r\nneedle newest\r\nlive prompt");
 
-        let first = terminal.navigate_search("needle", false).unwrap();
+        let first = finish_search(&mut terminal, "needle", false).unwrap();
         assert_eq!(first.index, 1);
         assert_eq!(first.total, 2);
         assert_eq!(terminal.history_state().0, first.scrollback_offset);
         let (_, rows) = terminal.render().unwrap();
         assert!(rows.iter().any(|row| row.search_highlight));
 
-        let second = terminal.navigate_search("needle", true).unwrap();
+        let second = finish_search(&mut terminal, "needle", true).unwrap();
         assert_eq!(second.index, 2);
         assert_eq!(second.total, 2);
-        let wrapped = terminal.navigate_search("needle", true).unwrap();
+        let wrapped = finish_search(&mut terminal, "needle", true).unwrap();
         assert_eq!(wrapped.index, 1);
         assert_eq!(wrapped.absolute_row, first.absolute_row);
+    }
+
+    #[test]
+    fn search_navigation_yields_while_indexing_large_scrollback() {
+        let mut terminal = TerminalCore::new(2, 1024);
+        let filler = "x".repeat(500);
+        let mut output = String::with_capacity(5 * 1024 * 1024);
+        output.push_str("needle oldest\r\n");
+        for line in 0..9_000 {
+            output.push_str(&format!("row {line} {filler}\r\n"));
+        }
+        output.push_str("live prompt");
+        terminal.process(output.as_bytes());
+
+        assert!(terminal.navigate_search("needle", false).is_none());
+        assert!(terminal.search_pending());
+
+        let _ = terminal.navigate_search("", false);
+        assert!(!terminal.search_pending());
+        assert!(terminal.navigate_search("needle", false).is_none());
+        assert!(terminal.search_pending());
+
+        let found = (0..2_000).find_map(|_| terminal.advance_search());
+        let found = found.expect("bounded search progress eventually finds the oldest match");
+        assert_eq!(found.total, 1);
+        assert_eq!(found.index, 1);
+        assert!(!terminal.search_pending());
     }
 
     #[test]

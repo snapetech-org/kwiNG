@@ -735,6 +735,7 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             if let Some((query, backwards)) = timer_search.borrow_mut().take() {
                 if query.is_empty() {
                     active.search_query.clear();
+                    let _ = active.terminal.navigate_search("", backwards);
                     window.set_search_status("".into());
                 } else {
                     if query != active.search_query {
@@ -746,11 +747,23 @@ pub fn run(window: &MainWindow) -> slint::Timer {
                         window.set_search_status(
                             format!("Match {} of {}", found.index, found.total).into(),
                         );
+                    } else if active.terminal.search_pending() {
+                        window.set_search_status("Searching…".into());
                     } else {
                         window.set_search_status("No matches".into());
                     }
                 }
                 changed = true;
+            }
+            if let Some(found) = active.terminal.advance_search() {
+                window.set_history_offset(found.scrollback_offset as i32);
+                window
+                    .set_search_status(format!("Match {} of {}", found.index, found.total).into());
+                changed = true;
+            } else if active.terminal.search_pending() {
+                window.set_search_status("Searching…".into());
+            } else if active.terminal.search_has_matches() == Some(false) {
+                window.set_search_status("No matches".into());
             }
             let (actual_scrollback, history_limit, scrolled) =
                 update_history(&window, &mut active.terminal);

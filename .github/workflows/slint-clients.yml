@@ -175,6 +175,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
       - name: Install Slint Linux build dependencies
         run: |
           sudo apt-get update

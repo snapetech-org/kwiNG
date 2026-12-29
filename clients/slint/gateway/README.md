@@ -10,7 +10,8 @@ tokens to its logs or persistent storage.
 
 ## Build and configure
 
-Build the Linux server binary with Rust 1.95 or newer:
+Build the Linux server binary with Rust 1.96 or newer and Zig 0.17.x. Cargo
+uses the vendored Ghostty terminal core, which builds from source on Linux:
 
 ```sh
 cargo build --locked --release --manifest-path clients/slint/gateway/Cargo.toml
