@@ -111,6 +111,10 @@ void TerminalPresetsTest::defersPresetDiscoveryUntilNeeded()
 
     const QString directory{QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
                             + QStringLiteral("/kwi/presets")};
+    QVERIFY(!QFileInfo::exists(directory));
+    QVERIFY(presets.names().contains(TerminalPresets::builtinPresetName()));
+    QVERIFY(presets.isLoaded());
+
     QVERIFY(QDir{}.mkpath(directory));
     KConfig latePreset{directory + QStringLiteral("/late.preset"), KConfig::SimpleConfig};
     KConfigGroup general{&latePreset, QStringLiteral("General")};
@@ -120,10 +124,14 @@ void TerminalPresetsTest::defersPresetDiscoveryUntilNeeded()
     KConfigGroup launch{&latePreset, QStringLiteral("Launch")};
     launch.writeEntry("DirectoryMode", QStringLiteral("Current"));
     QVERIFY(Kwi::syncConfig(latePreset));
+    QTRY_VERIFY_WITH_TIMEOUT(presets.names().contains(QStringLiteral("Late")), 5000);
 
-    const auto loaded = presets.preset(QStringLiteral("Late"));
+    TerminalSettings lateSettings;
+    TerminalPresets latePresets{&lateSettings};
+    QVERIFY(!latePresets.isLoaded());
+    const auto loaded = latePresets.preset(QStringLiteral("Late"));
     QVERIFY(loaded);
-    QVERIFY(presets.isLoaded());
+    QVERIFY(latePresets.isLoaded());
     QCOMPARE(loaded->name, QStringLiteral("Late"));
 
     KConfig watchedPreset{directory + QStringLiteral("/watched.preset"), KConfig::SimpleConfig};
