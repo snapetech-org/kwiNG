@@ -99,6 +99,7 @@ export struct TerminalSegment {
     italic: bool,
     underline: bool,
     dim: bool,
+    hyperlink: string,
 }
 
 export struct TerminalRow {
@@ -226,6 +227,9 @@ export component MainWindow inherits Window {
     in-out property <string> review-text: "";
     in-out property <int> review-index: -1;
     in-out property <string> review-count: "";
+    in-out property <bool> link-review-visible: false;
+    in-out property <string> terminal-link-url: "";
+    callback open-terminal-link(string) -> bool;
     in-out property <int> start-row;
     in-out property <int> start-column;
     in-out property <int> end-row;
@@ -255,6 +259,17 @@ export component MainWindow inherits Window {
             root.review-visible = false;
             terminal-area.focus();
         }
+    }
+    public function review-terminal-link(value: string) {
+        if (!root.modal-active && !value.is-empty) {
+            root.terminal-link-url = value;
+            root.link-review-visible = true;
+        }
+    }
+    public function dismiss-link-review() {
+        root.link-review-visible = false;
+        root.terminal-link-url = "";
+        terminal-area.focus();
     }
 
 
@@ -445,7 +460,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -862,7 +877,7 @@ export component MainWindow inherits Window {
                             vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                             VerticalLayout {
                                 spacing: 0px;
-                                for row in root.terminal-rows: Rectangle {
+                                for row[row-index] in root.terminal-rows: Rectangle {
                                     width: row.columns * root.cell-width;
                                     height: root.cell-height;
                                     background: transparent;
@@ -894,12 +909,45 @@ export component MainWindow inherits Window {
                                                 vertical-alignment: center;
                                                 wrap: no-wrap;
                                             }
-                                            if segment.underline: Rectangle {
+                                            if segment.underline || !segment.hyperlink.is-empty: Rectangle {
                                                 x: 0px;
                                                 y: parent.height - 2px;
                                                 width: parent.width;
                                                 height: 1px;
-                                                background: segment.foreground;
+                                                background: segment.hyperlink.is-empty ? segment.foreground : #65c8ff;
+                                            }
+                                            if !segment.hyperlink.is-empty: TouchArea {
+                                                accessible-role: button;
+                                                accessible-label: "Open terminal link: " + segment.text;
+                                                accessible-action-default => { root.review-terminal-link(segment.hyperlink); }
+                                                private property <bool> mouse-captured: false;
+                                                private property <int> captured-button: 0;
+                                                pointer-event(event) => {
+                                                    if (event.kind == PointerEventKind.down) {
+                                                        let button = event.button == PointerEventButton.left ? 1
+                                                            : event.button == PointerEventButton.right ? 2
+                                                            : event.button == PointerEventButton.middle ? 3 : 0;
+                                                        if (button != 0 && root.report-mouse(parent.x + self.mouse-x, row-index * root.cell-height + self.mouse-y, 0, button, event.modifiers)) {
+                                                            self.mouse-captured = true;
+                                                            self.captured-button = button;
+                                                        }
+                                                    } else if (event.kind == PointerEventKind.move) {
+                                                        let button = self.mouse-captured ? self.captured-button : 0;
+                                                        root.report-mouse(parent.x + self.mouse-x, row-index * root.cell-height + self.mouse-y, 2, button, event.modifiers);
+                                                    } else if (event.kind == PointerEventKind.up) {
+                                                        if (self.mouse-captured) {
+                                                            root.report-mouse(parent.x + self.mouse-x, row-index * root.cell-height + self.mouse-y, 1, self.captured-button, event.modifiers);
+                                                            self.mouse-captured = false;
+                                                            self.captured-button = 0;
+                                                        } else if (event.button == PointerEventButton.left
+                                                            && (abs(self.mouse-x - self.pressed-x) >= 4px || abs(self.mouse-y - self.pressed-y) >= 4px)) {
+                                                            root.open-review(row-index + floor(self.pressed-y / root.cell-height), round((parent.x + self.pressed-x) / root.cell-width),
+                                                                row-index + floor(self.mouse-y / root.cell-height), round((parent.x + self.mouse-x) / root.cell-width));
+                                                        } else if (event.button == PointerEventButton.left) {
+                                                            root.review-terminal-link(segment.hyperlink);
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1131,6 +1179,64 @@ export component MainWindow inherits Window {
                         clicked => {
                             root.keep-session();
                             if (root.session-active && !root.connecting) { root.disconnect-session(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FocusScope {
+        visible: root.link-review-visible;
+        enabled: root.link-review-visible;
+        width: root.width;
+        height: root.height;
+        changed visible => { if (self.visible) { open-link-button.focus(); } }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.dismiss-link-review(); accept }
+            else { reject }
+        }
+        Rectangle { background: #0008; TouchArea {} }
+        Rectangle {
+            width: min(500px, root.width - 24px);
+            height: min(230px, root.height - 24px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: #202833;
+            border-color: #3b4655;
+            border-width: 1px;
+            border-radius: 9px;
+            accessible-role: region;
+            accessible-label: "Review terminal hyperlink";
+            VerticalLayout {
+                padding: 16px;
+                spacing: 9px;
+                Text { text: "Open terminal link?"; color: #e6edf3; font-weight: 700; }
+                Text {
+                    text: root.terminal-link-url;
+                    color: #65c8ff;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 96px;
+                    accessible-role: text;
+                    accessible-label: "Link destination";
+                }
+                Text {
+                    text: "Terminal output supplied this destination. Open it only if you trust the source.";
+                    color: #a9b5c3;
+                    wrap: word-wrap;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: "Cancel"; clicked => { root.dismiss-link-review(); } }
+                    open-link-button := Button {
+                        text: "Open link";
+                        clicked => {
+                            let opened = root.open-terminal-link(root.terminal-link-url);
+                            root.status = opened ? "Opened terminal link." : "Could not open terminal link.";
+                            root.dismiss-link-review();
                         }
                     }
                 }

@@ -26,6 +26,7 @@ const MAX_SCROLLBACK_BYTES: usize = 10 * 1024 * 1024;
 const MAX_SCROLLBACK_LINES: usize = 10_000;
 const SEARCH_STEPS_PER_CALL: usize = 4;
 const MAX_QUEUED_SEARCH_STEPS: usize = 128;
+const MAX_HYPERLINK_URI_BYTES: usize = 4096;
 const DEFAULT_FOREGROUND: RgbColor = RgbColor {
     r: 216,
     g: 222,
@@ -536,13 +537,21 @@ impl TerminalCore {
                         if style.inverse {
                             std::mem::swap(&mut foreground, &mut background);
                         }
+                        let hyperlink =
+                            if raw.has_hyperlink().context("check terminal hyperlink")? {
+                                read_hyperlink(&self.terminal, row_index, column)?
+                            } else {
+                                String::new()
+                            };
                         let style = SegmentStyle {
                             foreground: to_slint_color(foreground),
                             background: to_slint_color(background),
                             bold: style.bold,
                             italic: style.italic,
-                            underline: style.underline != ghostty_vt::style::Underline::None,
+                            underline: style.underline != ghostty_vt::style::Underline::None
+                                || !hyperlink.is_empty(),
                             dim: style.faint,
+                            hyperlink,
                         };
                         let mut text = String::new();
                         cells
@@ -568,6 +577,7 @@ impl TerminalCore {
                                 italic: style.italic,
                                 underline: style.underline,
                                 dim: style.dim,
+                                hyperlink: style.hyperlink.clone().into(),
                             });
                             styles.push(style);
                         }
@@ -608,6 +618,53 @@ impl TerminalCore {
         Ok((accessible_rows.join("\n"), rendered_rows))
     }
 
+    /// Return a safe OSC 8 target at a visible viewport cell. Hyperlink URIs
+    /// are untrusted terminal output, so only ordinary web, mail, and local
+    /// file URLs are exposed to the host opener.
+    #[cfg(test)]
+    pub fn hyperlink_at(&self, row: usize, column: u16) -> Result<String> {
+        read_hyperlink(&self.terminal, row, column)
+    }
+
+    pub fn normalize_hyperlink_uri(value: &str) -> Option<String> {
+        safe_hyperlink_uri(value)
+    }
+}
+
+fn read_hyperlink(terminal: &Terminal, row: usize, column: u16) -> Result<String> {
+    let (rows, columns) = (
+        terminal.rows().context("read terminal row count")?,
+        terminal.cols().context("read terminal column count")?,
+    );
+    if row >= usize::from(rows) || column >= columns {
+        return Ok(String::new());
+    }
+    let reference = terminal
+        .grid_ref(Point::Viewport(PointCoordinate {
+            x: column,
+            y: row as u32,
+        }))
+        .context("resolve terminal hyperlink cell")?;
+    if !reference
+        .cell()
+        .context("read terminal hyperlink cell")?
+        .has_hyperlink()
+        .context("check terminal hyperlink cell")?
+    {
+        return Ok(String::new());
+    }
+
+    let mut bytes = [0; MAX_HYPERLINK_URI_BYTES];
+    let Ok(len) = reference.hyperlink_uri(&mut bytes) else {
+        return Ok(String::new());
+    };
+    let Ok(value) = std::str::from_utf8(&bytes[..len]) else {
+        return Ok(String::new());
+    };
+    Ok(safe_hyperlink_uri(&value).unwrap_or_default())
+}
+
+impl TerminalCore {
     pub fn review_snapshot(
         &self,
         start: (i32, i32),
@@ -696,7 +753,7 @@ impl TerminalCore {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct SegmentStyle {
     foreground: Color,
     background: Color,
@@ -704,6 +761,26 @@ struct SegmentStyle {
     italic: bool,
     underline: bool,
     dim: bool,
+    hyperlink: String,
+}
+
+fn safe_hyperlink_uri(value: &str) -> Option<String> {
+    if value.is_empty()
+        || value.len() > MAX_HYPERLINK_URI_BYTES
+        || value.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let url = url::Url::parse(value).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    match url.scheme() {
+        "http" | "https" if url.host_str().is_some() => Some(url.to_string()),
+        "mailto" if !url.path().is_empty() => Some(url.to_string()),
+        "file" if !url.path().is_empty() => Some(url.to_string()),
+        _ => None,
+    }
 }
 
 fn to_slint_color(color: RgbColor) -> Color {
@@ -880,6 +957,69 @@ mod tests {
         let (accessible_text, _) = terminal.render().unwrap();
         assert!(accessible_text.starts_with("Prompt: user@host$ whoami"));
         assert!(accessible_text.contains("\nuser"));
+    }
+
+    #[test]
+    fn renders_only_supported_osc8_hyperlink_targets() {
+        let mut terminal = TerminalCore::new(2, 32);
+        terminal.process(b"\x1b]8;;https://example.com/docs\x1b\\docs\x1b]8;;\x1b\\ javascript");
+
+        let (_, rows) = terminal.render().unwrap();
+        use slint::Model;
+        let segment = (0..rows[0].segments.row_count())
+            .filter_map(|index| rows[0].segments.row_data(index))
+            .find(|segment| segment.text.as_str() == "docs")
+            .expect("linked text segment");
+        assert_eq!(segment.hyperlink.as_str(), "https://example.com/docs");
+        assert!(segment.underline);
+
+        terminal.process(b"\r\n\x1b]8;;javascript:alert(1)\x1b\\blocked\x1b]8;;\x1b\\");
+        let (_, rows) = terminal.render().unwrap();
+        assert!(
+            (0..rows[1].segments.row_count())
+                .filter_map(|index| rows[1].segments.row_data(index))
+                .all(|segment| segment.hyperlink.is_empty())
+        );
+    }
+
+    #[test]
+    fn hyperlink_lookup_tracks_the_scrolled_viewport_and_bounds() {
+        let mut terminal = TerminalCore::new(2, 20);
+        terminal.process(b"\x1b]8;;https://example.com/old\x1b\\old\x1b]8;;\x1b\\\r\nlatest");
+        terminal.set_history_offset(1);
+        assert_eq!(
+            terminal.hyperlink_at(0, 0).unwrap(),
+            "https://example.com/old"
+        );
+        assert!(terminal.hyperlink_at(2, 0).unwrap().is_empty());
+        assert!(terminal.hyperlink_at(0, 20).unwrap().is_empty());
+    }
+
+    #[test]
+    fn hyperlink_policy_allows_only_reviewable_external_targets() {
+        for value in [
+            "https://example.com",
+            "http://example.com/path",
+            "mailto:ops@example.com",
+            "file:///tmp/output.txt",
+        ] {
+            assert!(
+                TerminalCore::normalize_hyperlink_uri(value).is_some(),
+                "expected allowed hyperlink: {value}"
+            );
+        }
+        for value in [
+            "javascript:alert(1)",
+            "data:text/html,hello",
+            "ssh://example.com",
+            "https://user:secret@example.com/",
+            "https://example.com/\nheader",
+        ] {
+            assert!(
+                TerminalCore::normalize_hyperlink_uri(value).is_none(),
+                "expected rejected hyperlink: {value}"
+            );
+        }
     }
 
     #[test]

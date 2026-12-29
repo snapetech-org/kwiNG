@@ -877,6 +877,12 @@ fn build_tree(src: &Path, lock: &Lock, target: &str) {
         // simdutf as C++ and expects libc headers that this target does not
         // provide. Ghostty itself defaults SIMD off for freestanding builds.
         build.arg("-Dsimd=false");
+    } else if target.contains("netbsd") {
+        // Zig 0.17's NetBSD shared-library link rejects non-PIC objects from
+        // Ghostty's SIMD dependencies (simdutf and Highway). The Slint client
+        // links the static terminal archive, and NetBSD's portable scalar
+        // implementation keeps that build usable without those objects.
+        build.arg("-Dsimd=false");
     } else {
         build.arg("-Dsimd=true");
     }

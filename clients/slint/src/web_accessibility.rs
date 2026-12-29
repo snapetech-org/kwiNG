@@ -840,6 +840,7 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     false,
                     false,
                     "".into(),
+                    false,
                 );
             }
             "kwing-connection-lookup-host-key" => {

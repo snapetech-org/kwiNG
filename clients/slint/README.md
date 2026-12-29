@@ -34,6 +34,14 @@ The client uses the shell from `SHELL` (or `cmd.exe` on Windows) and
 `TERM=xterm-256color`. The terminal view draws ANSI colors, common text styles,
 inverse video and the cursor. Click the terminal area to focus keyboard input.
 
+OSC 8 hyperlinks are underlined in the terminal. Activating one opens a review
+dialog that shows the exact destination; links from terminal output never open
+without selecting **Open link**. Only HTTP, HTTPS, mail, and local file URLs
+are accepted. Unsupported schemes and oversized targets remain ordinary
+terminal text. The native desktop, Android and iOS clients use the platform's
+default browser or handler; the browser client opens through the current
+browser.
+
 The **CLI** button shows the default keyboard mode. Modified navigation
 keys, function keys, Ctrl combinations and Alt combinations go to the
 program. Click **CLI** to switch to **App** for local zoom shortcuts and

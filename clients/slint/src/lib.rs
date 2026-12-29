@@ -23,6 +23,12 @@ pub mod session;
 
 pub fn run() {
     let window = MainWindow::new().expect("failed to create kwiNG window");
+    window.on_open_terminal_link(|value| {
+        let Some(uri) = terminal_core::TerminalCore::normalize_hyperlink_uri(value.as_str()) else {
+            return false;
+        };
+        webbrowser::open(&uri).is_ok()
+    });
     window.set_macos(cfg!(target_os = "macos"));
     window.set_default_font_pt(appearance::load());
     window.on_save_font(appearance::save);
