@@ -529,6 +529,18 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:textbox", "Tab color:")
+
+                contentItem: Controls.TextField {
+                    objectName: "presetTabColor"
+                    Layout.fillWidth: true
+                    text: root.editor.tabColor
+                    placeholderText: KI18n.i18nc("@info:placeholder", "#rgb or #rrggbb")
+                    onTextEdited: root.editor.tabColor = text
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Intense text:")
 
                 contentItem: Controls.ComboBox {
@@ -1520,6 +1532,7 @@ SettingsPage {
                            transferReview.review.cursorHeight > 0 ? KI18n.i18nc("@info", "%1% vintage cursor height", transferReview.review.cursorHeight) : KI18n.i18nc("@info", "Default cursor height"),
                            transferReview.review.unfocusedCursorShape ? KI18n.i18nc("@info", "Unfocused cursor: %1", transferReview.review.unfocusedCursorShape) : KI18n.i18nc("@info", "Unfocused cursor shape follows focused"),
                            transferReview.review.unfocusedCursorHeight > 0 ? KI18n.i18nc("@info", "%1% unfocused cursor height", transferReview.review.unfocusedCursorHeight) : KI18n.i18nc("@info", "Unfocused cursor height follows focused"),
+                           transferReview.review.tabColor ? KI18n.i18nc("@info", "Tab color: %1", transferReview.review.tabColor) : KI18n.i18nc("@info", "Application tab color"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),
@@ -1548,6 +1561,7 @@ SettingsPage {
                            transferReview.review.cursorHeight > 0 ? KI18n.i18nc("@info", "%1% vintage cursor height", transferReview.review.cursorHeight) : KI18n.i18nc("@info", "Default cursor height"),
                            transferReview.review.unfocusedCursorShape ? KI18n.i18nc("@info", "Unfocused cursor: %1", transferReview.review.unfocusedCursorShape) : KI18n.i18nc("@info", "Unfocused cursor shape follows focused"),
                            transferReview.review.unfocusedCursorHeight > 0 ? KI18n.i18nc("@info", "%1% unfocused cursor height", transferReview.review.unfocusedCursorHeight) : KI18n.i18nc("@info", "Unfocused cursor height follows focused"),
+                           transferReview.review.tabColor ? KI18n.i18nc("@info", "Tab color: %1", transferReview.review.tabColor) : KI18n.i18nc("@info", "Application tab color"),
                            Object.keys(transferReview.review.fontFeatures ?? {}).length > 0 ? KI18n.i18nc("@info", "Features %1", JSON.stringify(transferReview.review.fontFeatures)) : KI18n.i18nc("@info", "No font feature overrides"),
                            Object.keys(transferReview.review.fontAxes ?? {}).length > 0 ? KI18n.i18nc("@info", "Axes %1", JSON.stringify(transferReview.review.fontAxes)) : KI18n.i18nc("@info", "No variable font axes"),
                            transferReview.review.backgroundOpacity >= 0 ? KI18n.i18nc("@info", "%1% focused opacity", Math.round(transferReview.review.backgroundOpacity * 100)) : KI18n.i18nc("@info", "Application background opacity"),

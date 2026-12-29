@@ -99,7 +99,8 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
                                QStringLiteral("vintage"),
                                73,
                                QStringLiteral("emptyBox"),
-                               41));
+                               41,
+                               QStringLiteral("#1a2b3c")));
     const auto saved = presets.preset(QStringLiteral("Shell"));
     QVERIFY(saved);
     TerminalSettings otherSettings;
@@ -122,10 +123,11 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(loaded->cursorHeight, 73);
     QCOMPARE(loaded->unfocusedCursorShape, QStringLiteral("emptyBox"));
     QCOMPARE(loaded->unfocusedCursorHeight, 41);
+    QCOMPARE(loaded->tabColor, QStringLiteral("#1a2b3c"));
     QVERIFY(loaded->unfocusedBackgroundImageOverride);
     QCOMPARE(loaded->unfocusedBackgroundImage, unfocusedBackgroundImage);
     const auto portable = presets.portablePreset(QStringLiteral("Shell"), true, true, true, true);
-    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(QJsonDocument::fromJson(portable).object().value(QStringLiteral("version")).toInt(), 12);
     const auto portableReview = presets.reviewPortablePreset(portable);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedColorScheme")).toString(), QStringLiteral("user:Unfocused.colorscheme"));
     QCOMPARE(portableReview.value(QStringLiteral("fontWeight")).toInt(), 750);
@@ -147,6 +149,7 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(portableReview.value(QStringLiteral("cursorHeight")).toInt(), 73);
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedCursorShape")).toString(), QStringLiteral("emptyBox"));
     QCOMPARE(portableReview.value(QStringLiteral("unfocusedCursorHeight")).toInt(), 41);
+    QCOMPARE(portableReview.value(QStringLiteral("tabColor")).toString(), QStringLiteral("#1a2b3c"));
 
     QVERIFY(presets.importPortablePreset(portable, portableReview.value(QStringLiteral("revision")).toString(), QStringLiteral("Image copy"), true, true, true, true));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedBackgroundImage, unfocusedBackgroundImage);
@@ -155,6 +158,7 @@ void TerminalPresetsTest::presetPersistenceAndOwnership()
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->cursorHeight, 73);
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedCursorShape, QStringLiteral("emptyBox"));
     QCOMPARE(presets.preset(QStringLiteral("Image copy"))->unfocusedCursorHeight, 41);
+    QCOMPARE(presets.preset(QStringLiteral("Image copy"))->tabColor, QStringLiteral("#1a2b3c"));
 
     const QString installedDirectory{qEnvironmentVariable("XDG_DATA_DIRS") + QStringLiteral("/kwi/presets")};
     QVERIFY(QDir{}.mkpath(installedDirectory));

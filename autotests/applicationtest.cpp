@@ -599,6 +599,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
         {QStringLiteral("intenseTextStyle"), QStringLiteral("all")},
         {QStringLiteral("cursorShape"), QStringLiteral("vintage")},
         {QStringLiteral("cursorHeight"), 73},
+        {QStringLiteral("tabColor"), QStringLiteral("#1a2b3c")},
         {QStringLiteral("colorScheme"),
          QJsonObject{{QStringLiteral("light"), QStringLiteral("Review Palette")}, {QStringLiteral("dark"), QStringLiteral("Review Palette")}}},
         {QStringLiteral("foreground"), QStringLiteral("#112233")},
@@ -658,6 +659,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("cursorHeight")).toInt(), 73);
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedCursorShape")).toString(), QStringLiteral("emptyBox"));
     QCOMPARE(review->property("review").toMap().value(QStringLiteral("unfocusedCursorHeight")).toInt(), 42);
+    QCOMPARE(review->property("review").toMap().value(QStringLiteral("tabColor")).toString(), QStringLiteral("#1a2b3c"));
     QVERIFY(!review->property("review").toMap().value(QStringLiteral("omittedFields")).toStringList().contains(QStringLiteral("unfocusedAppearance.backgroundImage")));
     const auto reviewPalettes = review->property("review").toMap().value(QStringLiteral("windowsTerminalPalettes")).toMap();
     QVERIFY(reviewPalettes.contains(QStringLiteral("light")));
@@ -701,6 +703,7 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     QCOMPARE(imported->cursorHeight, 73);
     QCOMPARE(imported->unfocusedCursorShape, QStringLiteral("emptyBox"));
     QCOMPARE(imported->unfocusedCursorHeight, 42);
+    QCOMPARE(imported->tabColor, QStringLiteral("#1a2b3c"));
     auto *fontWeight = page->findChild<QObject *>(QStringLiteral("presetFontWeight"));
     QVERIFY(fontWeight);
     QCOMPARE(fontWeight->property("value").toInt(), 600);
@@ -719,6 +722,9 @@ void ApplicationTest::windowsTerminalPresetImportReview()
     auto *unfocusedCursorHeight = page->findChild<QObject *>(QStringLiteral("presetUnfocusedCursorHeight"));
     QVERIFY(unfocusedCursorHeight);
     QCOMPARE(unfocusedCursorHeight->property("value").toInt(), 42);
+    auto *tabColor = page->findChild<QObject *>(QStringLiteral("presetTabColor"));
+    QVERIFY(tabColor);
+    QCOMPARE(tabColor->property("text").toString(), QStringLiteral("#1a2b3c"));
     auto *fontFeatures = page->findChild<QObject *>(QStringLiteral("presetFontFeatures"));
     QVERIFY(fontFeatures);
     QVERIFY(fontFeatures->property("text").toString().contains(QStringLiteral("ss01")));
@@ -926,7 +932,9 @@ void ApplicationTest::windowsTerminalDesktopWallpaperSource()
     QVERIFY(fixture.presets.savePreset(QStringLiteral("Desktop wallpaper"),
                                        shellPreset->launch,
                                        false,
-                                       {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, desktopWallpaper, true, desktopWallpaper));
+                                       {}, {}, 0, -1, {}, {}, {}, {}, {}, 0, {}, {}, -1, {}, {}, desktopWallpaper, true, desktopWallpaper,
+                                       {}, {}, 0, {}, 0, QStringLiteral("#abc")));
+    fixture.settings.setAutoHideTabBar(false);
     auto options = fixture.shell();
     options.presetName = QStringLiteral("Desktop wallpaper");
     QPointer<QQuickWindow> window{fixture.windows.launch(options)};
@@ -936,6 +944,8 @@ void ApplicationTest::windowsTerminalDesktopWallpaperSource()
     QVERIFY(sessions);
     QTRY_VERIFY(sessions->desktopWallpaperRequired());
     QVERIFY(window->property("profileDesktopWallpaperSource").isValid());
+    QTRY_VERIFY(sessions->currentSession());
+    QCOMPARE(sessions->currentSession()->presetTabColor(), QStringLiteral("#abc"));
 }
 
 void ApplicationTest::windowsTerminalIntenseTextStyle()

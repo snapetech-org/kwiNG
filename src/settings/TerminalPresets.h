@@ -53,6 +53,7 @@ struct TerminalPreset {
     int cursorHeight{};
     QString unfocusedCursorShape{};
     int unfocusedCursorHeight{};
+    QString tabColor{};
     TerminalBackgroundImage backgroundImage{};
     bool unfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage unfocusedBackgroundImage{};
@@ -91,7 +92,7 @@ public:
                     const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {},
                     bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
                     const QString &intenseTextStyle = {}, const QString &cursorShape = {}, int cursorHeight = 0,
-                    const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0);
+                    const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0, const QString &tabColor = {});
     bool updatePreset(const QString &name, const QString &newName, const LaunchSettings &launch, const QString &colorScheme = {},
                       const QString &fontFamily = {}, qreal fontPointSize = 0, qreal backgroundOpacity = -1,
                       const QString &lightColorScheme = {}, const QString &darkColorScheme = {},
@@ -101,7 +102,7 @@ public:
                       const QString &scrollbarState = {}, const TerminalBackgroundImage &backgroundImage = {},
                       bool unfocusedBackgroundImageOverride = false, const TerminalBackgroundImage &unfocusedBackgroundImage = {},
                       const QString &intenseTextStyle = {}, const QString &cursorShape = {}, int cursorHeight = 0,
-                      const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0);
+                      const QString &unfocusedCursorShape = {}, int unfocusedCursorHeight = 0, const QString &tabColor = {});
     bool removePreset(const QString &name);
     Q_INVOKABLE bool importPreset(const QUrl &url);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetImport(const QUrl &url) const;

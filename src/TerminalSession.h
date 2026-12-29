@@ -56,6 +56,7 @@ class TerminalSession final : public Session
     Q_PROPERTY(int presetCursorHeight READ presetCursorHeight NOTIFY currentPresetChanged)
     Q_PROPERTY(QString presetUnfocusedCursorShape READ presetUnfocusedCursorShape NOTIFY currentPresetChanged)
     Q_PROPERTY(int presetUnfocusedCursorHeight READ presetUnfocusedCursorHeight NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetTabColor READ presetTabColor NOTIFY currentPresetChanged)
     Q_PROPERTY(QUrl presetBackgroundImageSource READ presetBackgroundImageSource NOTIFY currentPresetChanged)
     Q_PROPERTY(bool presetBackgroundImageUsesDesktopWallpaper READ presetBackgroundImageUsesDesktopWallpaper NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundImageOpacity READ presetBackgroundImageOpacity NOTIFY currentPresetChanged)
@@ -165,6 +166,7 @@ public:
     [[nodiscard]] int presetCursorHeight() const;
     [[nodiscard]] QString presetUnfocusedCursorShape() const;
     [[nodiscard]] int presetUnfocusedCursorHeight() const;
+    [[nodiscard]] QString presetTabColor() const;
     [[nodiscard]] QUrl presetBackgroundImageSource() const;
     [[nodiscard]] bool presetBackgroundImageUsesDesktopWallpaper() const;
     [[nodiscard]] qreal presetBackgroundImageOpacity() const;

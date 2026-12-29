@@ -28,7 +28,9 @@ cursor mapping supports bar, vintage, underscore, filled box, empty box and
 double underscore, plus the 1–100% vintage cursor height. Focused and unfocused
 cursor shape and height are stored in presets and portable sync, then applied
 per pane. Imports without explicit values use Windows Terminal's bar shape and
-25% vintage height defaults. The `desktopWallpaper` source resolves through
+25% vintage height defaults. `tabColor` is now reviewed during profile import,
+stored in local and portable presets and sync schema v12, editable in preset
+settings, and displayed as a slim color marker on the tab. The `desktopWallpaper` source resolves through
 KDE Plasma's per-screen wallpaper catalog for focused and unfocused profiles.
 `ms-appdata:///Local/` and `ms-appdata:///Roaming/` image sources resolve
 when the referenced files accompany the imported settings package. Missing
@@ -418,4 +420,14 @@ source discovery on other desktop environments remains open. `ms-appdata`
 Local and Roaming URIs resolve inside the adjacent Windows Terminal package
 storage when those referenced files accompany `settings.json`; missing files
 remain visible as import omissions.
+[Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance)
+
+## Implementation slice: Windows Terminal tab color
+
+The Windows Terminal profile `tabColor` value accepts `#rgb` and `#rrggbb`.
+kwiNG preserves the value through reviewed profile import, local preset storage,
+portable export/import and ProfileSync schema v12. Preset settings expose the
+value directly; each tab renders it as a narrow color marker while keeping the
+desktop's native tab surface. Profile sync validates the supported color forms
+and migrates older appearance documents with an empty tab color.
 [Windows Terminal appearance settings](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance)

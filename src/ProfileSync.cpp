@@ -25,6 +25,7 @@ namespace {
 constexpr qsizetype MaxNodes=128,MaxPlain=128*1024,MaxBox=MaxPlain+64;
 bool validChannel(const QString &s){return QRegularExpression(QStringLiteral("^[a-z0-9][a-z0-9-]{0,39}$")).match(s).hasMatch();}
 bool validId(const QString &s){return QRegularExpression(QStringLiteral("^[0-9a-f]{32}$")).match(s).hasMatch();}
+bool validTabColor(const QString &s){return QRegularExpression(QStringLiteral("^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6})?$")).match(s).hasMatch();}
 QByteArray bytes(const QJsonObject &obj){return QJsonDocument(obj).toJson(QJsonDocument::Indented);}
 QString prefix(const QString &channel){return QStringLiteral("kwi-live-")+channel+QLatin1Char('-');}
 bool canonicalDirectory(const QString &directory){const QFileInfo i(directory);return i.isDir()&&!i.isSymLink()&&i.canonicalFilePath()==directory;}
@@ -50,7 +51,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>11)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>12)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -148,9 +149,32 @@ bool documentShape(const QJsonObject &obj,const QString &name){
         &&appearance.value(QStringLiteral("cursorHeight")).isDouble()
         &&appearance.value(QStringLiteral("unfocusedCursorShape")).isString()
         &&appearance.value(QStringLiteral("unfocusedCursorHeight")).isDouble();
-    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance||v11Appearance)
+    const bool v12Appearance=version==12&&appearance.size()==30&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedLightColorScheme")).isString()
+        &&appearance.value(QStringLiteral("unfocusedDarkColorScheme")).isString()
+        &&appearance.value(QStringLiteral("fontWeight")).isDouble()&&appearance.value(QStringLiteral("fontFeatures")).isObject()
+        &&appearance.value(QStringLiteral("fontAxes")).isObject()&&appearance.value(QStringLiteral("unfocusedBackgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("padding")).isString()&&appearance.value(QStringLiteral("scrollbarState")).isString()
+        &&appearance.value(QStringLiteral("backgroundImageSource")).isString()&&appearance.value(QStringLiteral("backgroundImageOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("backgroundImageAlignment")).isString()
+        &&appearance.value(QStringLiteral("backgroundImageStretchMode")).isString()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageOverride")).isBool()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageSource")).isString()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageAlignment")).isString()
+        &&appearance.value(QStringLiteral("unfocusedBackgroundImageStretchMode")).isString()
+        &&appearance.value(QStringLiteral("intenseTextStyle")).isString()
+        &&appearance.value(QStringLiteral("cursorShape")).isString()
+        &&appearance.value(QStringLiteral("cursorHeight")).isDouble()
+        &&appearance.value(QStringLiteral("unfocusedCursorShape")).isString()
+        &&appearance.value(QStringLiteral("unfocusedCursorHeight")).isDouble()
+        &&appearance.value(QStringLiteral("tabColor")).isString();
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance||v11Appearance||v12Appearance)
         &&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
+        &&validTabColor(appearance.value(QStringLiteral("tabColor")).toString())
         &&bytes(obj).size()<=MaxPlain;
 }
 QJsonObject normalizeDocument(QJsonObject obj){
@@ -170,7 +194,8 @@ QJsonObject normalizeDocument(QJsonObject obj){
             {QStringLiteral("unfocusedBackgroundImageOpacity"),1.0},{QStringLiteral("unfocusedBackgroundImageAlignment"),QStringLiteral("center")},
             {QStringLiteral("unfocusedBackgroundImageStretchMode"),QStringLiteral("uniformToFill")},{QStringLiteral("intenseTextStyle"),QString{}},
             {QStringLiteral("cursorShape"),QString{}},{QStringLiteral("cursorHeight"),0},
-            {QStringLiteral("unfocusedCursorShape"),QString{}},{QStringLiteral("unfocusedCursorHeight"),0}});
+            {QStringLiteral("unfocusedCursorShape"),QString{}},{QStringLiteral("unfocusedCursorHeight"),0},
+            {QStringLiteral("tabColor"),QString{}}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
@@ -191,9 +216,10 @@ QJsonObject normalizeDocument(QJsonObject obj){
         if(version<10)appearance.insert(QStringLiteral("intenseTextStyle"),QString{});
         if(version<11){appearance.insert(QStringLiteral("cursorShape"),QString{});appearance.insert(QStringLiteral("cursorHeight"),0);
             appearance.insert(QStringLiteral("unfocusedCursorShape"),QString{});appearance.insert(QStringLiteral("unfocusedCursorHeight"),0);}
+        if(version<12)appearance.insert(QStringLiteral("tabColor"),QString{});
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<11)obj.insert(QStringLiteral("version"),11);
+    if(version<12)obj.insert(QStringLiteral("version"),12);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -238,7 +264,8 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
          QStringLiteral("unfocusedBackgroundImageOpacity"),QStringLiteral("unfocusedBackgroundImageAlignment"),
          QStringLiteral("unfocusedBackgroundImageStretchMode")},{QStringLiteral("intenseTextStyle")},
         {QStringLiteral("cursorShape"),QStringLiteral("cursorHeight")},
-        {QStringLiteral("unfocusedCursorShape"),QStringLiteral("unfocusedCursorHeight")}};
+        {QStringLiteral("unfocusedCursorShape"),QStringLiteral("unfocusedCursorHeight")},
+        {QStringLiteral("tabColor")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

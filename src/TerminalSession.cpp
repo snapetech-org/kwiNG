@@ -870,6 +870,11 @@ int TerminalSession::presetUnfocusedCursorHeight() const
     return m_preset.unfocusedCursorHeight;
 }
 
+QString TerminalSession::presetTabColor() const
+{
+    return m_preset.tabColor;
+}
+
 QUrl TerminalSession::presetBackgroundImageSource() const
 {
     const QString source{m_preset.backgroundImage.source};
@@ -1003,6 +1008,7 @@ void TerminalSession::updatePreset(TerminalPreset preset)
                        || m_preset.cursorShape != preset.cursorShape || m_preset.cursorHeight != preset.cursorHeight
                        || m_preset.unfocusedCursorShape != preset.unfocusedCursorShape
                        || m_preset.unfocusedCursorHeight != preset.unfocusedCursorHeight
+                       || m_preset.tabColor != preset.tabColor
                        || m_preset.backgroundImage != preset.backgroundImage
                        || m_preset.unfocusedBackgroundImageOverride != preset.unfocusedBackgroundImageOverride
                        || m_preset.unfocusedBackgroundImage != preset.unfocusedBackgroundImage};

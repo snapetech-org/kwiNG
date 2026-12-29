@@ -52,6 +52,7 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int cursorHeight READ cursorHeight WRITE setCursorHeight NOTIFY changed)
     Q_PROPERTY(QString unfocusedCursorShape READ unfocusedCursorShape WRITE setUnfocusedCursorShape NOTIFY changed)
     Q_PROPERTY(int unfocusedCursorHeight READ unfocusedCursorHeight WRITE setUnfocusedCursorHeight NOTIFY changed)
+    Q_PROPERTY(QString tabColor READ tabColor WRITE setTabColor NOTIFY changed)
     Q_PROPERTY(bool unfocusedBackgroundImageOverride READ unfocusedBackgroundImageOverride WRITE setUnfocusedBackgroundImageOverride NOTIFY changed)
     Q_PROPERTY(QString unfocusedBackgroundImageSource READ unfocusedBackgroundImageSource WRITE setUnfocusedBackgroundImageSource NOTIFY changed)
     Q_PROPERTY(qreal unfocusedBackgroundImageOpacity READ unfocusedBackgroundImageOpacity WRITE setUnfocusedBackgroundImageOpacity NOTIFY changed)
@@ -96,6 +97,7 @@ public:
     [[nodiscard]] int cursorHeight() const;
     [[nodiscard]] QString unfocusedCursorShape() const;
     [[nodiscard]] int unfocusedCursorHeight() const;
+    [[nodiscard]] QString tabColor() const;
     [[nodiscard]] bool unfocusedBackgroundImageOverride() const;
     [[nodiscard]] QString unfocusedBackgroundImageSource() const;
     [[nodiscard]] qreal unfocusedBackgroundImageOpacity() const;
@@ -136,6 +138,7 @@ public:
     void setCursorHeight(int height);
     void setUnfocusedCursorShape(const QString &shape);
     void setUnfocusedCursorHeight(int height);
+    void setTabColor(const QString &color);
     void setUnfocusedBackgroundImageOverride(bool enabled);
     void setUnfocusedBackgroundImageSource(const QString &source);
     void setUnfocusedBackgroundImageOpacity(qreal opacity);
@@ -222,6 +225,8 @@ private:
     QString m_savedUnfocusedCursorShape{};
     int m_unfocusedCursorHeight{};
     int m_savedUnfocusedCursorHeight{};
+    QString m_tabColor{};
+    QString m_savedTabColor{};
     bool m_unfocusedBackgroundImageOverride{false};
     bool m_savedUnfocusedBackgroundImageOverride{false};
     TerminalBackgroundImage m_unfocusedBackgroundImage{};

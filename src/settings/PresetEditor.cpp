@@ -136,6 +136,8 @@ QString PresetEditor::unfocusedCursorShape() const { return m_unfocusedCursorSha
 
 int PresetEditor::unfocusedCursorHeight() const { return m_unfocusedCursorHeight; }
 
+QString PresetEditor::tabColor() const { return m_tabColor; }
+
 bool PresetEditor::unfocusedBackgroundImageOverride() const { return m_unfocusedBackgroundImageOverride; }
 
 QString PresetEditor::unfocusedBackgroundImageSource() const { return m_unfocusedBackgroundImage.source; }
@@ -190,6 +192,7 @@ bool PresetEditor::isDirty() const
         || m_intenseTextStyle != m_savedIntenseTextStyle
         || m_cursorShape != m_savedCursorShape || m_cursorHeight != m_savedCursorHeight
         || m_unfocusedCursorShape != m_savedUnfocusedCursorShape || m_unfocusedCursorHeight != m_savedUnfocusedCursorHeight
+        || m_tabColor != m_savedTabColor
         || m_unfocusedBackgroundImageOverride != m_savedUnfocusedBackgroundImageOverride
         || m_unfocusedBackgroundImage != m_savedUnfocusedBackgroundImage;
 }
@@ -522,6 +525,14 @@ void PresetEditor::setUnfocusedCursorHeight(int height)
     Q_EMIT changed();
 }
 
+void PresetEditor::setTabColor(const QString &color)
+{
+    if (m_tabColor == color)
+        return;
+    m_tabColor = color;
+    Q_EMIT changed();
+}
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -668,6 +679,8 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedUnfocusedCursorShape = m_unfocusedCursorShape;
     m_unfocusedCursorHeight = preset->unfocusedCursorHeight;
     m_savedUnfocusedCursorHeight = m_unfocusedCursorHeight;
+    m_tabColor = preset->tabColor;
+    m_savedTabColor = m_tabColor;
     m_unfocusedBackgroundImageOverride = preset->unfocusedBackgroundImageOverride;
     m_savedUnfocusedBackgroundImageOverride = m_unfocusedBackgroundImageOverride;
     m_unfocusedBackgroundImage = preset->unfocusedBackgroundImage;
@@ -790,7 +803,8 @@ bool PresetEditor::save()
                                                                    m_cursorShape,
                                                                    m_cursorHeight,
                                                                    m_unfocusedCursorShape,
-                                                                   m_unfocusedCursorHeight)
+                                                                   m_unfocusedCursorHeight,
+                                                                   m_tabColor)
                                          : m_presets->savePreset(m_name,
                                                                  launch,
                                                                  true,
@@ -816,7 +830,8 @@ bool PresetEditor::save()
                                                                  m_cursorShape,
                                                                  m_cursorHeight,
                                                                  m_unfocusedCursorShape,
-                                                                 m_unfocusedCursorHeight)};
+                                                                 m_unfocusedCursorHeight,
+                                                                 m_tabColor)};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

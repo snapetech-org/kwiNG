@@ -17,6 +17,7 @@ Controls.TabButton {
     required property int index
     required property TerminalTab tab
     readonly property TerminalSession session: tab?.currentSession ?? null
+    readonly property color profileTabColor: session?.presetTabColor ?? "transparent"
     readonly property string title: tab?.group ? tab.group + " · " + tab.title : tab?.title ?? ""
     readonly property string pinDescription: tab?.pinned ? KI18n.i18nc("@info:tooltip", "Pinned tab — unpin to close") : ""
     readonly property string programStatusIcon: session?.programStatusIcon ?? ""
@@ -70,6 +71,21 @@ Controls.TabButton {
             control.contextRequested();
             event.accepted = true;
         }
+    }
+
+    Rectangle {
+        objectName: "terminalTabProfileColor" + control.index
+        anchors.left: parent.left
+        anchors.leftMargin: 1
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: Kirigami.Units.smallSpacing
+        anchors.bottomMargin: Kirigami.Units.smallSpacing
+        width: 3
+        radius: width / 2
+        color: control.profileTabColor
+        visible: control.session?.presetTabColor?.length > 0
+        z: 2
     }
 
     Rectangle {
