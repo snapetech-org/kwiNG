@@ -329,7 +329,7 @@ msgstr "Chuỗi khóa macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Dịch vụ Bí mật (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -1359,7 +1359,7 @@ msgstr "Giới hạn thời gian chạy lệnh chính"
 #, kde-format
 msgctxt "@label"
 msgid "Forward command timeout in seconds"
-msgstr "Giới hạn thời gian chạy lệnh chính (giây)"
+msgstr "Thời gian chờ lệnh được chuyển tiếp tính bằng giây"
 
 #: src/declarative/CommandDraft.qml:416
 #, kde-format
@@ -5278,7 +5278,7 @@ msgstr "Vị trí này không còn trong lịch sử"
 #, kde-format
 msgctxt "@info"
 msgid "Set by terminal application"
-msgstr "Do ứng dụng chạy trong thiết bị đầu cuối đặt"
+msgstr "Được đặt bởi ứng dụng đầu cuối"
 
 #: src/declarative/PaneMarksDialog.qml:112
 #, kde-format
@@ -9188,7 +9188,7 @@ msgstr "Bỏ các thay đổi chưa lưu đối với cấu hình đặt sẵn."
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "There are no unsaved preset changes to reset."
-msgstr "Không có thay đổi nào chưa lưu đối với cấu hình đặt sẵn để đặt lại."
+msgstr "Không có thay đổi nào chưa lưu trong cấu hình đặt sẵn cần đặt lại."
 
 #: src/declarative/settings/PresetsSettings.qml:137
 #, kde-format
@@ -14705,7 +14705,7 @@ msgstr "Chọn tối đa 16 ô đủ điều kiện và nhập một dòng văn 
 #, kde-format
 msgctxt "@info"
 msgid "A target changed or is no longer eligible. No text was sent; refresh the recipient list."
-msgstr "Một ô đích đã thay đổi hoặc không còn đủ điều kiện. Chưa gửi văn bản nào; hãy làm mới danh sách ô nhận."
+msgstr "Một mục tiêu đã thay đổi hoặc không còn đủ điều kiện. Chưa gửi văn bản nào; hãy làm mới danh sách người nhận."
 
 #: src/TabModel.cpp:1105
 #, kde-format

@@ -336,7 +336,7 @@ msgstr "macOS-nøkkelring"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Hemmelige tjeneste (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -494,7 +494,7 @@ msgstr "Vis"
 #, kde-format
 msgctxt "@action:button"
 msgid "Generate new"
-msgstr "Generer ny"
+msgstr "Generer ein ny"
 
 #: src/declarative/AccountProfileSyncDialog.qml:108
 #, kde-format
@@ -4736,7 +4736,7 @@ msgstr "Skriv inn ein frase å sjå etter."
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "This pane already has the maximum of eight watches."
-msgstr "Ruta har allereie nådd grensa på åtte overvakingar."
+msgstr "Ruta har allereie nådd maksimum på åtte klokker."
 
 #: src/declarative/OutputWatchesDialog.qml:52
 #: src/declarative/OutputWatchesDialog.qml:175
@@ -8482,43 +8482,43 @@ msgstr "Gøym for enkeltfaner"
 #, kde-format
 msgctxt "@info"
 msgid "A hidden tab bar can be brought back with %1, or you can access application settings from the context menu."
-msgstr ""
+msgstr "Ei gøymd fanelinje kan hentast fram att med %1, eller du kan opne programinnstillingane frå sprettoppmenyen."
 
 #: src/declarative/settings/AppearanceSettings.qml:494
 #, kde-format
 msgctxt "@info"
 msgid "You can access application settings from the context menu."
-msgstr ""
+msgstr "Du kan opne programinnstillingane frå sprettoppmenyen."
 
 #: src/declarative/settings/AppearanceSettings.qml:502
 #, kde-format
 msgctxt "@option:check"
 msgid "Show status icons"
-msgstr ""
+msgstr "Vis statusikon"
 
 #: src/declarative/settings/AppearanceSettings.qml:522
 #, kde-format
 msgctxt "@option:check"
 msgid "Show pane headers"
-msgstr ""
+msgstr "Vis ruteoverskrifter"
 
 #: src/declarative/settings/AppearanceSettings.qml:536
 #, kde-format
 msgctxt "@title:group"
 msgid "KeyToolBar"
-msgstr ""
+msgstr "KeyToolBar"
 
 #: src/declarative/settings/AppearanceSettings.qml:542
 #, kde-format
 msgctxt "@option:check"
 msgid "Always show KeyToolBar"
-msgstr ""
+msgstr "Vis alltid KeyToolBar"
 
 #: src/declarative/settings/AppearanceSettings.qml:561
 #, kde-format
 msgctxt "@title:window"
 msgid "Specify Font Options"
-msgstr ""
+msgstr "Angi skriftalternativ"
 
 #: src/declarative/settings/AppearanceSettings.qml:571
 #, kde-format
@@ -8530,7 +8530,7 @@ msgstr ""
 #, kde-format
 msgctxt "@label:textbox"
 msgid "Font options"
-msgstr ""
+msgstr "Skriftalternativ"
 
 #: src/declarative/settings/AppearanceSettings.qml:583
 #: src/declarative/settings/ColorSchemeEditor.qml:242
@@ -8546,13 +8546,13 @@ msgstr "Lagra"
 #, kde-format
 msgctxt "@title:window"
 msgid "Import Color Scheme"
-msgstr ""
+msgstr "Importer fargeskjema"
 
 #: src/declarative/settings/AppearanceSettings.qml:626
 #, kde-format
 msgctxt "@item:inlistbox"
 msgid "Konsole Color Schemes (*.colorscheme)"
-msgstr ""
+msgstr "Konsole-fargeskjema (*.colorscheme)"
 
 #: src/declarative/settings/BehaviorSettings.qml:18
 #, kde-format
@@ -8564,31 +8564,31 @@ msgstr "Åtferd"
 #, kde-format
 msgctxt "@title:group"
 msgid "Windows"
-msgstr ""
+msgstr "Vindauge"
 
 #: src/declarative/settings/BehaviorSettings.qml:33
 #, kde-format
 msgctxt "@label:listbox"
 msgid "When opened by other applications:"
-msgstr ""
+msgstr "Når andre program opnar:"
 
 #: src/declarative/settings/BehaviorSettings.qml:41
 #, kde-format
 msgctxt "@item:inlistbox"
 msgid "Open a new window"
-msgstr ""
+msgstr "Opne eit nytt vindauge"
 
 #: src/declarative/settings/BehaviorSettings.qml:41
 #, kde-format
 msgctxt "@item:inlistbox"
 msgid "Open a new tab"
-msgstr ""
+msgstr "Opne ei ny fane"
 
 #: src/declarative/settings/BehaviorSettings.qml:55
 #, kde-format
 msgctxt "@option:check"
 msgid "Use custom size for new windows"
-msgstr ""
+msgstr "Bruk tilpassa storleik for nye vindauge"
 
 #: src/declarative/settings/BehaviorSettings.qml:68
 #, kde-format
@@ -8600,7 +8600,7 @@ msgstr "Kolonnar:"
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Enable custom window size to change the number of columns."
-msgstr ""
+msgstr "Slå på tilpassa vindaugsstorleik for å endre talet på kolonnar."
 
 #: src/declarative/settings/BehaviorSettings.qml:91
 #, kde-format
@@ -8612,7 +8612,7 @@ msgstr "Rader:"
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Enable custom window size to change the number of rows."
-msgstr ""
+msgstr "Slå på tilpassa vindaugsstorleik for å endre talet på rader."
 
 #: src/declarative/settings/BehaviorSettings.qml:115
 #, kde-format
@@ -8624,19 +8624,19 @@ msgstr "Stadfesting"
 #, kde-format
 msgctxt "@option:check"
 msgid "Confirm quit when a command is running"
-msgstr ""
+msgstr "Stadfest avslutting når ein kommando køyrer"
 
 #: src/declarative/settings/BehaviorSettings.qml:137
 #, kde-format
 msgctxt "@option:check"
 msgid "Confirm pasting multiple lines"
-msgstr ""
+msgstr "Stadfest innliming av fleire linjer"
 
 #: src/declarative/settings/BehaviorSettings.qml:151
 #, kde-format
 msgctxt "@title:group"
 msgid "Action palette"
-msgstr ""
+msgstr "Handlingspalett"
 
 #: src/declarative/settings/BehaviorSettings.qml:155
 #, kde-format
@@ -8656,7 +8656,7 @@ msgstr[1] ""
 #, kde-format
 msgctxt "@action:button"
 msgid "Clear pinned actions"
-msgstr ""
+msgstr "Tøm festede handlingar"
 
 #: src/declarative/settings/BehaviorSettings.qml:167
 #, kde-format
@@ -8668,13 +8668,13 @@ msgstr "Utklippstavle"
 #, kde-format
 msgctxt "@info"
 msgid "Middle-click paste also works with this option off."
-msgstr ""
+msgstr "Liming med midtklikk fungerer òg når dette valet er slått av."
 
 #: src/declarative/settings/BehaviorSettings.qml:175
 #, kde-format
 msgctxt "@option:check"
 msgid "Copy mouse-selected text to clipboard"
-msgstr ""
+msgstr "Kopier tekst merkt med musa til utklippstavla"
 
 #: src/declarative/settings/BehaviorSettings.qml:189
 #, kde-format
@@ -8686,25 +8686,25 @@ msgstr "Lenkjer"
 #, kde-format
 msgctxt "@option:check"
 msgid "Require Ctrl when clicking links"
-msgstr ""
+msgstr "Krev Ctrl når du klikkar på lenkjer"
 
 #: src/declarative/settings/BehaviorSettings.qml:209
 #, kde-format
 msgctxt "@title:group"
 msgid "Bell"
-msgstr ""
+msgstr "Signal"
 
 #: src/declarative/settings/BehaviorSettings.qml:212
 #, kde-format
 msgctxt "@info"
 msgid "A bell in an unfocused terminal also sends a desktop notification, which System Settings controls."
-msgstr ""
+msgstr "Eit signal i ein terminal utan fokus sender òg eit skrivebordsvarsel, som Systeminnstillingar styrer."
 
 #: src/declarative/settings/BehaviorSettings.qml:217
 #, kde-format
 msgctxt "@option:check"
 msgid "Flash the terminal border on bell"
-msgstr ""
+msgstr "Blink terminalkanten ved signal"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:34
 #, kde-format
@@ -8758,61 +8758,61 @@ msgstr "Kvit"
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Black"
-msgstr ""
+msgstr "Klår svart"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Red"
-msgstr ""
+msgstr "Klår raud"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Green"
-msgstr ""
+msgstr "Klår grøn"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Yellow"
-msgstr ""
+msgstr "Klår gul"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Blue"
-msgstr ""
+msgstr "Klår blå"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Magenta"
-msgstr ""
+msgstr "Klår magenta"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright Cyan"
-msgstr ""
+msgstr "Klår cyan"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:35
 #, kde-format
 msgctxt "@label:color"
 msgid "Bright White"
-msgstr ""
+msgstr "Klår kvit"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:36
 #, kde-format
 msgctxt "@label:color"
 msgid "Faint Black"
-msgstr ""
+msgstr "Svak svart"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:36
 #, kde-format
 msgctxt "@label:color"
 msgid "Faint Red"
-msgstr ""
+msgstr "Svak raud"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:36
 #, kde-format
@@ -13823,7 +13823,7 @@ msgstr "Køyrebok: %1"
 #: src/RunbookRunner.cpp:607
 #, kde-format
 msgid "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects."
-msgstr "Den gjennomgåtte tidsgrensa for kommandoen er nådd. Stoppar terminalen som høyrer til kommandoen. Sjekk kva kommandoen kan ha gjort."
+msgstr "Tidsgrensa for den gjennomgåtte kommandoen er nådd. Terminalen som høyrer til kommandoen, vert stoppa. Sjekk eventuelle verknader."
 
 #: src/RunbookRunner.cpp:613
 #, kde-format
@@ -14165,7 +14165,7 @@ msgstr "Delinga er sett på pause. Ingen nye skjermbilete eller ny tekst vert se
 #: src/SessionShare.cpp:138
 #, kde-format
 msgid "Sharing resumed with viewport-only text; retained history is no longer sent."
-msgstr "Delinga held fram med berre teksten i det synlege området. Historikken som er teken vare på, vert ikkje lenger send."
+msgstr "Delinga er teken opp att med berre teksten i det synlege området. Historikken som er teken vare på, vert ikkje lenger send."
 
 #: src/SessionShare.cpp:144
 #, kde-format

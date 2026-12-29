@@ -333,7 +333,7 @@ msgstr "צרור המפתחות של macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "שירות סודות (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3326,7 +3326,7 @@ msgstr "פריסה הפעלה שמירה שחזור סביבת עבודה תבנ
 #, kde-format
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "חיפוש בכל פלט המסוף היסטוריה חלוניות"
+msgstr "חיפוש בכל היסטוריית הפלט של המסוף ובכל החלוניות"
 
 #: src/declarative/Main.qml:316
 #, kde-format

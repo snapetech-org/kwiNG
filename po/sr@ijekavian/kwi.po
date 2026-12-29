@@ -55,12 +55,12 @@ msgstr "Тамне пастеле"
 #: schemas.cpp:8
 #, kde-format
 msgid "Forge Dark High Contrast"
-msgstr ""
+msgstr "Forge Dark High Contrast"
 
 #: schemas.cpp:9
 #, kde-format
 msgid "Forge Light High Contrast"
-msgstr ""
+msgstr "Forge Light High Contrast"
 
 #: schemas.cpp:10
 #, kde-format
@@ -619,12 +619,10 @@ msgid "Close Tab?"
 msgstr "Затворити језичак?"
 
 #: src/declarative/Main.qml:1624
-#, fuzzy, kde-format
-#| msgctxt "@action"
-#| msgid "Close Pane"
+#, kde-format
 msgctxt "@title:window"
 msgid "Close Pane?"
-msgstr "Затвори окно"
+msgstr "Затворити окно?"
 
 #: src/declarative/Main.qml:1632
 #, kde-format
@@ -891,18 +889,16 @@ msgid "Font:"
 msgstr "Фонт:"
 
 #: src/declarative/settings/AppearanceSettings.qml:96
-#, fuzzy, kde-format
-#| msgctxt "@action:button"
-#| msgid "More Preset Actions"
+#, kde-format
 msgctxt "@action:button"
 msgid "More Font Actions"
-msgstr "Више радњи за претподешавање"
+msgstr "Више радњи за фонт"
 
 #: src/declarative/settings/AppearanceSettings.qml:101
 #, kde-format
 msgctxt "@action:inmenu"
 msgid "Specify font options…"
-msgstr ""
+msgstr "Задај опције фонта…"
 
 #: src/declarative/settings/AppearanceSettings.qml:110
 #, kde-format
@@ -1090,7 +1086,7 @@ msgstr "Прикажи заглавља окана"
 #, kde-format
 msgctxt "@title:window"
 msgid "Specify Font Options"
-msgstr ""
+msgstr "Задај опције фонта"
 
 #: src/declarative/settings/AppearanceSettings.qml:440
 #, kde-format
@@ -1099,12 +1095,10 @@ msgid "e.g. %1"
 msgstr ""
 
 #: src/declarative/settings/AppearanceSettings.qml:441
-#, fuzzy, kde-format
-#| msgctxt "@action:button"
-#| msgid "Pane Options"
+#, kde-format
 msgctxt "@label:textbox"
 msgid "Font options"
-msgstr "Опције окна"
+msgstr "Опције фонта"
 
 #: src/declarative/settings/AppearanceSettings.qml:452
 #: src/declarative/settings/ColorSchemeEditor.qml:238
@@ -1519,17 +1513,13 @@ msgid "Faint Background"
 msgstr "Блиједа позадина"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:407
-#, fuzzy, kde-format
-#| msgctxt "@title:group"
-#| msgid "Cursor"
+#, kde-format
 msgctxt "@label:color"
 msgid "Cursor:"
-msgstr "Курсор"
+msgstr "Показивач:"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:409
-#, fuzzy, kde-format
-#| msgctxt "@title:group"
-#| msgid "Cursor"
+#, kde-format
 msgctxt "@label:color"
 msgid "Cursor"
 msgstr "Курсор"
@@ -1538,13 +1528,13 @@ msgstr "Курсор"
 #, kde-format
 msgctxt "@label:color"
 msgid "Text under cursor:"
-msgstr ""
+msgstr "Текст испод показивача:"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:419
 #, kde-format
 msgctxt "@label:color"
 msgid "Text Under Cursor"
-msgstr ""
+msgstr "Текст испод показивача"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:427
 #, kde-format
@@ -2548,7 +2538,7 @@ msgstr ""
 #: src/settings/PresetEditor.cpp:349 src/settings/TerminalPresets.cpp:323
 #, kde-format
 msgid "Only user-owned terminal presets can be removed."
-msgstr "Уклонити се могу само кориснична претподешавања терминала."
+msgstr "Уклонити се могу само претподешавања терминала у власништву корисника."
 
 #: src/settings/TerminalPaletteModel.cpp:112
 #, kde-format
@@ -2708,43 +2698,37 @@ msgstr "Отвори везу"
 #, kde-format
 msgctxt "@action:inmenu %1 is the application name"
 msgid "Open with %1"
-msgstr ""
+msgstr "Отвори помоћу %1"
 
 #: src/ui/LinkActions.cpp:129
 #, kde-format
 msgctxt "@action:inmenu"
 msgid "Open Folder With…"
-msgstr ""
+msgstr "Отвори фасциклу помоћу…"
 
 #: src/ui/LinkActions.cpp:129
-#, fuzzy, kde-format
-#| msgctxt "@action"
-#| msgid "Open Link…"
+#, kde-format
 msgctxt "@action:inmenu"
 msgid "Open With…"
-msgstr "Отвори везу…"
+msgstr "Отвори помоћу…"
 
 #: src/ui/LinkActions.cpp:131
 #, kde-format
 msgctxt "@title:menu"
 msgid "Open Folder With"
-msgstr ""
+msgstr "Отвори фасциклу помоћу"
 
 #: src/ui/LinkActions.cpp:131
-#, fuzzy, kde-format
-#| msgctxt "@action"
-#| msgid "Open Link"
+#, kde-format
 msgctxt "@title:menu"
 msgid "Open With"
-msgstr "Отвори везу"
+msgstr "Отвори помоћу"
 
 #: src/ui/LinkActions.cpp:132
-#, fuzzy, kde-format
-#| msgctxt "@title:group"
-#| msgid "Application"
+#, kde-format
 msgctxt "@action:inmenu"
 msgid "Other Application…"
-msgstr "Програм"
+msgstr "Друга апликација…"
 
 #: src/ui/SettingsDialog.cpp:35
 #, kde-format
@@ -3367,7 +3351,7 @@ msgstr "чување извоз излаз изабрани текст тран�
 #: src/declarative/Main.qml
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "претрага целог излаза терминала историја окна"
+msgstr "претрага историје цјелокупног излаза терминала"
 
 #: src/declarative/Main.qml
 msgctxt "@info:keywords"

@@ -333,7 +333,7 @@ msgstr "Portachiavi di macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Servizio segreti (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -14466,7 +14466,7 @@ msgstr "%1 (Modificato)"
 #, kde-format
 msgctxt "@info"
 msgid "Choose opaque text, background, and terminal colors."
-msgstr "Scegli un primo piano opaco, uno sfondo e tutti i 16 colori del terminale."
+msgstr "Scegli colori opachi per il testo, lo sfondo e il terminale."
 
 #: src/settings/TerminalPaletteModel.cpp:386
 #, kde-format

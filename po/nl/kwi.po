@@ -333,7 +333,7 @@ msgstr "macOS-sleutelhanger"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Geheime dienst (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -5465,7 +5465,7 @@ msgstr "Kies een gedeelde map."
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Enter a passphrase with at least 12 characters."
-msgstr "Voer een wachtzin van minstens 12 tekens in."
+msgstr "Voer een wachtwoordzin van minstens 12 tekens in."
 
 #: src/declarative/ProfileSyncDialog.qml:30
 #, kde-format
@@ -13820,7 +13820,7 @@ msgstr "Draaiboek: %1"
 #: src/RunbookRunner.cpp:607
 #, kde-format
 msgid "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects."
-msgstr "De gecontroleerde tijdslimiet voor het commando is bereikt. De bijbehorende terminal wordt gestopt. Controleer eventuele gevolgen."
+msgstr "De time-out voor het beoordeelde commando is bereikt. De bijbehorende terminal wordt gestopt. Controleer eventuele gevolgen."
 
 #: src/RunbookRunner.cpp:613
 #, kde-format

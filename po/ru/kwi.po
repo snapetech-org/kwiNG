@@ -332,7 +332,7 @@ msgstr "Связка ключей macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Служба секретов (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -879,7 +879,7 @@ msgstr "Перейти к створке слева"
 #, kde-format
 msgctxt "@action"
 msgid "Focus Pane Right"
-msgstr "Перейти к створке справа"
+msgstr "Перейти к панели справа"
 
 #: src/declarative/ActionDefinitions.qml:82
 #, kde-format
@@ -1831,7 +1831,7 @@ msgstr "Сохранить фрагмент"
 #, kde-format
 msgctxt "@info"
 msgid "Saved locally. Avoid storing passwords or tokens in snippets."
-msgstr "Фрагмент сохранён локально. Не храните пароли и токены во фрагментах."
+msgstr "Сохранено локально. Не храните пароли и токены во фрагментах."
 
 #: src/declarative/CommandDraft.qml:831
 #, kde-format
@@ -3331,7 +3331,7 @@ msgstr "поиск по всему выводу терминала истори�
 #, kde-format
 msgctxt "@info:keywords"
 msgid "broadcast multi paste selected terminals"
-msgstr "трансляция одновременная вставка выбранные терминалы"
+msgstr "трансляция одновременной вставки в выбранные терминалы"
 
 #: src/declarative/Main.qml:317
 #, kde-format
@@ -13740,7 +13740,7 @@ msgstr "Не удалось архивировать нечитаемую кон
 #: src/RunbookRunner.cpp:405
 #, kde-format
 msgid "Unreadable checkpoint archived locally. Inspect its effects before starting another run."
-msgstr "Нечитаемая контрольная точка сохранена в локальном архиве. Проверьте последствия выполнения, прежде чем запускать инструкцию снова."
+msgstr "Нечитаемая контрольная точка сохранена в локальном архиве. Проверьте её последствия, прежде чем запускать новый процесс."
 
 #: src/RunbookRunner.cpp:407
 #, kde-format
@@ -14040,7 +14040,7 @@ msgstr "Прежде чем разрешить доступ к состояни�
 #: src/SandboxExtension.cpp:799
 #, kde-format
 msgid "Review the current non-private pane and refresh its metadata before running this extension."
-msgstr "Перед запуском расширения проверьте текущую панель вне приватного сеанса и обновите её метаданные."
+msgstr "Перед запуском этого расширения проверьте текущую непубличную панель и обновите её метаданные."
 
 #: src/SandboxExtension.cpp:816
 #, kde-format

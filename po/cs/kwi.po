@@ -333,7 +333,7 @@ msgstr "Klíčenka macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Tajná služba (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -8990,7 +8990,7 @@ msgstr "Barva textu výběru:"
 #, kde-format
 msgctxt "@label:color"
 msgid "Selection Text"
-msgstr "Barva textu výběru"
+msgstr "Text výběru"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:410
 #, kde-format

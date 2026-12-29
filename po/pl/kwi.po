@@ -329,7 +329,7 @@ msgstr "Pęk kluczy macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Usługa sekretów (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3326,7 +3326,7 @@ msgstr "wyszukiwanie całe wyjście terminala historia panele"
 #, kde-format
 msgctxt "@info:keywords"
 msgid "broadcast multi paste selected terminals"
-msgstr "rozsyłanie wklejanie do wielu wybrane terminale"
+msgstr "rozgłaszanie wklejania do wielu wybranych terminali"
 
 #: src/declarative/Main.qml:317
 #, kde-format
@@ -7984,7 +7984,7 @@ msgstr "Zezwalaj nowym gościom na proponowanie jednowierszowych szkiców (ustaw
 #, kde-format
 msgctxt "@option:check"
 msgid "Include alternate-screen apps (editors, TUIs)"
-msgstr "Udostępniaj aplikacje korzystające z ekranu alternatywnego (edytory, aplikacje TUI)"
+msgstr "Uwzględniaj aplikacje korzystające z ekranu alternatywnego (edytory, aplikacje TUI)"
 
 #: src/declarative/SessionShareDialog.qml:47
 #, kde-format
@@ -14014,7 +14014,7 @@ msgstr "Zapisany stan zmienił się lub nie udało się go wyczyścić. Odświe�
 #: src/SandboxExtension.cpp:763
 #, kde-format
 msgid "Local extension state cleared. No guest was run."
-msgstr "Wyczyszczono lokalny stan rozszerzenia. Nie uruchomiono żadnego modułu gościa."
+msgstr "Wyczyszczono lokalny stan rozszerzenia. Nie uruchomiono żadnego kodu gościa."
 
 #: src/SandboxExtension.cpp:778
 #, kde-format

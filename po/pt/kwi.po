@@ -329,7 +329,7 @@ msgstr "Porta-chaves do macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Serviço de segredos (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3324,7 +3324,7 @@ msgstr "pesquisar toda a saída histórico terminal painéis"
 #, kde-format
 msgctxt "@info:keywords"
 msgid "broadcast multi paste selected terminals"
-msgstr "difusão colagem múltipla terminais selecionados"
+msgstr "difusão de colagem múltipla em terminais selecionados"
 
 #: src/declarative/Main.qml:317
 #, kde-format
@@ -13561,7 +13561,7 @@ msgstr "Não foi possível mudar de posição no ficheiro local."
 #: src/ResumableSftp.cpp:95
 #, kde-format
 msgid "Provider refused the verified seek."
-msgstr "O fornecedor recusou o posicionamento verificado."
+msgstr "O fornecedor recusou a procura verificada."
 
 #: src/ResumableSftp.cpp:100
 #, kde-format

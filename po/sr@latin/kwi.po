@@ -332,7 +332,7 @@ msgstr "macOS Keychain"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Tajna služba (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -9860,7 +9860,7 @@ msgstr "Nadgledanje"
 #, kde-format
 msgctxt "@label:spinbox"
 msgid "Silence timeout (seconds):"
-msgstr "Prekovreme tišine (u sekundama):"
+msgstr "Istek čekanja tišine (u sekundama):"
 
 #: src/declarative/settings/TerminalSettings.qml:410
 #, kde-format

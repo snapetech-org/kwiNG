@@ -335,7 +335,7 @@ msgstr "Clauer de macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Servei secret (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -11661,7 +11661,7 @@ msgstr "Exporta el document de fluxos de treball"
 #, kde-format
 msgctxt "@info"
 msgid "Local workflow document exported."
-msgstr "S’ha exportat el document local de fluxos de treball."
+msgstr "S’ha exportat el document local de flux de treball."
 
 #: src/declarative/WorkflowTransferDialog.qml:96
 #, kde-format
@@ -12257,7 +12257,7 @@ msgstr "Apegue diverses línies?"
 #: src/kpart/Part.cpp:335
 #, kde-format
 msgid "Pasting this text may run commands."
-msgstr "L'apegades d'este text podria executar ordres."
+msgstr "Apegar este text podria executar ordres."
 
 #: src/kpart/Part.cpp:344
 #, kde-format

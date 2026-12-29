@@ -178,7 +178,7 @@ msgstr "Nie można zmienić rozmiaru natywnego terminala: %1"
 #: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
-msgstr "Nie można przydzielić pamięci na stan terminala."
+msgstr "Nie można przydzielić stanu terminala."
 
 #: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format

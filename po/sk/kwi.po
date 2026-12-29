@@ -334,7 +334,7 @@ msgstr "Kľúčenka v macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Tajná služba (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3325,7 +3325,7 @@ msgstr "rozloženie relácia uložiť obnoviť pracovný priestor šablóna"
 #, kde-format
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "hľadať vo všetkých výstupoch terminálu história panely"
+msgstr "hľadať v histórii všetkých výstupov terminála"
 
 #: src/declarative/Main.qml:316
 #, kde-format
@@ -9993,181 +9993,181 @@ msgstr "Vybrať kľúč…"
 #, kde-format
 msgctxt "@label:listbox"
 msgid "Agent lifetime"
-msgstr ""
+msgstr "Dĺžka platnosti agenta"
 
 #: src/declarative/SshAgentDialog.qml:140
 #, kde-format
 msgctxt "@item"
 msgid "15 minutes"
-msgstr ""
+msgstr "15 minút"
 
 #: src/declarative/SshAgentDialog.qml:141
 #, kde-format
 msgctxt "@item"
 msgid "1 hour"
-msgstr ""
+msgstr "1 hodina"
 
 #: src/declarative/SshAgentDialog.qml:142
 #, kde-format
 msgctxt "@item"
 msgid "8 hours"
-msgstr ""
+msgstr "8 hodín"
 
 #: src/declarative/SshAgentDialog.qml:143
 #, kde-format
 msgctxt "@item"
 msgid "Agent default"
-msgstr ""
+msgstr "Predvolené nastavenie agenta"
 
 #: src/declarative/SshAgentDialog.qml:145
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Requested key lifetime"
-msgstr ""
+msgstr "Požadovaná platnosť kľúča"
 
 #: src/declarative/SshAgentDialog.qml:152
 #, kde-format
 msgctxt "@option:check"
 msgid "Require agent confirmation for each use"
-msgstr ""
+msgstr "Vyžadovať potvrdenie agenta pri každom použití"
 
 #: src/declarative/SshAgentDialog.qml:158
 #, kde-format
 msgctxt "@info"
 msgid "Locking the shared agent may prevent other apps and automated connections from authenticating until it is unlocked."
-msgstr ""
+msgstr "Uzamknutie zdieľaného agenta môže zabrániť iným aplikáciám a automatizovaným pripojeniam v overení, kým ho neodomknete."
 
 #: src/declarative/SshAgentDialog.qml:159
 #, kde-format
 msgctxt "@info"
 msgid "Unlocking affects the shared agent, not the application window."
-msgstr ""
+msgstr "Odomknutie ovplyvní zdieľaného agenta, nie okno aplikácie."
 
 #: src/declarative/SshAgentDialog.qml:160
 #, kde-format
 msgctxt "@info"
 msgid "Removes the chosen identity from the shared agent, not the key file. Existing clients may lose future authentication."
-msgstr ""
+msgstr "Odstráni vybranú identitu zo zdieľaného agenta, nie súbor kľúča. Existujúci klienti môžu stratiť možnosť ďalšieho overovania."
 
 #: src/declarative/SshAgentDialog.qml:161
 #, kde-format
 msgctxt "@info"
 msgid "The installed ssh-add client prompts for any passphrase in a private terminal pane. Lifetime and confirmation depend on agent support."
-msgstr ""
+msgstr "Nainštalovaný klient ssh-add si vyžiada prípadnú prístupovú frázu v súkromnom paneli terminálu. Dĺžka platnosti a potvrdenie závisia od podpory agenta."
 
 #: src/declarative/SshAgentDialog.qml:165
 #, kde-format
 msgctxt "@option:check"
 msgid "I reviewed this shared-agent action"
-msgstr ""
+msgstr "Skontroloval/-a som túto akciu zdieľaného agenta"
 
 #: src/declarative/SshAgentDialog.qml:168
 #, kde-format
 msgctxt "@action:button"
 msgid "Continue in private terminal…"
-msgstr ""
+msgstr "Pokračovať v súkromnom termináli…"
 
 #: src/declarative/SshAgentDialog.qml:173
 #, kde-format
 msgctxt "@info"
 msgid "Cannot start ssh-add. Check the identity path and provider."
-msgstr ""
+msgstr "Nepodarilo sa spustiť ssh-add. Skontrolujte cestu k identite a poskytovateľa."
 
 #: src/declarative/SshConnections.qml:28
 #, kde-format
 msgctxt "@title:window"
 msgid "Connections and Tunnels"
-msgstr ""
+msgstr "Pripojenia a tunely"
 
 #: src/declarative/SshConnections.qml:72
 #, kde-format
 msgctxt "@info"
 msgid "Open a new tab using the system's SSH client. Host checks, authentication, ports and jump hosts use your OpenSSH configuration. No password is stored here."
-msgstr ""
+msgstr "Otvorte novú kartu pomocou systémového klienta SSH. Kontroly hostiteľov, overovanie, porty a skokové hostitele používajú vašu konfiguráciu OpenSSH. Heslo sa tu neukladá."
 
 #: src/declarative/SshConnections.qml:82
 #, kde-format
 msgctxt "@item"
 msgid "SSH terminal (ssh)"
-msgstr ""
+msgstr "Terminál SSH (ssh)"
 
 #: src/declarative/SshConnections.qml:83
 #, kde-format
 msgctxt "@item"
 msgid "SFTP file-transfer console (sftp)"
-msgstr ""
+msgstr "Konzola na prenos súborov SFTP (sftp)"
 
 #: src/declarative/SshConnections.qml:84
 #, kde-format
 msgctxt "@item"
 msgid "Roaming shell (mosh)"
-msgstr ""
+msgstr "Putovný shell (mosh)"
 
 #: src/declarative/SshConnections.qml:85
 #, kde-format
 msgctxt "@item"
 msgid "Local port forwarding (ssh)"
-msgstr ""
+msgstr "Lokálne presmerovanie portov (ssh)"
 
 #: src/declarative/SshConnections.qml:86
 #, kde-format
 msgctxt "@item"
 msgid "Local SOCKS proxy (ssh)"
-msgstr ""
+msgstr "Lokálny proxy server SOCKS (ssh)"
 
 #: src/declarative/SshConnections.qml:88
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Connection type"
-msgstr ""
+msgstr "Typ pripojenia"
 
 #: src/declarative/SshConnections.qml:96
 #, kde-format
 msgctxt "@info"
 msgid "Install the selected provider on this machine before connecting."
-msgstr ""
+msgstr "Pred pripojením nainštalujte vybraného poskytovateľa na tomto počítači."
 
 #: src/declarative/SshConnections.qml:98
 #, kde-format
 msgctxt "@info"
 msgid "Listens only on 127.0.0.1. Keep the tunnel tab open; close it to stop forwarding."
-msgstr ""
+msgstr "Počúva iba na 127.0.0.1. Nechajte kartu tunela otvorenú; zatvorením zastavíte presmerovanie."
 
 #: src/declarative/SshConnections.qml:100
 #, kde-format
 msgctxt "@info"
 msgid "Mosh must also be available on the remote host and permitted by its network."
-msgstr ""
+msgstr "Mosh musí byť dostupný aj na vzdialenom hostiteľovi a jeho sieť ho musí povoľovať."
 
 #: src/declarative/SshConnections.qml:101
 #, kde-format
 msgctxt "@info"
 msgid "Use the interactive SFTP console to list, upload or download files."
-msgstr ""
+msgstr "Pomocou interaktívnej konzoly SFTP môžete vypisovať, nahrávať alebo sťahovať súbory."
 
 #: src/declarative/SshConnections.qml:126
 #, kde-format
 msgctxt "@info:placeholder"
 msgid "Aliases from SSH config and static includes…"
-msgstr ""
+msgstr "Aliasy z konfigurácie SSH a statických zahrnutí…"
 
 #: src/declarative/SshConnections.qml:146
 #, kde-format
 msgctxt "@info"
 msgid "Discovered names are a static index, not verified routes. Conditional configuration, dynamic tokens and Match commands are evaluated only by SSH when you connect."
-msgstr ""
+msgstr "Zistené názvy tvoria statický index, nejde o overené trasy. Podmienenú konfiguráciu, dynamické tokeny a príkazy Match vyhodnocuje až SSH pri pripájaní."
 
 #: src/declarative/SshConnections.qml:163
 #, kde-format
 msgctxt "@label:spinbox"
 msgid "Local port"
-msgstr ""
+msgstr "Lokálny port"
 
 #: src/declarative/SshConnections.qml:170
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Loopback listening port"
-msgstr ""
+msgstr "Port na počúvanie na lokálnej slučke"
 
 #: src/declarative/SshConnections.qml:177
 #, kde-format
@@ -10179,61 +10179,61 @@ msgstr "Vzdialený cieľ"
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Host reached from the SSH server"
-msgstr ""
+msgstr "Hostiteľ dostupný zo servera SSH"
 
 #: src/declarative/SshConnections.qml:191
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Remote target port"
-msgstr ""
+msgstr "Port vzdialeného cieľa"
 
 #: src/declarative/SshConnections.qml:196
 #, kde-format
 msgctxt "@label:textbox"
 msgid "Saved name (optional)"
-msgstr ""
+msgstr "Uložený názov (voliteľné)"
 
 #: src/declarative/SshConnections.qml:204
 #, kde-format
 msgctxt "@info:placeholder"
 msgid "Connection name"
-msgstr ""
+msgstr "Názov pripojenia"
 
 #: src/declarative/SshConnections.qml:205
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "Saved connection name"
-msgstr ""
+msgstr "Uložený názov pripojenia"
 
 #: src/declarative/SshConnections.qml:213
 #, kde-format
 msgctxt "@info"
 msgid "Connection saved."
-msgstr ""
+msgstr "Pripojenie uložené."
 
 #: src/declarative/SshConnections.qml:213
 #, kde-format
 msgctxt "@info"
 msgid "Could not save. Enter a name and a valid SSH destination without command-line options."
-msgstr ""
+msgstr "Uloženie sa nepodarilo. Zadajte názov a platný cieľ SSH bez možností príkazového riadka."
 
 #: src/declarative/SshConnections.qml:227
 #, kde-format
 msgctxt "@info"
 msgid "Connection removed."
-msgstr ""
+msgstr "Pripojenie odstránené."
 
 #: src/declarative/SshConnections.qml:227
 #, kde-format
 msgctxt "@info"
 msgid "Could not remove the connection."
-msgstr ""
+msgstr "Pripojenie sa nepodarilo odstrániť."
 
 #: src/declarative/SshConnections.qml:237
 #, kde-format
 msgctxt "@option:check"
 msgid "Reconnect after interrupted SSH shell"
-msgstr ""
+msgstr "Znovu pripojiť po prerušení shellu SSH"
 
 #: src/declarative/SshConnections.qml:242
 #, kde-format

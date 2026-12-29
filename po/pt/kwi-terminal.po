@@ -178,7 +178,7 @@ msgstr "Não foi possível redimensionar o terminal nativo: %1"
 #: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
-msgstr "Não foi possível reservar memória para o estado do terminal."
+msgstr "Não foi possível alocar o estado do terminal."
 
 #: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format

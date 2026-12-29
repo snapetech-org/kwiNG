@@ -55,12 +55,12 @@ msgstr "Tamne pastele"
 #: schemas.cpp:8
 #, kde-format
 msgid "Forge Dark High Contrast"
-msgstr ""
+msgstr "Forge Dark High Contrast"
 
 #: schemas.cpp:9
 #, kde-format
 msgid "Forge Light High Contrast"
-msgstr ""
+msgstr "Forge Light High Contrast"
 
 #: schemas.cpp:10
 #, kde-format
@@ -619,12 +619,10 @@ msgid "Close Tab?"
 msgstr "Zatvoriti jezičak?"
 
 #: src/declarative/Main.qml:1624
-#, fuzzy, kde-format
-#| msgctxt "@action"
-#| msgid "Close Pane"
+#, kde-format
 msgctxt "@title:window"
 msgid "Close Pane?"
-msgstr "Zatvori okno"
+msgstr "Zatvoriti okno?"
 
 #: src/declarative/Main.qml:1632
 #, kde-format
@@ -891,18 +889,16 @@ msgid "Font:"
 msgstr "Font:"
 
 #: src/declarative/settings/AppearanceSettings.qml:96
-#, fuzzy, kde-format
-#| msgctxt "@action:button"
-#| msgid "More Preset Actions"
+#, kde-format
 msgctxt "@action:button"
 msgid "More Font Actions"
-msgstr "Više radnji za pretpodešavanje"
+msgstr "Više radnji za font"
 
 #: src/declarative/settings/AppearanceSettings.qml:101
 #, kde-format
 msgctxt "@action:inmenu"
 msgid "Specify font options…"
-msgstr ""
+msgstr "Zadaj opcije fonta…"
 
 #: src/declarative/settings/AppearanceSettings.qml:110
 #, kde-format
@@ -1090,7 +1086,7 @@ msgstr "Prikaži zaglavlja okana"
 #, kde-format
 msgctxt "@title:window"
 msgid "Specify Font Options"
-msgstr ""
+msgstr "Zadaj opcije fonta"
 
 #: src/declarative/settings/AppearanceSettings.qml:440
 #, kde-format
@@ -1099,12 +1095,10 @@ msgid "e.g. %1"
 msgstr ""
 
 #: src/declarative/settings/AppearanceSettings.qml:441
-#, fuzzy, kde-format
-#| msgctxt "@action:button"
-#| msgid "Pane Options"
+#, kde-format
 msgctxt "@label:textbox"
 msgid "Font options"
-msgstr "Opcije okna"
+msgstr "Opcije fonta"
 
 #: src/declarative/settings/AppearanceSettings.qml:452
 #: src/declarative/settings/ColorSchemeEditor.qml:238
@@ -1519,17 +1513,13 @@ msgid "Faint Background"
 msgstr "Blijeda pozadina"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:407
-#, fuzzy, kde-format
-#| msgctxt "@title:group"
-#| msgid "Cursor"
+#, kde-format
 msgctxt "@label:color"
 msgid "Cursor:"
-msgstr "Kursor"
+msgstr "Pokazivač:"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:409
-#, fuzzy, kde-format
-#| msgctxt "@title:group"
-#| msgid "Cursor"
+#, kde-format
 msgctxt "@label:color"
 msgid "Cursor"
 msgstr "Kursor"
@@ -1538,13 +1528,13 @@ msgstr "Kursor"
 #, kde-format
 msgctxt "@label:color"
 msgid "Text under cursor:"
-msgstr ""
+msgstr "Tekst ispod pokazivača:"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:419
 #, kde-format
 msgctxt "@label:color"
 msgid "Text Under Cursor"
-msgstr ""
+msgstr "Tekst ispod pokazivača"
 
 #: src/declarative/settings/ColorSchemeEditor.qml:427
 #, kde-format
@@ -1954,7 +1944,7 @@ msgstr "Nadgledanje"
 #, kde-format
 msgctxt "@label:spinbox"
 msgid "Silence timeout (seconds):"
-msgstr "Prekovrijeme tišine (u sekundama):"
+msgstr "Istek čekanja tišine (u sekundama):"
 
 #: src/declarative/settings/TerminalSettings.qml:370
 #, kde-format
@@ -2710,43 +2700,37 @@ msgstr "Otvori vezu"
 #, kde-format
 msgctxt "@action:inmenu %1 is the application name"
 msgid "Open with %1"
-msgstr ""
+msgstr "Otvori pomoću %1"
 
 #: src/ui/LinkActions.cpp:129
 #, kde-format
 msgctxt "@action:inmenu"
 msgid "Open Folder With…"
-msgstr ""
+msgstr "Otvori fasciklu pomoću…"
 
 #: src/ui/LinkActions.cpp:129
-#, fuzzy, kde-format
-#| msgctxt "@action"
-#| msgid "Open Link…"
+#, kde-format
 msgctxt "@action:inmenu"
 msgid "Open With…"
-msgstr "Otvori vezu…"
+msgstr "Otvori pomoću…"
 
 #: src/ui/LinkActions.cpp:131
 #, kde-format
 msgctxt "@title:menu"
 msgid "Open Folder With"
-msgstr ""
+msgstr "Otvori fasciklu pomoću"
 
 #: src/ui/LinkActions.cpp:131
-#, fuzzy, kde-format
-#| msgctxt "@action"
-#| msgid "Open Link"
+#, kde-format
 msgctxt "@title:menu"
 msgid "Open With"
-msgstr "Otvori vezu"
+msgstr "Otvori pomoću"
 
 #: src/ui/LinkActions.cpp:132
-#, fuzzy, kde-format
-#| msgctxt "@title:group"
-#| msgid "Application"
+#, kde-format
 msgctxt "@action:inmenu"
 msgid "Other Application…"
-msgstr "Program"
+msgstr "Druga aplikacija…"
 
 #: src/ui/SettingsDialog.cpp:35
 #, kde-format

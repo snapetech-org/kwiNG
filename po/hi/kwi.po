@@ -329,7 +329,7 @@ msgstr "macOS Keychain"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "गुप्त सेवा (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3318,7 +3318,7 @@ msgstr "लेआउट सत्र सहेजें बहाल करे�
 #, kde-format
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "खोज सभी टर्मिनल आउटपुट इतिहास पैनल"
+msgstr "टर्मिनल आउटपुट के पूरे इतिहास और सभी पैनलों में खोजें"
 
 #: src/declarative/Main.qml:316
 #, kde-format

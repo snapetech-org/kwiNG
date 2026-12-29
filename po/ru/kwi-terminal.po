@@ -181,7 +181,7 @@ msgstr "Не удалось изменить размер нативного т�
 #: libs/kwi-terminal/src/Session.cpp:31
 #, kde-format
 msgid "Could not allocate terminal state."
-msgstr "Не удалось выделить память под состояние терминала."
+msgstr "Не удалось выделить ресурсы для состояния терминала."
 
 #: libs/kwi-terminal/src/Session.cpp:33
 #, kde-format

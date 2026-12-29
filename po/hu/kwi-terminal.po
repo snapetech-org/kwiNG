@@ -294,7 +294,7 @@ msgstr "A címformátum nem tartalmazhat vezérlőkaraktereket."
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
+msgstr "Minden helyőrzőt } jellel zárjon le. A kapcsos zárójelek szó szerinti megjelenítéséhez használja a {{ és }} jeleket."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format

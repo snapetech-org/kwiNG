@@ -297,7 +297,7 @@ msgstr "Titelformate dürfen keine Steuerzeichen enthalten."
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
+msgstr "Schließe jeden Platzhalter mit }. Verwende {{ und }} für geschweifte Klammern als Text."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format

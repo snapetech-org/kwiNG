@@ -329,7 +329,7 @@ msgstr "Nøkkelring i macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Hemmelig tjeneste (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -487,7 +487,7 @@ msgstr "Vis"
 #, kde-format
 msgctxt "@action:button"
 msgid "Generate new"
-msgstr "Generer ny"
+msgstr "Generer en ny"
 
 #: src/declarative/AccountProfileSyncDialog.qml:108
 #, kde-format
@@ -4729,7 +4729,7 @@ msgstr "Skriv inn en frase å se etter."
 #, kde-format
 msgctxt "@info:accessibility"
 msgid "This pane already has the maximum of eight watches."
-msgstr "Denne ruten har allerede åtte overvåkinger, som er det maksimale antallet."
+msgstr "Denne ruten har allerede nådd maksimum på åtte klokker."
 
 #: src/declarative/OutputWatchesDialog.qml:52
 #: src/declarative/OutputWatchesDialog.qml:175

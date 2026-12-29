@@ -334,7 +334,7 @@ msgstr "macOS-nøglering"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Hemmelig tjeneste (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -7628,7 +7628,7 @@ msgstr "Gemt kontrolpunkt for kompensation · %1 · Den oprindelige kørsel kan 
 #, kde-format
 msgctxt "@info"
 msgid "Saved checkpoint · %1 · %2 steps completed or skipped. A mismatched recipe, shell or directory cannot resume."
-msgstr "Gemt kontrolpunkt · %1 · %2 trin gennemført eller sprunget over. Kørslen kan kun genoptages med samme opskrift, skal og mappe."
+msgstr "Gemt kontrolpunkt · %1 · %2 trin gennemført eller sprunget over. Kørslen kan ikke genoptages, hvis opskrift, skal eller mappe ikke stemmer overens."
 
 #: src/declarative/RunbookExecutionDialog.qml:199
 #, kde-format
@@ -14455,7 +14455,7 @@ msgstr "Kun farveskemaer, der er importeret eller oprettet i kwiNG, kan fjernes.
 #, kde-format
 msgctxt "@item color scheme"
 msgid "Copy of %1"
-msgstr "Kopi av %1"
+msgstr "Kopi af %1"
 
 #: src/settings/TerminalPaletteModel.cpp:314
 #, kde-format

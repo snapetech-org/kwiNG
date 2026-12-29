@@ -329,7 +329,7 @@ msgstr "macOS Keychain"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Perkhidmatan Rahsia (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -13808,7 +13808,7 @@ msgstr "Panduan operasi: %1"
 #: src/RunbookRunner.cpp:607
 #, kde-format
 msgid "Reviewed command timeout reached. Stopping its owned terminal; inspect any effects."
-msgstr "Had masa yang telah disemak untuk perintah ini telah dicapai. Terminal milik perintah itu sedang dihentikan; periksa sebarang kesannya."
+msgstr "Had masa untuk perintah yang telah disemak telah dicapai. Terminal milik perintah itu sedang dihentikan; periksa sebarang kesannya."
 
 #: src/RunbookRunner.cpp:613
 #, kde-format
@@ -14194,7 +14194,7 @@ msgstr "Tetamu %1"
 #: src/SessionShare.cpp:183
 #, kde-format
 msgid "%1 authenticated guests. Share another one-time invitation or revoke individual guests."
-msgstr "%1 tetamu telah disahkan. Kongsi satu lagi jemputan sekali guna atau tarik balik akses tetamu secara individu."
+msgstr "%1 tetamu yang telah disahkan. Kongsi satu lagi jemputan sekali guna atau tarik balik akses tetamu secara individu."
 
 #: src/SessionShare.cpp:190
 #, kde-format

@@ -334,7 +334,7 @@ msgstr "macOS Keychain"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "საიდუმლო სერვისი (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -11082,7 +11082,7 @@ msgstr "აქტივობის მონიტორინგი"
 #, kde-format
 msgctxt "@info:tooltip"
 msgid "Monitoring silence"
-msgstr "სიჩუმისა და აქტივობის მონიტორინგი"
+msgstr "სიჩუმის მონიტორინგი"
 
 #: src/declarative/TerminalTabButton.qml:32
 #, kde-format
@@ -13336,7 +13336,7 @@ msgstr "დანიშნულების მისამართი მო�
 #: src/RemoteFiles.cpp:632
 #, kde-format
 msgid "The remote destination now exists."
-msgstr "დისტანციურ დანიშნულების მისამართზე ფაილი უკვე არსებობს."
+msgstr "დისტანციური დანიშნულების ადგილი ახლა უკვე არსებობს."
 
 #: src/RemoteFiles.cpp:637
 #, kde-format

@@ -329,7 +329,7 @@ msgstr "دسته‌کلید macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "سرویس اسرار (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -12585,7 +12585,7 @@ msgstr "پروژهٔ یک توزیع بازبینی‌شدهٔ WSL را باز �
 #: src/main.cpp:273
 #, kde-format
 msgid "Open a reviewed running container by exact hexadecimal ID."
-msgstr "یک کانتینر بازبینی‌شده و در حال اجرا را با شناسهٔ دقیق شانزده‌شانزدهی آن باز کنید."
+msgstr "یک کانتینرِ بازبینی‌شده و در حال اجرا را با شناسهٔ دقیق شانزده‌شانزدهی آن باز کنید."
 
 #: src/main.cpp:274
 #, kde-format

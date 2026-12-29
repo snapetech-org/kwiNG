@@ -329,7 +329,7 @@ msgstr "Obesek za ključe macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Skrivna storitev (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3322,7 +3322,7 @@ msgstr "postavitev seja shrani obnovi delovni prostor predloga"
 #, kde-format
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "iskanje po vseh izpisih terminala zgodovina plošče"
+msgstr "iskanje po zgodovini vseh izpisov terminala"
 
 #: src/declarative/Main.qml:316
 #, kde-format

@@ -329,7 +329,7 @@ msgstr "Trousseau macOS"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Service des secrets (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3318,7 +3318,7 @@ msgstr "disposition session enregistrer restaurer espace de travail modèle"
 #, kde-format
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "recherche toutes les sorties du terminal historique volets"
+msgstr "rechercher dans tout l’historique des sorties du terminal et dans les volets"
 
 #: src/declarative/Main.qml:316
 #, kde-format

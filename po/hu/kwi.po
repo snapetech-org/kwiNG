@@ -329,7 +329,7 @@ msgstr "macOS-kulcskarika"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Titkos szolgáltatás (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -3318,7 +3318,7 @@ msgstr "elrendezés munkamenet mentés visszaállítás munkaterület sablon"
 #, kde-format
 msgctxt "@info:keywords"
 msgid "search all terminal output history panes"
-msgstr "keresés az összes panel terminálkimenetében előzmények"
+msgstr "keresés az összes terminálkimeneti előzménypanelben"
 
 #: src/declarative/Main.qml:316
 #, kde-format
@@ -12244,7 +12244,7 @@ msgstr "A terminál-munkamenetek között az Előző lap és a Következő lap m
 #: src/kpart/Part.cpp:334
 #, kde-format
 msgid "Paste Multiple Lines?"
-msgstr "Beilleszti a többsoros szöveget?"
+msgstr "Több sor beillesztése?"
 
 #: src/kpart/Part.cpp:335
 #, kde-format

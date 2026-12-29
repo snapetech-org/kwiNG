@@ -333,7 +333,7 @@ msgstr "macOS:n avainnippu"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "Salaisuuspalvelu (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -1114,7 +1114,7 @@ msgstr "Ilmoita seuraavasta toiminnasta"
 #, kde-format
 msgctxt "@action"
 msgid "Monitor Next Period of Silence"
-msgstr "Ilmoita seuraavasta hiljaisesta jaksosta"
+msgstr "Seuraa seuraavaa hiljaista jaksoa"
 
 #: src/declarative/ActionDefinitions.qml:130
 #, kde-format

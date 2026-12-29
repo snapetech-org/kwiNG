@@ -333,7 +333,7 @@ msgstr "macOS 钥匙串"
 #: src/CredentialVault.cpp:63
 #, kde-format
 msgid "Secret Service (secret-tool)"
-msgstr "Secret Service (secret-tool)"
+msgstr "密钥服务 (secret-tool)"
 
 #: src/declarative/AccountProfileSyncDialog.qml:19
 #, kde-format
@@ -14585,7 +14585,7 @@ msgstr "Shell"
 #: src/SshAgent.cpp:21
 #, kde-format
 msgid "Agent query timed out."
-msgstr "查询 SSH 代理超时。"
+msgstr "代理查询超时。"
 
 #: src/SshAgent.cpp:29 src/SshAgent.cpp:45
 #, kde-format

@@ -294,7 +294,7 @@ msgstr "Titelformat får inte innehålla styrtecken."
 #: libs/kwi-terminal/src/TitleFormat.cpp:56
 #, kde-format
 msgid "Close each placeholder with }. Use {{ and }} for literal braces."
-msgstr ""
+msgstr "Stäng varje platshållare med }. Använd {{ och }} för bokstavliga klammerparenteser."
 
 #: libs/kwi-terminal/src/TitleFormat.cpp:93
 #, kde-format
