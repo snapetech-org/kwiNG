@@ -57,6 +57,84 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         button("kwing-open-connection", () => dispatch("open"));
         button("kwing-cancel-connection", () => dispatch("disconnect-request"));
         button("kwing-request-disconnect", () => dispatch("disconnect-request"));
+        button("kwing-open-terminal-input", () => {
+            const inputPanel = document.getElementById("kwing-terminal-input-panel");
+            if (!inputPanel) return;
+            inputPanel.dataset.open = "true";
+            inputPanel.hidden = false;
+            focus("kwing-terminal-input");
+        });
+        button("kwing-close-terminal-input", () => {
+            const inputPanel = document.getElementById("kwing-terminal-input-panel");
+            if (!inputPanel) return;
+            inputPanel.dataset.open = "false";
+            inputPanel.hidden = true;
+            setValue("kwing-terminal-input", "");
+            focus("canvas");
+        });
+        const terminalInput = document.getElementById("kwing-terminal-input");
+        if (terminalInput) {
+            let composing = false;
+            const sendText = text => {
+                if (!text) return;
+                dispatch("terminal-text", { text });
+            };
+            const flushText = () => {
+                if (composing) return;
+                const text = terminalInput.value;
+                terminalInput.value = "";
+                sendText(text);
+            };
+            terminalInput.addEventListener("input", event => {
+                if (composing || event.isComposing) return;
+                flushText();
+            });
+            terminalInput.addEventListener("compositionstart", () => { composing = true; });
+            terminalInput.addEventListener("compositionend", event => {
+                composing = false;
+                const text = event.data || terminalInput.value;
+                terminalInput.value = "";
+                sendText(text);
+            });
+            const keyNames = new Map([
+                ["Enter", "enter"], ["Backspace", "backspace"], ["Delete", "delete"],
+                ["Escape", "escape"], ["Insert", "insert"], ["ArrowUp", "up"],
+                ["ArrowDown", "down"], ["ArrowLeft", "left"], ["ArrowRight", "right"],
+                ["Home", "home"], ["End", "end"], ["PageUp", "page-up"], ["PageDown", "page-down"],
+                ...Array.from({ length: 24 }, (_, index) => [`F${index + 1}`, `f${index + 1}`]),
+            ]);
+            terminalInput.addEventListener("keydown", event => {
+                if (event.isComposing || (event.getModifierState && event.getModifierState("AltGraph"))) return;
+                let text = "";
+                let name = keyNames.get(event.key) || "";
+                if (!name && event.ctrlKey && event.key.toLowerCase() === "i") {
+                    text = event.key;
+                } else if (!name && (event.ctrlKey || event.altKey) && event.key.length === 1) {
+                    text = event.key;
+                } else if (!name) {
+                    return;
+                }
+                event.preventDefault();
+                dispatch("terminal-key", {
+                    text,
+                    name,
+                    control: event.ctrlKey,
+                    alt: event.altKey,
+                    shift: event.shiftKey,
+                });
+            });
+            const sendKey = (name, text = "", control = false) => {
+                dispatch("terminal-key", { text, name, control, alt: false, shift: false });
+                terminalInput.focus();
+            };
+            for (const [id, name] of [
+                ["kwing-terminal-escape", "escape"], ["kwing-terminal-tab", "tab"],
+                ["kwing-terminal-up", "up"], ["kwing-terminal-down", "down"],
+                ["kwing-terminal-left", "left"], ["kwing-terminal-right", "right"],
+            ]) button(id, () => sendKey(name));
+            button("kwing-terminal-ctrl-c", () => sendKey("", "c", true));
+            button("kwing-terminal-ctrl-d", () => sendKey("", "d", true));
+        }
         button("kwing-history-older", () => {
             dispatch("history-page", { direction: 1 });
             focus("kwing-terminal-transcript");
@@ -125,7 +203,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
     }
 
     export function installConnectionActionEvents(callback) {
-        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom"]) {
+        for (const name of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key"]) {
             window.addEventListener(`kwing-connection-${name}`, callback);
         }
     }
@@ -145,6 +223,8 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         const canvas = document.getElementById("canvas");
         const transcript = document.getElementById("kwing-terminal-transcript");
         const searchPanel = document.getElementById("kwing-terminal-search");
+        const terminalInputPanel = document.getElementById("kwing-terminal-input-panel");
+        const openTerminalInput = document.getElementById("kwing-open-terminal-input");
         const searchInput = document.getElementById("kwing-search-query");
         const searchStatusElement = document.getElementById("kwing-search-status");
         const sessionStatusElement = document.getElementById("kwing-session-status");
@@ -152,6 +232,17 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         if (controls) controls.inert = modalVisible;
         if (canvas) canvas.inert = modalVisible;
         if (transcript) transcript.inert = modalVisible;
+        if (terminalInputPanel) {
+            const inputWasOpen = terminalInputPanel.dataset.open === "true";
+            if (!sessionActive || modalVisible) {
+                terminalInputPanel.dataset.open = "false";
+                setValue("kwing-terminal-input", "");
+            }
+            const inputOpen = terminalInputPanel.dataset.open === "true" && sessionActive && !modalVisible;
+            terminalInputPanel.hidden = !inputOpen;
+            terminalInputPanel.inert = !sessionActive || modalVisible;
+            if (inputWasOpen && !inputOpen && !modalVisible) focus("canvas");
+        }
         if (searchPanel) {
             searchPanel.hidden = !searchVisible;
             searchPanel.inert = modalVisible;
@@ -167,6 +258,7 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
         }
         if (searchStatusElement) searchStatusElement.textContent = searchStatus;
         if (open) open.hidden = connecting || sessionActive;
+        if (openTerminalInput) openTerminalInput.hidden = !sessionActive;
         if (cancel) cancel.hidden = !connecting;
         if (disconnect) disconnect.hidden = !sessionActive;
         if (submit) submit.disabled = connecting || sessionActive;
@@ -478,6 +570,40 @@ pub fn install_connection_events(window: &super::MainWindow) {
                     .and_then(|value| value.as_bool())
                     .unwrap_or(false);
                 window.invoke_search_terminal(window.get_search_query(), backwards);
+            }
+            "kwing-connection-terminal-text" => {
+                let text = js_sys::Reflect::get(&event, &"detail".into())
+                    .ok()
+                    .and_then(|detail| js_sys::Reflect::get(&detail, &"text".into()).ok())
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default();
+                if !text.is_empty() {
+                    window.invoke_send_text(text.into());
+                }
+            }
+            "kwing-connection-terminal-key" => {
+                let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {
+                    return;
+                };
+                let string_field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                let bool_field = |name: &str| {
+                    js_sys::Reflect::get(&detail, &name.into())
+                        .ok()
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(false)
+                };
+                window.invoke_send_key(
+                    string_field("text").into(),
+                    string_field("name").into(),
+                    bool_field("control"),
+                    bool_field("alt"),
+                    bool_field("shift"),
+                );
             }
             "kwing-connection-field-update" => {
                 let Ok(detail) = js_sys::Reflect::get(&event, &"detail".into()) else {

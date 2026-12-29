@@ -109,6 +109,8 @@
       #kwing-browser-controls button,
       #kwing-terminal-search input,
       #kwing-terminal-search button,
+      #kwing-terminal-input-panel input,
+      #kwing-terminal-input-panel button,
       #kwing-connection-panel input,
       #kwing-connection-panel button,
       #kwing-disconnect-panel button {
@@ -145,6 +147,25 @@
       }
       #kwing-terminal-search input { min-width: 8rem; flex: 1; }
       #kwing-terminal-search output { min-width: 4rem; color: #a9b5c3; }
+      #kwing-terminal-input-panel[hidden] { display: none !important; }
+      #kwing-terminal-input-panel {
+        position: fixed;
+        z-index: 1;
+        inset: auto 8px 64px 8px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 8px;
+        color: #e6edf3;
+        background: #11151b;
+        border: 1px solid #394453;
+        border-radius: 6px;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #kwing-terminal-input-panel label { flex: 1 1 100%; }
+      #kwing-terminal-input { min-width: 8rem; flex: 1; }
+      #kwing-terminal-input-panel :focus-visible { outline: 2px solid #65c8ff; outline-offset: 2px; }
       #kwing-modal-backdrop {
         position: fixed;
         z-index: 2;
@@ -206,6 +227,7 @@
       <button id="kwing-open-connection" type="button">Connect SSH</button>
       <button id="kwing-cancel-connection" type="button" hidden>Cancel connection</button>
       <button id="kwing-request-disconnect" type="button" hidden>Disconnect</button>
+      <button id="kwing-open-terminal-input" type="button" hidden>Type to terminal</button>
       <button id="kwing-history-older" type="button" aria-label="Show older terminal output">Older ↑</button>
       <button id="kwing-history-newer" type="button" aria-label="Show newer terminal output">Newer ↓</button>
       <button id="kwing-zoom-out" type="button" aria-label="Decrease terminal text size">A−</button>
@@ -215,6 +237,19 @@
       <button id="kwing-open-review" type="button">Select and copy</button>
       <output id="kwing-session-status" aria-label="Session status" aria-live="polite" aria-atomic="true"></output>
     </nav>
+    <section id="kwing-terminal-input-panel" role="group" aria-label="Terminal keyboard input" hidden>
+      <label for="kwing-terminal-input">Characters are sent directly to the terminal.</label>
+      <input id="kwing-terminal-input" type="password" inputmode="text" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Terminal keyboard input" />
+      <button id="kwing-terminal-escape" type="button">Esc</button>
+      <button id="kwing-terminal-tab" type="button">Tab</button>
+      <button id="kwing-terminal-ctrl-c" type="button">Ctrl+C</button>
+      <button id="kwing-terminal-ctrl-d" type="button">Ctrl+D</button>
+      <button id="kwing-terminal-up" type="button" aria-label="Up arrow">↑</button>
+      <button id="kwing-terminal-down" type="button" aria-label="Down arrow">↓</button>
+      <button id="kwing-terminal-left" type="button" aria-label="Left arrow">←</button>
+      <button id="kwing-terminal-right" type="button" aria-label="Right arrow">→</button>
+      <button id="kwing-close-terminal-input" type="button">Close keyboard</button>
+    </section>
     <form id="kwing-terminal-search" role="search" aria-label="Find in terminal scrollback" hidden>
       <label for="kwing-search-query">Find text</label>
       <input id="kwing-search-query" type="search" autocomplete="off" />

@@ -57,6 +57,10 @@ const ids = [
     "kwing-history-older", "kwing-history-newer",
     "kwing-session-status",
     "kwing-zoom-out", "kwing-zoom-in",
+    "kwing-open-terminal-input", "kwing-terminal-input-panel", "kwing-terminal-input",
+    "kwing-close-terminal-input", "kwing-terminal-escape", "kwing-terminal-tab",
+    "kwing-terminal-ctrl-c", "kwing-terminal-ctrl-d", "kwing-terminal-up",
+    "kwing-terminal-down", "kwing-terminal-left", "kwing-terminal-right",
 ];
 const elements = Object.fromEntries(ids.map(id => [id, new Element(id)]));
 elements["kwing-connection-panel"].children = [
@@ -85,6 +89,10 @@ const window = {
     },
 };
 const source = fs.readFileSync(path.join(__dirname, "../src/web_accessibility.rs"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
+assert.match(html, /id="kwing-open-terminal-input"/);
+assert.match(html, /id="kwing-terminal-input" type="password"/);
+assert.match(html, /aria-label="Terminal keyboard input"/);
 const match = source.match(/#\[wasm_bindgen\(inline_js = r#"\n([\s\S]*?)\n"#\)\]/);
 assert.ok(match, "inline browser bridge found");
 const script = match[1].replace(/\bexport function /g, "function ");
@@ -92,7 +100,7 @@ const context = vm.createContext({ document, window, CustomEvent: TestEvent, Eve
 vm.runInContext(script, context);
 
 const actions = new Map();
-for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom"]) {
+for (const action of ["open", "cancel", "submit", "field-update", "lookup-host-key", "disconnect-request", "keep", "confirm-disconnect", "history-page", "review-open", "search-open", "search-close", "search-query", "search-next", "zoom", "terminal-text", "terminal-key"]) {
     window.addEventListener(`kwing-connection-${action}`, event => actions.set(action, event.detail));
 }
 
@@ -169,6 +177,34 @@ elements["kwing-cancel-connection"].click();
 assert.equal(actions.has("disconnect-request"), true);
 elements["kwing-show-terminal-output"].click();
 assert.equal(document.activeElement, elements["kwing-terminal-transcript"]);
+context.updateConnectionControls(false, false, true, false, false, "Connected", false, "SSH · keith@shell.example:2222", "shell.example", "2222", "keith", "SHA256:key", "https://gateway.example", false, "", "");
+assert.equal(elements["kwing-open-terminal-input"].hidden, false);
+assert.equal(elements["kwing-terminal-input-panel"].hidden, true);
+elements["kwing-open-terminal-input"].click();
+assert.equal(elements["kwing-terminal-input-panel"].hidden, false);
+assert.equal(document.activeElement, elements["kwing-terminal-input"]);
+elements["kwing-terminal-input"].value = "ls -la";
+elements["kwing-terminal-input"].dispatchEvent(new TestEvent("input", { target: elements["kwing-terminal-input"] }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "ls -la" });
+assert.equal(elements["kwing-terminal-input"].value, "");
+elements["kwing-terminal-input"].dispatchEvent(new TestEvent("compositionstart"));
+elements["kwing-terminal-input"].value = "水";
+elements["kwing-terminal-input"].dispatchEvent(new TestEvent("input", { target: elements["kwing-terminal-input"], isComposing: true }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "ls -la" });
+elements["kwing-terminal-input"].dispatchEvent(new TestEvent("compositionend", { data: "水" }));
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-text"))), { text: "水" });
+const mobileArrow = new TestEvent("keydown", { key: "ArrowUp", ctrlKey: false, altKey: false, shiftKey: false });
+elements["kwing-terminal-input"].dispatchEvent(mobileArrow);
+assert.equal(mobileArrow.defaultPrevented, true);
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key"))), { text: "", name: "up", control: false, alt: false, shift: false });
+elements["kwing-terminal-ctrl-c"].click();
+assert.deepEqual(JSON.parse(JSON.stringify(actions.get("terminal-key"))), { text: "c", name: "", control: true, alt: false, shift: false });
+const inputTab = new TestEvent("keydown", { key: "Tab", ctrlKey: false, altKey: false, shiftKey: false });
+elements["kwing-terminal-input"].dispatchEvent(inputTab);
+assert.equal(inputTab.defaultPrevented, false);
+elements["kwing-close-terminal-input"].click();
+assert.equal(elements["kwing-terminal-input-panel"].hidden, true);
+assert.equal(document.activeElement, elements.canvas);
 elements["kwing-history-older"].click();
 assert.equal(actions.get("history-page").direction, 1);
 assert.equal(document.activeElement, elements["kwing-terminal-transcript"]);
