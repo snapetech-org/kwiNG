@@ -42,7 +42,6 @@ pub fn run() {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn terminal_grid(window: &MainWindow) -> (u16, u16) {
     let width = window.get_viewport_width();
     let height = window.get_viewport_height();
@@ -96,17 +95,25 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     } else {
         initial_label.clone().into()
     });
+    window.set_session_active(initial_transport.is_some());
     let transport = Arc::new(Mutex::new(initial_transport));
+    let pending = std::rc::Rc::new(std::cell::RefCell::new(
+        None::<(Box<dyn session::SessionTransport>, String)>,
+    ));
+    let reset = std::rc::Rc::new(std::cell::Cell::new(false));
     let session_label = Arc::new(Mutex::new(initial_label));
     if transport
         .lock()
         .map(|current| current.is_none())
         .unwrap_or(true)
     {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         window.set_status("No session · connect to a remote SSH host".into());
     }
     let window_transport = Arc::clone(&transport);
+    let close_pending = pending.clone();
     window.window().on_close_requested(move || {
+        close_pending.borrow_mut().take();
         if let Ok(mut transport) = window_transport.lock()
             && let Some(transport) = transport.as_mut()
         {
@@ -126,6 +133,25 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let page_rows = Arc::new(AtomicUsize::new(usize::from(initial_size.0)));
     let key_page_rows = Arc::clone(&page_rows);
     let key_transport = Arc::clone(&transport);
+    let input_window = window.as_weak();
+    let send = std::rc::Rc::new(move |bytes: &[u8]| {
+        let Some(window) = input_window.upgrade() else { return };
+        if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
+            return;
+        }
+        let sent = key_transport.lock().is_ok_and(|mut current| {
+            current.as_mut().is_some_and(|transport| {
+                transport.state() == TransportState::Running && transport.write_input(bytes).is_ok()
+            })
+        });
+        window.set_input_error(if sent {
+            "".into()
+        } else {
+            "Input not sent · check the connection and retry".into()
+        });
+    });
+    let literal = send.clone();
+    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
     window.on_send_key(move |text, control, alt, shift| {
         if shift
             && !key_alternate_screen.load(Ordering::Relaxed)
@@ -148,23 +174,41 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             alt,
             key_application_cursor.load(Ordering::Relaxed),
         );
-        if !bytes.is_empty() {
-            if let Ok(mut transport) = key_transport.lock()
-                && let Some(transport) = transport.as_mut()
-            {
-                let _ = transport.write_input(&bytes);
-            }
-        }
+        send(&bytes);
     });
 
-    let connect_transport = Arc::clone(&transport);
-    let connect_label = Arc::clone(&session_label);
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+    {
+        window.set_local_supported(true);
+        let local_pending = pending.clone();
+        let local_window = window.as_weak();
+        window.on_open_local(move || {
+            let Some(window) = local_window.upgrade() else { return };
+            if window.get_session_active() || window.get_connecting() {
+                return;
+            }
+            let (rows, cols) = terminal_grid(&window);
+            match spawn_local_shell(rows, cols) {
+                Ok(shell) => {
+                    *local_pending.borrow_mut() = Some((shell, "Local shell".to_owned()));
+                    window.set_connecting(true);
+                }
+                Err(error) => window.set_input_error(format!("Could not start local shell: {error}").into()),
+            }
+        });
+    }
+
+    let connect_pending = pending.clone();
     let connect_window = window.as_weak();
     window.on_connect_ssh(
         move |gateway_url, gateway_token, host, port, username, expected_fingerprint, password| {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
+            if window.get_connecting() {
+                return;
+            }
+            window.set_input_error("".into());
             let _ = (gateway_url, gateway_token);
             let port = match port.as_str().parse::<u16>() {
                 Ok(port) if port != 0 => port,
@@ -189,21 +233,12 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                 cols,
             ) {
                 Ok(next_transport) => {
-                    if let Ok(mut current) = connect_transport.lock() {
-                        if let Some(mut old_transport) = current.replace(next_transport) {
-                            old_transport.close();
-                        }
-                    }
-                    if let Ok(mut current_label) = connect_label.lock() {
-                        *current_label = label;
-                    }
-                    if let Ok(current_label) = connect_label.lock() {
-                        window.set_session_title(current_label.clone().into());
-                    }
+                    *connect_pending.borrow_mut() = Some((next_transport, label));
+                    window.set_connecting(true);
                     window.set_ssh_password("".into());
                     window.set_gateway_token("".into());
                     window.set_connection_panel_visible(false);
-                    window.set_status("SSH · Connecting after host-key verification…".into());
+                    window.set_status("SSH · Verifying host and opening shell…".into());
                 }
                 Err(error) => {
                     window.set_ssh_password("".into());
@@ -214,10 +249,21 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         },
     );
 
+    let disconnect_pending = pending.clone();
+    let disconnect_reset = reset.clone();
     let disconnect_transport = Arc::clone(&transport);
     let disconnect_label = Arc::clone(&session_label);
     let disconnect_window = window.as_weak();
     window.on_disconnect_session(move || {
+        if let Some((mut candidate, _)) = disconnect_pending.borrow_mut().take() {
+            candidate.close();
+            if let Some(window) = disconnect_window.upgrade() {
+                window.set_connecting(false);
+                window.set_input_error("Connection cancelled".into());
+            }
+            return;
+        }
+        disconnect_reset.set(true);
         if let Ok(mut current) = disconnect_transport.lock()
             && let Some(mut old_transport) = current.take()
         {
@@ -227,6 +273,9 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             label.clear();
         }
         if let Some(window) = disconnect_window.upgrade() {
+            window.set_session_active(false);
+            window.set_input_error("".into());
+            window.set_terminal_rows(Default::default());
             window.set_session_title("No session".into());
             window.set_status("Session disconnected".into());
         }
@@ -247,6 +296,7 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     let timer_session_label = Arc::clone(&session_label);
     let mut previous_state = None;
     let mut previous_size = initial_size;
+    let mut previous_panel_visible = false;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -255,6 +305,50 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             let mut changed = false;
             if let Some(window) = weak_window.upgrade() {
                 let (rows, cols) = terminal_grid(&window);
+                // Spawning a worker only starts the handshake. Keep the old PTY
+                // and its history until the candidate actually owns a shell.
+                let panel_visible = window.get_connection_panel_visible();
+                changed |= previous_panel_visible && !panel_visible && !window.get_connecting();
+                previous_panel_visible = panel_visible;
+                let candidate_state = pending.borrow().as_ref().map(|(next, _)| next.state());
+                if let Some(state) = candidate_state
+                    && state != TransportState::Connecting
+                    && let Some((next, label)) = pending.borrow_mut().take()
+                {
+                    window.set_connecting(false);
+                    match state {
+                        TransportState::Running => {
+                            if let Ok(mut active) = transport.lock() {
+                                if let Some(mut old) = active.replace(next) {
+                                    old.close();
+                                }
+                                if let Ok(mut current) = timer_session_label.lock() {
+                                    *current = label.clone();
+                                }
+                                window.set_session_title(label.into());
+                                window.set_input_error("".into());
+                                reset.set(true);
+                            }
+                        }
+                        TransportState::Failed(error) => window.set_input_error(error.into()),
+                        _ => window.set_input_error("New session closed during startup".into()),
+                    }
+                }
+                if reset.replace(false) {
+                    parser = vt100::Parser::new(
+                        NonZeroU16::new(rows).expect("clamped rows"),
+                        NonZeroU16::new(cols).expect("clamped columns"),
+                        10_000,
+                    );
+                    timer_scrollback_offset.store(0, Ordering::Relaxed);
+                    previous_size = if transport.lock().is_ok_and(|t| t.is_some()) {
+                        (0, 0)
+                    } else {
+                        (rows, cols)
+                    };
+                    previous_state = None;
+                    changed = true;
+                }
                 if (rows, cols) != previous_size {
                     let resized = resize_transport
                         .lock()
@@ -323,7 +417,10 @@ fn run_native_terminal(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                         Some(TransportState::Failed(error)) => format!("{label} · {error}"),
                         None => "No session · connect to a remote SSH host".to_owned(),
                     };
-                    window.set_status(status.into());
+                    window.set_session_active(current_state == Some(TransportState::Running));
+                    if !window.get_connecting() && !window.get_connection_panel_visible() {
+                        window.set_status(status.into());
+                    }
                 }
             }
         },
@@ -517,21 +614,38 @@ fn terminal_key_bytes(text: &str, control: bool, alt: bool, application_cursor: 
         "insert" => "\u{1b}[2~",
         _ => text,
     };
-    if control && special.len() == 1 {
-        let byte = special.as_bytes()[0].to_ascii_lowercase();
-        if byte.is_ascii_lowercase() {
-            return vec![byte - b'a' + 1];
-        }
-        if matches!(byte, b'[' | b'\\' | b']' | b'^' | b'_' | b'?') {
-            return vec![byte & 0x1f];
-        }
-    }
     let mut bytes = Vec::with_capacity(special.len() + usize::from(alt));
     if alt {
         bytes.push(0x1b);
     }
-    bytes.extend_from_slice(special.as_bytes());
+    if control && special.len() == 1 {
+        let byte = special.as_bytes()[0].to_ascii_uppercase();
+        bytes.push(match byte {
+            b' ' | b'2' => 0,
+            b'@'..=b'_' => byte & 0x1f,
+            b'?' | b'8' => 0x7f,
+            b'3'..=b'7' => byte - b'3' + 0x1b,
+            _ => special.as_bytes()[0],
+        });
+    } else {
+        bytes.extend_from_slice(special.as_bytes());
+    }
     bytes
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::terminal_key_bytes;
+
+    #[test]
+    fn control_and_alt_reach_the_foreground_process() {
+        for (text, byte) in [("c", 3), ("C", 3), (" ", 0), ("@", 0), ("?", 127), ("[", 27), ("7", 31)] {
+            assert_eq!(terminal_key_bytes(text, true, false, false), vec![byte]);
+            assert_eq!(terminal_key_bytes(text, true, true, false), vec![27, byte]);
+        }
+        assert_eq!(terminal_key_bytes("up", false, false, true), b"\x1bOA");
+        assert_eq!(terminal_key_bytes("enter", false, false, false), b"\r");
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -592,7 +706,65 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let scrollback_limit = Rc::new(Cell::new(0_usize));
     let page_rows = Rc::new(Cell::new(28_usize));
 
+    fn detach(socket: WebSocket) {
+        socket.set_onopen(None);
+        socket.set_onmessage(None);
+        socket.set_onclose(None);
+        socket.set_onerror(None);
+        let _ = socket.close();
+    }
+
+    let abort = Rc::new(RefCell::new(None::<web_sys::AbortController>));
+    let reset = {
+        let parser = parser.clone();
+        let output = output.clone();
+        let queued_bytes = queued_bytes.clone();
+        let scrollback_offset = scrollback_offset.clone();
+        let scrollback_limit = scrollback_limit.clone();
+        let application_cursor = application_cursor.clone();
+        let alternate_screen = alternate_screen.clone();
+        Rc::new(move |window: &MainWindow| {
+            let (rows, cols) = terminal_grid(window);
+            *parser.borrow_mut() = vt100::Parser::new(
+                NonZeroU16::new(rows).expect("clamped rows"),
+                NonZeroU16::new(cols).expect("clamped columns"),
+                10_000,
+            );
+            output.borrow_mut().clear();
+            queued_bytes.set(0);
+            scrollback_offset.set(0);
+            scrollback_limit.set(0);
+            application_cursor.set(false);
+            alternate_screen.set(false);
+            window.set_terminal_rows(Default::default());
+            window.set_input_error("".into());
+        })
+    };
+    window.set_session_title("No session".into());
+    window.set_status("Connect through a user-managed secure gateway".into());
+
     let key_socket = Rc::clone(&socket);
+    let key_state = state.clone();
+    let input_window = window.as_weak();
+    let send = Rc::new(move |bytes: &[u8]| {
+        let Some(window) = input_window.upgrade() else { return };
+        if bytes.is_empty() || window.get_connection_panel_visible() || window.get_connecting() {
+            return;
+        }
+        let sent = *key_state.borrow() == BrowserState::Running
+            && key_socket.borrow().as_ref().is_some_and(|socket| {
+                socket.ready_state() == WebSocket::OPEN
+                    && (socket.buffered_amount() as usize).saturating_add(bytes.len()) <= 1024 * 1024
+                    && socket.send_with_u8_array(bytes).is_ok()
+            });
+        window.set_input_error(if sent {
+            "".into()
+        } else {
+            "Input not sent · check the gateway and retry".into()
+        });
+    });
+    let literal = send.clone();
+    window.on_send_text(move |text| literal(text.as_str().as_bytes()));
     let key_application_cursor = Rc::clone(&application_cursor);
     let key_alternate_screen = Rc::clone(&alternate_screen);
     let key_scrollback_offset = Rc::clone(&scrollback_offset);
@@ -614,14 +786,11 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             return;
         }
         let bytes = terminal_key_bytes(text.as_str(), control, alt, key_application_cursor.get());
-        if !bytes.is_empty()
-            && let Some(socket) = key_socket.borrow().as_ref()
-            && socket.ready_state() == WebSocket::OPEN
-        {
-            let _ = socket.send_with_u8_array(&bytes);
-        }
+        send(&bytes);
     });
 
+    let connect_abort = abort.clone();
+    let connect_reset = reset.clone();
     let connect_socket = Rc::clone(&socket);
     let connect_handlers = Rc::clone(&handlers);
     let connect_output = Rc::clone(&output);
@@ -634,6 +803,10 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             let Some(window) = connect_window.upgrade() else {
                 return;
             };
+            if matches!(*connect_state.borrow(), BrowserState::Connecting | BrowserState::Running) {
+                window.set_status("Disconnect the current gateway session first".into());
+                return;
+            }
             let gateway_url = gateway_url.to_string().trim_end_matches('/').to_owned();
             let gateway_token = zeroize::Zeroizing::new(gateway_token.to_string());
             let host = host.to_string();
@@ -672,12 +845,20 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                 window.set_status("Gateway token must contain at least 32 characters".into());
                 return;
             }
+            let Ok(controller) = web_sys::AbortController::new() else {
+                window.set_status("This browser cannot cancel gateway requests".into());
+                return;
+            };
+            let signal = controller.signal();
+            if let Some(previous) = connect_abort.replace(Some(controller)) {
+                previous.abort();
+            }
             if let Some(old_socket) = connect_socket.borrow_mut().take() {
-                let _ = old_socket.close();
+                detach(old_socket);
             }
             connect_handlers.borrow_mut().take();
-            connect_output.borrow_mut().clear();
-            connect_queued_bytes.set(0);
+            connect_reset(&window);
+            window.set_connecting(true);
             *connect_state.borrow_mut() = BrowserState::Connecting;
             let label = format!("SSH · {username}@{host}:{port}");
             *connect_label.borrow_mut() = label.clone();
@@ -702,6 +883,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                     )?;
                     let options = RequestInit::new();
                     options.set_method("POST");
+                    options.set_signal(Some(&signal));
                     options.set_headers(&headers);
                     let request = Request::new_with_str_and_init(
                         &format!("{gateway_origin}/api/ticket"),
@@ -730,6 +912,12 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                 }
                 .await;
 
+                // The response can already be queued when Cancel is pressed.
+                if signal.aborted() {
+                    return;
+                }
+                let Some(surface) = ticket_window.upgrade() else { return };
+                let (rows, columns) = terminal_grid(&surface);
                 let ticket = match ticket_result {
                     Ok(ticket) => ticket,
                     Err(error) => {
@@ -768,8 +956,8 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                     "username": username,
                     "expected_fingerprint": expected_fingerprint,
                     "password": password.as_str(),
-                    "rows": 28,
-                    "columns": 96
+                    "rows": rows,
+                    "columns": columns
                 })) {
                     Ok(value) => value,
                     Err(_) => {
@@ -859,7 +1047,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
 
                 let close_state = Rc::clone(&ticket_state);
                 let onclose = Closure::<dyn FnMut(CloseEvent)>::new(move |_| {
-                    *close_state.borrow_mut() = BrowserState::Closed;
+                    if !matches!(*close_state.borrow(), BrowserState::Failed(_)) {
+                        *close_state.borrow_mut() = BrowserState::Closed;
+                    }
                 });
                 let error_state = Rc::clone(&ticket_state);
                 let onerror = Closure::<dyn FnMut(Event)>::new(move |_| {
@@ -882,17 +1072,25 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         },
     );
 
+    let disconnect_label = session_label.clone();
     let disconnect_socket = Rc::clone(&socket);
     let disconnect_handlers = Rc::clone(&handlers);
     let disconnect_state = Rc::clone(&state);
     let disconnect_window = window.as_weak();
     window.on_disconnect_session(move || {
-        if let Some(socket) = disconnect_socket.borrow_mut().take() {
-            let _ = socket.close();
+        if let Some(controller) = abort.borrow_mut().take() {
+            controller.abort();
         }
+        if let Some(socket) = disconnect_socket.borrow_mut().take() {
+            detach(socket);
+        }
+        disconnect_label.borrow_mut().clear();
         disconnect_handlers.borrow_mut().take();
         *disconnect_state.borrow_mut() = BrowserState::Closed;
         if let Some(window) = disconnect_window.upgrade() {
+            reset(&window);
+            window.set_connecting(false);
+            window.set_session_active(false);
             window.set_session_title("No session".into());
             window.set_status("Session disconnected".into());
         }
@@ -911,7 +1109,7 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
     let timer_scrollback_limit = Rc::clone(&scrollback_limit);
     let timer_page_rows = Rc::clone(&page_rows);
     let mut previous_state = BrowserState::Idle;
-    let mut previous_size = (28_u16, 96_u16);
+    let mut reported_size = None;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -919,6 +1117,32 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
         move || {
             let mut changed = false;
             let mut parser = timer_parser.borrow_mut();
+            let current_state = timer_state.borrow().clone();
+            if let Some(window) = weak_window.upgrade() {
+                window.set_connecting(current_state == BrowserState::Connecting);
+                window.set_session_active(current_state == BrowserState::Running);
+                let (rows, cols) = terminal_grid(&window);
+                let (old_rows, old_cols) = parser.screen().size();
+                if (old_rows.get(), old_cols.get()) != (rows, cols) {
+                    parser.set_size(
+                        NonZeroU16::new(rows).expect("clamped terminal rows"),
+                        NonZeroU16::new(cols).expect("clamped terminal columns"),
+                    );
+                    changed = true;
+                }
+                if current_state != BrowserState::Running {
+                    reported_size = None;
+                } else if reported_size != Some((rows, cols))
+                    && let Some(socket) = timer_socket.borrow().as_ref()
+                    && socket.ready_state() == WebSocket::OPEN
+                    && let Ok(message) = serde_json::to_string(&serde_json::json!({
+                        "type": "resize", "rows": rows, "columns": cols
+                    }))
+                    && socket.send_with_str(&message).is_ok()
+                {
+                    reported_size = Some((rows, cols));
+                }
+            }
             let mut drained = 0_usize;
             while drained < 256 * 1024 {
                 let chunk = timer_output.borrow_mut().pop_front();
@@ -929,30 +1153,6 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
                 changed = true;
             }
 
-            if let Some(window) = weak_window.upgrade() {
-                let window_width = window.get_viewport_width();
-                let window_height = window.get_viewport_height();
-                let cols = ((window_width - 56.0) / 8.4).clamp(20.0, 240.0) as u16;
-                let rows = ((window_height - 96.0) / 18.0).clamp(8.0, 100.0) as u16;
-                if (rows, cols) != previous_size {
-                    if let Some(socket) = timer_socket.borrow().as_ref()
-                        && socket.ready_state() == WebSocket::OPEN
-                        && let Ok(message) = serde_json::to_string(&serde_json::json!({
-                            "type": "resize", "rows": rows, "columns": cols
-                        }))
-                    {
-                        let _ = socket.send_with_str(&message);
-                    }
-                    parser.set_size(
-                        NonZeroU16::new(rows).expect("clamped terminal rows"),
-                        NonZeroU16::new(cols).expect("clamped terminal columns"),
-                    );
-                    previous_size = (rows, cols);
-                    changed = true;
-                }
-            }
-
-            let current_state = timer_state.borrow().clone();
             changed |= current_state != previous_state;
             previous_state = current_state.clone();
             timer_application_cursor.set(parser.screen().application_cursor());

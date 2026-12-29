@@ -246,8 +246,8 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
         request.username,
         request.expected_fingerprint,
         request.password,
-        request.rows.clamp(8, 100),
-        request.columns.clamp(20, 240),
+        request.rows.clamp(1, 100),
+        request.columns.clamp(2, 240),
     ) {
         Ok(transport) => transport,
         Err(error) => {
@@ -279,8 +279,8 @@ async fn handle_socket(mut socket: WebSocket, state: GatewayState, _permit: Owne
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<ControlRequest>(text.as_str()) {
                             Ok(control) if control.kind == "resize" => {
-                                let rows = control.rows.unwrap_or(28).clamp(8, 100);
-                                let columns = control.columns.unwrap_or(96).clamp(20, 240);
+                                let rows = control.rows.unwrap_or(28).clamp(1, 100);
+                                let columns = control.columns.unwrap_or(96).clamp(2, 240);
                                 if let Err(error) = transport.resize(rows, columns) {
                                     warn!(error = %error, "SSH resize queue rejected request");
                                 }

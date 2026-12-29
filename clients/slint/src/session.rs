@@ -355,6 +355,9 @@ mod ssh {
 
     impl SessionTransport for SshSessionTransport {
         fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
+            if self.state() != TransportState::Running {
+                bail!("SSH session is not ready for input");
+            }
             self.commands
                 .try_send(Command::Input(bytes.to_vec()))
                 .map_err(|error| anyhow::anyhow!("SSH input queue is unavailable: {error}"))
@@ -465,19 +468,38 @@ mod ssh {
             bail!("SSH server rejected password authentication");
         }
 
-        let mut channel = session.channel_open_session().await?;
-        channel
-            .request_pty(
-                false,
-                "xterm-256color",
-                u32::from(columns),
-                u32::from(rows),
-                0,
-                0,
-                &[],
-            )
-            .await?;
-        channel.request_shell(true).await?;
+        let mut channel = tokio::select! {
+            result = tokio::time::timeout(CONNECT_TIMEOUT, async {
+                let mut channel = session.channel_open_session().await?;
+                // A completed send does not mean that the server granted the
+                // request. Match each response before sending the next request.
+                for request in ["terminal", "shell"] {
+                    if request == "terminal" {
+                        channel.request_pty(
+                            true, "xterm-256color", u32::from(columns), u32::from(rows), 0, 0, &[],
+                        ).await?;
+                    } else {
+                        channel.request_shell(true).await?;
+                    }
+                    loop {
+                        match channel.wait().await {
+                            Some(ChannelMsg::Success) => break,
+                            Some(ChannelMsg::Failure) => bail!("SSH server rejected the {request} request"),
+                            Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                                output.try_send(data.to_vec()).context("SSH startup output queue unavailable")?;
+                            }
+                            None | Some(ChannelMsg::Eof | ChannelMsg::Close |
+                                ChannelMsg::ExitStatus { .. } | ChannelMsg::ExitSignal { .. }) => {
+                                bail!("SSH channel closed during {request} startup");
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Ok::<_, anyhow::Error>(channel)
+            }) => result.context("SSH shell startup timed out")??,
+            _ = cancelled.changed() => bail!("SSH connection cancelled"),
+        };
         set_state(&state, TransportState::Running);
 
         loop {
