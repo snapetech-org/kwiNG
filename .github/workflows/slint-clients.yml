@@ -93,6 +93,47 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  vega:
+    needs: webassembly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: slint-browser-webassembly
+          path: clients/slint/web
+      - name: Install Vega build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential jq lz4 watchman
+          sudo add-apt-repository --yes ppa:deadsnakes/ppa
+          sudo apt-get update
+          sudo apt-get install --yes libpython3.8-dev
+      - name: Install Vega Developer Tools and package the app
+        env:
+          NONINTERACTIVE: 'true'
+        run: |
+          curl --fail --location --silent --show-error \
+            https://sdk-installer.vega.labcollab.net/get_vvm.sh \
+            --output "$RUNNER_TEMP/install-vega.sh"
+          bash "$RUNNER_TEMP/install-vega.sh"
+          source "$HOME/vega/env"
+          vega --version
+          bash clients/slint/tv/vega/package.sh
+      - name: Upload Vega Fire TV packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-vega-tv-vpkg
+          path: clients/slint/tv/vega/build/*.vpkg
+          if-no-files-found: error
+          retention-days: 14
+
   gateway:
     runs-on: ubuntu-latest
     timeout-minutes: 45

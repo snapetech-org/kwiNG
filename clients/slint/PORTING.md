@@ -35,7 +35,7 @@ what the Slint tree actually implements.
 | Samsung Tizen | Tizen TV manifest and WGT packaging script wrap the shared WebAssembly app; a local TV certificate profile is required | Run the vendor packaging flow, verify the signed artifact, then qualify remote navigation and text entry, gateway policy, accessibility, emulator and supported physical TVs. |
 | LG webOS | Local `.ipk` built with LG webOS CLI 3.2.6 from the WebAssembly build; no TV install or run | Hosted package artifact, minimum engine decision, remote navigation and text entry, gateway policy, and device qualification across supported web engines. |
 | Amazon Fire TV (Fire OS) | Android arm64 debug APK lane; Fire OS installation not qualified | Remote-control navigation, Fire OS install and lifecycle qualification, and signed Appstore package. |
-| Amazon Fire TV (Vega OS) | React Native WebView wrapper, manifest and VPKG packaging script use the shared WebAssembly app; vendor SDK build not yet run | Build with the Vega SDK, then qualify remote navigation and text entry, gateway policy, accessibility, and a physical Fire TV before store submission. |
+| Amazon Fire TV (Vega OS) | React Native WebView wrapper, manifest and hosted VPKG build lane use the shared WebAssembly app; package run is pending | Qualify remote navigation and text entry, gateway policy, accessibility, and a physical Fire TV before store submission. |
 
 ## Completion rule
 

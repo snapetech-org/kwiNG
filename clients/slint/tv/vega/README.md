@@ -7,8 +7,8 @@ WebView. The build uses the vendor `vegaWebview` project template, packages
 the browser files into the app, requests the Vega input method, and emits the
 architecture-specific `.vpkg` files.
 
-Install Amazon Vega Developer Tools on Ubuntu or macOS, then build the
-WebAssembly client and run:
+Install [Amazon Vega Developer Tools](https://developer.amazon.com/docs/vega/latest/install-vega-sdk)
+on Ubuntu or macOS, then build the WebAssembly client and run:
 
 ```sh
 cd clients/slint
@@ -18,8 +18,8 @@ tv/vega/package.sh
 
 Set `VEGA_CLI` to use a CLI outside `PATH`, or set `KWING_WEB_SOURCE` to use a
 browser bundle in another directory. The packages are copied to
-`clients/slint/tv/vega/build/`. The build requires the vendor SDK and package
-registry access; it is not part of the hosted workflow yet.
+`clients/slint/tv/vega/build/`. The hosted workflow installs the vendor SDK and
+uploads the generated packages; its first result is still pending.
 
 The app gives initial focus to the WebView so remote key events can reach the
 browser client. This does not establish full D-pad navigation or remote text

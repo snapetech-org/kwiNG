@@ -6,8 +6,8 @@ This wrapper packages the shared Slint WebAssembly client as a Tizen TV WGT.
 Samsung documents TV WebAssembly support from Tizen 5.5 and requires a signed
 WGT for installation on a TV.
 
-Build the browser client first, then install Tizen Studio and create a TV
-certificate profile in Certificate Manager. Keep its certificate material in
+Build the browser client first, then install [Tizen Studio](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html?device=htv)
+and create a TV certificate profile in Certificate Manager. Keep its certificate material in
 the local Tizen profile; this repository needs only the profile name:
 
 ```sh

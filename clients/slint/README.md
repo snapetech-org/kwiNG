@@ -128,7 +128,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script for the shared WebAssembly build | Requires a local Samsung TV certificate profile; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Local IPK generated with the official webOS CLI from the Slint WebAssembly build | Hosted artifact, supported-engine baseline, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android arm64 debug APK build; Fire OS installation is unqualified | Remote-control navigation, Fire OS qualification, and signed Appstore package pending |
-| Amazon Fire TV (Vega OS) | React Native WebView wrapper and VPKG packaging script for the shared WebAssembly build | Vendor SDK build, D-pad, text-entry, accessibility and physical Fire TV qualification pending |
+| Amazon Fire TV (Vega OS) | React Native WebView wrapper and hosted VPKG build lane for the shared WebAssembly build | Package run, D-pad, text-entry, accessibility and physical Fire TV qualification pending |
 
 Slint supports desktop, mobile, and WebAssembly applications, but that does not
 make the terminal transport, app-store packaging, or remote-control behavior
