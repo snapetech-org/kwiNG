@@ -118,9 +118,10 @@ namespace
     const bool listSessions{parser.isSet(QStringLiteral("list-sessions"))};
     const bool focusSession{parser.isSet(QStringLiteral("focus-session"))};
     const bool watchSessions{parser.isSet(QStringLiteral("watch-sessions"))};
-    if (listSessions || focusSession || watchSessions) {
-        if (static_cast<int>(listSessions) + static_cast<int>(focusSession) + static_cast<int>(watchSessions) > 1) {
-            return i18n("--list-sessions, --focus-session, and --watch-sessions cannot be combined.");
+    const bool automationCapabilities{parser.isSet(QStringLiteral("automation-capabilities"))};
+    if (listSessions || focusSession || watchSessions || automationCapabilities) {
+        if (static_cast<int>(listSessions) + static_cast<int>(focusSession) + static_cast<int>(watchSessions) + static_cast<int>(automationCapabilities) > 1) {
+            return i18n("Automation query options cannot be combined with each other.");
         }
         if (!command.isEmpty() || parser.isSet(QStringLiteral("execute")) || parser.isSet(QStringLiteral("workdir")) || parser.isSet(QStringLiteral("preset"))
             || parser.isSet(QStringLiteral("hold")) || parser.isSet(QStringLiteral("new-tab")) || parser.isSet(QStringLiteral("fullscreen"))
@@ -251,6 +252,34 @@ QVariantMap decodeSessionRow(const QVariant &value)
     return value.toMap();
 }
 
+QStringList decodeStringList(const QVariant &value)
+{
+    if (value.metaType().id() == qMetaTypeId<QDBusArgument>()) {
+        return qdbus_cast<QStringList>(value.value<QDBusArgument>());
+    }
+    return value.toStringList();
+}
+
+QJsonObject automationCapabilitiesJson(const QVariantMap &values)
+{
+    auto result = QJsonObject::fromVariantMap(values);
+    for (const auto *key : {"authorization", "cli", "events", "cancellation"}) {
+        const auto value = values.value(QString::fromLatin1(key));
+        result.insert(QString::fromLatin1(key), QJsonObject::fromVariantMap(decodeSessionRow(value)));
+    }
+
+    QJsonArray operations;
+    for (const auto &entry : decodeSessionRows(values.value(QStringLiteral("operations")))) {
+        const auto operation = decodeSessionRow(entry);
+        auto operationJson = QJsonObject::fromVariantMap(operation);
+        operationJson.insert(QStringLiteral("arguments"), QJsonArray::fromStringList(decodeStringList(operation.value(QStringLiteral("arguments")))));
+        operations.append(operationJson);
+    }
+    result.insert(QStringLiteral("operations"), operations);
+    result.insert(QStringLiteral("sessionFields"), QJsonArray::fromStringList(decodeStringList(values.value(QStringLiteral("sessionFields")))));
+    return result;
+}
+
 QJsonObject sessionSnapshotJson(quint64 revision, const QVariantList &rows)
 {
     QJsonArray sessions;
@@ -340,10 +369,15 @@ int runAutomationQuery(const QCommandLineParser &parser)
                    {QStringLiteral("message"), QStringLiteral("No running kwiNG automation service is available.")}});
         return 1;
     }
-    const auto operation = parser.isSet(QStringLiteral("list-sessions")) ? QStringLiteral("listSessions") : QStringLiteral("focusSession");
+    const auto operation = parser.isSet(QStringLiteral("list-sessions"))
+        ? QStringLiteral("listSessions")
+        : (parser.isSet(QStringLiteral("automation-capabilities")) ? QStringLiteral("getCapabilities") : QStringLiteral("focusSession"));
     if (client.prepare() == Kwi::NativeActivation::Role::Secondary) {
         if (const auto result = client.forwardAutomation(operation, parser.value(QStringLiteral("focus-session")))) {
             writeJson(*result);
+            if (operation == QLatin1String("getCapabilities")) {
+                return 0;
+            }
             return result->value(QStringLiteral("ok")).toBool() ? 0 : 1;
         }
     }
@@ -356,6 +390,18 @@ int runAutomationQuery(const QCommandLineParser &parser)
     QDBusInterface automation{QStringLiteral("io.github.snapetech_org.kwing"),
                               QStringLiteral("/io/github/snapetech_org/kwing/Automation"),
                               QStringLiteral("io.github.snapetech_org.kwing.Automation1")};
+    if (parser.isSet(QStringLiteral("automation-capabilities"))) {
+        const QDBusReply<QVariantMap> capabilities{automation.call(QStringLiteral("GetCapabilities"))};
+        if (!capabilities.isValid()) {
+            writeJson({{QStringLiteral("schemaVersion"), 1},
+                       {QStringLiteral("ok"), false},
+                       {QStringLiteral("code"), QStringLiteral("service_unavailable")},
+                       {QStringLiteral("message"), capabilities.error().message()}});
+            return 1;
+        }
+        writeJson(automationCapabilitiesJson(capabilities.value()));
+        return 0;
+    }
     if (parser.isSet(QStringLiteral("watch-sessions"))) {
         const auto service = QStringLiteral("io.github.snapetech_org.kwing");
         const auto path = QStringLiteral("/io/github/snapetech_org/kwing/Automation");
@@ -541,6 +587,7 @@ int main(int argc, char **argv)
                       i18n("Target the pane identified by %1.", QStringLiteral("KWI_SESSION_ID")),
                       i18nc("@info:shell command-line argument", "id")});
     parser.addOption({QStringLiteral("list-sessions"), i18n("Print a versioned JSON snapshot of public panes and exit.")});
+    parser.addOption({QStringLiteral("automation-capabilities"), i18n("Print the versioned automation capabilities as JSON and exit.")});
     parser.addOption({QStringLiteral("watch-sessions"), i18n("Print the current public panes and stream changes as JSON lines.")});
     parser.addOption({QStringLiteral("focus-session"),
                       i18n("Focus a pane by session ID and print the versioned JSON result."),
@@ -562,7 +609,8 @@ int main(int argc, char **argv)
         QCommandLineParser::showMessageAndExit(QCommandLineParser::MessageType::Error, error + QLatin1Char{'\n'}, 2);
     }
 
-    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))) {
+    if (parser.isSet(QStringLiteral("list-sessions")) || parser.isSet(QStringLiteral("focus-session")) || parser.isSet(QStringLiteral("watch-sessions"))
+        || parser.isSet(QStringLiteral("automation-capabilities"))) {
         return runAutomationQuery(parser);
     }
 
@@ -624,6 +672,14 @@ int main(int argc, char **argv)
     Kwi::TerminalAutomation automation{windows};
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     service.setAutomationHandler([&automation](const QString &operation, const QString &sessionId) {
+        if (operation == QLatin1String("getCapabilities")) {
+            auto result = automation.GetCapabilities();
+            result.insert(QStringLiteral("transport"), QStringLiteral("per-user native activation socket"));
+            auto authorization = result.value(QStringLiteral("authorization")).toMap();
+            authorization.insert(QStringLiteral("boundary"), QStringLiteral("authenticated IPC clients in the current desktop user's session"));
+            result.insert(QStringLiteral("authorization"), authorization);
+            return QJsonObject::fromVariantMap(result);
+        }
         if (operation == QLatin1String("listSessions")) {
             auto result = automation.GetSessionsSnapshot();
             result.remove(QStringLiteral("privatePanes"));

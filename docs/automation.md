@@ -117,9 +117,15 @@ The command line provides the versioned JSON list and focus contract on all
 desktop platforms:
 
 ```sh
+kwing --automation-capabilities
 kwing --list-sessions
 kwing --focus-session "$KWI_SESSION_ID"
 ```
+
+`--automation-capabilities` prints the same schema used by `GetCapabilities`,
+including the active transport, authorization boundary, supported operations,
+CLI entry points, and event behavior. Automation clients can inspect this
+before choosing an operation.
 
 `kwing --watch-sessions` prints an initial revisioned snapshot and then one
 JSON snapshot per line when public panes or selection change. Leave it running

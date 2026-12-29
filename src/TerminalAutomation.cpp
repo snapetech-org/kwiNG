@@ -67,6 +67,7 @@ QVariantMap TerminalAutomation::GetCapabilities() const
         {QStringLiteral("cli"),
          QVariantMap{{QStringLiteral("schemaVersion"), 1},
                      {QStringLiteral("encoding"), QStringLiteral("JSON")},
+                     {QStringLiteral("capabilities"), QStringLiteral("kwing --automation-capabilities")},
                      {QStringLiteral("listSessions"), QStringLiteral("kwing --list-sessions")},
                      {QStringLiteral("watchSessions"), QStringLiteral("kwing --watch-sessions")},
                      {QStringLiteral("focusSession"), QStringLiteral("kwing --focus-session <session-id>")}}},

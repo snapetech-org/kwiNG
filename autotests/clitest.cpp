@@ -357,6 +357,15 @@ void CliTest::splitWithoutInstance()
     QCOMPARE(unavailableDocument.object().value(QStringLiteral("schemaVersion")).toInt(), 1);
     QCOMPARE(unavailableDocument.object().value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
 
+    QProcess unavailableCapabilitiesClient;
+    prepare(unavailableCapabilitiesClient);
+    unavailableCapabilitiesClient.setArguments({QStringLiteral("--automation-capabilities")});
+    unavailableCapabilitiesClient.start();
+    QVERIFY2(unavailableCapabilitiesClient.waitForFinished(10000), qPrintable(unavailableCapabilitiesClient.errorString()));
+    QCOMPARE(unavailableCapabilitiesClient.exitCode(), 1);
+    const auto unavailableCapabilities = QJsonDocument::fromJson(unavailableCapabilitiesClient.readAllStandardOutput()).object();
+    QCOMPARE(unavailableCapabilities.value(QStringLiteral("code")).toString(), QStringLiteral("service_unavailable"));
+
     QProcess watchClient;
     prepare(watchClient);
     watchClient.setArguments({QStringLiteral("--watch-sessions")});
@@ -381,6 +390,14 @@ void CliTest::splitWithoutInstance()
     QVERIFY2(conflictingWatchClient.waitForFinished(10000), qPrintable(conflictingWatchClient.errorString()));
     QCOMPARE(conflictingWatchClient.exitCode(), 2);
     QVERIFY(conflictingWatchClient.readAllStandardError().contains("cannot be combined"));
+
+    QProcess conflictingCapabilitiesClient;
+    prepare(conflictingCapabilitiesClient);
+    conflictingCapabilitiesClient.setArguments({QStringLiteral("--automation-capabilities"), QStringLiteral("--list-sessions")});
+    conflictingCapabilitiesClient.start();
+    QVERIFY2(conflictingCapabilitiesClient.waitForFinished(10000), qPrintable(conflictingCapabilitiesClient.errorString()));
+    QCOMPARE(conflictingCapabilitiesClient.exitCode(), 2);
+    QVERIFY(conflictingCapabilitiesClient.readAllStandardError().contains("cannot be combined"));
 
     const QString legacyId{QUuid::createUuid().toString(QUuid::WithoutBraces)};
     LegacyAutomation legacy{legacyId};
@@ -501,6 +518,25 @@ void CliTest::forwardsSplitRequests()
     }
     QVERIFY(operationNames.contains(QStringLiteral("GetSessionsSnapshot")));
     QVERIFY(operationNames.contains(QStringLiteral("FocusSessionResult")));
+
+    QProcess capabilityClient;
+    prepare(capabilityClient);
+    capabilityClient.setArguments({QStringLiteral("--automation-capabilities")});
+    capabilityClient.start();
+    QVERIFY2(capabilityClient.waitForFinished(10000), qPrintable(capabilityClient.errorString()));
+    QCOMPARE(capabilityClient.exitCode(), 0);
+    const auto capabilityDocument = QJsonDocument::fromJson(capabilityClient.readAllStandardOutput()).object();
+    QCOMPARE(capabilityDocument.value(QStringLiteral("schemaVersion")).toInt(), 1);
+    QCOMPARE(capabilityDocument.value(QStringLiteral("transport")).toString(), QStringLiteral("D-Bus session bus"));
+    const auto capabilityAuthorization = capabilityDocument.value(QStringLiteral("authorization")).toObject();
+    QCOMPARE(capabilityAuthorization.value(QStringLiteral("perOperationGrants")).toBool(), false);
+    QVERIFY(capabilityAuthorization.value(QStringLiteral("boundary")).toString().contains(QStringLiteral("desktop user session")));
+    QCOMPARE(capabilityDocument.value(QStringLiteral("events")).toObject().value(QStringLiteral("subscriptions")).toBool(), true);
+    const auto capabilityCli = capabilityDocument.value(QStringLiteral("cli")).toObject();
+    QCOMPARE(capabilityCli.value(QStringLiteral("capabilities")).toString(), QStringLiteral("kwing --automation-capabilities"));
+    const auto capabilityOperations = capabilityDocument.value(QStringLiteral("operations")).toArray();
+    QVERIFY(capabilityOperations.size() >= 5);
+    QVERIFY(capabilityOperations.first().toObject().contains(QStringLiteral("arguments")));
 
     const QDBusReply<QVariantMap> snapshot{automation.call(QStringLiteral("GetSessionsSnapshot"))};
     QVERIFY2(snapshot.isValid(), qPrintable(snapshot.error().message()));

@@ -38,6 +38,10 @@ private Q_SLOTS:
         QCOMPARE(primary.prepare(), NativeActivation::Role::Primary);
         const auto paneId = QUuid::createUuid().toString(QUuid::WithoutBraces);
         primary.setAutomationHandler([paneId](const QString &operation, const QString &sessionId) {
+            if (operation == QLatin1String("getCapabilities"))
+                return QJsonObject{{QStringLiteral("schemaVersion"), 1},
+                                   {QStringLiteral("transport"), QStringLiteral("per-user native activation socket")},
+                                   {QStringLiteral("operations"), QJsonArray{QStringLiteral("getCapabilities"), QStringLiteral("listSessions"), QStringLiteral("focusSession")}}};
             if (operation == QLatin1String("listSessions"))
                 return QJsonObject{{QStringLiteral("schemaVersion"), 1},
                                    {QStringLiteral("ok"), true},
@@ -61,6 +65,16 @@ private Q_SLOTS:
         const auto listResult = QJsonDocument::fromJson(listClient.readAllStandardOutput()).object();
         QCOMPARE(listResult.value(QStringLiteral("revision")).toInt(), 7);
         QCOMPARE(listResult.value(QStringLiteral("sessions")).toArray().size(), 1);
+
+        QProcess capabilitiesClient;
+        capabilitiesClient.start(QCoreApplication::applicationFilePath(),
+                                 {QStringLiteral("--automation-sender"), appName, QStringLiteral("getCapabilities"), QString{}});
+        QTRY_COMPARE_WITH_TIMEOUT(capabilitiesClient.state(), QProcess::NotRunning, 15000);
+        QCOMPARE(capabilitiesClient.exitCode(), 0);
+        const auto capabilities = QJsonDocument::fromJson(capabilitiesClient.readAllStandardOutput()).object();
+        QCOMPARE(capabilities.value(QStringLiteral("transport")).toString(), QStringLiteral("per-user native activation socket"));
+        QCOMPARE(capabilities.value(QStringLiteral("operations")).toArray().size(), 3);
+        QVERIFY(!primary.forwardAutomation(QStringLiteral("getCapabilities"), paneId).has_value());
 
         QProcess focusClient;
         focusClient.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--automation-sender"), appName, QStringLiteral("focusSession"), paneId});
@@ -128,6 +142,8 @@ int main(int argc,char **argv){
         auto output = QJsonDocument(*result).toJson(QJsonDocument::Compact);
         output.append('\n');
         std::fwrite(output.constData(), 1, static_cast<size_t>(output.size()), stdout);
+        if (args[3] == QLatin1String("getCapabilities"))
+            return 0;
         return result->value(QStringLiteral("ok")).toBool() ? 0 : 1;
     }
     if (args.size() == 3 && args[1] == QLatin1String("--automation-subscriber")) {
