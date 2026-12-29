@@ -2800,7 +2800,7 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(!files.queueDownload(QStringLiteral("sample.txt"), folder));
     QFile upload(download.filePath(QStringLiteral("upload.txt")));
     QVERIFY(upload.open(QIODevice::WriteOnly));
-    QCOMPARE(upload.write("reviewed upload\n"), 16);
+    QCOMPARE(upload.write("reviewed upload\r\n"), 17);
     upload.close();
     QVERIFY(files.queueUpload(QUrl::fromLocalFile(upload.fileName())));
     QVERIFY(files.startQueue());
@@ -2832,12 +2832,50 @@ void TabModelTest::liveRemoteWorkflows()
     QVERIFY(files.preview(QStringLiteral("edited.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(),15000);
     QCOMPARE(files.previewText(),QStringLiteral("replacement\n"));
+    QSignalSpy comparisons(&stale, &RemoteFiles::comparisonFinished);
+    QSignalSpy saves(&stale, &RemoteFiles::editFinished);
+    QVERIFY(stale.compareText());
+    QVERIFY(stale.editing());
+    QVERIFY(!stale.loadComparison());
+    stale.cancelComparison();
+    QVERIFY(!stale.editing());
+    QCOMPARE(stale.previewText(), QStringLiteral("changed\n"));
+    QVERIFY(stale.compareText());
+    QTRY_COMPARE_WITH_TIMEOUT(comparisons.size(), 1, 15000);
+    QVERIFY2(comparisons.first().at(0).toBool(), qPrintable(stale.message()));
+    QCOMPARE(comparisons.first().at(1).toString(), QStringLiteral("replacement\n"));
+    QVERIFY(comparisons.first().at(2).toBool());
+    QCOMPARE(stale.previewText(), QStringLiteral("changed\n"));
+    QVERIFY(saves.isEmpty());
+    // Reading another client's edit must not authorize overwriting it.
     QVERIFY(stale.saveText(QStringLiteral("edited.txt"),QStringLiteral("stale edit\n"),true,true));
     QTRY_VERIFY_WITH_TIMEOUT(!stale.editing(),15000);
+    QCOMPARE(saves.size(), 1);
+    QVERIFY(!saves.first().at(0).toBool());
+    QVERIFY(!stale.loadComparison());
+    QVERIFY(stale.compareText());
+    QTRY_COMPARE_WITH_TIMEOUT(comparisons.size(), 2, 15000);
+    QVERIFY(stale.loadComparison());
+    QCOMPARE(stale.previewText(), QStringLiteral("replacement\n"));
+    QVERIFY(!stale.loadComparison());
+    QVERIFY(stale.compareText());
+    QTRY_COMPARE_WITH_TIMEOUT(comparisons.size(), 3, 15000);
+    QVERIFY(comparisons.last().at(0).toBool());
+    QVERIFY(!comparisons.last().at(2).toBool());
+    QCOMPARE(saves.size(), 1);
+    stale.cancelPreview();
+    QVERIFY(!stale.loadComparison());
     QVERIFY(files.preview(QStringLiteral("edited.txt")));
     QTRY_VERIFY_WITH_TIMEOUT(!files.previewing(),15000);
     QCOMPARE(files.previewText(),QStringLiteral("replacement\n"));
     stale.disconnectRemote();
+    // The editor sees LF, while both Save a Copy and Replace preserve CRLF.
+    QVERIFY(files.queueDownload(QStringLiteral("edited.txt"), folder));
+    QVERIFY(files.startQueue());
+    QTRY_VERIFY_WITH_TIMEOUT(!files.transferring(), 15000);
+    QFile roundTrip(download.filePath(QStringLiteral("edited.txt")));
+    QVERIFY(roundTrip.open(QIODevice::ReadOnly));
+    QCOMPARE(roundTrip.readAll(), QByteArray("replacement\r\n"));
 
     QVERIFY(QDir(download.path()).mkpath(QStringLiteral("tree/nested")));
     QFile nested(download.filePath(QStringLiteral("tree/nested/child.txt")));
@@ -3052,6 +3090,8 @@ void TabModelTest::remoteFileUrlAndQueuePolicy()
     QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user@host"), 22, QStringLiteral("relative")).isEmpty());
     QVERIFY(RemoteFiles::directoryUrl(QStringLiteral("user@host"), 65536, QStringLiteral("/")).isEmpty());
     RemoteFiles files;
+    QVERIFY(!files.compareText());
+    QVERIFY(!files.loadComparison());
     QVERIFY(!files.queueDownload(QStringLiteral("file"), QUrl::fromLocalFile(QDir::tempPath())));
     QVERIFY(!files.queueUpload(QUrl::fromLocalFile(QDir::tempPath())));
     QVERIFY(!files.startQueue());

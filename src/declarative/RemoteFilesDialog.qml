@@ -129,13 +129,57 @@ Controls.Dialog {
         property bool saving: false
         property bool discarding: false
         property bool failed: false
+        property bool comparing: false
+        property bool hasSnapshot: false
+        property bool serverChanged: false
+        property bool confirmLoad: false
+        property string snapshot: ""
+        function clearComparison(): void {
+            dialog.browser.cancelComparison();
+            hasSnapshot = false;
+            comparing = false;
+            snapshot = "";
+            confirmLoad = false;
+        }
+        function compare(): void {
+            cancelDiscard();
+            saveApproved.checked = false;
+            comparing = true;
+            if (!dialog.browser.compareText()) {
+                comparing = false;
+                feedback = dialog.browser.message;
+            }
+        }
+        function loadSnapshot(): void {
+            if (!confirmLoad) {
+                confirmLoad = true;
+                feedback = KI18n.i18nc("@info", "Loading the reviewed server version discards your draft. Press Escape to keep editing.");
+                return;
+            }
+            if (!dialog.browser.loadComparison()) {
+                clearComparison();
+                feedback = KI18n.i18nc("@info", "Compare again before reloading. Your draft is unchanged.");
+                return;
+            }
+            draft.text = dialog.browser.previewText;
+            clearComparison();
+            serverChanged = false;
+            replace.checked = false;
+            saveApproved.checked = false;
+            failed = false;
+            feedback = dialog.browser.message;
+            draft.forceActiveFocus(Qt.OtherFocusReason);
+        }
         property string feedback: ""
         function cancelDiscard(): void {
-            if (discarding) feedback = "";
+            if (discarding || confirmLoad) feedback = "";
             discarding = false;
+            confirmLoad = false;
         }
         function requestDiscard(): void {
             if (saving) return;
+            cancelDiscard();
+            clearComparison();
             if (!dialog.dirty) {
                 reject();
                 return;
@@ -149,7 +193,11 @@ Controls.Dialog {
             sequence: "Escape"
             enabled: editDialog.opened && !editDialog.saving
             onActivated: {
-                if (editDialog.discarding) {
+                if (editDialog.comparing || editDialog.hasSnapshot) {
+                    editDialog.clearComparison();
+                    editDialog.feedback = "";
+                    draft.forceActiveFocus(Qt.OtherFocusReason);
+                } else if (editDialog.discarding) {
                     editDialog.cancelDiscard();
                     draft.forceActiveFocus(Qt.OtherFocusReason);
                 } else editDialog.requestDiscard();
@@ -157,6 +205,8 @@ Controls.Dialog {
         }
         onOpened: draft.forceActiveFocus(Qt.PopupFocusReason)
         onClosed: {
+            clearComparison();
+            serverChanged = false;
             draft.clear();
             feedback = "";
             discarding = false;
@@ -164,6 +214,18 @@ Controls.Dialog {
         }
         Connections {
             target: dialog.browser
+            function onComparisonFinished(ok: bool, text: string, different: bool, detail: string): void {
+                if (!editDialog.comparing) return;
+                editDialog.comparing = false;
+                editDialog.feedback = detail;
+                if (ok) {
+                    editDialog.snapshot = text;
+                    editDialog.hasSnapshot = true;
+                    editDialog.serverChanged = different;
+                    remoteSource.currentIndex = 0;
+                    remoteSource.forceActiveFocus(Qt.OtherFocusReason);
+                } else draft.forceActiveFocus(Qt.OtherFocusReason);
+            }
             function onEditFinished(saved: bool, detail: string): void {
                 if (!editDialog.saving) return;
                 editDialog.saving = false;
@@ -202,15 +264,68 @@ Controls.Dialog {
                     text: dialog.browser.endpoint + dialog.browser.path + "/" + dialog.browser.previewName
                     textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
                 }
-                Controls.ScrollView {
-                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: Kirigami.Units.gridUnit * 5
-                    WorkspaceTextArea {
-                        id: draft
-                        readOnly: editDialog.saving
-                        objectName: "remoteTextDraft"
-                        textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
-                        selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file draft")
-                        onTextChanged: { saveApproved.checked = false; editDialog.cancelDiscard(); }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: width > Kirigami.Units.gridUnit * 28 ? 3 : 1
+                    Controls.Button {
+                        objectName: "compareRemote"
+                        enabled: !editDialog.saving
+                        text: editDialog.comparing ? KI18n.i18nc("@action:button", "Cancel comparison")
+                            : editDialog.hasSnapshot ? KI18n.i18nc("@action:button", "Keep editing")
+                            : KI18n.i18nc("@action:button", "Compare versions")
+                        onClicked: {
+                            if (editDialog.comparing || editDialog.hasSnapshot) {
+                                editDialog.clearComparison();
+                                editDialog.feedback = "";
+                                draft.forceActiveFocus(Qt.OtherFocusReason);
+                            } else editDialog.compare();
+                        }
+                    }
+                    Controls.ComboBox {
+                        id: remoteSource
+                        visible: editDialog.hasSnapshot
+                        model: [KI18n.i18nc("@item", "Server snapshot"), KI18n.i18nc("@item", "Original")]
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Version to compare")
+                        onActivated: editDialog.cancelDiscard()
+                    }
+                    Controls.Button {
+                        visible: editDialog.hasSnapshot && remoteSource.currentIndex === 0
+                        text: editDialog.confirmLoad ? KI18n.i18nc("@action:button", "Confirm reload")
+                                                     : KI18n.i18nc("@action:button", "Load snapshot")
+                        onClicked: editDialog.loadSnapshot()
+                    }
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    columns: width >= Kirigami.Units.gridUnit * 32 ? 2 : 1
+                    Controls.ScrollView {
+                        visible: editDialog.hasSnapshot
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: Kirigami.Units.gridUnit * 5
+                        Layout.preferredWidth: 1
+                        contentWidth: availableWidth
+                        WorkspaceTextArea {
+                            objectName: "remoteSnapshot"
+                            readOnly: true
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.WrapAnywhere
+                            selectByMouse: true
+                            Accessible.name: remoteSource.currentText
+                            text: !editDialog.hasSnapshot ? "" : remoteSource.currentIndex === 0 ? editDialog.snapshot : dialog.browser.previewText
+                        }
+                    }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: Kirigami.Units.gridUnit * 5
+                        Layout.preferredWidth: 1
+                        contentWidth: availableWidth
+                        WorkspaceTextArea {
+                            id: draft
+                            readOnly: editDialog.saving
+                            objectName: "remoteTextDraft"
+                            textFormat: TextEdit.PlainText; wrapMode: TextEdit.WrapAnywhere
+                            selectByMouse: true; Accessible.name: KI18n.i18nc("@info:accessibility", "Remote file draft")
+                            onTextChanged: { saveApproved.checked = false; editDialog.cancelDiscard(); }
+                        }
                     }
                 }
                 Controls.CheckBox {
@@ -229,13 +344,14 @@ Controls.Dialog {
                 }
                 Controls.Label {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: replace.checked
-                        ? KI18n.i18nc("@info", "The source is compared byte-for-byte before staging and server rename. Remote changes during the final rename cannot be locked; ownership and special metadata may differ. Use a new copy for shared or sensitive files.")
+                    text: replace.checked && editDialog.serverChanged
+                        ? KI18n.i18nc("@info", "The server file changed. Save a copy or load the reviewed version before replacing it.")
+                        : replace.checked ? KI18n.i18nc("@info", "The source is compared byte-for-byte before staging and server rename. Remote changes during the final rename cannot be locked; ownership and special metadata may differ. Use a new copy for shared or sensitive files.")
                         : KI18n.i18nc("@info", "A new sibling is staged and renamed without overwrite. The original stays untouched.")
                 }
                 Controls.CheckBox {
                     id: saveApproved
-                    enabled: !editDialog.saving
+                    enabled: !editDialog.saving && !editDialog.comparing && !editDialog.confirmLoad && !(replace.checked && editDialog.serverChanged)
                     text: KI18n.i18nc("@option:check", "I reviewed the draft and destination")
                     onToggled: editDialog.cancelDiscard()
                 }
@@ -243,7 +359,7 @@ Controls.Dialog {
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
                     textFormat: Text.PlainText
-                    text: editDialog.saving ? dialog.browser.message : editDialog.feedback
+                    text: editDialog.saving || editDialog.comparing ? dialog.browser.message : editDialog.feedback
                     visible: text.length > 0
                     Accessible.role: Accessible.StatusBar
                     Accessible.name: text
@@ -273,9 +389,10 @@ Controls.Dialog {
                     Controls.Button {
                         objectName: "saveRemoteDraft"
                         text: editDialog.failed ? KI18n.i18nc("@action:button", "Retry save") : KI18n.i18nc("@action:button", "Save reviewed text")
-                        enabled: saveApproved.checked && !editDialog.saving && !dialog.browser.editing && (replace.checked || newName.text.trim().length > 0)
+                        enabled: saveApproved.enabled && saveApproved.checked && !dialog.browser.editing && (replace.checked || newName.text.trim().length > 0)
                         onClicked: {
                             editDialog.discarding = false;
+                            editDialog.clearComparison();
                             editDialog.saving = true;
                             if (!dialog.browser.saveText(replace.checked ? dialog.browser.previewName : newName.text, draft.text, replace.checked, true)) {
                                 editDialog.saving = false;

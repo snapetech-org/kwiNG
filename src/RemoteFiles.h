@@ -3,6 +3,7 @@
 #pragma once
 #include <QObject>
 #include <memory>
+#include <optional>
 #include <QJsonObject>
 #include <QPointer>
 #include <QTimer>
@@ -69,6 +70,9 @@ public:
     Q_INVOKABLE void cancelListing();
     Q_INVOKABLE bool preview(const QString &name);
     Q_INVOKABLE void cancelPreview();
+    Q_INVOKABLE bool compareText();
+    Q_INVOKABLE void cancelComparison();
+    Q_INVOKABLE bool loadComparison();
     Q_INVOKABLE bool saveText(const QString &name, const QString &text, bool replace, bool confirmed);
     Q_INVOKABLE bool queueUploadTree(const QUrl &folder);
     Q_INVOKABLE bool queueDownloadTree(const QString &name, const QUrl &folder);
@@ -84,6 +88,7 @@ public:
     Q_INVOKABLE void disconnectRemote();
 Q_SIGNALS:
     void changed();
+    void comparisonFinished(bool ok, const QString &text, bool different, const QString &detail);
     void editFinished(bool saved, const QString &detail);
 private:
     struct Transfer {
@@ -105,6 +110,8 @@ private:
     static QJsonObject encodeTransfer(const Transfer &item);
     static QUrl stageUrl(const Transfer &item);
     bool enqueueTree(QList<Transfer> plan);
+    enum class TextOperation { Compare, Replace, Create };
+    bool checkText(const QUrl &target, const QByteArray &bytes, TextOperation operation);
     void putText(const QUrl &target, QByteArray bytes, bool replace, int permissions);
     void renameStage(const QUrl &stage,const QUrl &target,bool replace);
     void editFailed(const QString &message);
@@ -122,6 +129,8 @@ private:
     QString m_message, m_previewText, m_previewName;
     QByteArray m_previewBytes, m_originalBytes, m_compareBytes;
     QUrl m_editUrl;
+    bool m_comparing{};
+    std::optional<QString> m_reviewText;
     QList<Transfer> m_treePlan;
     QTimer m_retryTimer;
     int m_attempts{};

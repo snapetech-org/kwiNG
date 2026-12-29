@@ -67,6 +67,11 @@ bool editableText(const QString &text)
     }
     return true;
 }
+bool editableDocument(const QString &text, const QByteArray &bytes)
+{
+    const auto normalized = QByteArray(bytes).replace("\r\n", "");
+    return editableText(text) && !normalized.contains('\r') && !(bytes.contains("\r\n") && normalized.contains('\n'));
+}
 bool safePath(const QString &path)
 {
     return path.startsWith(QLatin1Char('/')) && path.size() <= 4096 && WorkflowStore::validText(path)
@@ -263,6 +268,7 @@ void RemoteFiles::cancelPreview()
 {
     if (editing()) return;
     kill(m_preview);
+    cancelComparison();
     m_originalBytes.clear(); m_editReady = false; m_editUrl.clear();
     m_previewBytes.clear(); m_previewText.clear(); m_previewName.clear();
     Q_EMIT changed();
@@ -302,14 +308,12 @@ bool RemoteFiles::preview(const QString &name)
                 m_previewName.clear();
                 m_message = i18n("This file is not supported UTF-8 text.");
             } else {
-                m_previewText = text;
+                // Use Qt's editor line endings for dirty checks. Keep the exact
+                // source bytes for stale-write checks and encoding on save.
+                m_previewText = QString(text).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
                 m_originalBytes = m_previewBytes;
                 m_editUrl = childUrl(m_directory, m_previewName);
-                const auto normalized=QByteArray(m_originalBytes).replace("\r\n","");
-                // Mixed/newline-control files remain previewable, but cannot be
-                // safely round-tripped through Qt's text editor.
-                m_editReady = editableText(text)&&!normalized.contains('\r')
-                    &&!(m_originalBytes.contains("\r\n")&&normalized.contains('\n'));
+                m_editReady = editableDocument(text, m_originalBytes);
             }
         }
         m_previewBytes.clear();
@@ -321,8 +325,46 @@ bool RemoteFiles::preview(const QString &name)
 void RemoteFiles::editFailed(const QString &message)
 {
     m_edit.clear(); m_compareBytes.clear();
+    if (m_comparing) {
+        m_comparing = false;
+        reject(message);
+        Q_EMIT comparisonFinished(false, {}, false, message);
+        return;
+    }
     reject(message);
     Q_EMIT editFinished(false, message);
+}
+bool RemoteFiles::compareText()
+{
+    if (!editable() || m_running || listing() || planning() || m_editUrl.isEmpty()) {
+        return reject(i18n("Wait for the other operation to finish before comparing."));
+    }
+    cancelComparison();
+    m_comparing = true;
+    return checkText(m_editUrl, {}, TextOperation::Compare);
+}
+void RemoteFiles::cancelComparison()
+{
+    // Never interrupt an upload or clear the bytes of an in-flight save.
+    if (!m_comparing && !m_reviewText) return;
+    m_reviewText.reset();
+    m_compareBytes.clear();
+    if (m_comparing) {
+        kill(m_edit);
+        m_comparing = false;
+        m_message = i18n("Comparison cancelled. Your draft is unchanged.");
+        Q_EMIT changed();
+    }
+}
+bool RemoteFiles::loadComparison()
+{
+    if (!editable() || !m_reviewText || m_editUrl != childUrl(m_directory, m_previewName)) return false;
+    m_originalBytes = m_compareBytes;
+    m_previewText = *m_reviewText;
+    cancelComparison();
+    m_message = i18n("Loaded the reviewed snapshot. Saving will check the server again.");
+    Q_EMIT changed();
+    return true;
 }
 bool RemoteFiles::saveText(const QString &name, const QString &text, bool replace, bool confirmed)
 {
@@ -330,7 +372,7 @@ bool RemoteFiles::saveText(const QString &name, const QString &text, bool replac
         return reject(i18n("Wait for other operations to finish and review the destination before saving."));
     const auto target = childUrl(m_directory, name);
     QByteArray bytes = text.toUtf8();
-    if (target.isEmpty() || bytes.size() > MaxPreview || !editableText(text) || bytes.contains('\0')
+    if (target.isEmpty() || bytes.size() > MaxPreview || !text.isValidUtf16() || !editableDocument(text, bytes) || bytes.contains('\0')
         || (replace ? target != m_editUrl : !findEntry(name).isEmpty() || target == m_editUrl))
         return reject(i18n("Choose a new sibling name or explicitly review replacement of the opened file (128 KiB maximum)."));
     // Preserve a UTF-8 BOM and consistent CRLF line endings from the reviewed file.
@@ -338,20 +380,29 @@ bool RemoteFiles::saveText(const QString &name, const QString &text, bool replac
     if (m_originalBytes.contains("\r\n") && !QByteArray(m_originalBytes).replace("\r\n", "").contains('\n'))
         bytes.replace("\r\n", "\n").replace("\n", "\r\n");
     if (bytes.size() > MaxPreview) return reject(i18n("The encoded text exceeds 128 KiB. Shorten the draft or copy it before closing."));
+    cancelComparison();
+    return checkText(target, bytes, replace ? TextOperation::Replace : TextOperation::Create);
+}
+bool RemoteFiles::checkText(const QUrl &target, const QByteArray &bytes, TextOperation operation)
+{
     auto *stat = KIO::stat(target, KIO::StatJob::DestinationSide, KIO::StatDefaultDetails, KIO::HideProgressInfo);
     stat->setRedirectionHandlingEnabled(false); m_edit = stat;
     connect(stat, &KIO::StatJob::redirection, this, [this](KIO::Job *, const QUrl &) {
-        kill(m_edit); editFailed(i18n("Unexpected remote save redirection."));
+        kill(m_edit); editFailed(i18n("Unexpected remote file redirection."));
     });
-    connect(stat, &KJob::result, this, [this, stat, target, bytes, replace](KJob *done) {
-        if (!replace) {
+    connect(stat, &KJob::result, this, [this, stat, target, bytes, operation](KJob *done) {
+        if (operation == TextOperation::Create) {
             if (done->error() == KIO::ERR_DOES_NOT_EXIST) putText(target, bytes, false, 0600);
             else editFailed(i18n("New destination already exists or cannot be verified."));
             return;
         }
         const auto entry = stat->statResult();
-        if (done->error() || !regular(entry) || entry.numberValue(KIO::UDSEntry::UDS_SIZE, -1) != m_originalBytes.size()) {
-            editFailed(i18n("The remote file changed or is not a regular file. Reopen it before editing.")); return;
+        const auto size = entry.numberValue(KIO::UDSEntry::UDS_SIZE, -1);
+        if (done->error() || !regular(entry) || size < 0 || size > MaxPreview) {
+            editFailed(i18n("Cannot verify a regular server file up to 128 KiB. Your draft is unchanged.")); return;
+        }
+        if (operation == TextOperation::Replace && size != m_originalBytes.size()) {
+            editFailed(i18n("The remote file changed. Compare versions or save a new copy.")); return;
         }
         const auto mode = static_cast<int>(entry.numberValue(KIO::UDSEntry::UDS_ACCESS, 0600)) & 0777;
         auto *get = KIO::get(target, KIO::Reload, KIO::HideProgressInfo);
@@ -364,15 +415,35 @@ bool RemoteFiles::saveText(const QString &name, const QString &text, bool replac
                 kill(m_edit); editFailed(i18n("The opened file changed or exceeds the edit limit."));
             } else m_compareBytes += data;
         });
-        connect(get, &KJob::result, this, [this, target, bytes, mode](KJob *result) {
-            if (result->error() || m_compareBytes != m_originalBytes) {
-                editFailed(i18n("Remote contents changed since opening. Save under a new name or reopen and review.")); return;
+        connect(get, &KJob::result, this, [this, target, bytes, mode, size, operation](KJob *result) {
+            if (result->error() || m_compareBytes.size() != size) {
+                editFailed(i18n("Could not read a consistent server file. Try comparing again.")); return;
+            }
+            if (operation == TextOperation::Compare) {
+                QStringDecoder decode(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
+                QString text = decode(m_compareBytes);
+                if (decode.hasError() || !editableDocument(text, m_compareBytes)) {
+                    editFailed(i18n("The server file is no longer editable UTF-8 text. Your draft is unchanged.")); return;
+                }
+                const bool different = m_compareBytes != m_originalBytes;
+                m_reviewText = text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                m_comparing = false;
+                m_edit.clear();
+                m_message = different ? i18n("The server file changed since you opened it.") : i18n("The server file matches the opened version.");
+                Q_EMIT changed();
+                Q_EMIT comparisonFinished(true, text, different, m_message);
+                return;
+            }
+            if (m_compareBytes != m_originalBytes) {
+                editFailed(i18n("Remote contents changed since opening. Compare versions or save a new copy.")); return;
             }
             m_compareBytes.clear();
             putText(target, bytes, true, mode);
         });
     });
-    m_message = i18n("Checking the reviewed remote destination…"); Q_EMIT changed(); return true;
+    m_message = m_comparing ? i18n("Reading the latest server file…") : i18n("Checking the reviewed remote destination…");
+    Q_EMIT changed();
+    return true;
 }
 void RemoteFiles::putText(const QUrl &target, QByteArray bytes, bool replace, int permissions)
 {

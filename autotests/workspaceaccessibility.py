@@ -55,9 +55,14 @@ Controls.Dialog {
         property string path: "/files"
         property string message: "Pending"
         property bool editing: false
+        signal comparisonFinished(bool ok, string text, bool different, string detail)
+        function compareText() { editing = true; return true }
+        function cancelComparison() { editing = false }
+        function loadComparison() { previewText = "changed"; return true }
         signal editFinished(bool saved, string detail)
         function saveText(...args) { editing = true; return true }
     }
+    function compared(ok:bool) { browser.editing = false; browser.comparisonFinished(ok,"changed",true,ok ? "Changed" : "Unavailable") }
     function finish(ok:bool) { browser.editing = false; browser.editFinished(ok,"Save failed") }
     function begin() { editDialog.open() }
 """
@@ -464,6 +469,32 @@ QTest.keyClick(window, Qt.Key_Tab, Qt.ControlModifier)
 wait()
 assert editor.property("text") == "unsaved\t"
 editor.setProperty("text", "unsaved")
+for index, result in enumerate((None, False, True, True)):
+    reach("Compare versions")
+    key(Qt.Key_Space)
+    assert review.property("comparing")
+    if result is None:
+        key(Qt.Key_Escape)
+    else:
+        remote.compared(result)
+        wait()
+    assert not review.property("comparing")
+    assert editor.property("text") == "unsaved"
+    if not result:
+        assert not review.property("hasSnapshot")
+        continue
+    assert find("remoteSnapshot").property("text") == "changed"
+    reach("Load snapshot")
+    key(Qt.Key_Space)
+    assert review.property("confirmLoad") and editor.property("text") == "unsaved"
+    if index == 2:
+        key(Qt.Key_Escape)
+        assert not review.property("hasSnapshot") and editor.property("text") == "unsaved"
+    else:
+        key(Qt.Key_Space)
+        assert not review.property("hasSnapshot") and editor.property("text") == "changed"
+        assert not remote.property("dirty")
+        editor.setProperty("text", "unsaved")
 for success in (False, True):
     reach("I reviewed the draft and destination")
     key(Qt.Key_Space)
