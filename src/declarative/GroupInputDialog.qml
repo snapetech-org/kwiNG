@@ -38,7 +38,9 @@ Controls.Dialog {
         refresh();
     }
     onClosed: {
+        sessionModel.stopKeyboardBroadcast();
         submitReview.close();
+        broadcastReview.close();
         inputField.clear();
         records = [];
         selectedIds = [];
@@ -50,7 +52,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. Paste queues text without Enter; Submit opens a second review before sending a command and Enter. This is not live keyboard broadcast. Private, remote, read-only, busy and full-screen panes cannot receive group input.")
+            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. Paste queues text without Enter; Submit opens a second review before sending a command and Enter. Live broadcast is a separate, explicit mode that sends each key immediately to the reviewed recipients. Private, remote, read-only, busy and full-screen panes cannot receive group input.")
         }
 
         RowLayout {
@@ -60,8 +62,66 @@ Controls.Dialog {
                 text: KI18n.i18ncp("@info", "%1 pane selected", "%1 panes selected", dialog.selectedIds.length)
             }
             Controls.Button {
+                objectName: "startKeyboardBroadcastReviewButton"
+                visible: !dialog.sessionModel.keyboardBroadcastActive
+                text: KI18n.i18nc("@action:button", "Start Live Broadcast…")
+                icon.name: "network-transmit-receive"
+                enabled: dialog.selectedIds.length > 0
+                onClicked: broadcastReview.open()
+            }
+            Controls.Button {
                 text: KI18n.i18nc("@action:button", "Refresh and Clear Selection")
+                enabled: !dialog.sessionModel.keyboardBroadcastActive
                 onClicked: dialog.refresh()
+            }
+        }
+
+        Controls.Frame {
+            Layout.fillWidth: true
+            visible: dialog.sessionModel.keyboardBroadcastActive
+
+            RowLayout {
+                anchors.fill: parent
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: dialog.sessionModel.keyboardBroadcastPaused
+                        ? KI18n.i18nc("@info", "Broadcast paused. You can exclude checked recipients before resuming.")
+                        : KI18n.i18nc("@info", "Broadcast active. Every key is sent immediately to the checked recipients.")
+                    Accessible.role: Accessible.AlertMessage
+                }
+                Controls.Button {
+                    objectName: "pauseKeyboardBroadcastButton"
+                    visible: !dialog.sessionModel.keyboardBroadcastPaused
+                    text: KI18n.i18nc("@action:button", "Pause")
+                    icon.name: "media-playback-pause"
+                    onClicked: dialog.sessionModel.pauseKeyboardBroadcast()
+                }
+                Controls.Button {
+                    objectName: "resumeKeyboardBroadcastButton"
+                    visible: dialog.sessionModel.keyboardBroadcastPaused
+                    text: KI18n.i18nc("@action:button", "Resume")
+                    icon.name: "media-playback-start"
+                    onClicked: {
+                        if (dialog.sessionModel.resumeKeyboardBroadcast()) {
+                            dialog.message = KI18n.i18nc("@info", "Broadcast resumed to the remaining reviewed recipients.");
+                            inputField.forceActiveFocus();
+                        } else {
+                            dialog.message = KI18n.i18nc("@info", "A recipient changed. Broadcast stopped; review the recipients again before restarting.");
+                        }
+                    }
+                }
+                Controls.Button {
+                    objectName: "stopKeyboardBroadcastButton"
+                    text: KI18n.i18nc("@action:button", "Stop Broadcast Now")
+                    icon.name: "process-stop"
+                    highlighted: true
+                    onClicked: {
+                        dialog.sessionModel.stopKeyboardBroadcast();
+                        dialog.message = KI18n.i18nc("@info", "Live keyboard broadcast stopped.");
+                        inputField.clear();
+                    }
+                }
             }
         }
 
@@ -77,7 +137,9 @@ Controls.Dialog {
                     required property var modelData
                     width: ListView.view.width
                     checked: dialog.selectedIds.includes(modelData.id)
-                    enabled: modelData.eligible && (checked || dialog.selectedIds.length < 16)
+                    enabled: modelData.eligible && (!dialog.sessionModel.keyboardBroadcastActive
+                             ? (checked || dialog.selectedIds.length < 16)
+                             : (dialog.sessionModel.keyboardBroadcastPaused && checked))
                     text: TextFormatting.escapeBidiControls(modelData.label)
                     Accessible.description: modelData.eligible ? modelData.context : KI18n.i18nc("@info", "Not an eligible local idle shell")
                     contentItem: ColumnLayout {
@@ -95,10 +157,16 @@ Controls.Dialog {
                         }
                     }
                     onToggled: {
-                        if (checked)
+                        if (dialog.sessionModel.keyboardBroadcastActive) {
+                            if (!checked && dialog.sessionModel.excludeKeyboardBroadcastPane(modelData.id)) {
+                                dialog.selectedIds = dialog.selectedIds.filter(id => id !== modelData.id);
+                                dialog.message = KI18n.i18nc("@info", "%1 was excluded from this broadcast.", recipient.text);
+                            }
+                        } else if (checked) {
                             dialog.selectedIds = dialog.selectedIds.concat([modelData.id]);
-                        else
+                        } else {
                             dialog.selectedIds = dialog.selectedIds.filter(id => id !== modelData.id);
+                        }
                     }
                 }
             }
@@ -114,8 +182,37 @@ Controls.Dialog {
             objectName: "groupInputText"
             Layout.fillWidth: true
             maximumLength: 1024
-            placeholderText: KI18n.i18nc("@info:placeholder", "Single line; Submit sends Enter after review")
+            readOnly: dialog.sessionModel.keyboardBroadcastActive
+            placeholderText: dialog.sessionModel.keyboardBroadcastActive
+                ? KI18n.i18nc("@info:placeholder", "Type here to broadcast keys immediately")
+                : KI18n.i18nc("@info:placeholder", "Single line; Submit sends Enter after review")
             Accessible.name: KI18n.i18nc("@info:accessibility", "Reviewed group input")
+
+            Keys.priority: Keys.BeforeItem
+            Keys.onPressed: event => {
+                if (!dialog.sessionModel.keyboardBroadcastActive)
+                    return;
+                if (event.key === Qt.Key_Escape) {
+                    dialog.sessionModel.stopKeyboardBroadcast();
+                    dialog.message = KI18n.i18nc("@info", "Live keyboard broadcast stopped.");
+                    event.accepted = true;
+                    return;
+                }
+                if (dialog.sessionModel.keyboardBroadcastPaused) {
+                    event.accepted = true;
+                    return;
+                }
+                const result = dialog.sessionModel.sendKeyboardBroadcastKey(event.key, event.modifiers, event.text);
+                if (!result.ok) {
+                    dialog.message = result.error;
+                    if (result.delivered > 0)
+                        dialog.message += KI18n.i18nc("@info", " Some recipients may already have received this key; inspect each pane.");
+                } else if (result.stoppedAfterKey) {
+                    dialog.message = KI18n.i18nc("@info", "Broadcast stopped after sending this command or shortcut key to all reviewed recipients.");
+                    inputField.clear();
+                }
+                event.accepted = true;
+            }
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -130,7 +227,10 @@ Controls.Dialog {
             visible: text.length > 0
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
-            onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+            onTextChanged: function() {
+                if (visible && text.length > 0)
+                    Accessible.announce(text, Accessible.Polite);
+            }
         }
     }
 
@@ -219,7 +319,7 @@ Controls.Dialog {
             objectName: "groupPasteButton"
             text: KI18n.i18ncp("@action:button", "Paste to %1 Pane", "Paste to %1 Panes", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: dialog.validInput && dialog.selectedIds.length > 0
+            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.validInput && dialog.selectedIds.length > 0
             onClicked: {
                 const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
                 const result = dialog.sessionModel.pasteToPanes(selected, inputField.text);
@@ -236,8 +336,64 @@ Controls.Dialog {
             objectName: "groupSubmitButton"
             text: KI18n.i18ncp("@action:button", "Review and Submit to %1 Pane…", "Review and Submit to %1 Panes…", dialog.selectedIds.length)
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.ActionRole
-            enabled: dialog.validInput && dialog.selectedIds.length > 0
+            enabled: !dialog.sessionModel.keyboardBroadcastActive && dialog.validInput && dialog.selectedIds.length > 0
             onClicked: submitReview.open()
+        }
+    }
+
+    Controls.Dialog {
+        id: broadcastReview
+        objectName: "keyboardBroadcastReview"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
+        title: KI18n.i18nc("@title:window", "Review Live Keyboard Broadcast")
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Every key, including Enter and control shortcuts, will be sent immediately to each listed local idle shell. A command may run on all recipients. Pause before changing the recipient set; any target drift stops the next key. Never broadcast passwords or secrets.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label", "Recipients")
+            }
+            Controls.Label {
+                objectName: "keyboardBroadcastRecipientsPreview"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: dialog.records.filter(record => dialog.selectedIds.includes(record.id))
+                    .map(record => TextFormatting.escapeBidiControls(record.label) + " — "
+                         + TextFormatting.escapeBidiControls(record.context) + " [" + record.id.slice(0, 8) + "]").join("\n")
+            }
+        }
+
+        footer: RowLayout {
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Cancel")
+                onClicked: broadcastReview.close()
+            }
+            Controls.Button {
+                objectName: "confirmKeyboardBroadcastButton"
+                text: KI18n.i18ncp("@action:button", "Start to %1 Pane", "Start to %1 Panes", dialog.selectedIds.length)
+                highlighted: true
+                enabled: dialog.selectedIds.length > 0
+                onClicked: {
+                    const selected = dialog.records.filter(record => dialog.selectedIds.includes(record.id));
+                    const result = dialog.sessionModel.beginKeyboardBroadcast(selected);
+                    if (result.ok) {
+                        dialog.message = KI18n.i18nc("@info", "Live keyboard broadcast started. Press Escape or Stop Broadcast Now to stop.");
+                        inputField.clear();
+                        inputField.forceActiveFocus();
+                        broadcastReview.close();
+                    } else {
+                        dialog.message = result.error;
+                    }
+                }
+            }
         }
     }
 }

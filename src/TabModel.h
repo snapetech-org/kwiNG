@@ -44,6 +44,8 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession NOTIFY currentSessionChanged)
+    Q_PROPERTY(bool keyboardBroadcastActive READ keyboardBroadcastActive NOTIFY keyboardBroadcastChanged)
+    Q_PROPERTY(bool keyboardBroadcastPaused READ keyboardBroadcastPaused NOTIFY keyboardBroadcastChanged)
 
 public:
     enum Roles {
@@ -136,6 +138,14 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantList inputRecipients() const;
     Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text);
     Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text);
+    [[nodiscard]] bool keyboardBroadcastActive() const;
+    [[nodiscard]] bool keyboardBroadcastPaused() const;
+    Q_INVOKABLE QVariantMap beginKeyboardBroadcast(const QVariantList &recipients);
+    Q_INVOKABLE QVariantMap sendKeyboardBroadcastKey(int key, int modifiers, const QString &text);
+    Q_INVOKABLE bool pauseKeyboardBroadcast();
+    Q_INVOKABLE bool resumeKeyboardBroadcast();
+    Q_INVOKABLE bool excludeKeyboardBroadcastPane(const QString &id);
+    Q_INVOKABLE void stopKeyboardBroadcast();
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
     [[nodiscard]] QList<QPointer<TerminalSession>> sessionSnapshot() const;
 
@@ -208,6 +218,7 @@ Q_SIGNALS:
     void sessionAdded(Kwi::TerminalSession *session);
     void sessionRemoved(Kwi::TerminalSession *session);
     void availableContainersChanged();
+    void keyboardBroadcastChanged();
     void newWindowRequested(const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer);
     void quitRequested(bool force);
     void detachRequested(Kwi::TerminalTab *tab);
@@ -223,6 +234,10 @@ private:
         CloseScope scope{CloseScope::Session};
         QPointer<TerminalSession> session{};
         QPointer<TerminalTab> tab{};
+    };
+    struct KeyboardBroadcastTarget {
+        QPointer<TerminalSession> session;
+        QString revision;
     };
 
     bool launchProvider(QStringList command, const QString &title);
@@ -256,6 +271,9 @@ private:
     QString m_recoveryPath{};
     std::unique_ptr<QLockFile> m_recoveryLock{};
     std::optional<CloseRequest> m_pendingClose;
+    QList<KeyboardBroadcastTarget> m_keyboardBroadcastTargets;
+    bool m_keyboardBroadcastActive{false};
+    bool m_keyboardBroadcastPaused{false};
     quint64 m_closeRequestSerial{0};
     int m_currentIndex{-1};
     int m_historyIndex{-1};

@@ -206,10 +206,29 @@ bool acceptsGroupInput(const TerminalSession &session)
         && (session.foregroundCommandId() < 0 || session.foregroundCommandId() == session.processId());
 }
 
+bool acceptsKeyboardBroadcastInput(const TerminalSession &session)
+{
+    if (!localShellRecipe(session) || session.state() != Session::State::Running || session.isReadOnly() || session.alternateScreen()
+        || session.processId() <= 0) {
+        return false;
+    }
+    const auto foreground = session.foregroundCommandId();
+    // The caller refreshes process metadata immediately before checking. An
+    // unknown foreground is accepted only for an idle shell; a child process
+    // or failed observation must stop delivery.
+    return foreground == session.processId() || (foreground < 0 && !session.isBusy());
+}
+
 QString inputRevision(const TerminalSession &session)
 {
-    const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()),
-                                               QString::number(session.foregroundCommandId()), session.workingDirectory(),
+    // Backends can briefly report an unknown foreground PID (-1) before
+    // confirming that the shell itself owns the foreground terminal group.
+    // Treat those equivalent idle-shell states as one target revision.
+    const auto foreground = session.foregroundCommandId() < 0 || session.foregroundCommandId() == session.processId()
+        ? QStringLiteral("shell")
+        : QString::number(session.foregroundCommandId());
+    const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()), foreground,
+                                               session.workingDirectory(),
                                                session.executable(), session.currentPresetName()}).toJson(QJsonDocument::Compact);
     return revisionOf(bytes);
 }
@@ -1235,6 +1254,157 @@ QVariantMap TabModel::submitToPanes(const QVariantList &recipients, const QStrin
     return result(accepted, failed, partial);
 }
 
+bool TabModel::keyboardBroadcastActive() const
+{
+    return m_keyboardBroadcastActive;
+}
+
+bool TabModel::keyboardBroadcastPaused() const
+{
+    return m_keyboardBroadcastPaused;
+}
+
+QVariantMap TabModel::beginKeyboardBroadcast(const QVariantList &recipients)
+{
+    const auto failure = [](const QString &message) {
+        return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("error"), message}};
+    };
+    if (recipients.isEmpty() || recipients.size() > 16) {
+        return failure(i18nc("@info", "Select between one and sixteen eligible local shells."));
+    }
+
+    const auto sessions = sessionSnapshot();
+    QList<KeyboardBroadcastTarget> targets;
+    QSet<TerminalSession *> unique;
+    for (const auto &recipient : recipients) {
+        const auto request = recipient.toMap();
+        const QUuid id{request.value(QStringLiteral("id")).toString()};
+        const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
+        if (id.isNull() || it == sessions.cend() || !*it || unique.contains(*it) || !acceptsGroupInput(**it)
+            || inputRevision(**it) != request.value(QStringLiteral("revision")).toString()) {
+            return failure(i18nc("@info", "A target changed or is no longer eligible. Review the recipients again."));
+        }
+        unique.insert(*it);
+        targets.append({*it, request.value(QStringLiteral("revision")).toString()});
+    }
+
+    stopKeyboardBroadcast();
+    m_keyboardBroadcastTargets = std::move(targets);
+    m_keyboardBroadcastActive = true;
+    m_keyboardBroadcastPaused = false;
+    Q_EMIT keyboardBroadcastChanged();
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("recipients"), m_keyboardBroadcastTargets.size()}};
+}
+
+QVariantMap TabModel::sendKeyboardBroadcastKey(int key, int modifiers, const QString &text)
+{
+    const auto failure = [](const QString &message, int delivered = 0) {
+        return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("delivered"), delivered}, {QStringLiteral("error"), message}};
+    };
+    if (!m_keyboardBroadcastActive || m_keyboardBroadcastPaused || m_keyboardBroadcastTargets.isEmpty()) {
+        return failure(i18nc("@info", "Live keyboard broadcast is stopped or paused."));
+    }
+    if (key == Qt::Key_unknown || text.size() > 32 || text.contains(QChar::Null)) {
+        return failure(i18nc("@info", "This key event cannot be broadcast."));
+    }
+
+    for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
+        if (target.session) {
+            target.session->refreshProcessInfo();
+        }
+    }
+
+    for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
+        if (!target.session || !acceptsKeyboardBroadcastInput(*target.session) || inputRevision(*target.session) != target.revision) {
+            stopKeyboardBroadcast();
+            return failure(i18nc("@info", "A recipient changed or became ineligible. Broadcast stopped before sending this key."));
+        }
+    }
+
+    int delivered = 0;
+    for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
+        if (!target.session || !acceptsKeyboardBroadcastInput(*target.session) || inputRevision(*target.session) != target.revision) {
+            stopKeyboardBroadcast();
+            return failure(i18nc("@info", "A recipient changed during delivery. Broadcast stopped; inspect every selected shell."), delivered);
+        }
+
+        if (!target.session->sendKeyEvent(key, modifiers, text)) {
+            stopKeyboardBroadcast();
+            return failure(i18nc("@info", "Input was rejected by a recipient. Broadcast stopped; inspect every selected shell."), delivered + 1);
+        }
+        ++delivered;
+    }
+
+    const auto qtModifiers = Qt::KeyboardModifiers(modifiers);
+    const bool commandBoundary = key == Qt::Key_Return || key == Qt::Key_Enter || text.contains(QLatin1Char('\r'))
+        || text.contains(QLatin1Char('\n')) || qtModifiers.testFlag(Qt::ControlModifier) || qtModifiers.testFlag(Qt::AltModifier)
+        || qtModifiers.testFlag(Qt::MetaModifier);
+    if (commandBoundary) {
+        stopKeyboardBroadcast();
+    }
+
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("delivered"), delivered}, {QStringLiteral("stoppedAfterKey"), commandBoundary},
+            {QStringLiteral("error"), QString{}}};
+}
+
+bool TabModel::pauseKeyboardBroadcast()
+{
+    if (!m_keyboardBroadcastActive || m_keyboardBroadcastPaused) {
+        return false;
+    }
+    m_keyboardBroadcastPaused = true;
+    Q_EMIT keyboardBroadcastChanged();
+    return true;
+}
+
+bool TabModel::resumeKeyboardBroadcast()
+{
+    if (!m_keyboardBroadcastActive || !m_keyboardBroadcastPaused) {
+        return false;
+    }
+    for (const auto &target : std::as_const(m_keyboardBroadcastTargets)) {
+        if (!target.session || !acceptsKeyboardBroadcastInput(*target.session) || inputRevision(*target.session) != target.revision) {
+            stopKeyboardBroadcast();
+            return false;
+        }
+    }
+    m_keyboardBroadcastPaused = false;
+    Q_EMIT keyboardBroadcastChanged();
+    return true;
+}
+
+bool TabModel::excludeKeyboardBroadcastPane(const QString &id)
+{
+    if (!m_keyboardBroadcastActive || !m_keyboardBroadcastPaused) {
+        return false;
+    }
+    const auto removeFrom = std::remove_if(m_keyboardBroadcastTargets.begin(), m_keyboardBroadcastTargets.end(), [&id](const auto &target) {
+        return target.session && target.session->id().toString(QUuid::WithoutBraces) == id;
+    });
+    const auto removed = m_keyboardBroadcastTargets.end() - removeFrom;
+    if (removed == 0) {
+        return false;
+    }
+    m_keyboardBroadcastTargets.erase(removeFrom, m_keyboardBroadcastTargets.end());
+    if (m_keyboardBroadcastTargets.isEmpty()) {
+        stopKeyboardBroadcast();
+    } else {
+        Q_EMIT keyboardBroadcastChanged();
+    }
+    return true;
+}
+
+void TabModel::stopKeyboardBroadcast()
+{
+    if (!m_keyboardBroadcastActive && m_keyboardBroadcastTargets.isEmpty()) {
+        return;
+    }
+    m_keyboardBroadcastTargets.clear();
+    m_keyboardBroadcastActive = false;
+    m_keyboardBroadcastPaused = false;
+    Q_EMIT keyboardBroadcastChanged();
+}
+
 QVariantMap TabModel::searchPaneHistory(const QString &query, bool matchCase, bool wholeWord)
 {
     if (query.isEmpty() || query.size() > 256 || query.contains(QLatin1Char('\n')) || !WorkflowStore::validText(query)) {
@@ -1866,6 +2036,10 @@ void TabModel::clearVisibleUnreadOutput()
 
 void TabModel::unwatchSession(TerminalSession *session)
 {
+    if (m_keyboardBroadcastActive
+        && std::ranges::any_of(m_keyboardBroadcastTargets, [session](const auto &target) { return target.session == session; })) {
+        stopKeyboardBroadcast();
+    }
     disconnect(session, nullptr, this, nullptr);
     Q_EMIT sessionRemoved(session);
 }

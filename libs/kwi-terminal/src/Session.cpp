@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMetaType>
 #include <QMimeData>
 #include <QSysInfo>
@@ -602,6 +603,24 @@ void Session::setSilenceSeconds(int seconds)
 bool Session::sendInput(const QString &text)
 {
     return send(text.toUtf8());
+}
+
+bool Session::sendKeyEvent(int key, int modifiers, const QString &text)
+{
+    if (!m_terminal || m_readOnly || key == Qt::Key_unknown || text.size() > 32 || text.contains(QChar::Null)) {
+        return false;
+    }
+    const auto qtModifiers = Qt::KeyboardModifiers(modifiers);
+    QKeyEvent press{QEvent::KeyPress, key, qtModifiers, text};
+    QKeyEvent release{QEvent::KeyRelease, key, qtModifiers};
+    const auto pressBytes = m_terminal->encodeKey(press);
+    const auto releaseBytes = m_terminal->encodeKey(release);
+    if ((!pressBytes.isEmpty() && !send(pressBytes)) || (!releaseBytes.isEmpty() && !send(releaseBytes))) {
+        return false;
+    }
+    m_terminal->scrollBottom();
+    m_terminal->clearSelection();
+    return true;
 }
 
 bool Session::pasteApprovedText(const QString &text)

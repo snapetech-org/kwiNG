@@ -112,6 +112,7 @@ private Q_SLOTS:
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
     void groupInputSubmit();
+    void groupInputKeyboardBroadcast();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
     void outputRulePrivacyAndCooldown();
@@ -1178,6 +1179,76 @@ void TabModelTest::groupInputSubmit()
     QVERIFY(!second->historyText().contains(QStringLiteral("KWI_GROUP_SUBMIT_REFUSED")));
     QVERIFY(!model.submitToPanes(recipients, QStringLiteral("bad\ncommand"))
                  .value(QStringLiteral("error")).toString().isEmpty());
+}
+
+void TabModelTest::groupInputKeyboardBroadcast()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *first = model.currentSession();
+    QTRY_COMPARE(first->state(), Session::State::Running);
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *second = model.currentSession();
+    QTRY_COMPARE(second->state(), Session::State::Running);
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+
+    const auto recipients = model.inputRecipients();
+    QCOMPARE(recipients.size(), 2);
+    const auto started = model.beginKeyboardBroadcast(recipients);
+    QVERIFY(started.value(QStringLiteral("ok")).toBool());
+    QVERIFY(model.keyboardBroadcastActive());
+    QCOMPARE(started.value(QStringLiteral("recipients")).toInt(), 2);
+
+    QVERIFY(model.pauseKeyboardBroadcast());
+    QVERIFY(model.keyboardBroadcastPaused());
+    QVERIFY(!model.sendKeyboardBroadcastKey(Qt::Key_A, Qt::NoModifier, QStringLiteral("a"))
+                 .value(QStringLiteral("ok")).toBool());
+    const auto secondId = recipients.at(1).toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(model.excludeKeyboardBroadcastPane(secondId));
+    QVERIFY(model.resumeKeyboardBroadcast());
+
+    const QString command = QStringLiteral("echo KWIKEYBOARD");
+    for (const auto character : command) {
+        const auto lower = character.toLower();
+        const int key = lower.isLetter() ? Qt::Key_A + lower.unicode() - QChar(u'a').unicode()
+            : (character == QLatin1Char(' ') ? Qt::Key_Space : -1);
+        QVERIFY(key > 0);
+        const auto result = model.sendKeyboardBroadcastKey(key, Qt::NoModifier, QString{character});
+        const auto failure = QStringLiteral("key %1 (%2): %3").arg(character).arg(key).arg(result.value(QStringLiteral("error")).toString());
+        QVERIFY2(result.value(QStringLiteral("ok")).toBool(), qPrintable(failure));
+        QCOMPARE(result.value(QStringLiteral("delivered")).toInt(), 1);
+    }
+    const auto enter = model.sendKeyboardBroadcastKey(Qt::Key_Return, Qt::NoModifier, {});
+    QVERIFY(enter.value(QStringLiteral("ok")).toBool());
+    QVERIFY(enter.value(QStringLiteral("stoppedAfterKey")).toBool());
+    QVERIFY(!model.keyboardBroadcastActive());
+    QTRY_VERIFY(first->historyText().contains(QStringLiteral("KWIKEYBOARD")));
+    QVERIFY(!second->historyText().contains(QStringLiteral("KWIKEYBOARD")));
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(model.beginKeyboardBroadcast(recipients).value(QStringLiteral("ok")).toBool());
+    const auto control = model.sendKeyboardBroadcastKey(Qt::Key_C, Qt::ControlModifier, QStringLiteral("c"));
+    QVERIFY(control.value(QStringLiteral("ok")).toBool());
+    QVERIFY(control.value(QStringLiteral("stoppedAfterKey")).toBool());
+    QVERIFY(!model.keyboardBroadcastActive());
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+
+    QVERIFY(model.beginKeyboardBroadcast(recipients).value(QStringLiteral("ok")).toBool());
+    second->setPrivatePane(true);
+    const auto stopped = model.sendKeyboardBroadcastKey(Qt::Key_Z, Qt::NoModifier, QStringLiteral("z"));
+    QVERIFY(!stopped.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(stopped.value(QStringLiteral("delivered")).toInt(), 0);
+    QVERIFY(!model.keyboardBroadcastActive());
+    QVERIFY(!first->historyText().contains(QStringLiteral("z")));
 }
 
 void TabModelTest::crossPaneSearchAndOneShotWatch()

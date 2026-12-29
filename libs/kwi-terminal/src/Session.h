@@ -457,6 +457,9 @@ public:
      * paste filtering and bracketed paste are applied.
      */
     Q_INVOKABLE bool sendInput(const QString &text);
+    // Encodes and writes one complete terminal key event using this session's
+    // current keyboard modes. Intended for explicitly reviewed local broadcast.
+    bool sendKeyEvent(int key, int modifiers, const QString &text);
     /*!
      * \qmlmethod bool Session::pasteApprovedText(string text)
      * Pastes \a text after any required confirmation has been obtained by the

@@ -99,6 +99,7 @@ private Q_SLOTS:
     void desktopWallpaperPreferences();
     void desktopWallpaperReuse();
     void automationSettingsCreateAndRevokeFocusGrant();
+    void groupInputKeyboardBroadcastReview();
 };
 
 void ApplicationTest::pastePreview_data()
@@ -251,6 +252,55 @@ void ApplicationTest::automationSettingsCreateAndRevokeFocusGrant()
     auto *dialog = qobject_cast<QWindow *>(settings->property("configViewItem").value<QObject *>());
     QVERIFY(dialog);
     QVERIFY(dialog->close());
+}
+
+void ApplicationTest::groupInputKeyboardBroadcastReview()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QPointer<QQuickWindow> window{fixture.windows.launch(fixture.shell())};
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    QVERIFY(sessions->launchTab({}, QStringLiteral("Test shell")));
+    QTRY_VERIFY(std::ranges::all_of(sessions->inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    const auto recipients = sessions->inputRecipients();
+    QCOMPARE(recipients.size(), 2);
+
+    auto *action = window->findChild<QObject *>(QStringLiteral("groupInputAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("groupInputDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVariantList selected;
+    for (const auto &recipient : recipients)
+        selected.append(recipient.toMap().value(QStringLiteral("id")));
+    dialog->setProperty("selectedIds", selected);
+
+    auto *reviewButton = window->findChild<QObject *>(QStringLiteral("startKeyboardBroadcastReviewButton"));
+    QVERIFY(reviewButton);
+    QVERIFY(QMetaObject::invokeMethod(reviewButton, "clicked"));
+    auto *review = window->findChild<QObject *>(QStringLiteral("keyboardBroadcastReview"));
+    QVERIFY(review);
+    QTRY_VERIFY(review->property("visible").toBool());
+    auto *confirmButton = window->findChild<QObject *>(QStringLiteral("confirmKeyboardBroadcastButton"));
+    QVERIFY(confirmButton);
+    QVERIFY(QMetaObject::invokeMethod(confirmButton, "clicked"));
+    QTRY_VERIFY(sessions->keyboardBroadcastActive());
+
+    auto *pauseButton = window->findChild<QObject *>(QStringLiteral("pauseKeyboardBroadcastButton"));
+    QVERIFY(pauseButton);
+    QVERIFY(QMetaObject::invokeMethod(pauseButton, "clicked"));
+    QTRY_VERIFY(sessions->keyboardBroadcastPaused());
+    auto *stopButton = window->findChild<QObject *>(QStringLiteral("stopKeyboardBroadcastButton"));
+    QVERIFY(stopButton);
+    QVERIFY(QMetaObject::invokeMethod(stopButton, "clicked"));
+    QTRY_VERIFY(!sessions->keyboardBroadcastActive());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
 }
 
 // Keyboard shortcuts open, switch and close tabs and return focus from search to the terminal.
