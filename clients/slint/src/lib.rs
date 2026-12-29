@@ -5,6 +5,8 @@ slint::include_modules!();
 mod appearance;
 mod host_keys;
 mod input;
+#[cfg(target_arch = "wasm32")]
+mod web_accessibility;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;
@@ -1116,7 +1118,9 @@ fn run_web_terminal(window: &MainWindow) -> slint::Timer {
             changed |= scrolled;
 
             if changed {
-                window.set_terminal_accessible_text(terminal_accessible_text(parser.screen()).into());
+                let accessible_text = terminal_accessible_text(parser.screen());
+                window.set_terminal_accessible_text(accessible_text.clone().into());
+                web_accessibility::update(&accessible_text);
                 window.set_terminal_rows(
                     std::rc::Rc::new(slint::VecModel::from(terminal_rows(parser.screen()))).into(),
                 );

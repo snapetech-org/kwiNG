@@ -9,10 +9,38 @@
     <style>
       html, body { width: 100%; height: 100%; margin: 0; background: #11151b; }
       canvas { width: 100%; height: 100%; display: block; }
+      #kwing-terminal-transcript {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: pre-wrap;
+        border: 0;
+      }
+      #kwing-terminal-transcript:focus {
+        z-index: 1;
+        inset: auto 1rem 1rem;
+        width: auto;
+        height: 40vh;
+        margin: 0;
+        padding: 1rem;
+        overflow: auto;
+        clip: auto;
+        clip-path: none;
+        color: #e6edf3;
+        background: #10151c;
+        border: 1px solid #394453;
+        font: 14px/1.4 monospace;
+      }
     </style>
   </head>
   <body>
-    <canvas id="canvas"></canvas>
+    <canvas id="canvas" role="application" aria-label="kwiNG terminal" tabindex="0"></canvas>
+    <div id="kwing-terminal-transcript" role="region" aria-label="Terminal output" tabindex="0"></div>
     <script type="module">
       import init from "./pkg/kwing_slint_client.js";
       await init();

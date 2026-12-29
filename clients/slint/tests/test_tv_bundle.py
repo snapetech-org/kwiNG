@@ -13,6 +13,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BUNDLER = REPO_ROOT / "clients/slint/tv/embed_web_bundle.py"
+WEB_HOST = REPO_ROOT / "clients/slint/web/index.html"
+WEB_ACCESSIBILITY = REPO_ROOT / "clients/slint/src/web_accessibility.rs"
 
 
 class TvBundleTest(unittest.TestCase):
@@ -104,6 +106,18 @@ class TvBundleTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("standard wasm-pack web entry script", result.stderr)
         self.assertFalse(self.output.exists())
+
+
+class WebAccessibilityTest(unittest.TestCase):
+    def test_terminal_transcript_is_focusable_and_written_as_text(self) -> None:
+        html = WEB_HOST.read_text(encoding="utf-8")
+        source = WEB_ACCESSIBILITY.read_text(encoding="utf-8")
+        self.assertRegex(
+            html,
+            r'id="kwing-terminal-transcript"[^>]*role="region"[^>]*tabindex="0"',
+        )
+        self.assertIn("region.textContent = text", source)
+        self.assertNotIn("innerHTML", source)
 
 
 if __name__ == "__main__":
