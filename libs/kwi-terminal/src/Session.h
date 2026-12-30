@@ -269,7 +269,15 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      * terminal protocol replies continue to work.
      */
     Q_PROPERTY(bool readOnly READ isReadOnly WRITE setReadOnly NOTIFY readOnlyChanged)
+    /*! Whether a regular or slow paste transfer is active in this session. */
+    Q_PROPERTY(bool pasteInProgress READ pasteInProgress NOTIFY pasteInProgressChanged)
+    /*! Whether the active paced transfer is using the slow-paste rate. */
     Q_PROPERTY(bool slowPasteInProgress READ slowPasteInProgress NOTIFY slowPasteInProgressChanged)
+    /*! Current session-owned quick and slow paste pacing values. */
+    Q_PROPERTY(int quickPasteChunkBytes READ quickPasteChunkBytes NOTIFY pasteRatesChanged)
+    Q_PROPERTY(int quickPasteDelayMs READ quickPasteDelayMs NOTIFY pasteRatesChanged)
+    Q_PROPERTY(int slowPasteChunkBytes READ slowPasteChunkBytes NOTIFY pasteRatesChanged)
+    Q_PROPERTY(int slowPasteDelayMs READ slowPasteDelayMs NOTIFY pasteRatesChanged)
     /*!
      * \qmlproperty bool Session::alternateScreen
      * \readonly
@@ -465,9 +473,11 @@ public:
      * \qmlmethod bool Session::pasteApprovedText(string text)
      * Pastes \a text after any required confirmation has been obtained by the
      * embedding application. Filters control characters, normalizes line endings
-     * and honors the process's bracketed paste mode.
+     * and honors the process's bracketed paste mode. The accepted stream uses
+     * this session's quick-paste rate, which defaults to 1,024 bytes every 10 ms.
      *
-     * Returns whether the paste was accepted for writing. Returns false in
+     * Returns whether the first chunk was accepted for writing. Remaining bytes
+     * are sent by this session's paced transfer. Returns false in
      * readOnly mode or when there is no writable process. An accepted paste clears
      * the selection and scrolls to the bottom.
      *
@@ -475,12 +485,20 @@ public:
      */
     Q_INVOKABLE bool pasteApprovedText(const QString &text);
     /*! \qmlmethod bool Session::pasteApprovedTextSlow(string text)
-     * Sanitizes and sends an approved paste in 16-byte chunks spaced 125 ms
-     * apart. The transfer remains owned by this session and can be cancelled.
+     * Sanitizes and sends an approved paste using the session's slow-paste rate.
+     * The default rate is 16-byte chunks spaced 125 ms apart. The transfer
+     * remains owned by this session and can be cancelled.
      */
     Q_INVOKABLE bool pasteApprovedTextSlow(const QString &text);
+    [[nodiscard]] bool pasteInProgress() const;
     [[nodiscard]] bool slowPasteInProgress() const;
     Q_INVOKABLE void cancelSlowPaste();
+    Q_INVOKABLE bool adjustQuickPasteSpeed(int direction);
+    Q_INVOKABLE bool adjustSlowPasteSpeed(int direction);
+    [[nodiscard]] int quickPasteChunkBytes() const;
+    [[nodiscard]] int quickPasteDelayMs() const;
+    [[nodiscard]] int slowPasteChunkBytes() const;
+    [[nodiscard]] int slowPasteDelayMs() const;
     /*!
      * \qmlmethod string Session::historyText()
      * Returns the active screen's retained text, including its scrollback.
@@ -568,8 +586,10 @@ Q_SIGNALS:
      */
     void processInfoRefreshed();
     void readOnlyChanged();
+    void pasteInProgressChanged();
     void slowPasteInProgressChanged();
     void slowPasteFinished(bool completed);
+    void pasteRatesChanged();
     void alternateScreenChanged();
     void scrollbackLinesChanged();
     void monitoringChanged();
@@ -627,8 +647,10 @@ private:
     void refreshSessionMetadata();
     void reportError(const QString &message);
     [[nodiscard]] QString observedDirectory() const;
-    void sendSlowPasteChunk();
-    void finishSlowPaste(bool completed);
+    [[nodiscard]] bool startPacedPaste(const QByteArray &bytes, bool slow);
+    void sendPacedPasteChunk();
+    void cancelPacedPaste();
+    void finishPacedPaste(bool completed);
 
     SessionEvents m_events;
     std::unique_ptr<GhosttyQt::Terminal> m_terminal;
@@ -654,9 +676,12 @@ private:
     QString m_notifiedForegroundName;
     int m_scrollbackLines{-1};
     QTimer m_silenceTimer;
-    QTimer m_slowPasteTimer;
-    QByteArray m_slowPasteBytes;
-    qsizetype m_slowPasteOffset{0};
+    QTimer m_pasteTimer;
+    QByteArray m_pasteBytes;
+    qsizetype m_pasteOffset{0};
+    int m_quickPasteSpeedLevel{4};
+    int m_slowPasteSpeedLevel{4};
+    bool m_pacedPasteIsSlow{false};
     QElapsedTimer m_lastActivity;
     bool m_monitorActivity{false};
     bool m_monitorSilence{false};

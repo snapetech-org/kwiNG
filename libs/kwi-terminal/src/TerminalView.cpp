@@ -1722,7 +1722,7 @@ bool TerminalView::linkActivationAllowed(Qt::KeyboardModifiers modifiers) const
 
 void TerminalView::requestPaste(const QString &text)
 {
-    if (!m_session || m_session->isReadOnly() || m_session->slowPasteInProgress()) {
+    if (!m_session || m_session->isReadOnly() || m_session->pasteInProgress()) {
         return;
     }
 
@@ -1753,7 +1753,7 @@ bool TerminalView::pasteSlow()
 
 bool TerminalView::requestSlowPaste(const QString &text)
 {
-    if (!m_session || m_session->isReadOnly() || m_session->slowPasteInProgress() || text.isEmpty()) {
+    if (!m_session || m_session->isReadOnly() || m_session->pasteInProgress() || text.isEmpty()) {
         return false;
     }
 

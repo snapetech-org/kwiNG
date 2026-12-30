@@ -275,6 +275,8 @@ Kirigami.ApplicationWindow {
     readonly property TerminalSession currentSession: currentTab ? currentTab.currentSession : null
     readonly property TerminalSession slowPasteSession: findSlowPasteSession()
     function findSlowPasteSession(): TerminalSession {
+        if (root.currentSession?.slowPasteInProgress)
+            return root.currentSession;
         for (let tabIndex = 0; tabIndex < root.sessionModel.count; ++tabIndex) {
             const tab = root.sessionModel.tabAt(tabIndex);
             if (!tab)
@@ -286,6 +288,19 @@ Kirigami.ApplicationWindow {
             }
         }
         return null;
+    }
+    function adjustPasteRate(slow: bool, direction: int): void {
+        const session = root.currentSession;
+        if (!session)
+            return;
+        const adjusted = slow ? session.adjustSlowPasteSpeed(direction) : session.adjustQuickPasteSpeed(direction);
+        if (!adjusted)
+            return;
+        const bytes = slow ? session.slowPasteChunkBytes : session.quickPasteChunkBytes;
+        const delay = slow ? session.slowPasteDelayMs : session.quickPasteDelayMs;
+        root.showPassiveNotification(slow
+            ? KI18n.i18nc("@info", "Slow paste rate: %1 bytes every %2 ms.", bytes, delay)
+            : KI18n.i18nc("@info", "Quick paste rate: %1 bytes every %2 ms.", bytes, delay));
     }
     function buildPresetMenuEntries(presets: var): var {
         if (root.terminalPresets.hasImportedWindowsTerminalMenu) {
@@ -1241,6 +1256,8 @@ Kirigami.ApplicationWindow {
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === pasteSlowAction) return KI18n.i18nc("@info:keywords", "paste slowly pace rate throttle 16 bytes delay clipboard input");
+        if (action === pasteFasterAction || action === pasteSlowerAction) return KI18n.i18nc("@info:keywords", "paste quick regular rate speed faster slower bytes delay");
+        if (action === pasteSlowFasterAction || action === pasteSlowSlowerAction) return KI18n.i18nc("@info:keywords", "paste slowly pace rate speed faster slower bytes delay");
         if (action === cancelSlowPasteAction) return KI18n.i18nc("@info:keywords", "cancel stop interrupt slow paste clipboard transfer");
         if (action === commandTimelineAction) return KI18n.i18nc("@info:keywords", "command shell result exit runtime failure timeline OSC history");
         if (action === attentionHistoryAction) return KI18n.i18nc("@info:keywords", "attention alerts notifications bell activity silence output watch process exit history");
@@ -1499,10 +1516,18 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Enter Tab Mode first");
         if (action === pasteHistoryAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Paste history is cleared in a private pane");
+        if (action === pasteFasterAction && root.currentSession.quickPasteChunkBytes >= 16384)
+            return KI18n.i18nc("@info:status", "Quick paste is already at its fastest rate");
+        if (action === pasteSlowerAction && root.currentSession.quickPasteChunkBytes <= 64)
+            return KI18n.i18nc("@info:status", "Quick paste is already at its slowest rate");
+        if (action === pasteSlowFasterAction && root.currentSession.slowPasteChunkBytes >= 256)
+            return KI18n.i18nc("@info:status", "Slow paste is already at its fastest rate");
+        if (action === pasteSlowSlowerAction && root.currentSession.slowPasteChunkBytes <= 1)
+            return KI18n.i18nc("@info:status", "Slow paste is already at its slowest rate");
         if (action === cancelSlowPasteAction && !root.slowPasteSession)
             return KI18n.i18nc("@info:status", "No slow paste is in progress");
-        if ((action === pasteAction || action === pasteSlowAction || action === pasteSelectionAction) && root.currentSession.slowPasteInProgress)
-            return KI18n.i18nc("@info:status", "A slow paste is in progress");
+        if ((action === pasteAction || action === pasteSlowAction || action === pasteSelectionAction) && root.currentSession.pasteInProgress)
+            return KI18n.i18nc("@info:status", "A paste is already in progress");
         if (action === duplicateTabAction && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a regular tab");
         if (action === paneActions.duplicate && root.currentSession.privatePane)
@@ -1657,7 +1682,11 @@ Kirigami.ApplicationWindow {
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
-            [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste in 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteFasterAction, KI18n.i18nc("@info", "Increase this session's regular paste rate. The default sends 1,024-byte chunks every 10 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteSlowerAction, KI18n.i18nc("@info", "Decrease this session's regular paste rate. The default sends 1,024-byte chunks every 10 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteSlowFasterAction, KI18n.i18nc("@info", "Increase this session's slow-paste rate. The default sends 16-byte chunks every 125 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
+            [pasteSlowSlowerAction, KI18n.i18nc("@info", "Decrease this session's slow-paste rate. The default sends 16-byte chunks every 125 ms; paste rates can be adjusted in bounded steps."), "workspace-tools.md#output-local-files-and-portability"],
             [cancelSlowPasteAction, KI18n.i18nc("@info", "Stop the active paced clipboard transfer in any pane in this window. Bytes already sent remain in the terminal input stream."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteHistoryAction, KI18n.i18nc("@info", "Opt in to a per-window in-memory history of text copied from or pasted into this terminal. It keeps at most 20 bounded entries, never watches unrelated clipboard changes, and clears when a private pane is entered."), "workspace-tools.md#output-local-files-and-portability"],
             [saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
@@ -1731,7 +1760,7 @@ Kirigami.ApplicationWindow {
                 paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
                 paneModeMaximizeAction, paneModeCloseAction]],
             [KI18n.i18nc("@title:group", "Keyboard Modes"), customKeyboardModeActions.actions.concat([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction])],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSlowAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction,
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSlowAction, pasteFasterAction, pasteSlowerAction, pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
                 toggleBackgroundOpacityAction, toggleRetroEffectAction,
@@ -2930,7 +2959,7 @@ Kirigami.ApplicationWindow {
         objectName: "pasteAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly && !root.currentSession.slowPasteInProgress
+        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly && !root.currentSession.pasteInProgress
 
         onTriggered: root.terminal.paste()
     }
@@ -2941,11 +2970,47 @@ Kirigami.ApplicationWindow {
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_slow"
         enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active
-            && !root.currentSession.readOnly && !root.currentSession.slowPasteInProgress
+            && !root.currentSession.readOnly && !root.currentSession.pasteInProgress
         onTriggered: {
             if (!root.terminal.pasteSlow())
                 root.showPassiveNotification(KI18n.i18nc("@info", "The clipboard text could not start a slow paste."));
         }
+    }
+
+    Kirigami.Action {
+        id: pasteFasterAction
+        objectName: "pasteFasterAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "paste_faster"
+        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.quickPasteChunkBytes < 16384
+        onTriggered: root.adjustPasteRate(false, 1)
+    }
+
+    Kirigami.Action {
+        id: pasteSlowerAction
+        objectName: "pasteSlowerAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "paste_slower"
+        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.quickPasteChunkBytes > 64
+        onTriggered: root.adjustPasteRate(false, -1)
+    }
+
+    Kirigami.Action {
+        id: pasteSlowFasterAction
+        objectName: "pasteSlowFasterAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "paste_slow_faster"
+        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.slowPasteChunkBytes < 256
+        onTriggered: root.adjustPasteRate(true, 1)
+    }
+
+    Kirigami.Action {
+        id: pasteSlowSlowerAction
+        objectName: "pasteSlowSlowerAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "paste_slow_slower"
+        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.slowPasteChunkBytes > 1
+        onTriggered: root.adjustPasteRate(true, -1)
     }
 
     Kirigami.Action {
@@ -3038,7 +3103,7 @@ Kirigami.ApplicationWindow {
         objectName: "pasteSelectionAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
         AC.ActionCollection.action: "paste_selection"
-        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly && !root.currentSession.slowPasteInProgress
+        enabled: root.terminalActionsEnabled && root.currentSession && root.currentSession.active && !root.currentSession.readOnly && !root.currentSession.pasteInProgress
 
         onTriggered: root.terminal.pasteSelection()
     }
@@ -3786,6 +3851,10 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: copyWithControlSequencesAction }
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSlowAction }
+        Controls.MenuItem { action: pasteFasterAction }
+        Controls.MenuItem { action: pasteSlowerAction }
+        Controls.MenuItem { action: pasteSlowFasterAction }
+        Controls.MenuItem { action: pasteSlowSlowerAction }
         Controls.MenuItem { action: cancelSlowPasteAction }
         Controls.MenuItem { action: pasteSelectionAction }
         Controls.MenuItem { action: pasteHistoryAction }
@@ -4279,7 +4348,8 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSlowAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
+                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSlowAction, pasteFasterAction, pasteSlowerAction,
+                          pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
                           findAction, findNextAction, findPreviousAction, paneHistoryAction]
             }
@@ -5123,6 +5193,22 @@ Kirigami.ApplicationWindow {
 
                     Controls.MenuItem {
                         action: pasteSlowAction
+                    }
+
+                    Controls.MenuItem {
+                        action: pasteFasterAction
+                    }
+
+                    Controls.MenuItem {
+                        action: pasteSlowerAction
+                    }
+
+                    Controls.MenuItem {
+                        action: pasteSlowFasterAction
+                    }
+
+                    Controls.MenuItem {
+                        action: pasteSlowSlowerAction
                     }
 
                     Controls.MenuItem {

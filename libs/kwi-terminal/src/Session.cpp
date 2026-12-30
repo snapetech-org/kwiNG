@@ -16,6 +16,9 @@
 #include <QMimeData>
 #include <QSysInfo>
 #include <QUrl>
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cmath>
 #include <utility>
 
@@ -23,6 +26,20 @@ namespace Kwi
 {
 namespace
 {
+struct PasteRate {
+    int chunkBytes;
+    int delayMs;
+};
+
+constexpr std::array quickPasteRates{
+    PasteRate{64, 250}, PasteRate{128, 125}, PasteRate{256, 50}, PasteRate{512, 20}, PasteRate{1024, 10},
+    PasteRate{2048, 5}, PasteRate{4096, 2}, PasteRate{8192, 1}, PasteRate{16384, 1},
+};
+constexpr std::array slowPasteRates{
+    PasteRate{1, 1000}, PasteRate{2, 500}, PasteRate{4, 250}, PasteRate{8, 200}, PasteRate{16, 125},
+    PasteRate{32, 80}, PasteRate{64, 40}, PasteRate{128, 20}, PasteRate{256, 10},
+};
+
 QString terminalErrorMessage(GhosttyQt::Terminal::Error error)
 {
     switch (error) {
@@ -121,9 +138,8 @@ Session::Session(QObject *parent)
     connect(&m_process, &PtyProcess::dataReceived, this, &Session::feed);
     m_silenceTimer.setSingleShot(true);
     m_silenceTimer.setTimerType(Qt::PreciseTimer);
-    m_slowPasteTimer.setInterval(125);
-    m_slowPasteTimer.setTimerType(Qt::PreciseTimer);
-    connect(&m_slowPasteTimer, &QTimer::timeout, this, &Session::sendSlowPasteChunk);
+    m_pasteTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_pasteTimer, &QTimer::timeout, this, &Session::sendPacedPasteChunk);
 
     connect(&m_silenceTimer, &QTimer::timeout, this, [this] {
         if (m_monitorSilence && !isFinished() && !m_closeRequested) {
@@ -398,7 +414,7 @@ void Session::finish(int code, QProcess::ExitStatus status)
         return;
     }
 
-    cancelSlowPaste();
+    cancelPacedPaste();
 
     const bool crashed{status == QProcess::CrashExit && !m_closeRequested};
     const State result{crashed || (!m_started && !m_error.isEmpty()) ? State::Failed : State::Exited};
@@ -450,7 +466,7 @@ void Session::close()
 
     setMonitorActivity(false);
     setMonitorSilence(false);
-    cancelSlowPaste();
+    cancelPacedPaste();
 
     if (m_state == State::Starting && !m_started && !m_process.isRunning()) {
         // A host can cancel the launch from the Starting state notification.
@@ -643,27 +659,18 @@ bool Session::sendKeyEvent(int key, int modifiers, const QString &text)
 
 bool Session::pasteApprovedText(const QString &text)
 {
-    if (!m_terminal || m_readOnly || slowPasteInProgress()) {
+    if (!m_terminal || m_readOnly || pasteInProgress()) {
         return false;
     }
 
     const QString clean{sanitizedPasteText(text)};
-
-    const bool accepted{send(m_terminal->encodePaste(clean.toUtf8()))};
-
-    if (accepted) {
-        m_terminal->scrollBottom();
-        m_terminal->clearSelection();
-    }
-
-    return accepted;
+    return startPacedPaste(m_terminal->encodePaste(clean.toUtf8()), false);
 }
 
 bool Session::pasteApprovedTextSlow(const QString &text)
 {
     constexpr qsizetype maximumBytes{64 * 1024};
-    constexpr qsizetype chunkSize{16};
-    if (!m_terminal || m_readOnly || slowPasteInProgress() || text.isEmpty()) {
+    if (!m_terminal || m_readOnly || pasteInProgress() || text.isEmpty()) {
         return false;
     }
 
@@ -673,79 +680,165 @@ bool Session::pasteApprovedTextSlow(const QString &text)
         return false;
     }
 
-    m_slowPasteBytes = bytes;
-    m_slowPasteOffset = 0;
-    m_slowPasteTimer.start();
-    Q_EMIT slowPasteInProgressChanged();
+    return startPacedPaste(bytes, true);
+}
 
-    const qsizetype amount{qMin(chunkSize, m_slowPasteBytes.size())};
-    if (!send(m_slowPasteBytes.first(amount))) {
-        finishSlowPaste(false);
-        return false;
-    }
-
-    m_slowPasteOffset = amount;
-    if (m_slowPasteOffset == m_slowPasteBytes.size()) {
-        m_terminal->scrollBottom();
-        m_terminal->clearSelection();
-        finishSlowPaste(true);
-    }
-    return true;
+bool Session::pasteInProgress() const
+{
+    return m_pasteTimer.isActive();
 }
 
 bool Session::slowPasteInProgress() const
 {
-    return m_slowPasteTimer.isActive();
+    return pasteInProgress() && m_pacedPasteIsSlow;
 }
 
 void Session::cancelSlowPaste()
 {
     if (slowPasteInProgress()) {
-        finishSlowPaste(false);
+        finishPacedPaste(false);
     }
 }
 
-void Session::sendSlowPasteChunk()
+bool Session::adjustQuickPasteSpeed(int direction)
 {
-    if (!slowPasteInProgress()) {
+    if (direction == 0) {
+        return false;
+    }
+    const int next{std::clamp(m_quickPasteSpeedLevel + (direction > 0 ? 1 : -1), 0, static_cast<int>(quickPasteRates.size()) - 1)};
+    if (next == m_quickPasteSpeedLevel) {
+        return false;
+    }
+    m_quickPasteSpeedLevel = next;
+    Q_EMIT pasteRatesChanged();
+    if (pasteInProgress() && !m_pacedPasteIsSlow) {
+        m_pasteTimer.setInterval(quickPasteDelayMs());
+    }
+    return true;
+}
+
+bool Session::adjustSlowPasteSpeed(int direction)
+{
+    if (direction == 0) {
+        return false;
+    }
+    const int next{std::clamp(m_slowPasteSpeedLevel + (direction > 0 ? 1 : -1), 0, static_cast<int>(slowPasteRates.size()) - 1)};
+    if (next == m_slowPasteSpeedLevel) {
+        return false;
+    }
+    m_slowPasteSpeedLevel = next;
+    Q_EMIT pasteRatesChanged();
+    if (slowPasteInProgress()) {
+        m_pasteTimer.setInterval(slowPasteDelayMs());
+    }
+    return true;
+}
+
+int Session::quickPasteChunkBytes() const
+{
+    return quickPasteRates.at(static_cast<std::size_t>(m_quickPasteSpeedLevel)).chunkBytes;
+}
+
+int Session::quickPasteDelayMs() const
+{
+    return quickPasteRates.at(static_cast<std::size_t>(m_quickPasteSpeedLevel)).delayMs;
+}
+
+int Session::slowPasteChunkBytes() const
+{
+    return slowPasteRates.at(static_cast<std::size_t>(m_slowPasteSpeedLevel)).chunkBytes;
+}
+
+int Session::slowPasteDelayMs() const
+{
+    return slowPasteRates.at(static_cast<std::size_t>(m_slowPasteSpeedLevel)).delayMs;
+}
+
+bool Session::startPacedPaste(const QByteArray &bytes, bool slow)
+{
+    if (bytes.isEmpty() || pasteInProgress()) {
+        return false;
+    }
+
+    m_pasteBytes = bytes;
+    m_pasteOffset = 0;
+    m_pacedPasteIsSlow = slow;
+    const int chunkBytes{slow ? slowPasteChunkBytes() : quickPasteChunkBytes()};
+    m_pasteTimer.setInterval(slow ? slowPasteDelayMs() : quickPasteDelayMs());
+    m_pasteTimer.start();
+    Q_EMIT pasteInProgressChanged();
+    if (slow) {
+        Q_EMIT slowPasteInProgressChanged();
+    }
+
+    const qsizetype amount{qMin(chunkBytes, m_pasteBytes.size())};
+    if (!send(m_pasteBytes.first(amount))) {
+        finishPacedPaste(false);
+        return false;
+    }
+
+    m_terminal->scrollBottom();
+    m_terminal->clearSelection();
+    m_pasteOffset = amount;
+    if (m_pasteOffset == m_pasteBytes.size()) {
+        finishPacedPaste(true);
+    }
+    return true;
+}
+
+void Session::sendPacedPasteChunk()
+{
+    if (!pasteInProgress()) {
         return;
     }
 
-    constexpr qsizetype chunkSize{16};
-    if (!m_terminal || m_readOnly || m_slowPasteOffset >= m_slowPasteBytes.size()) {
-        finishSlowPaste(false);
+    const int chunkBytes{m_pacedPasteIsSlow ? slowPasteChunkBytes() : quickPasteChunkBytes()};
+    if (!m_terminal || m_readOnly || m_pasteOffset >= m_pasteBytes.size()) {
+        finishPacedPaste(false);
         return;
     }
 
-    const qsizetype amount{qMin(chunkSize, m_slowPasteBytes.size() - m_slowPasteOffset)};
-    if (!send(m_slowPasteBytes.sliced(m_slowPasteOffset, amount))) {
-        finishSlowPaste(false);
+    const qsizetype amount{qMin(chunkBytes, m_pasteBytes.size() - m_pasteOffset)};
+    if (!send(m_pasteBytes.sliced(m_pasteOffset, amount))) {
+        finishPacedPaste(false);
         return;
     }
 
-    m_slowPasteOffset += amount;
-    if (m_slowPasteOffset == m_slowPasteBytes.size()) {
-        m_terminal->scrollBottom();
-        m_terminal->clearSelection();
-        finishSlowPaste(true);
+    m_pasteOffset += amount;
+    if (m_pasteOffset == m_pasteBytes.size()) {
+        finishPacedPaste(true);
     }
 }
 
-void Session::finishSlowPaste(bool completed)
+void Session::cancelPacedPaste()
 {
-    if (!slowPasteInProgress()) {
+    if (pasteInProgress()) {
+        finishPacedPaste(false);
+    }
+}
+
+void Session::finishPacedPaste(bool completed)
+{
+    if (!pasteInProgress()) {
         return;
     }
 
-    if (!completed && m_slowPasteOffset > 0 && m_slowPasteBytes.startsWith(QByteArray("\x1b[200~")) && !m_readOnly) {
+    const bool wasSlow{m_pacedPasteIsSlow};
+    if (!completed && m_pasteOffset > 0 && m_pasteBytes.startsWith(QByteArray("\x1b[200~")) && !m_readOnly) {
         send(QByteArray("\x1b[201~"));
     }
 
-    m_slowPasteTimer.stop();
-    m_slowPasteBytes.clear();
-    m_slowPasteOffset = 0;
-    Q_EMIT slowPasteFinished(completed);
-    Q_EMIT slowPasteInProgressChanged();
+    m_pasteTimer.stop();
+    m_pasteBytes.clear();
+    m_pasteOffset = 0;
+    m_pacedPasteIsSlow = false;
+    if (wasSlow) {
+        Q_EMIT slowPasteFinished(completed);
+    }
+    Q_EMIT pasteInProgressChanged();
+    if (wasSlow) {
+        Q_EMIT slowPasteInProgressChanged();
+    }
 }
 
 Session::ProgressState Session::progressState() const
@@ -979,7 +1072,7 @@ void Session::setReadOnly(bool readOnly)
     }
 
     if (readOnly) {
-        cancelSlowPaste();
+        cancelPacedPaste();
     }
     m_readOnly = readOnly;
 

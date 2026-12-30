@@ -169,6 +169,10 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "copy_with_control_sequences"; text: KI18n.i18nc("@action", "Copy with Control Sequences"); icon.name: "edit-copy" }
         AC.ActionData { name: "paste"; text: KI18n.i18nc("@action", "Paste"); icon.name: "edit-paste"; defaultShortcut: "Ctrl+Shift+V"; defaultAlternateShortcut: "Shift+Ins" }
         AC.ActionData { name: "paste_slow"; text: KI18n.i18nc("@action", "Paste Slowly"); icon.name: "edit-paste" }
+        AC.ActionData { name: "paste_faster"; text: KI18n.i18nc("@action", "Paste Faster"); icon.name: "go-up" }
+        AC.ActionData { name: "paste_slower"; text: KI18n.i18nc("@action", "Paste Slower"); icon.name: "go-down" }
+        AC.ActionData { name: "paste_slow_faster"; text: KI18n.i18nc("@action", "Paste Slowly Faster"); icon.name: "go-up" }
+        AC.ActionData { name: "paste_slow_slower"; text: KI18n.i18nc("@action", "Paste Slowly Slower"); icon.name: "go-down" }
         AC.ActionData { name: "cancel_slow_paste"; text: KI18n.i18nc("@action", "Cancel Slow Paste"); icon.name: "edit-delete" }
         AC.ActionData { name: "paste_selection"; text: KI18n.i18nc("@action", "Paste Selection"); icon.name: "edit-paste"; defaultShortcut: "Ctrl+Shift+Ins" }
         AC.ActionData { name: "paste_history"; text: KI18n.i18nc("@action", "Paste History…"); icon.name: "edit-paste" }

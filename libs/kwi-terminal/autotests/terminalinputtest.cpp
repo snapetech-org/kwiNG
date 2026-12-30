@@ -168,6 +168,8 @@ private Q_SLOTS:
     void modifiedArrowsReachChild();
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
+    void quickPasteUsesDefaultPacedChunks();
+    void pasteRateControlsChangeChunkingAndClamp();
     void slowPasteUsesPacedBracketedChunks();
     void slowPasteRequiresReviewAndCanBeCancelled();
     void slowPasteStopsWhenReadOnlyOrClosed();
@@ -410,6 +412,76 @@ void TerminalInputTest::confirmsAndSanitizesPaste()
     QCOMPARE(requested.first().at(0).value<Kwi::Session *>(), &fixture.session);
     fixture.session.pasteApprovedText(requested.first().at(1).toString());
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[200~one\rtwo[201~\t") + QStringLiteral("\u202eשלום👩‍💻").toUtf8() + QByteArray("\x1b[201~"));
+}
+
+// Regular paste uses iTerm2's documented 1,024-byte and 10 ms default pacing.
+void TerminalInputTest::quickPasteUsesDefaultPacedChunks()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?2004h");
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 1024);
+    QCOMPARE(fixture.session.quickPasteDelayMs(), 10);
+    const QString text{QStringLiteral("x").repeated(1100)};
+    const QByteArray expected{QByteArray("\x1b[200~") + text.toUtf8() + QByteArray("\x1b[201~")};
+    QElapsedTimer elapsed;
+    elapsed.start();
+
+    QVERIFY(fixture.session.pasteApprovedText(text));
+    QVERIFY(fixture.session.pasteInProgress());
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), expected, 1000);
+    QVERIFY(elapsed.elapsed() >= 8);
+    QVERIFY(!fixture.session.pasteInProgress());
+}
+
+// Faster/slower controls change both chunk size and delay, with bounded rates.
+void TerminalInputTest::pasteRateControlsChangeChunkingAndClamp()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?2004h");
+    QVERIFY(fixture.session.adjustQuickPasteSpeed(-1));
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 512);
+    QCOMPARE(fixture.session.quickPasteDelayMs(), 20);
+    const QString quickText{QStringLiteral("q").repeated(600)};
+    const QByteArray quickExpected{QByteArray("\x1b[200~") + quickText.toUtf8() + QByteArray("\x1b[201~")};
+    QElapsedTimer quickElapsed;
+    quickElapsed.start();
+    QVERIFY(fixture.session.pasteApprovedText(quickText));
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), quickExpected, 1000);
+    QVERIFY(quickElapsed.elapsed() >= 15);
+    QVERIFY(fixture.session.adjustQuickPasteSpeed(1));
+
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 16);
+    QCOMPARE(fixture.session.slowPasteDelayMs(), 125);
+    const QString slowText{QStringLiteral("s").repeated(40)};
+    const QByteArray slowExpected{QByteArray("\x1b[200~") + slowText.toUtf8() + QByteArray("\x1b[201~")};
+    QSignalSpy finished{&fixture.session, &Session::slowPasteFinished};
+    QElapsedTimer slowElapsed;
+    slowElapsed.start();
+    QVERIFY(fixture.session.pasteApprovedTextSlow(slowText));
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.captured().size() >= quickExpected.size() + 16, 1000);
+    QVERIFY(fixture.session.adjustSlowPasteSpeed(1));
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 32);
+    QCOMPARE(fixture.session.slowPasteDelayMs(), 80);
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), quickExpected + slowExpected, 1000);
+    QVERIFY(slowElapsed.elapsed() >= 65);
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(finished.first().at(0).toBool(), true);
+
+    while (fixture.session.adjustQuickPasteSpeed(-1)) {
+    }
+    QCOMPARE(fixture.session.quickPasteChunkBytes(), 64);
+    QVERIFY(!fixture.session.adjustQuickPasteSpeed(-1));
+    while (fixture.session.adjustSlowPasteSpeed(-1)) {
+    }
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 1);
+    QCOMPARE(fixture.session.slowPasteDelayMs(), 1000);
+    QVERIFY(!fixture.session.adjustSlowPasteSpeed(-1));
+    while (fixture.session.adjustSlowPasteSpeed(1)) {
+    }
+    QCOMPARE(fixture.session.slowPasteChunkBytes(), 256);
+    QVERIFY(!fixture.session.adjustSlowPasteSpeed(1));
 }
 
 // Slow paste preserves one bracketed stream while pacing later byte chunks.
