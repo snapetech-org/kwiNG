@@ -257,3 +257,13 @@ jobs:
     secrets:
       DISCORD_KWING_WEBHOOK: ${{ secrets.DISCORD_KWING_WEBHOOK }}
       DISCORD_CHANGELOG_WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+
+  # GITHUB_TOKEN-created releases do not trigger release: published.
+  freebsd-archive:
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    needs: [release]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/freebsd.yml
+    with:
+      freebsd_tag: ${{ inputs.recovery_tag || github.ref_name }}

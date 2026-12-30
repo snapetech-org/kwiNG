@@ -3,6 +3,11 @@
 name: FreeBSD amd64 release archive
 
 on:
+  workflow_call:
+    inputs:
+      freebsd_tag:
+        type: string
+        required: true
   release:
     types: [published]
   push:
