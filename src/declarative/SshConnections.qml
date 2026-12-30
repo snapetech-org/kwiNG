@@ -18,6 +18,7 @@ Controls.Dialog {
     required property PresetCatalog terminalPresets
     property var records: []
     property var filteredHosts: []
+    property var defaultHostStores: []
     property var routeReview: ({valid: false})
     property var trustReview: ({valid: false})
     property string message: ""
@@ -37,6 +38,7 @@ Controls.Dialog {
 
     function refresh(): void {
         records = sessionModel.sshHosts();
+        defaultHostStores = sessionModel.defaultKnownHostFiles();
         selectedSavedName = "";
         applySavedFilter();
         savedBox.currentIndex = -1;
@@ -366,12 +368,20 @@ Controls.Dialog {
                     }
                 }
             }
-            Controls.Button {
+            Repeater {
                 objectName: "sshInspectDefaultRouteTrust"
-                visible: dialog.routeReview.valid === true && dialog.routeReview.userKnownHostsConfigured !== true
-                enabled: dialog.routeReview.portResolved !== false
-                text: KI18n.i18nc("@action:button", "Inspect default user host keys for this route")
-                onClicked: dialog.inspectRouteTrustFile("")
+                model: dialog.routeReview.valid === true ? dialog.defaultHostStores.filter(store =>
+                    (store.scope === "user" && dialog.routeReview.userKnownHostsConfigured !== true)
+                    || (store.scope === "global" && dialog.routeReview.globalKnownHostsConfigured !== true)) : []
+                delegate: Controls.Button {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    enabled: dialog.routeReview.portResolved !== false
+                    text: modelData.scope === "user"
+                        ? KI18n.i18nc("@action:button", "Inspect default user store: %1", modelData.path)
+                        : KI18n.i18nc("@action:button", "Inspect default system store: %1", modelData.path)
+                    onClicked: dialog.inspectRouteTrustFile(modelData.path)
+                }
             }
             Controls.Label {
                 Layout.fillWidth: true
@@ -419,6 +429,24 @@ Controls.Dialog {
                 objectName: "sshChooseKnownHosts"
                 text: KI18n.i18nc("@action:button", "Choose file…")
                 onClicked: knownHostsChooser.open()
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            visible: knownHostsPath.text.trim().length === 0 && dialog.routeReview.valid !== true
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: dialog.defaultHostStores
+                delegate: Controls.Button {
+                    required property var modelData
+                    text: modelData.scope === "user"
+                        ? KI18n.i18nc("@action:button", "User: %1", modelData.path)
+                        : KI18n.i18nc("@action:button", "System: %1", modelData.path)
+                    onClicked: {
+                        knownHostsPath.text = modelData.path;
+                        dialog.inspectKnownHost();
+                    }
+                }
             }
         }
         Controls.TextField {

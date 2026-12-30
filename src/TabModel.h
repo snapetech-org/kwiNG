@@ -115,6 +115,7 @@ public:
     Q_INVOKABLE bool connectSavedSshHost(const QString &name, bool reconnect);
     Q_INVOKABLE bool connectSavedRemoteHost(const QString &name, const QString &mode, int localPort,
                                             const QString &targetHost, int targetPort);
+    [[nodiscard]] Q_INVOKABLE QVariantList defaultKnownHostFiles() const;
     [[nodiscard]] Q_INVOKABLE QVariantMap inspectKnownHost(const QString &destination, int port,
                                                            const QString &knownHostsFile, const QString &hostKeyAlias) const;
     Q_INVOKABLE bool removeKnownHost(const QString &destination, int port, const QString &revision, bool confirmed,

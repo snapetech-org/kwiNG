@@ -123,6 +123,7 @@ private Q_SLOTS:
     void outputRulePrivacyAndCooldown();
     void workflowImportReview();
     void sshHostGroupsAndSavedRoute();
+    void defaultKnownHostStoreInventory();
     void knownHostTrustInventoryAndRemoval();
     void runbookExecutionRecovery();
     void runbookGraphRollback();
@@ -738,6 +739,27 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QCOMPARE(restoredSettings.value(QStringLiteral("user")).toString(), QStringLiteral("team-user"));
     QCOMPARE(restoredSettings.value(QStringLiteral("port")).toInt(), 2222);
     QCOMPARE(restoredSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("edge-gateway"));
+}
+
+void TabModelTest::defaultKnownHostStoreInventory()
+{
+    if (QStandardPaths::findExecutable(QStringLiteral("ssh")).isEmpty()) QSKIP("OpenSSH ssh is unavailable");
+    const auto stores = WorkflowStore::defaultKnownHostFiles();
+    QVERIFY(!stores.isEmpty());
+    QSet<QString> scopes;
+    QSet<QString> paths;
+    for (const auto &item : stores) {
+        const auto store = item.toMap();
+        const auto scope = store.value(QStringLiteral("scope")).toString();
+        const auto path = store.value(QStringLiteral("path")).toString();
+        QVERIFY(scope == QLatin1String("user") || scope == QLatin1String("global"));
+        QVERIFY(QDir::isAbsolutePath(path));
+        QVERIFY(!paths.contains(scope + QLatin1Char('\n') + path));
+        paths.insert(scope + QLatin1Char('\n') + path);
+        scopes.insert(scope);
+    }
+    QVERIFY(scopes.contains(QStringLiteral("user")));
+    QVERIFY(scopes.contains(QStringLiteral("global")));
 }
 
 void TabModelTest::knownHostTrustInventoryAndRemoval()

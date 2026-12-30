@@ -4811,6 +4811,7 @@ QVariantMap TerminalPresets::inspectOpenSshAliasFrom(const QUrl &url, const QStr
             {QStringLiteral("omittedFields"), host->omittedFields}, {QStringLiteral("revision"), host->sourceRevision},
             {QStringLiteral("hostKeyAlias"), host->hostKeyAlias},
             {QStringLiteral("userKnownHostsConfigured"), host->userKnownHostsConfigured},
+            {QStringLiteral("globalKnownHostsConfigured"), host->globalKnownHostsConfigured},
             {QStringLiteral("port"), host->port}, {QStringLiteral("portResolved"), host->portResolved}};
 }
 

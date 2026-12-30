@@ -1129,6 +1129,11 @@ bool TabModel::connectSavedRemoteHost(const QString &name, const QString &mode, 
     return launchProvider(args, title);
 }
 
+QVariantList TabModel::defaultKnownHostFiles() const
+{
+    return WorkflowStore::defaultKnownHostFiles();
+}
+
 QVariantMap TabModel::inspectKnownHost(const QString &destination, int port, const QString &knownHostsFile,
                                        const QString &hostKeyAlias) const
 {

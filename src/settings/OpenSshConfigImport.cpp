@@ -808,6 +808,7 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
     const QString hostKeyAlias = optionValue(effective, QStringLiteral("hostkeyalias"));
     result.hostKeyAlias = safeHostToken(hostKeyAlias) ? hostKeyAlias : QString{};
     result.userKnownHostsConfigured = !optionValues(effective, QStringLiteral("userknownhostsfile")).isEmpty();
+    result.globalKnownHostsConfigured = !optionValues(effective, QStringLiteral("globalknownhostsfile")).isEmpty();
     if (!hostKeyAlias.isEmpty())
         appendRouteDetail(result, i18n("Host key alias"), safeHostToken(hostKeyAlias) ? hostKeyAlias
                           : i18n("Configured value omitted from preview"),

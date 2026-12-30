@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <algorithm>
 #include <optional>
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
@@ -1280,6 +1281,66 @@ QStringList savedRemoteCommand(const QString &name, const QString &mode, int loc
     command.append(options);
     command.append(operand);
     return command;
+}
+
+QVariantList defaultKnownHostFiles()
+{
+    const auto ssh = QStandardPaths::findExecutable(QStringLiteral("ssh"));
+    if (ssh.isEmpty()) return {};
+
+    // An empty -F file prevents user and system configuration from running or
+    // changing this inventory. ssh -G only prints the installed client's
+    // compiled-in UserKnownHostsFile and GlobalKnownHostsFile defaults.
+    QTemporaryFile emptyConfig;
+    if (!emptyConfig.open()) return {};
+    const auto configPath = emptyConfig.fileName();
+    emptyConfig.close();
+
+    QProcess process;
+    process.setProgram(ssh);
+    process.setArguments({QStringLiteral("-G"), QStringLiteral("-F"), configPath, QStringLiteral("127.0.0.1")});
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setProcessChannelMode(QProcess::SeparateChannels);
+    process.start();
+    if (!process.waitForStarted(1000) || !process.waitForFinished(5000)) {
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(1000);
+        }
+        return {};
+    }
+    const auto output = process.readAllStandardOutput();
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || output.size() > 64 * 1024) return {};
+
+    QVariantList stores;
+    QSet<QString> seen;
+    const auto home = QDir::homePath();
+    for (const auto &line : QString::fromLocal8Bit(output).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const auto separator = line.indexOf(QLatin1Char(' '));
+        if (separator <= 0) continue;
+        const auto setting = line.left(separator).toLower();
+        const auto scope = setting == QLatin1String("userknownhostsfile") ? QStringLiteral("user")
+            : setting == QLatin1String("globalknownhostsfile") ? QStringLiteral("global") : QString{};
+        if (scope.isEmpty()) continue;
+
+        QString current;
+        const auto values = line.mid(separator + 1).split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        for (const auto &token : values) {
+            if (token == QLatin1String("none")) continue;
+            current = current.isEmpty() ? token : current + QLatin1Char(' ') + token;
+            if (!token.endsWith(QStringLiteral("known_hosts")) && !token.endsWith(QStringLiteral("known_hosts2"))) continue;
+            QString value = current;
+            current.clear();
+            if (value.startsWith(QStringLiteral("~/"))) value = QDir(home).filePath(value.mid(2));
+            if (!QDir::isAbsolutePath(value) || value.contains(QLatin1Char('$')) || value.contains(QLatin1Char('%'))) continue;
+            value = QDir::cleanPath(value);
+            const auto identity = scope + QLatin1Char('\n') + value;
+            if (seen.contains(identity)) continue;
+            seen.insert(identity);
+            stores.append(QVariantMap{{QStringLiteral("scope"), scope}, {QStringLiteral("path"), value}});
+        }
+    }
+    return stores;
 }
 
 QVariantMap knownHostKeyReview(const QString &destination, int port, const QString &knownHostsFile,

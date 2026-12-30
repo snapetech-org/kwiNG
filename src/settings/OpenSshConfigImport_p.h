@@ -23,6 +23,7 @@ struct OpenSshConfigImport {
     QStringList routeLimitations;
     QString hostKeyAlias;
     bool userKnownHostsConfigured{};
+    bool globalKnownHostsConfigured{};
     int port{22};
     bool portResolved{true};
 };

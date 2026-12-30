@@ -651,9 +651,14 @@ void WindowManagerTest::workflowDialogs()
             QFile trustFile(trustFilePath);
             QVERIFY(trustFile.open(QIODevice::WriteOnly));
             trustFile.close();
+            const QString globalTrustFilePath = source.filePath(QStringLiteral("configured-global-known-hosts"));
+            QFile globalTrustFile(globalTrustFilePath);
+            QVERIFY(globalTrustFile.open(QIODevice::WriteOnly));
+            globalTrustFile.close();
             const QByteArray routeConfig = QStringLiteral(
                 "Host fixture-route\n  HostName target.example.test\n  User route-user\n  Port 2222\n"
-                "  UserKnownHostsFile %1\n  HostKeyAlias route-trust\n").arg(trustFilePath).toUtf8();
+                "  UserKnownHostsFile %1\n  GlobalKnownHostsFile %2\n  HostKeyAlias route-trust\n")
+                    .arg(trustFilePath, globalTrustFilePath).toUtf8();
             QCOMPARE(config.write(routeConfig), routeConfig.size());
             config.close();
             const auto inspected = fixture.presets.inspectOpenSshAliasFrom(QUrl::fromLocalFile(config.fileName()),
@@ -662,6 +667,7 @@ void WindowManagerTest::workflowDialogs()
             dialog->setProperty("routeReview", inspected);
             QTRY_VERIFY(routeReview->property("visible").toBool());
             QVERIFY(inspected.value(QStringLiteral("userKnownHostsConfigured")).toBool());
+            QVERIFY(inspected.value(QStringLiteral("globalKnownHostsConfigured")).toBool());
             auto trustDetails = inspected.value(QStringLiteral("routeDetails")).toList();
             const auto configuredTrust = std::find_if(trustDetails.cbegin(), trustDetails.cend(), [](const QVariant &entry) {
                 return entry.toMap().value(QStringLiteral("trustSetting")).toString() == QStringLiteral("userknownhostsfile")
@@ -675,6 +681,12 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(trustReview.value(QStringLiteral("valid")).toBool());
             QCOMPARE(trustReview.value(QStringLiteral("target")).toString(), QStringLiteral("[route-trust]:2222"));
             QCOMPARE(trustReview.value(QStringLiteral("knownHostsFile")).toString(), trustFilePath);
+            const auto configuredGlobalTrust = std::find_if(trustDetails.cbegin(), trustDetails.cend(), [](const QVariant &entry) {
+                return entry.toMap().value(QStringLiteral("trustSetting")).toString() == QStringLiteral("globalknownhostsfile")
+                    && !entry.toMap().value(QStringLiteral("reviewPath")).toString().isEmpty();
+            });
+            QVERIFY(configuredGlobalTrust != trustDetails.cend());
+            QCOMPARE(configuredGlobalTrust->toMap().value(QStringLiteral("reviewPath")).toString(), globalTrustFilePath);
         }
         if (item.first == QLatin1String("groupInputAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));
