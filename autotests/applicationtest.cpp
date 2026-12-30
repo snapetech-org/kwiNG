@@ -1914,6 +1914,7 @@ void ApplicationTest::openSshConfigHostImportReview()
                                  "Host *\n"
                                  "  User shared\n"
                                  "  ServerAliveInterval 15\n"
+                                 "  UserKnownHostsFile \"~/.ssh/kwing known_hosts\" /etc/ssh/kwing-known_hosts %d/.ssh/%h\n"
                                  "Host gateway\n"
                                  "  HostName jump.internal.test\n"
                                  "  Port 2201\n"
@@ -1936,6 +1937,9 @@ void ApplicationTest::openSshConfigHostImportReview()
                                  "  ConnectTimeout 12\n"
                                  "  PreferredAuthentications publickey,keyboard-interactive\n"
                                  "  HostKeyAlgorithms ssh-ed25519\n"
+                                 "  UserKnownHostsFile ~/.ssh/database-specific-known_hosts\n"
+                                 "  GlobalKnownHostsFile /etc/ssh/ssh_known_hosts\n"
+                                 "  HostKeyAlias database-key\n"
                                  "  StrictHostKeyChecking accept-new\n"
                                  "  Compression yes\n"
                                  "  ProxyCommand touch %1\n"
@@ -1998,7 +2002,7 @@ void ApplicationTest::openSshConfigHostImportReview()
     };
     const auto destinationDetail = routeDetail(QStringLiteral("Destination"));
     QCOMPARE(destinationDetail.value(QStringLiteral("value")).toString(), QStringLiteral("db.internal.test"));
-    QVERIFY(destinationDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:8")));
+    QVERIFY(destinationDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:9")));
     const auto userDetail = routeDetail(QStringLiteral("SSH user"));
     QCOMPARE(userDetail.value(QStringLiteral("value")).toString(), QStringLiteral("shared"));
     QVERIFY(userDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:2")));
@@ -2013,13 +2017,39 @@ void ApplicationTest::openSshConfigHostImportReview()
     QVERIFY(includedForwardDetail->toMap().value(QStringLiteral("source")).toString().endsWith(QStringLiteral("/parts/01-local.conf:1")));
     const auto proxyDetail = routeDetail(QStringLiteral("ProxyCommand"));
     QCOMPARE(proxyDetail.value(QStringLiteral("value")).toString(), QStringLiteral("Configured; not run or imported"));
-    QVERIFY(proxyDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:28")));
+    QVERIFY(proxyDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:32")));
+    const auto hostKeyAliasDetail = routeDetail(QStringLiteral("Host key alias"));
+    QCOMPARE(hostKeyAliasDetail.value(QStringLiteral("value")).toString(), QStringLiteral("database-key"));
+    QVERIFY(hostKeyAliasDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:29")));
+    const auto userKnownHostDetails = [&routeDetails]() {
+        QVariantList result;
+        for (const auto &entry : routeDetails) {
+            if (entry.toMap().value(QStringLiteral("trustSetting")).toString() == QStringLiteral("userknownhostsfile"))
+                result.append(entry);
+        }
+        return result;
+    }();
+    QCOMPARE(userKnownHostDetails.size(), 3);
+    QVERIFY(userKnownHostDetails.at(0).toMap().value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:4")));
+    QCOMPARE(userKnownHostDetails.at(0).toMap().value(QStringLiteral("reviewPath")).toString(),
+             QDir::home().filePath(QStringLiteral(".ssh/kwing known_hosts")));
+    QCOMPARE(userKnownHostDetails.at(1).toMap().value(QStringLiteral("reviewPath")).toString(),
+             QStringLiteral("/etc/ssh/kwing-known_hosts"));
+    QCOMPARE(userKnownHostDetails.at(2).toMap().value(QStringLiteral("value")).toString(),
+             QStringLiteral("Configured value omitted from preview"));
+    QVERIFY(userKnownHostDetails.at(2).toMap().value(QStringLiteral("reviewPath")).toString().isEmpty());
+    QVERIFY(plan.value(QStringLiteral("omittedFields")).toStringList().contains(
+        QStringLiteral("options.hostkeyalias (not imported or executed)")));
     QVERIFY(plan.value(QStringLiteral("routeLimitations")).toStringList().join(QLatin1Char(' ')).contains(QStringLiteral("System-wide config")));
     for (const auto &detail : routeDetails)
         QVERIFY(!detail.toMap().value(QStringLiteral("value")).toString().contains(QStringLiteral("touch")));
     const auto directRoute = fixture.presets.inspectOpenSshAliasFrom(fileUrl, QStringLiteral("app-db"));
     QVERIFY(directRoute.value(QStringLiteral("valid")).toBool());
     QCOMPARE(directRoute.value(QStringLiteral("routeDetails")).toList(), routeDetails);
+    QCOMPARE(directRoute.value(QStringLiteral("hostKeyAlias")).toString(), QStringLiteral("database-key"));
+    QVERIFY(directRoute.value(QStringLiteral("userKnownHostsConfigured")).toBool());
+    QCOMPARE(directRoute.value(QStringLiteral("port")).toInt(), 2222);
+    QVERIFY(directRoute.value(QStringLiteral("portResolved")).toBool());
     QVERIFY(!fixture.presets.inspectOpenSshAliasFrom(fileUrl, QStringLiteral("-oProxyCommand=touch"))
                  .value(QStringLiteral("valid")).toBool());
     auto *routePanel = page->findChild<QObject *>(QStringLiteral("openSshRouteDetails"));

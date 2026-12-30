@@ -21,6 +21,10 @@ struct OpenSshConfigImport {
     QString sourceRevision;
     QVariantList routeDetails;
     QStringList routeLimitations;
+    QString hostKeyAlias;
+    bool userKnownHostsConfigured{};
+    int port{22};
+    bool portResolved{true};
 };
 
 [[nodiscard]] std::optional<QList<OpenSshConfigImport>> parseOpenSshConfigImport(const QByteArray &bytes, const QString &sourcePath);

@@ -4808,7 +4808,10 @@ QVariantMap TerminalPresets::inspectOpenSshAliasFrom(const QUrl &url, const QStr
         return {{QStringLiteral("valid"), false}, {QStringLiteral("alias"), alias}};
     return {{QStringLiteral("valid"), true}, {QStringLiteral("alias"), host->alias},
             {QStringLiteral("routeDetails"), host->routeDetails}, {QStringLiteral("routeLimitations"), host->routeLimitations},
-            {QStringLiteral("omittedFields"), host->omittedFields}, {QStringLiteral("revision"), host->sourceRevision}};
+            {QStringLiteral("omittedFields"), host->omittedFields}, {QStringLiteral("revision"), host->sourceRevision},
+            {QStringLiteral("hostKeyAlias"), host->hostKeyAlias},
+            {QStringLiteral("userKnownHostsConfigured"), host->userKnownHostsConfigured},
+            {QStringLiteral("port"), host->port}, {QStringLiteral("portResolved"), host->portResolved}};
 }
 
 QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const

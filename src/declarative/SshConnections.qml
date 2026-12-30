@@ -80,6 +80,23 @@ Controls.Dialog {
         routeReview = terminalPresets.inspectOpenSshAlias(alias);
     }
 
+    function inspectRouteTrustFile(path: string): void {
+        const route = routeReview;
+        if (route.portResolved === false) {
+            message = KI18n.i18nc("@info", "The configured SSH port could not be resolved safely. Review the route before inspecting host keys.");
+            return;
+        }
+        const routeDestination = route.alias ?? "";
+        const port = route.port ?? 22;
+        const alias = route.hostKeyAlias ?? "";
+        destination.text = routeDestination;
+        knownHostPort.value = port;
+        knownHostsPath.text = path;
+        hostKeyAlias.text = alias;
+        trustReview = sessionModel.inspectKnownHost(routeDestination, port, path, alias);
+        trustRemovalArmed = false;
+    }
+
     function inspectKnownHost(): void {
         const inheritedPort = effectiveGroupSettings.port;
         const port = inheritedPort > 0 ? inheritedPort : knownHostPort.value;
@@ -331,7 +348,20 @@ Controls.Dialog {
                         font: Kirigami.Theme.smallFont
                         wrapMode: Text.WrapAnywhere
                     }
+                    Controls.Button {
+                        visible: (modelData.reviewPath ?? "").length > 0
+                        enabled: dialog.routeReview.portResolved !== false
+                        text: KI18n.i18nc("@action:button", "Inspect this configured trust file")
+                        onClicked: dialog.inspectRouteTrustFile(modelData.reviewPath)
+                    }
                 }
+            }
+            Controls.Button {
+                objectName: "sshInspectDefaultRouteTrust"
+                visible: dialog.routeReview.valid === true && dialog.routeReview.userKnownHostsConfigured !== true
+                enabled: dialog.routeReview.portResolved !== false
+                text: KI18n.i18nc("@action:button", "Inspect default user host keys for this route")
+                onClicked: dialog.inspectRouteTrustFile("")
             }
             Controls.Label {
                 Layout.fillWidth: true

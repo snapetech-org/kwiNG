@@ -423,11 +423,27 @@ bool parseConfigFile(ParseState &state, const QByteArray &bytes, const QString &
                                               QStringLiteral("certificatefile"),
                                               QStringLiteral("localforward"),
                                               QStringLiteral("remoteforward"),
-                                              QStringLiteral("dynamicforward")};
+                                              QStringLiteral("dynamicforward"),
+                                              QStringLiteral("userknownhostsfile"),
+                                              QStringLiteral("globalknownhostsfile")};
         if (repeatable.contains(key)) {
-            if (!fieldValues.contains(values.first())) {
-                fieldValues.append(values.first());
-                state.config.rules[state.activeRule].multipleSources[key].append(location);
+            const bool knownHostFileList = key == QLatin1String("userknownhostsfile")
+                || key == QLatin1String("globalknownhostsfile");
+            if (knownHostFileList && !fieldValues.isEmpty())
+                continue;
+            const QStringList fieldValuesToAppend = key == QLatin1String("userknownhostsfile")
+                    || key == QLatin1String("globalknownhostsfile")
+                ? values : QStringList{values.first()};
+            for (const auto &fieldValue : fieldValuesToAppend) {
+                if (!fieldValues.contains(fieldValue)) {
+                    if (fieldValues.size() >= MaxValuesPerField) {
+                        state.config.rules[state.activeRule].omitted.append(
+                            QStringLiteral("options.%1 (too many values)").arg(key));
+                        break;
+                    }
+                    fieldValues.append(fieldValue);
+                    state.config.rules[state.activeRule].multipleSources[key].append(location);
+                }
             }
         } else if (fieldValues.isEmpty()) {
             fieldValues.append(values.first());
@@ -466,7 +482,9 @@ EffectiveHost effectiveHost(const Config &config, const QString &alias)
                                           QStringLiteral("certificatefile"),
                                           QStringLiteral("localforward"),
                                           QStringLiteral("remoteforward"),
-                                          QStringLiteral("dynamicforward")};
+                                          QStringLiteral("dynamicforward"),
+                                          QStringLiteral("userknownhostsfile"),
+                                          QStringLiteral("globalknownhostsfile")};
     static const QSet<QString> supported{
         QStringLiteral("hostname"),
         QStringLiteral("user"),
@@ -511,6 +529,15 @@ EffectiveHost effectiveHost(const Config &config, const QString &alias)
             continue;
         result.omitted.append(rule.omitted);
         for (auto it = rule.values.cbegin(); it != rule.values.cend(); ++it) {
+            const bool knownHostFileList = it.key() == QLatin1String("userknownhostsfile")
+                || it.key() == QLatin1String("globalknownhostsfile");
+            if (knownHostFileList) {
+                if (!result.multiple.contains(it.key())) {
+                    result.multiple.insert(it.key(), it.value());
+                    result.multipleSources.insert(it.key(), rule.multipleSources.value(it.key()));
+                }
+                continue;
+            }
             if (repeatable.contains(it.key())) {
                 auto &destination = result.multiple[it.key()];
                 const auto sources = rule.multipleSources.value(it.key());
@@ -685,6 +712,34 @@ void appendRepeatedRouteDetails(OpenSshConfigImport &result, const EffectiveHost
     }
 }
 
+void appendKnownHostFileDetails(OpenSshConfigImport &result, const EffectiveHost &host, const QString &key,
+                                const QString &label)
+{
+    const auto values = optionValues(host, key);
+    const auto sources = host.multipleSources.value(key);
+    for (qsizetype index = 0; index < values.size(); ++index) {
+        const QString value = values.at(index);
+        const bool safeLiteral = safeOptionValue(value) && !value.contains(QLatin1Char('$'))
+            && !value.contains(QLatin1Char('%'));
+        QString reviewPath;
+        if (safeLiteral && value == QLatin1String("~")) {
+            reviewPath = QDir::homePath();
+        } else if (safeLiteral && value.startsWith(QStringLiteral("~/"))) {
+            reviewPath = QDir::cleanPath(QDir::home().filePath(value.mid(2)));
+        } else if (safeLiteral && QFileInfo(value).isAbsolute()) {
+            reviewPath = QDir::cleanPath(value);
+        }
+        const bool disabled = safeLiteral && value == QLatin1String("none");
+        const bool displayable = disabled || !reviewPath.isEmpty();
+        appendRouteDetail(result, label, displayable ? value : i18n("Configured value omitted from preview"),
+                          index < sources.size() ? &sources.at(index) : nullptr);
+        auto detail = result.routeDetails.takeLast().toMap();
+        if (!reviewPath.isEmpty()) detail.insert(QStringLiteral("reviewPath"), reviewPath);
+        detail.insert(QStringLiteral("trustSetting"), key);
+        result.routeDetails.append(detail);
+    }
+}
+
 std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QString, EffectiveHost> &hosts)
 {
     const auto effective = hosts.value(alias.toCaseFolded());
@@ -707,6 +762,8 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
                       user.isEmpty() ? i18n("OpenSSH default") : QString{});
     const QString portText = optionValue(effective, QStringLiteral("port"));
     const auto effectivePort = portText.isEmpty() ? std::optional<qint64>{22} : integerOption(portText, 1, 65535);
+    result.portResolved = effectivePort.has_value();
+    if (effectivePort) result.port = static_cast<int>(*effectivePort);
     appendRouteDetail(result, i18n("SSH port"), effectivePort ? QString::number(*effectivePort)
                       : i18n("Configured value omitted from preview"),
                       singleSource(effective, QStringLiteral("port")),
@@ -748,6 +805,15 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
             appendRouteDetail(result, label, safeOptionValue(value, 1024) ? value : i18n("Configured value omitted from preview"),
                               singleSource(effective, key));
     }
+    const QString hostKeyAlias = optionValue(effective, QStringLiteral("hostkeyalias"));
+    result.hostKeyAlias = safeHostToken(hostKeyAlias) ? hostKeyAlias : QString{};
+    result.userKnownHostsConfigured = !optionValues(effective, QStringLiteral("userknownhostsfile")).isEmpty();
+    if (!hostKeyAlias.isEmpty())
+        appendRouteDetail(result, i18n("Host key alias"), safeHostToken(hostKeyAlias) ? hostKeyAlias
+                          : i18n("Configured value omitted from preview"),
+                          singleSource(effective, QStringLiteral("hostkeyalias")));
+    appendKnownHostFileDetails(result, effective, QStringLiteral("userknownhostsfile"), i18n("User known-hosts file"));
+    appendKnownHostFileDetails(result, effective, QStringLiteral("globalknownhostsfile"), i18n("Global known-hosts file"));
     appendRepeatedRouteDetails(result, effective, QStringLiteral("identityfile"), i18n("Identity file"));
     appendRepeatedRouteDetails(result, effective, QStringLiteral("certificatefile"), i18n("Certificate file"));
     appendRepeatedRouteDetails(result, effective, QStringLiteral("localforward"), i18n("Local forward"));
@@ -765,7 +831,8 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
     }
     result.routeLimitations = {
         i18n("This review resolves the selected user config and supported static Include files."),
-        i18n("System-wide config, dynamic tokens and includes, hostname canonicalization, and Match conditions are not evaluated.")
+        i18n("System-wide config, dynamic tokens and includes, hostname canonicalization, and Match conditions are not evaluated."),
+        i18n("Known-host paths and HostKeyAlias are shown for manual review but are not transferred into imported sessions.")
     };
     result.launch.command = {QStringLiteral("ssh"), QStringLiteral("-F"), QProcess::nullDevice()};
     if (!target.isEmpty())
