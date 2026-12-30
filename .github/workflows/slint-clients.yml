@@ -255,6 +255,7 @@ jobs:
     needs: desktop
     strategy:
       fail-fast: true
+      max-parallel: 2
       matrix:
         include:
           - architecture: x86_64
