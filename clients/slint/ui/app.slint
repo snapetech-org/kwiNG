@@ -143,8 +143,11 @@ export component MainWindow inherits Window {
     in-out property <string> session-title: "Local shell";
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
+    in-out property <bool> workspace-can-move-left: false;
+    in-out property <bool> workspace-can-move-right: false;
     callback new-workspace-tab();
     callback select-workspace-tab(int);
+    callback move-workspace-tab(int);
     callback request-close-workspace-tab(int);
     callback confirm-close-workspace-tab();
     in-out property <bool> close-tab-review-visible: false;
@@ -652,6 +655,20 @@ export component MainWindow inherits Window {
                             padding-left: 8px;
                             padding-right: 8px;
                             spacing: 4px;
+                            Button {
+                                width: 34px;
+                                text: "←";
+                                accessible-label: "Move current tab left";
+                                enabled: root.workspace-can-move-left && !root.modal-active && !root.connecting;
+                                clicked => { root.move-workspace-tab(-1); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 34px;
+                                text: "→";
+                                accessible-label: "Move current tab right";
+                                enabled: root.workspace-can-move-right && !root.modal-active && !root.connecting;
+                                clicked => { root.move-workspace-tab(1); terminal-area.focus(); }
+                            }
                             for tab in root.workspace-tabs: HorizontalLayout {
                                 spacing: 2px;
                                 Button {

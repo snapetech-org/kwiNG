@@ -95,8 +95,9 @@ the browser never sends a private key to the gateway.
 
 Native desktop, Android and iOS builds can keep several local or SSH sessions
 open at once. Use **+** above the terminal to start a new tab, select a tab to
-switch sessions, and use **×** to close it. A live tab asks before its process
-or remote connection is stopped. Each tab keeps its own terminal screen,
+switch sessions, and use the left and right controls to reorder the active tab.
+Use **×** to close a tab. A live tab asks before its process or remote
+connection is stopped. Each tab keeps its own terminal screen,
 scrollback and search state. Desktop tabs start a new local shell; mobile tabs
 start empty so you can connect them to a host. Browser and TV tabs each keep an
 independent session through the configured gateway.

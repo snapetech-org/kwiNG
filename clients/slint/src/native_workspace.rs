@@ -4,7 +4,7 @@
 use crate::session::{SessionTransport, TransportState};
 use crate::{
     MainWindow, WorkspaceTab, host_keys, private_key_import, terminal_core::TerminalCore,
-    terminal_grid, update_history, update_review, update_terminal_view,
+    terminal_grid, update_history, update_review, update_terminal_view, workspace_order,
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
@@ -89,6 +89,10 @@ impl NativeWorkspace {
         self.tabs[self.active].id
     }
 
+    pub fn active_index(&self) -> usize {
+        self.active
+    }
+
     pub fn active(&self) -> &NativeTab {
         &self.tabs[self.active]
     }
@@ -119,6 +123,10 @@ impl NativeWorkspace {
         };
         self.active = index;
         true
+    }
+
+    pub fn move_active(&mut self, direction: i32) -> bool {
+        workspace_order::move_active(&mut self.tabs, &mut self.active, direction)
     }
 
     pub fn create_tab(
@@ -317,6 +325,18 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         window.set_search_status("".into());
         window.invoke_dismiss_review();
         refresh_tabs(&window, &workspace);
+    });
+
+    let move_workspace = Rc::clone(&workspace);
+    let move_window = window.as_weak();
+    window.on_move_workspace_tab(move |direction| {
+        let Some(window) = move_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !move_workspace.borrow_mut().move_active(direction) {
+            return;
+        }
+        refresh_tabs(&window, &move_workspace.borrow());
     });
 
     let request_close_workspace = Rc::clone(&workspace);
@@ -1062,4 +1082,6 @@ fn refresh_tabs(window: &MainWindow, workspace: &NativeWorkspace) {
         })
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
+    window.set_workspace_can_move_left(workspace.active_index() > 0);
+    window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs().len());
 }

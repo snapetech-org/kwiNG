@@ -17,6 +17,7 @@ mod terminal_search;
 mod web_accessibility;
 #[cfg(target_arch = "wasm32")]
 mod web_workspace;
+mod workspace_order;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;

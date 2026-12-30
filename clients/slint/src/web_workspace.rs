@@ -3,7 +3,7 @@
 
 use crate::{
     MainWindow, WorkspaceTab, host_keys, terminal_core::TerminalCore, terminal_grid,
-    update_history, update_review, update_terminal_view, web_accessibility,
+    update_history, update_review, update_terminal_view, web_accessibility, workspace_order,
 };
 use js_sys::ArrayBuffer;
 use slint::ComponentHandle;
@@ -128,6 +128,10 @@ impl BrowserWorkspace {
         self.tabs[self.active].borrow().id
     }
 
+    fn active_index(&self) -> usize {
+        self.active
+    }
+
     fn find(&self, id: i32) -> Option<Rc<RefCell<BrowserTab>>> {
         self.tabs.iter().find(|tab| tab.borrow().id == id).cloned()
     }
@@ -138,6 +142,10 @@ impl BrowserWorkspace {
         };
         self.active = index;
         true
+    }
+
+    fn move_active(&mut self, direction: i32) -> bool {
+        workspace_order::move_active(&mut self.tabs, &mut self.active, direction)
     }
 
     fn create_tab(&mut self, size: (u16, u16)) {
@@ -196,6 +204,8 @@ fn refresh_tabs(window: &MainWindow, workspace: &BrowserWorkspace) {
         })
         .collect();
     window.set_workspace_tabs(Rc::new(slint::VecModel::from(tabs)).into());
+    window.set_workspace_can_move_left(workspace.active_index() > 0);
+    window.set_workspace_can_move_right(workspace.active_index() + 1 < workspace.tabs.len());
 }
 
 fn show_active_tab(window: &MainWindow, tab: &mut BrowserTab) {
@@ -262,6 +272,18 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let active = workspace.active();
         show_active_tab(&window, &mut active.borrow_mut());
         refresh_tabs(&window, &workspace);
+    });
+
+    let move_workspace = Rc::clone(&workspace);
+    let move_window = window.as_weak();
+    window.on_move_workspace_tab(move |direction| {
+        let Some(window) = move_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() || !move_workspace.borrow_mut().move_active(direction) {
+            return;
+        }
+        refresh_tabs(&window, &move_workspace.borrow());
     });
 
     let request_workspace = Rc::clone(&workspace);
