@@ -49,6 +49,10 @@ credentials remain unchanged and can be removed through their normal controls.
 Browser and TV smoke tests cover the DOM privacy toggle and verify that a
 private SSH connection does not write a known-host pin to local storage.
 
+The browser and TV WebAssembly host requires WebGL 2. It checks for a usable
+context before loading the Slint runtime and displays an accessible startup
+message when the browser or device cannot provide one.
+
 ## Completion rule
 
 A successful build proves only that one build target compiles. A platform is

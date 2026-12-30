@@ -129,6 +129,27 @@
         font: inherit;
       }
       #kwing-browser-controls button:disabled { opacity: .55; }
+      #kwing-webgl-error[hidden] { display: none !important; }
+      #canvas[hidden],
+      #kwing-browser-controls[hidden] { display: none !important; }
+      #kwing-webgl-error {
+        position: fixed;
+        z-index: 10;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 12px;
+        box-sizing: border-box;
+        padding: 24px;
+        color: #e6edf3;
+        background: #11151b;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      #kwing-webgl-error h1,
+      #kwing-webgl-error p { max-width: 42rem; margin: 0; }
+      #kwing-webgl-error h1 { font-size: 1.35rem; }
+      #kwing-webgl-error p { color: #a9b5c3; }
+      #kwing-webgl-error:focus-visible { outline: 2px solid #65c8ff; outline-offset: -4px; }
       #kwing-session-status { color: #a9b5c3; padding-inline: 4px; }
       #kwing-connection-panel[hidden],
       #kwing-disconnect-panel[hidden],
@@ -244,6 +265,10 @@
   </head>
   <body>
     <canvas id="canvas" role="application" aria-label="kwiNG terminal" tabindex="0"></canvas>
+    <main id="kwing-webgl-error" role="alert" aria-labelledby="kwing-webgl-error-title" tabindex="-1" hidden>
+      <h1 id="kwing-webgl-error-title">WebGL 2 is required</h1>
+      <p>kwiNG could not start because this browser or device does not have WebGL 2 available. Enable graphics acceleration or use a browser and device that support WebGL 2.</p>
+    </main>
     <div id="kwing-terminal-transcript" role="region" aria-label="Terminal output" tabindex="0"></div>
     <nav id="kwing-browser-controls" aria-label="Terminal session controls">
       <button id="kwing-open-connection" type="button">Connect SSH</button>
@@ -372,8 +397,48 @@
       </div>
     </section>
     <script type="module">
-      import init from "./pkg/kwing_slint_client.js";
-      await init();
+      const probe = document.createElement("canvas");
+      let webgl2Available = false;
+      try {
+        const context = probe.getContext("webgl2");
+        webgl2Available = context !== null;
+        context?.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        webgl2Available = false;
+      }
+
+      if (!webgl2Available) {
+        showStartupError(
+          "WebGL 2 is required",
+          "kwiNG could not start because this browser or device does not have WebGL 2 available. Enable graphics acceleration or use a browser and device that support WebGL 2, then reload."
+        );
+      } else {
+        try {
+          const { default: init } = await import("./pkg/kwing_slint_client.js");
+          await init();
+        } catch (error) {
+          // Winit uses this exception as a normal event-loop control-flow signal.
+          if (error?.message !== "Using exceptions for control flow, don't mind me. This isn't actually an error!") {
+            console.error("kwiNG client startup failed", error);
+            showStartupError(
+              "kwiNG could not start",
+              "The client failed to load. Check your connection and reload the page."
+            );
+            throw error;
+          }
+        }
+      }
+
+      function showStartupError(title, message) {
+        document.getElementById("canvas").hidden = true;
+        document.getElementById("kwing-browser-controls").hidden = true;
+        document.getElementById("kwing-terminal-transcript").hidden = true;
+        const error = document.getElementById("kwing-webgl-error");
+        document.getElementById("kwing-webgl-error-title").textContent = title;
+        error.querySelector("p").textContent = message;
+        error.hidden = false;
+        error.focus();
+      }
     </script>
   </body>
 </html>
