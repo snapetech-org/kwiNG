@@ -97,6 +97,12 @@ to the current tab when its pane count matches; every live shell stays in place
 and only the layout changes. The template manager can overwrite or remove saved
 entries.
 
+Choose **Panes → Stack Panes** to show one existing pane at a time beneath an
+accessible, horizontally scrollable pane-title strip. Selecting a title or
+cycling pane focus reveals that session; every other shell keeps running.
+Stacked presentation is included in saved workspaces and crash checkpoints.
+Older version-1 workspace files open in split view.
+
 Use **Switch Workspace** on a saved set to open its layout as a new running
 group and hide the currently visible group. **Open New Windows** remains
 available when you want both groups visible. Hidden groups keep their original

@@ -824,6 +824,22 @@ private Q_SLOTS:
         QCOMPARE(frame.cursor, QPoint(1, 1));
     }
 
+    void legacySixelPreservesPendingWrapAndCurrentRendition()
+    {
+        Terminal terminal{5, 3};
+        QVERIFY(terminal.resize(5, 3, {10, 20}));
+        QVERIFY(terminal.feed("\x1b[?80h\x1b[38;2;1;2;3mabcde\x1b[38;2;4;5;6m"));
+
+        QVERIFY(terminal.feed("\x1bP0;1;0q??\x1b\\"));
+        QVERIFY(terminal.feed("X"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(), 1);
+        QCOMPARE(frame.rows.at(1).at(0).text, QStringLiteral("X"));
+        QCOMPARE(frame.rows.at(1).at(0).foreground, qRgb(4, 5, 6));
+    }
+
     void legacySixelPreservesPendingWrapWithMargins()
     {
         Terminal terminal{6, 4};

@@ -110,6 +110,7 @@ private Q_SLOTS:
     void workflowStoreAndDraftPolicy();
     void sixelPreferenceAppliesToExistingSessions();
     void workspaceReviewAndRestore();
+    void workspaceRestoresStackedPresentation();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
     void groupInputPreflight();
@@ -1472,6 +1473,50 @@ void TabModelTest::workspaceReviewAndRestore()
     QVERIFY(model.currentSession()->isReadOnly());
     QVERIFY(model.removeWorkspace(name, revision));
     QVERIFY(!model.reviewWorkspace(name).value(QStringLiteral("valid")).toBool());
+}
+
+void TabModelTest::workspaceRestoresStackedPresentation()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(model.launchTab({.directory = directory.path()}));
+    QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
+    QVERIFY(model.splitPane(Qt::RightEdge));
+    QCOMPARE(model.currentTab()->paneCount(), 2);
+    QTRY_COMPARE(model.currentSession()->state(), Session::State::Running);
+    model.currentTab()->setStacked(true);
+
+    const auto name = QStringLiteral("Stacked presentation restore");
+    const auto document = QJsonDocument::fromJson(model.workspaceDocument(name));
+    QCOMPARE(document.object().value(QStringLiteral("version")).toInt(), 2);
+    QCOMPARE(document.object().value(QStringLiteral("tabs")).toArray().first().toObject().value(QStringLiteral("stacked")).toBool(), true);
+    QVERIFY(model.saveWorkspace(name));
+    const auto review = model.reviewWorkspace(name);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    QVERIFY(!revision.isEmpty());
+    QVERIFY(model.restoreWorkspace(name, revision, false));
+    QCOMPARE(model.count(), 2);
+    QVERIFY(model.currentTab()->stacked());
+    QCOMPARE(model.currentTab()->paneCount(), 2);
+
+    auto legacy = document.object();
+    legacy.insert(QStringLiteral("version"), 1);
+    auto entries = legacy.value(QStringLiteral("tabs")).toArray();
+    auto entry = entries.first().toObject();
+    entry.remove(QStringLiteral("stacked"));
+    entries[0] = entry;
+    legacy.insert(QStringLiteral("tabs"), entries);
+    const auto legacyBytes = QJsonDocument(legacy).toJson(QJsonDocument::Compact);
+    const auto legacyReview = model.reviewWorkspaceDocument(legacyBytes);
+    QVERIFY(legacyReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(model.restoreWorkspaceDocument(legacyBytes, legacyReview.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(!model.currentTab()->stacked());
+    QVERIFY(model.removeWorkspace(name, revision));
 }
 
 void TabModelTest::workspaceCrashRecovery()

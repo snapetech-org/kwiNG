@@ -2208,6 +2208,25 @@ void ApplicationTest::keyboardPanes()
     QVERIFY(redoPaneLayoutAction->property("enabled").toBool());
     QVERIFY(QMetaObject::invokeMethod(redoPaneLayoutAction, "trigger", Qt::DirectConnection));
     QCOMPARE(tab->root()->ratio(), 0.5);
+    auto *stackPanesAction = window->findChild<QObject *>(QStringLiteral("stackPanesAction"));
+    QVERIFY(stackPanesAction && stackPanesAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(stackPanesAction, "trigger", Qt::DirectConnection));
+    QTRY_VERIFY(tab->stacked());
+    auto *stackedPaneHolder = window->findChild<QObject *>(QStringLiteral("stackedPaneHolder"));
+    QVERIFY(stackedPaneHolder);
+    QTRY_VERIFY(stackedPaneHolder->property("visible").toBool());
+    auto *stackedPaneButtonRepeater = window->findChild<QObject *>(QStringLiteral("stackedPaneButtonRepeater"));
+    QVERIFY(stackedPaneButtonRepeater);
+    QTRY_COMPARE(stackedPaneButtonRepeater->property("count").toInt(), 2);
+    tab->focusPane(Qt::RightEdge);
+    QTRY_COMPARE(model->currentSession(), right.data());
+    QTRY_COMPARE(window->activeFocusItem(), rightView.data());
+    QCOMPARE(right->processId(), rightPid);
+    tab->focusPane(Qt::LeftEdge);
+    QTRY_COMPARE(model->currentSession(), left.data());
+    QVERIFY(QMetaObject::invokeMethod(stackPanesAction, "trigger", Qt::DirectConnection));
+    QTRY_VERIFY(!tab->stacked());
+    QTRY_VERIFY(!stackedPaneHolder->property("visible").toBool());
 
     auto *savePaneLayoutTemplateAction = window->findChild<QObject *>(QStringLiteral("savePaneLayoutTemplateAction"));
     QVERIFY(savePaneLayoutTemplateAction && savePaneLayoutTemplateAction->property("enabled").toBool());

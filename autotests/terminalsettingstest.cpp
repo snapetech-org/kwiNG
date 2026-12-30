@@ -569,6 +569,15 @@ void TerminalSettingsTest::paneLayoutTemplatesPersistAndValidate()
     QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("name")).toString(), QStringLiteral("Incident"));
     QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("layout")).toObject().value(QStringLiteral("paneCount")).toInt(), 3);
 
+    QJsonObject stackedLayout = QJsonDocument::fromJson(validLayout.toUtf8()).object();
+    stackedLayout.insert(QStringLiteral("version"), 2);
+    stackedLayout.insert(QStringLiteral("stacked"), true);
+    const QVariantList stackedTemplates{QVariantMap{{QStringLiteral("name"), QStringLiteral("Stacked")},
+                                                     {QStringLiteral("layout"), QVariant::fromValue(stackedLayout.toVariantMap())}}};
+    QVERIFY(settings.savePaneLayoutTemplates(stackedTemplates).isEmpty());
+    savedTemplates = QJsonDocument::fromJson(settings.paneLayoutTemplates().toUtf8()).array();
+    QCOMPARE(savedTemplates.first().toObject().value(QStringLiteral("layout")).toObject().value(QStringLiteral("stacked")).toBool(), true);
+
     const QString savedValue = settings.paneLayoutTemplates();
     QVariantList invalidTemplates = templates;
     QVariantMap invalid = invalidTemplates.first().toMap();
@@ -581,6 +590,14 @@ void TerminalSettingsTest::paneLayoutTemplatesPersistAndValidate()
     invalid = invalidTemplates.first().toMap();
     invalid.insert(QStringLiteral("layout"), QStringLiteral(
         R"({"version":1,"paneCount":3,"root":{"orientation":1,"ratio":0.6,"first":{"pane":0},"second":{"orientation":2,"ratio":0.5,"first":{"pane":1},"second":{"pane":1}}}})"));
+    invalidTemplates[0] = invalid;
+    QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
+    QCOMPARE(settings.paneLayoutTemplates(), savedValue);
+
+    invalidTemplates = templates;
+    invalid = invalidTemplates.first().toMap();
+    invalid.insert(QStringLiteral("layout"), QStringLiteral(
+        R"({"version":2,"paneCount":3,"stacked":"yes","root":{"orientation":1,"ratio":0.6,"first":{"pane":0},"second":{"orientation":2,"ratio":0.5,"first":{"pane":1},"second":{"pane":2}}}})"));
     invalidTemplates[0] = invalid;
     QVERIFY(!settings.savePaneLayoutTemplates(invalidTemplates).isEmpty());
     QCOMPARE(settings.paneLayoutTemplates(), savedValue);

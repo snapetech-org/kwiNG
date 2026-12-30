@@ -23,7 +23,7 @@ FocusScope {
 
     parent: workspace ? workspace.holderFor(pane) : null
     anchors.fill: parent
-    visible: content.tab && (!content.tab.maximized || selected)
+    visible: content.tab && (!content.tab.maximized || selected) && (!content.tab.stacked || selected)
     focus: selected
 
     onParentChanged: {

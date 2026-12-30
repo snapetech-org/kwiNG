@@ -206,6 +206,20 @@ QtObject {
         onTriggered: root.saveLayoutTemplateRequested()
     }
 
+    readonly property Kirigami.Action stack: Kirigami.Action {
+        objectName: "stackPanesAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "stack_panes"
+        enabled: root.multiplePanesEnabled
+        checkable: true
+        checked: root.currentTab ? root.currentTab.stacked : false
+
+        onTriggered: {
+            root.currentTab.setStacked(!root.currentTab.stacked);
+            root.focusRequested();
+        }
+    }
+
     readonly property Kirigami.Action arrangeColumns: Kirigami.Action {
         objectName: "arrangePanesColumnsAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"

@@ -264,7 +264,8 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
     };
     const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto entries = layout.value(QStringLiteral("tabs")).toArray();
-    if (bytes.isEmpty() || layout.value(QStringLiteral("version")).toInt() != 1 || entries.isEmpty()
+    const int version = layout.value(QStringLiteral("version")).toInt();
+    if (bytes.isEmpty() || (version != 1 && version != 2) || entries.isEmpty()
         || entries.size() > MaxLayoutTabs || (!name.isEmpty() && layout.value(QStringLiteral("name")).toString() != name)) {
         return failure();
     }
@@ -276,8 +277,10 @@ QVariantMap reviewLayout(const QByteArray &bytes, const QString &name, TerminalP
     QVariantList rows;
     for (const auto &value : entries) {
         ++tabNumber;
+        const auto entry = value.toObject();
         QList<QJsonObject> leaves;
-        if (!decodePane(value.toObject().value(QStringLiteral("tree")).toObject(), leaves, 0, remaining)) {
+        if ((version == 2 && !entry.value(QStringLiteral("stacked")).isBool())
+            || !decodePane(entry.value(QStringLiteral("tree")).toObject(), leaves, 0, remaining)) {
             return failure();
         }
         int paneNumber = 0;
@@ -360,7 +363,8 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
 {
     const auto layout = QJsonDocument::fromJson(bytes).object();
     const auto tabs = layout.value(QStringLiteral("tabs")).toArray();
-    if (bytes.isEmpty() || bytes.size() > MaxLayoutBytes || layout.value(QStringLiteral("version")).toInt() != 1
+    const int version = layout.value(QStringLiteral("version")).toInt();
+    if (bytes.isEmpty() || bytes.size() > MaxLayoutBytes || (version != 1 && version != 2)
         || tabs.isEmpty() || tabs.size() > MaxLayoutTabs || (!name.isEmpty() && !WorkflowStore::validName(name))) return std::nullopt;
     QJsonArray sanitized;
     int remaining = MaxLayoutPanes;
@@ -368,6 +372,7 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
         const auto entry = item.toObject();
         const auto title = entry.value(QStringLiteral("title")).toString();
         if (title.size() > 128 || !WorkflowStore::validText(title)) return std::nullopt;
+        if (version == 2 && !entry.value(QStringLiteral("stacked")).isBool()) return std::nullopt;
         const int before = remaining;
         const auto tree = portablePane(entry.value(QStringLiteral("tree")).toObject(), 0, remaining);
         if (!tree) return std::nullopt;
@@ -377,10 +382,12 @@ std::optional<QJsonObject> portableLayout(const QByteArray &bytes, const QString
         const auto group = entry.value(QStringLiteral("group")).toString();
         if (group.size() > 48 || (!group.isEmpty() && !WorkflowStore::validName(group))
             || (!entry.value(QStringLiteral("pinned")).isUndefined() && !entry.value(QStringLiteral("pinned")).isBool())) return std::nullopt;
-        sanitized.append(QJsonObject{{QStringLiteral("title"), title}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree},
-            {QStringLiteral("group"), group}, {QStringLiteral("pinned"), entry.value(QStringLiteral("pinned")).toBool()}});
+        QJsonObject clean{{QStringLiteral("title"), title}, {QStringLiteral("active"), active}, {QStringLiteral("tree"), *tree},
+            {QStringLiteral("group"), group}, {QStringLiteral("pinned"), entry.value(QStringLiteral("pinned")).toBool()}};
+        if (version == 2) clean.insert(QStringLiteral("stacked"), entry.value(QStringLiteral("stacked")));
+        sanitized.append(clean);
     }
-    return QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+    return QJsonObject{{QStringLiteral("version"), version}, {QStringLiteral("name"), name},
         {QStringLiteral("active"), qBound(0, layout.value(QStringLiteral("active")).toInt(), static_cast<int>(tabs.size()) - 1)},
         {QStringLiteral("tabs"), sanitized}};
 }
@@ -506,7 +513,7 @@ std::optional<WorkspacePlan> prepareWorkspacePlan(const QByteArray &source, cons
         tabs.append(tab);
     }
     if (tabs.isEmpty() || !choices.isEmpty()) return std::nullopt;
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), layout->value(QStringLiteral("version"))}, {QStringLiteral("name"), name},
         {QStringLiteral("active"), qBound(0, newActive >= 0 ? newActive : oldActive, static_cast<int>(tabs.size()) - 1)},
         {QStringLiteral("tabs"), tabs}}).toJson(QJsonDocument::Compact);
     auto review = reviewLayout(bytes, name, presets);
@@ -683,9 +690,10 @@ void TabModel::writeRecoverySnapshot()
                                 {QStringLiteral("group"), tab->group()},
                                 {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
+                                {QStringLiteral("stacked"), tab->stacked()},
                                 {QStringLiteral("tree"), tree}});
     }
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), QString{}},
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("name"), QString{}},
                                                 {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
                            .toJson(QJsonDocument::Compact);
     if (bytes.size() > MaxLayoutBytes || !writeLayoutFile(m_recoveryPath, bytes)) return;
@@ -1804,9 +1812,10 @@ QByteArray TabModel::workspaceDocument(const QString &name) const
         tabs.append(QJsonObject{{QStringLiteral("title"), tab->customTitle()},
                                 {QStringLiteral("group"), tab->group()}, {QStringLiteral("pinned"), tab->pinned()},
                                 {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())},
+                                {QStringLiteral("stacked"), tab->stacked()},
                                 {QStringLiteral("tree"), tree}});
     }
-    return QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("name"), name},
+    return QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("name"), name},
                                      {QStringLiteral("active"), m_currentIndex}, {QStringLiteral("tabs"), tabs}})
         .toJson(QJsonDocument::Compact);
 }
@@ -1984,6 +1993,7 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
         if (group.size() <= 48 && (group.isEmpty() || WorkflowStore::validName(group))) tab->setGroup(group);
         tab->setPinned(entry.value(QStringLiteral("pinned")).toBool());
         tab->setCurrentSession(handles.value(entry.value(QStringLiteral("active")).toInt(), handles.constFirst()));
+        tab->setStacked(entry.value(QStringLiteral("stacked")).toBool());
         tabs.push_back(std::move(tab));
     }
     auto *active = tabs.at(qBound(0, layout.value(QStringLiteral("active")).toInt(), static_cast<int>(tabs.size()) - 1)).get();
@@ -2380,9 +2390,10 @@ void TabModel::rememberClosedTab(TerminalTab *tab)
         return leaf;
     };
     if (tree.isEmpty()) return;
-    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("active"), 0},
+    const auto bytes = QJsonDocument(QJsonObject{{QStringLiteral("version"), 2}, {QStringLiteral("active"), 0},
         {QStringLiteral("tabs"), QJsonArray{QJsonObject{{QStringLiteral("title"), tab->customTitle()}, {QStringLiteral("group"), tab->group()},
-            {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())}, {QStringLiteral("tree"), clean(clean, tree)}}}}}
+            {QStringLiteral("active"), tab->sessions().indexOf(tab->currentSession())}, {QStringLiteral("stacked"), tab->stacked()},
+            {QStringLiteral("tree"), clean(clean, tree)}}}}}
         ).toJson(QJsonDocument::Compact);
     if (!portableLayout(bytes, {})) return;
     const auto label = tab->customTitle().isEmpty() ? QFileInfo(directories.first()).fileName() : tab->customTitle();

@@ -418,6 +418,7 @@ Kirigami.ApplicationWindow {
             closePaneAction: paneActions.close,
             maximizePaneAction: paneActions.maximize,
             equalizePanesAction: paneActions.equalize,
+            stackPanesAction: paneActions.stack,
             detachPaneAction: paneActions.detach,
             movePaneToTabAction: paneActions.moveToTab,
             nextPaneAction: paneActions.next,
@@ -1271,6 +1272,7 @@ Kirigami.ApplicationWindow {
             pane_arrange_main_top: paneActions.arrangeMainTop,
             pane_layout_undo: paneActions.undoLayout,
             pane_layout_redo: paneActions.redoLayout,
+            stack_panes: paneActions.stack,
             save_pane_layout_template: paneActions.saveLayoutTemplate,
             tab_previous: previousTabAction,
             tab_next: nextTabAction,
@@ -1419,7 +1421,7 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "No reversible pane layout change to undo");
         if (action === paneActions.redoLayout && !root.currentTab?.canRedoPaneLayout)
             return KI18n.i18nc("@info:status", "No pane layout change to redo");
-        if ([paneActions.maximize, paneActions.equalize, paneActions.arrangeColumns, paneActions.arrangeRows,
+        if ([paneActions.maximize, paneActions.equalize, paneActions.stack, paneActions.arrangeColumns, paneActions.arrangeRows,
              paneActions.arrangeGrid, paneActions.arrangeMainLeft, paneActions.arrangeMainTop,
              paneActions.detach, paneActions.moveToTab,
              paneActions.next, paneActions.previous, paneActions.focusLeft, paneActions.focusRight,
@@ -1517,6 +1519,7 @@ Kirigami.ApplicationWindow {
         const topics = [
             [quickTerminalAction, KI18n.i18nc("@info", "On KDE Plasma, F12 summons or hides the dedicated quick terminal while kwiNG is running and its shortcut can be changed in System Settings. Behavior settings choose its display and size and can hide it when focus leaves. To launch kwiNG when closed, or on another desktop, assign kwing --summon through the desktop's global shortcut settings. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
+            [paneActions.stack, KI18n.i18nc("@info", "Stack the existing panes behind a title strip. Their processes keep running; select a title or use pane navigation to expand another pane. Apply a tiled arrangement to return to the split layout."), "workspace-tools.md#workspace-layouts"],
             [paneActions.arrangeGrid, KI18n.i18nc("@info", "Rearrange the existing panes as columns, rows, a grid, or a main pane with supporting panes. Each running terminal keeps its process, history, profile and working directory."), "workspace-tools.md#workspace-layouts"],
             [paneActions.undoLayout, KI18n.i18nc("@info", "Undo or redo arrangements, equalization, divider resizing and same-tab pane moves while keeping the same running shells. Creating or closing a pane clears this bounded history."), "workspace-tools.md#workspace-layouts"],
             [paneActions.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
@@ -1586,6 +1589,7 @@ Kirigami.ApplicationWindow {
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
                 paneActions.undoLayout, paneActions.redoLayout,
+                paneActions.stack,
                 paneActions.arrangeColumns, paneActions.arrangeRows, paneActions.arrangeGrid,
                 paneActions.arrangeMainLeft, paneActions.arrangeMainTop,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
@@ -3657,6 +3661,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
         Controls.MenuItem { action: paneActions.undoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.undoLayout) }
         Controls.MenuItem { action: paneActions.redoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.redoLayout) }
+        Controls.MenuItem { action: paneActions.stack; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.stack) }
         Controls.Menu {
             title: KI18n.i18nc("@title:menu", "Arrange Panes")
             enabled: root.currentTab && root.currentTab.paneCount > 1
@@ -4094,6 +4099,7 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
                 NativeMenuItem { action: paneActions.undoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.undoLayout) }
                 NativeMenuItem { action: paneActions.redoLayout; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.redoLayout) }
+                NativeMenuItem { action: paneActions.stack; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.stack) }
                 NativeMenuItem { action: paneActions.arrangeColumns; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeColumns) }
                 NativeMenuItem { action: paneActions.arrangeRows; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeRows) }
                 NativeMenuItem { action: paneActions.arrangeGrid; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeGrid) }
@@ -4744,6 +4750,7 @@ Kirigami.ApplicationWindow {
                         Controls.MenuSeparator {}
                         Controls.MenuItem { action: paneActions.undoLayout; Accessible.description: root.actionUnavailableReason(paneActions.undoLayout) }
                         Controls.MenuItem { action: paneActions.redoLayout; Accessible.description: root.actionUnavailableReason(paneActions.redoLayout) }
+                        Controls.MenuItem { action: paneActions.stack; Accessible.description: root.actionUnavailableReason(paneActions.stack) }
                         Controls.MenuSeparator {}
                         Controls.Menu {
                             title: KI18n.i18nc("@title:menu", "Arrange Panes")

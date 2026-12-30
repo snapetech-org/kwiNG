@@ -906,8 +906,10 @@ QString TerminalSettings::savePaneLayoutTemplates(const QVariantList &templates)
             return i18n("A saved pane layout is empty or too large.");
         }
         const int paneCount = layout.value(QStringLiteral("paneCount")).toInt(-1);
+        const int version = layout.value(QStringLiteral("version")).toInt(-1);
         const auto root = layout.value(QStringLiteral("root"));
-        if (layout.value(QStringLiteral("version")).toInt(-1) != 1 || paneCount < 2 || paneCount > 256 || !root.isObject()) {
+        if ((version != 1 && version != 2) || (version == 2 && !layout.value(QStringLiteral("stacked")).isBool())
+            || paneCount < 2 || paneCount > 256 || !root.isObject()) {
             return i18n("A saved pane layout has an unsupported version or pane count.");
         }
 

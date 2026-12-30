@@ -210,6 +210,19 @@ void TerminalTab::setMaximized(bool enabled)
     Q_EMIT maximizedChanged();
 }
 
+void TerminalTab::setStacked(bool enabled)
+{
+    enabled = enabled && paneCount() > 1;
+    if (m_stacked == enabled) {
+        return;
+    }
+
+    const auto beforeLayout = paneLayoutSnapshot();
+    m_stacked = enabled;
+    Q_EMIT stackedChanged();
+    recordPaneLayoutChange(beforeLayout);
+}
+
 QString TerminalTab::title() const
 {
     return m_customTitle.isEmpty() && m_currentSession ? m_currentSession->title() : m_customTitle;
@@ -460,6 +473,11 @@ void TerminalTab::focusPane(Qt::Edge edge)
         return;
     }
 
+    if (m_stacked) {
+        cyclePane(before(edge));
+        return;
+    }
+
     const QRectF current{normalizedGeometry(paneForSession(m_currentSession))};
     const bool horizontal{orientation(edge) == Qt::Horizontal};
     const qreal currentCenter{horizontal ? current.center().x() : current.center().y()};
@@ -583,6 +601,10 @@ bool TerminalTab::arrangePanes(const QString &layout)
     m_root = newRoot;
     m_root->setParent(this);
     setMaximized(false);
+    if (m_stacked) {
+        m_stacked = false;
+        Q_EMIT stackedChanged();
+    }
     endResetModel();
     Q_EMIT rootChanged();
     recordPaneLayoutChange(beforeLayout);
@@ -607,8 +629,9 @@ QString TerminalTab::paneLayoutTemplate() const
     }
 
     return QString::fromUtf8(QJsonDocument(QJsonObject{
-        {QStringLiteral("version"), 1},
+        {QStringLiteral("version"), 2},
         {QStringLiteral("paneCount"), paneCount()},
+        {QStringLiteral("stacked"), m_stacked},
         {QStringLiteral("root"), paneLayoutTemplateNodeDocument(m_root, indices)},
     }).toJson(QJsonDocument::Compact));
 }
@@ -625,7 +648,8 @@ bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
         return false;
     }
     const auto templateObject = document.object();
-    if (templateObject.value(QStringLiteral("version")).toInt(-1) != 1
+    const int version = templateObject.value(QStringLiteral("version")).toInt(-1);
+    if ((version != 1 && version != 2) || (version == 2 && !templateObject.value(QStringLiteral("stacked")).isBool())
         || templateObject.value(QStringLiteral("paneCount")).toInt(-1) != paneCount()) {
         return false;
     }
@@ -699,6 +723,11 @@ bool TerminalTab::applyPaneLayoutTemplate(const QString &layout)
     m_root = newRoot;
     m_root->setParent(this);
     setMaximized(false);
+    const bool stacked = version == 2 && templateObject.value(QStringLiteral("stacked")).toBool();
+    if (m_stacked != stacked) {
+        m_stacked = stacked;
+        Q_EMIT stackedChanged();
+    }
     endResetModel();
     Q_EMIT rootChanged();
     recordPaneLayoutChange(beforeLayout);
@@ -763,7 +792,8 @@ QByteArray TerminalTab::paneLayoutSnapshot() const
 
     return QJsonDocument(QJsonObject{{QStringLiteral("root"), paneLayoutNodeDocument(m_root)},
                                      {QStringLiteral("current"), m_currentSession ? m_currentSession->id().toString(QUuid::WithoutBraces) : QString{}},
-                                     {QStringLiteral("maximized"), m_maximized}})
+                                     {QStringLiteral("maximized"), m_maximized},
+                                     {QStringLiteral("stacked"), m_stacked}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -827,6 +857,7 @@ bool TerminalTab::restorePaneLayoutSnapshot(const QByteArray &snapshot)
     }
 
     const bool maximized = rootObject.value(QStringLiteral("maximized")).toBool();
+    const bool stacked = rootObject.value(QStringLiteral("stacked")).toBool();
     std::function<PaneNode *(const QJsonObject &)> restoreNode = [&](const QJsonObject &object) -> PaneNode * {
         if (object.contains(QStringLiteral("session"))) {
             return leaves.value(object.value(QStringLiteral("session")).toString());
@@ -847,6 +878,10 @@ bool TerminalTab::restorePaneLayoutSnapshot(const QByteArray &snapshot)
     m_root->setParent(this);
     setCurrentSession(currentSessionsById.value(currentId));
     setMaximized(maximized);
+    if (m_stacked != stacked) {
+        m_stacked = stacked;
+        Q_EMIT stackedChanged();
+    }
     endResetModel();
     Q_EMIT rootChanged();
     return true;

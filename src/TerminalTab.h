@@ -29,6 +29,7 @@ class TerminalTab final : public QAbstractListModel
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession WRITE setCurrentSession NOTIFY currentSessionChanged)
     Q_PROPERTY(int paneCount READ paneCount NOTIFY paneCountChanged)
     Q_PROPERTY(bool maximized READ maximized WRITE setMaximized NOTIFY maximizedChanged)
+    Q_PROPERTY(bool stacked READ stacked WRITE setStacked NOTIFY stackedChanged)
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(bool pinned READ pinned NOTIFY organizationChanged)
@@ -56,6 +57,8 @@ public:
     [[nodiscard]] int paneCount() const;
     [[nodiscard]] bool maximized() const;
     void setMaximized(bool enabled);
+    [[nodiscard]] bool stacked() const { return m_stacked; }
+    Q_INVOKABLE void setStacked(bool enabled);
     [[nodiscard]] QString title() const;
     [[nodiscard]] QString customTitle() const;
     void setCustomTitle(const QString &newTitle);
@@ -97,6 +100,7 @@ Q_SIGNALS:
     void currentSessionChanged();
     void paneCountChanged();
     void maximizedChanged();
+    void stackedChanged();
     void titleChanged();
     void organizationChanged();
     void attentionChanged();
@@ -121,6 +125,7 @@ private:
     TerminalSession *m_currentSession{nullptr};
     QString m_customTitle;
     bool m_maximized{false};
+    bool m_stacked{false};
     bool m_pinned{false};
     QString m_group;
     QList<QByteArray> m_undoPaneLayouts;

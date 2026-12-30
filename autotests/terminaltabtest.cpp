@@ -12,6 +12,8 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QObject>
 #include <QPersistentModelIndex>
@@ -58,6 +60,7 @@ private Q_SLOTS:
     void arrangementGridBalancesRaggedRows();
     void paneLayoutUndoRedoTracksReversibleEdits();
     void paneLayoutTemplatesRestoreLivePaneTree();
+    void stackedPaneLayoutsKeepLiveSessionsAndRestoreThroughUndo();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
 };
@@ -405,6 +408,7 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     tab.root()->setRatio(0.7);
     tab.paneForSession(second)->parentNode()->setRatio(0.35);
     tab.setCurrentSession(third);
+    tab.setStacked(true);
 
     const auto saved = tab.paneLayoutTemplate();
     QVERIFY(!saved.isEmpty());
@@ -416,6 +420,7 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     tab.setMaximized(true);
     QVERIFY(tab.applyPaneLayoutTemplate(saved));
     QVERIFY(!tab.maximized());
+    QVERIFY(tab.stacked());
     QCOMPARE(tab.paneLayoutTemplate(), saved);
     QCOMPARE(tab.root()->ratio(), 0.7);
     QCOMPARE(tab.paneForSession(second)->parentNode()->ratio(), 0.35);
@@ -427,8 +432,10 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     }
 
     QVERIFY(tab.undoPaneLayout());
+    QVERIFY(!tab.stacked());
     QCOMPARE(tab.root()->ratio(), qreal(2.0 / 3.0));
     QVERIFY(tab.redoPaneLayout());
+    QVERIFY(tab.stacked());
     QCOMPARE(tab.root()->ratio(), 0.7);
     QCOMPARE(tab.paneLayoutTemplate(), saved);
 
@@ -436,6 +443,46 @@ void TerminalTabTest::paneLayoutTemplatesRestoreLivePaneTree()
     QVERIFY(tab.splitPane(third, fourth, Qt::RightEdge));
     QVERIFY(!tab.applyPaneLayoutTemplate(saved));
     QVERIFY(!tab.applyPaneLayoutTemplate(QStringLiteral("not-json")));
+}
+
+void TerminalTabTest::stackedPaneLayoutsKeepLiveSessionsAndRestoreThroughUndo()
+{
+    Sessions factory;
+    auto *first = factory.create();
+    auto *second = factory.create();
+    auto *third = factory.create();
+    TerminalTab tab{first};
+    QVERIFY(tab.splitPane(first, second, Qt::RightEdge));
+    QVERIFY(tab.splitPane(second, third, Qt::BottomEdge));
+    auto *tree = tab.root();
+    const auto panes = tab.sessions();
+
+    tab.setStacked(true);
+    tab.setCurrentSession(first);
+    QVERIFY(tab.stacked());
+    QCOMPARE(tab.root(), tree);
+    QCOMPARE(tab.sessions(), panes);
+    QVERIFY(tab.canUndoPaneLayout());
+
+    tab.focusPane(Qt::RightEdge);
+    QCOMPARE(tab.currentSession(), second);
+    tab.focusPane(Qt::LeftEdge);
+    QCOMPARE(tab.currentSession(), first);
+
+    QVERIFY(tab.undoPaneLayout());
+    QVERIFY(!tab.stacked());
+    QVERIFY(tab.redoPaneLayout());
+    QVERIFY(tab.stacked());
+
+    const auto saved = tab.paneLayoutTemplate();
+    const auto savedDocument = QJsonDocument::fromJson(saved.toUtf8());
+    QCOMPARE(savedDocument.object().value(QStringLiteral("version")).toInt(), 2);
+    QVERIFY(savedDocument.object().value(QStringLiteral("stacked")).toBool());
+
+    tab.setStacked(false);
+    QVERIFY(tab.applyPaneLayoutTemplate(saved));
+    QVERIFY(tab.stacked());
+    QCOMPARE(tab.sessions(), panes);
 }
 
 // Pane navigation and resizing follow the split layout.
