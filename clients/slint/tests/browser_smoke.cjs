@@ -66,6 +66,13 @@ async function main() {
         if (browserName === "chromium") {
             launchOptions.args = ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"];
         }
+        if (browserName === "firefox") {
+            // Slint's WebAssembly canvas uses WebGL; enable Firefox's software path on GPU-less CI runners.
+            launchOptions.firefoxUserPrefs = {
+                "webgl.disabled": false,
+                "webgl.force-enabled": true,
+            };
+        }
         if (browserName === "chromium" && process.env.KWING_CHROMIUM_EXECUTABLE_PATH) {
             launchOptions.executablePath = process.env.KWING_CHROMIUM_EXECUTABLE_PATH;
         }
@@ -107,7 +114,7 @@ async function main() {
                 clientWidth: element.clientWidth,
                 clientHeight: element.clientHeight,
             })).catch(() => null);
-            throw new Error(`${error.message}; canvas=${JSON.stringify(state)}; pageErrors=${JSON.stringify(pageErrors)}; browserErrors=${JSON.stringify(browserErrors)}; httpErrors=${JSON.stringify(httpErrors)}; failedRequests=${JSON.stringify(failedRequests)}`);
+            throw new Error(`${browserName} startup: ${error.message}; canvas=${JSON.stringify(state)}; pageErrors=${JSON.stringify(pageErrors)}; browserErrors=${JSON.stringify(browserErrors)}; httpErrors=${JSON.stringify(httpErrors)}; failedRequests=${JSON.stringify(failedRequests)}`);
         }
 
         const canvas = page.getByRole("application", { name: "kwiNG terminal" });
