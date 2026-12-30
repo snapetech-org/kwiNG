@@ -119,6 +119,7 @@ private Q_SLOTS:
     void terminalThemeImport_data();
     void terminalThemeImport();
     void ghosttyLightDarkThemeImport();
+    void kittyAutomaticThemeImport();
 };
 
 void ApplicationTest::terminalThemeImport_data()
@@ -309,6 +310,53 @@ void ApplicationTest::ghosttyLightDarkThemeImport()
     QVERIFY(!fixture.palettes.importScheme(QUrl::fromLocalFile(configPath)));
     QCOMPARE(fixture.settings.lightColorScheme(), lightId);
     QCOMPARE(fixture.settings.darkColorScheme(), darkId);
+}
+
+void ApplicationTest::kittyAutomaticThemeImport()
+{
+    ApplicationFixture fixture;
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    const auto kittyTheme = [](const QString &foreground, const QString &background, const QString &color) {
+        QString contents{QStringLiteral("foreground %1\nbackground %2\ninclude ignored.conf\n").arg(foreground, background)};
+        for (int index = 0; index < 8; ++index)
+            contents += QStringLiteral("color%1 %2\n").arg(index).arg(color);
+        return contents.toUtf8();
+    };
+    const QString lightPath{source.filePath(QStringLiteral("light-theme.auto.conf"))};
+    const QString darkPath{source.filePath(QStringLiteral("dark-theme.auto.conf"))};
+    const QString fallbackPath{source.filePath(QStringLiteral("no-preference-theme.auto.conf"))};
+    const auto writeFile = [](const QString &path, const QByteArray &contents) {
+        QFile file{path};
+        return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+    };
+    QVERIFY(writeFile(lightPath, kittyTheme(QStringLiteral("#222222"), QStringLiteral("#eeeeee"), QStringLiteral("#aa0000"))));
+    QVERIFY(writeFile(darkPath, kittyTheme(QStringLiteral("#dddddd"), QStringLiteral("#111111"), QStringLiteral("#0000bb"))));
+    QVERIFY(writeFile(fallbackPath, kittyTheme(QStringLiteral("#555555"), QStringLiteral("#999999"), QStringLiteral("#006600"))));
+
+    QVERIFY(fixture.palettes.importScheme(QUrl::fromLocalFile(lightPath)));
+    const QString lightId{fixture.settings.lightColorScheme()};
+    const QString darkId{fixture.settings.darkColorScheme()};
+    const QString fallbackId{fixture.settings.colorScheme()};
+    QVERIFY(lightId.startsWith(QStringLiteral("user:")));
+    QVERIFY(darkId.startsWith(QStringLiteral("user:")));
+    QVERIFY(fallbackId.startsWith(QStringLiteral("user:")));
+    const auto light = fixture.palettes.schemeData(lightId);
+    const auto dark = fixture.palettes.schemeData(darkId);
+    const auto fallback = fixture.palettes.schemeData(fallbackId);
+    QCOMPARE(light.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#eeeeee")});
+    QCOMPARE(dark.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#111111")});
+    QCOMPARE(fallback.value(QStringLiteral("background")).value<QColor>(), QColor{QStringLiteral("#999999")});
+    QCOMPARE(light.value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor{QStringLiteral("#aa0000")});
+    QCOMPARE(dark.value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor{QStringLiteral("#0000bb")});
+
+    const qsizetype entryCount{fixture.palettes.entries().size()};
+    QVERIFY(writeFile(darkPath, QByteArrayLiteral("foreground #ffffff\nbackground #000000\ncolor0 #123456\n")));
+    QVERIFY(!fixture.palettes.importScheme(QUrl::fromLocalFile(lightPath)));
+    QCOMPARE(fixture.palettes.entries().size(), entryCount);
+    QCOMPARE(fixture.settings.lightColorScheme(), lightId);
+    QCOMPARE(fixture.settings.darkColorScheme(), darkId);
+    QCOMPARE(fixture.settings.colorScheme(), fallbackId);
 }
 
 void ApplicationTest::windowsTerminalBuiltInPaletteCatalog()

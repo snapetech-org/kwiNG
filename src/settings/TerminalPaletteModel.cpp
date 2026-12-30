@@ -28,6 +28,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace Kwi
 {
@@ -622,6 +623,86 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
     }
     const QByteArray bytes{input.readAll()};
 
+    const auto variantDefaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
+    const auto variantAppPalette = QGuiApplication::palette();
+    const auto uniqueName = [this](const QString &baseName) {
+        QString name{baseName.left(80).trimmed()};
+        const QString initial{name};
+        for (int suffix = 2; std::ranges::any_of(entries(), [&name](const QVariant &entry) {
+                 return entry.toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0;
+             }); ++suffix) {
+            const QString postfix{QStringLiteral(" %1").arg(suffix)};
+            name = initial.left(80 - postfix.size()).trimmed() + postfix;
+        }
+        return name;
+    };
+    const auto saveVariant = [this, &variantDefaults, &variantAppPalette, &uniqueName](const ImportedScheme &scheme, const QString &name) {
+        QVariantList ansi;
+        ansi.reserve(256);
+        for (int index = 0; index < 256; ++index) {
+            QColor color;
+            if (scheme.hasAnsi[index])
+                color = scheme.ansi[index];
+            else if (index < 16)
+                color = scheme.ansi[index % 8];
+            else
+                color = QColor::fromRgb(variantDefaults.at(index));
+            ansi.append(color);
+        }
+        const QColor selectionForeground = scheme.selectionForeground.isValid()
+            ? scheme.selectionForeground
+            : variantAppPalette.color(QPalette::Active, QPalette::HighlightedText);
+        const QColor selectionBackground = scheme.selectionBackground.isValid()
+            ? scheme.selectionBackground
+            : variantAppPalette.color(QPalette::Active, QPalette::Highlight);
+        const QString storedName{uniqueName(name)};
+        if (!saveScheme({},
+                        storedName,
+                        scheme.foreground,
+                        scheme.background,
+                        selectionForeground,
+                        selectionBackground,
+                        ansi,
+                        scheme.boldForeground,
+                        false,
+                        {},
+                        scheme.cursor,
+                        scheme.cursorText,
+                        false))
+            return QString{};
+        for (const auto &entry : entries()) {
+            const auto values = entry.toMap();
+            if (values.value(QStringLiteral("name")).toString() == storedName)
+                return values.value(QStringLiteral("id")).toString();
+        }
+        return QString{};
+    };
+    const auto activateVariants = [this](const QString &lightId, const QString &darkId, const QString &fallbackId, const QStringList &created) {
+        const QString oldLight{m_settings->lightColorScheme()};
+        const QString oldDark{m_settings->darkColorScheme()};
+        const QString oldFallback{m_settings->colorScheme()};
+        if (!lightId.isEmpty())
+            m_settings->setLightColorScheme(lightId);
+        if (!darkId.isEmpty())
+            m_settings->setDarkColorScheme(darkId);
+        if (!fallbackId.isEmpty())
+            m_settings->setColorScheme(fallbackId);
+        const bool selected = (lightId.isEmpty() || m_settings->lightColorScheme() == lightId)
+            && (darkId.isEmpty() || m_settings->darkColorScheme() == darkId) && (fallbackId.isEmpty() || m_settings->colorScheme() == fallbackId);
+        if (!selected) {
+            m_settings->setLightColorScheme(oldLight);
+            m_settings->setDarkColorScheme(oldDark);
+            m_settings->setColorScheme(oldFallback);
+            for (const auto &id : created)
+                removeScheme(id);
+            setError(i18nc("@info", "The imported theme variants could not be selected because appearance settings are locked."));
+            return false;
+        }
+        m_settings->save();
+        clearError();
+        return true;
+    };
+
     if (source.suffix().compare(QLatin1String("itermcolors"), Qt::CaseInsensitive) != 0
         && source.suffix().compare(QLatin1String("toml"), Qt::CaseInsensitive) != 0) {
         const GhosttyThemeSelection selection{parseGhosttyThemeSelection(bytes)};
@@ -642,61 +723,6 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
             applyGhosttyOverrides(light, overrides);
             applyGhosttyOverrides(dark, overrides);
 
-            const auto defaults = terminalColors(QStringLiteral("system"), QGuiApplication::palette()).ansi;
-            const auto appPalette = QGuiApplication::palette();
-            const auto uniqueName = [this](const QString &baseName) {
-                QString name{baseName.left(80).trimmed()};
-                const QString initial{name};
-                for (int suffix = 2; std::ranges::any_of(entries(), [&name](const QVariant &entry) {
-                         return entry.toMap().value(QStringLiteral("name")).toString().compare(name, Qt::CaseInsensitive) == 0;
-                     }); ++suffix) {
-                    const QString postfix{QStringLiteral(" %1").arg(suffix)};
-                    name = initial.left(80 - postfix.size()).trimmed() + postfix;
-                }
-                return name;
-            };
-            const auto saveVariant = [this, &defaults, &appPalette, &uniqueName](const ImportedScheme &scheme, const QString &name) {
-                QVariantList ansi;
-                ansi.reserve(256);
-                for (int index = 0; index < 256; ++index) {
-                    QColor color;
-                    if (scheme.hasAnsi[index])
-                        color = scheme.ansi[index];
-                    else if (index < 16)
-                        color = scheme.ansi[index % 8];
-                    else
-                        color = QColor::fromRgb(defaults.at(index));
-                    ansi.append(color);
-                }
-                const QColor selectionForeground = scheme.selectionForeground.isValid()
-                    ? scheme.selectionForeground
-                    : appPalette.color(QPalette::Active, QPalette::HighlightedText);
-                const QColor selectionBackground = scheme.selectionBackground.isValid()
-                    ? scheme.selectionBackground
-                    : appPalette.color(QPalette::Active, QPalette::Highlight);
-                const QString storedName{uniqueName(name)};
-                if (!saveScheme({},
-                                storedName,
-                                scheme.foreground,
-                                scheme.background,
-                                selectionForeground,
-                                selectionBackground,
-                                ansi,
-                                scheme.boldForeground,
-                                false,
-                                {},
-                                scheme.cursor,
-                                scheme.cursorText,
-                                false))
-                    return QString{};
-                for (const auto &entry : entries()) {
-                    const auto values = entry.toMap();
-                    if (values.value(QStringLiteral("name")).toString() == storedName)
-                        return values.value(QStringLiteral("id")).toString();
-                }
-                return QString{};
-            };
-
             const QString lightId{saveVariant(light, i18nc("@item color scheme", "Ghostty light: %1", selection.light))};
             if (lightId.isEmpty())
                 return false;
@@ -705,23 +731,72 @@ bool TerminalPaletteModel::importScheme(const QUrl &url)
                 removeScheme(lightId);
                 return false;
             }
+            return activateVariants(lightId, darkId, {}, {lightId, darkId});
+        }
+    }
 
-            const QString oldLight{m_settings->lightColorScheme()};
-            const QString oldDark{m_settings->darkColorScheme()};
-            m_settings->setLightColorScheme(lightId);
-            m_settings->setDarkColorScheme(darkId);
-            if (m_settings->lightColorScheme() != lightId || m_settings->darkColorScheme() != darkId) {
-                m_settings->setLightColorScheme(oldLight);
-                m_settings->setDarkColorScheme(oldDark);
-                removeScheme(lightId);
-                removeScheme(darkId);
-                setError(i18nc("@info", "The imported theme pair could not be selected because appearance settings are locked."));
+    const QString sourceName{source.fileName().toLower()};
+    const bool kittyAutoTheme = sourceName == QLatin1String("light-theme.auto.conf") || sourceName == QLatin1String("dark-theme.auto.conf")
+        || sourceName == QLatin1String("no-preference-theme.auto.conf");
+    if (kittyAutoTheme) {
+        const QDir directory{source.absolutePath()};
+        QString lightId;
+        QString darkId;
+        QString fallbackId;
+        QStringList created;
+        const std::array<std::pair<QString, QString>, 3> variants{{
+            {QStringLiteral("light"), QStringLiteral("light-theme.auto.conf")},
+            {QStringLiteral("dark"), QStringLiteral("dark-theme.auto.conf")},
+            {QStringLiteral("no-preference"), QStringLiteral("no-preference-theme.auto.conf")},
+        }};
+        QList<std::pair<QString, ImportedScheme>> parsedVariants;
+        for (const auto &[mode, fileName] : variants) {
+            const QString path{directory.filePath(fileName)};
+            const QFileInfo info{path};
+            if (!info.exists())
+                continue;
+            if (!info.isFile() || !info.isReadable() || info.size() > 256 * 1024) {
+                setError(i18nc("@info", "A kitty automatic theme file could not be read or is too large."));
                 return false;
             }
-            m_settings->save();
-            clearError();
-            return true;
+            QByteArray variantBytes;
+            if (info.canonicalFilePath() == source.canonicalFilePath()) {
+                variantBytes = bytes;
+            } else {
+                QFile variantFile{path};
+                if (!variantFile.open(QIODevice::ReadOnly)) {
+                    setError(i18nc("@info", "A kitty automatic theme file could not be read."));
+                    return false;
+                }
+                variantBytes = variantFile.readAll();
+            }
+            ImportedScheme scheme;
+            if (variantBytes.size() > 256 * 1024 || !parseTextScheme(variantBytes, QStringLiteral("conf"), scheme) || !scheme.foreground.isValid()
+                || !scheme.background.isValid() || std::any_of(scheme.hasAnsi.cbegin(), scheme.hasAnsi.cbegin() + 8, [](bool present) {
+                       return !present;
+                   })) {
+                setError(i18nc("@info", "Each kitty automatic theme file must define opaque foreground, background, and eight ANSI colors."));
+                return false;
+            }
+            parsedVariants.append({mode, scheme});
         }
+
+        for (const auto &[mode, scheme] : parsedVariants) {
+            const QString id{saveVariant(scheme, i18nc("@item color scheme", "kitty %1 theme", mode))};
+            if (id.isEmpty()) {
+                for (const auto &createdId : created)
+                    removeScheme(createdId);
+                return false;
+            }
+            created.append(id);
+            if (mode == QLatin1String("light"))
+                lightId = id;
+            else if (mode == QLatin1String("dark"))
+                darkId = id;
+            else
+                fallbackId = id;
+        }
+        return activateVariants(lightId, darkId, fallbackId, created);
     }
 
     ImportedScheme imported;
