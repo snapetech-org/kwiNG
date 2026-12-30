@@ -4,8 +4,9 @@
 use crate::session::{SessionTransport, TransportState};
 use crate::{
     MainWindow, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
-    pane_layout::Orientation, private_key_import, terminal_core::TerminalCore, terminal_grid,
-    update_history, update_review, update_terminal_view, workspace_order,
+    pane_layout::Orientation, pane_layout::PaneTemplate, private_key_import,
+    terminal_core::TerminalCore, terminal_grid, update_history, update_review,
+    update_terminal_view, workspace_layouts, workspace_order,
 };
 use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
@@ -213,6 +214,44 @@ impl NativeWorkspace {
 
     pub fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
         self.pane_layout.placements()
+    }
+
+    pub fn layout_template(&self) -> (PaneTemplate, usize) {
+        (self.pane_layout.template(), self.pane_layout.active_index())
+    }
+
+    pub fn restore_layout(
+        &mut self,
+        template: &PaneTemplate,
+        active_pane: usize,
+        sessions: Vec<(String, Option<Box<dyn SessionTransport>>)>,
+        size: (u16, u16),
+    ) -> bool {
+        if sessions.len() != template.pane_count() || !(1..=4).contains(&sessions.len()) {
+            return false;
+        }
+        let ids = (0..sessions.len())
+            .map(|_| self.allocate_tab_id())
+            .collect::<Vec<_>>();
+        let Some(layout) =
+            crate::pane_layout::PaneLayout::from_template(template, &ids, active_pane)
+        else {
+            return false;
+        };
+        let theme = self.theme.clone();
+        let restored = sessions
+            .into_iter()
+            .zip(ids)
+            .map(|((title, transport), id)| NativeTab::new(id, title, transport, size, &theme))
+            .collect::<Vec<_>>();
+        self.tabs.extend(restored);
+        self.pane_layout = layout;
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.id == self.pane_layout.active_id())
+            .unwrap_or(self.active);
+        true
     }
 
     pub fn split_active(
@@ -423,6 +462,115 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
     refresh_tabs(window, &mut workspace.borrow_mut());
     #[cfg(any(target_os = "android", target_os = "ios"))]
     window.set_status("No session · connect to a remote SSH host".into());
+
+    let save_layout_workspace = Rc::clone(&workspace);
+    let save_layout_window = window.as_weak();
+    window.on_save_workspace_layout(move |name| {
+        let Some(window) = save_layout_window.upgrade() else {
+            return;
+        };
+        let (root, active_pane) = save_layout_workspace.borrow().layout_template();
+        let layout = workspace_layouts::Layout {
+            name: name.to_string(),
+            root,
+            active_pane,
+        };
+        match workspace_layouts::save(layout) {
+            Ok(()) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout(name.clone());
+                window.set_workspace_layout_name(name.clone());
+                window.set_workspace_layout_status("Saved the current pane arrangement.".into());
+            }
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
+    let restore_layout_workspace = Rc::clone(&workspace);
+    let restore_layout_window = window.as_weak();
+    window.on_restore_workspace_layout(move |name| {
+        let Some(window) = restore_layout_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            window.set_workspace_layout_status("Wait for the connection attempt to finish.".into());
+            return;
+        }
+        let Some(layout) = workspace_layouts::find(name.as_str()) else {
+            window.set_workspace_layout_status("Saved workspace layout was not found.".into());
+            crate::refresh_saved_workspace_layouts(&window);
+            return;
+        };
+        let size = terminal_grid(&window);
+        let mut sessions: Vec<(String, Option<Box<dyn SessionTransport>>)> =
+            Vec::with_capacity(layout.root.pane_count());
+        for _ in 0..layout.root.pane_count() {
+            #[cfg(all(not(target_os = "android"), not(target_os = "ios")))]
+            let transport = match spawn_local_shell(size.0, size.1) {
+                Ok(transport) => Some(transport as Box<dyn SessionTransport>),
+                Err(error) => {
+                    for (_, mut transport) in sessions {
+                        if let Some(transport) = transport.as_mut() {
+                            transport.close();
+                        }
+                    }
+                    window.set_workspace_layout_status(
+                        format!("Could not restore the layout: {error}").into(),
+                    );
+                    return;
+                }
+            };
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let transport: Option<Box<dyn SessionTransport>> = None;
+            let title = if transport.is_some() {
+                "Local shell"
+            } else {
+                "New session"
+            };
+            sessions.push((title.to_owned(), transport));
+        }
+        let restored = restore_layout_workspace.borrow_mut().restore_layout(
+            &layout.root,
+            layout.active_pane,
+            sessions,
+            size,
+        );
+        if !restored {
+            window.set_workspace_layout_status("The saved workspace layout is invalid.".into());
+            return;
+        }
+        let mut workspace = restore_layout_workspace.borrow_mut();
+        let active = workspace.active_mut();
+        window.set_session_title(active.title.clone().into());
+        window.set_session_active(active.connected());
+        window.set_history_offset(0);
+        window.set_search_query(active.search_query.clone().into());
+        window.invoke_dismiss_review();
+        if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
+            window.set_status(format!("Terminal render failed: {error}").into());
+        }
+        refresh_tabs(&window, &mut workspace);
+        window.set_settings_visible(false);
+        window.set_workspace_layout_status(
+            "Opened fresh sessions from the saved layout. No remote connection was resumed.".into(),
+        );
+    });
+
+    let remove_layout_window = window.as_weak();
+    window.on_remove_workspace_layout(move |name| {
+        let Some(window) = remove_layout_window.upgrade() else {
+            return;
+        };
+        match workspace_layouts::remove(name.as_str()) {
+            Ok(true) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout("".into());
+                window.set_workspace_layout_status("Removed the saved layout.".into());
+            }
+            Ok(false) => window.set_workspace_layout_status("Saved layout was not found.".into()),
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
 
     let close_pending = Rc::clone(&pending);
     let close_workspace = Rc::clone(&workspace);

@@ -277,6 +277,13 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "resize pane divider shorter rows",
     },
     ActionDefinition {
+        id: "workspace.layout.manage",
+        label: "Manage saved pane layouts",
+        description: "Save the current split, or open a saved split as fresh sessions.",
+        shortcut: "",
+        search_terms: "save restore split arrangement workspace layout panes",
+    },
+    ActionDefinition {
         id: "workspace.tab.move-left",
         label: "Move current tab left",
         description: "Move the current session one position earlier.",
@@ -531,6 +538,14 @@ impl ActionContext {
                     ""
                 } else {
                     "Split a terminal pane first."
+                },
+            ),
+            "workspace.layout.manage" => (
+                self.workspace_tabs_supported,
+                if self.workspace_tabs_supported {
+                    ""
+                } else {
+                    "Session layouts are unavailable on this platform."
                 },
             ),
             "workspace.tab.move-left" | "workspace.tab.select-previous" => (

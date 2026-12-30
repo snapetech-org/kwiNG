@@ -159,8 +159,16 @@ steps. Each visible pane keeps its own output, scrollback and search state.
 Scrolling, terminal mouse reporting, hyperlinks, selection review and terminal
 graphics are available inside panes. Closing a pane uses the usual tab-close
 review. Selecting a session outside the visible split layout shows that
-session by itself. Split layouts are currently in-memory and are not restored
-after the app exits.
+session by itself.
+
+Open **Settings → Saved pane layouts** to save the current arrangement by
+name, reopen it as fresh sessions, or remove a saved layout. The layout file
+stores split proportions and the active pane only. It does not store terminal
+output, SSH targets, passwords or gateway tokens. Restoring a layout starts
+new local shells on desktop and creates empty session slots on mobile and
+browser/TV; it does not reconnect to remote hosts. Use **Transfer saved
+layouts** in Settings to export or copy the versioned JSON, review an imported
+profile, and choose whether matching names may be replaced.
 
 To switch from a running native shell, check **Replace the current session**.
 The current shell continues running until the SSH server accepts both

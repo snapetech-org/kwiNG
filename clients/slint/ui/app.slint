@@ -392,6 +392,14 @@ export component MainWindow inherits Window {
     in-out property <string> settings-profile-json: "";
     in-out property <string> settings-profile-status: "";
     in-out property <bool> settings-profile-ready: false;
+    in-out property <[string]> saved-workspace-layouts: [];
+    in-out property <string> workspace-layout-name: "";
+    in-out property <string> selected-workspace-layout: "";
+    in-out property <string> workspace-layout-status: "";
+    in-out property <string> workspace-layout-profile-json: "";
+    in-out property <string> workspace-layout-profile-status: "";
+    in-out property <bool> workspace-layout-profile-ready: false;
+    in-out property <bool> workspace-layout-replace-matching: false;
     callback save-theme(string) -> bool;
     callback apply-terminal-theme(string);
     callback export-settings-profile() -> string;
@@ -453,6 +461,12 @@ export component MainWindow inherits Window {
     callback split-workspace-pane(int);
     callback focus-workspace-pane(int);
     callback resize-workspace-pane(int, float);
+    callback save-workspace-layout(string);
+    callback restore-workspace-layout(string);
+    callback remove-workspace-layout(string);
+    callback export-workspace-layouts() -> string;
+    callback preview-workspace-layout-import(string);
+    callback apply-workspace-layout-import();
     in-out property <bool> close-tab-review-visible: false;
     in-out property <string> close-tab-title: "";
     in-out property <bool> window-close-review-visible: false;
@@ -2630,6 +2644,129 @@ export component MainWindow inherits Window {
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
+                        }
+                        Rectangle { height: 1px; background: root.border-color; }
+                        Text {
+                            text: "Saved pane layouts";
+                            color: root.primary-text;
+                            font-size: 14px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Layouts keep only pane positions and proportions. Opening one creates fresh sessions and never reconnects to a host.";
+                            color: root.secondary-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        LineEdit {
+                            text <=> root.workspace-layout-name;
+                            accessible-id: "workspace-layout-name";
+                            accessible-label: "Saved pane layout name";
+                            placeholder-text: "Name this layout";
+                        }
+                        ComboBox {
+                            model: root.saved-workspace-layouts;
+                            current-value: root.selected-workspace-layout;
+                            accessible-id: "workspace-layout-select";
+                            accessible-label: "Saved pane layouts";
+                            selected(value) => { root.selected-workspace-layout = value; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: "Save";
+                                accessible-id: "workspace-layout-save";
+                                enabled: !root.workspace-layout-name.is-empty;
+                                clicked => { root.save-workspace-layout(root.workspace-layout-name); }
+                            }
+                            Button {
+                                text: "Open fresh";
+                                accessible-id: "workspace-layout-restore";
+                                enabled: !root.selected-workspace-layout.is-empty && !root.connecting;
+                                clicked => { root.restore-workspace-layout(root.selected-workspace-layout); }
+                            }
+                            Button {
+                                text: "Remove";
+                                accessible-id: "workspace-layout-remove";
+                                enabled: !root.selected-workspace-layout.is-empty;
+                                clicked => { root.remove-workspace-layout(root.selected-workspace-layout); }
+                            }
+                        }
+                        Text {
+                            accessible-id: "workspace-layout-status";
+                            accessible-label: "Saved pane layout status";
+                            text: root.workspace-layout-status;
+                            color: root.secondary-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Transfer saved layouts";
+                            color: root.primary-text;
+                            font-size: 13px;
+                            font-weight: 700;
+                        }
+                        workspace-layout-profile-editor := TextEdit {
+                            text <=> root.workspace-layout-profile-json;
+                            accessible-id: "workspace-layout-profile-json";
+                            accessible-label: "Saved pane layouts profile JSON";
+                            height: 88px;
+                            edited => {
+                                root.workspace-layout-profile-ready = false;
+                                root.workspace-layout-profile-status = "Review the edited layout profile before applying it.";
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: "Export";
+                                accessible-id: "workspace-layout-profile-export";
+                                clicked => {
+                                    root.workspace-layout-profile-json = root.export-workspace-layouts();
+                                    root.workspace-layout-profile-ready = false;
+                                }
+                            }
+                            Button {
+                                text: "Copy JSON";
+                                accessible-id: "workspace-layout-profile-copy";
+                                enabled: !root.workspace-layout-profile-json.is-empty;
+                                clicked => {
+                                    workspace-layout-profile-editor.focus();
+                                    workspace-layout-profile-editor.select-all();
+                                    workspace-layout-profile-editor.copy();
+                                }
+                            }
+                            Button {
+                                text: "Review import";
+                                accessible-id: "workspace-layout-profile-review";
+                                enabled: !root.workspace-layout-profile-json.is-empty;
+                                clicked => {
+                                    root.workspace-layout-profile-ready = false;
+                                    root.preview-workspace-layout-import(root.workspace-layout-profile-json);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            CheckBox {
+                                text: "Replace matching layouts";
+                                accessible-id: "workspace-layout-profile-replace";
+                                checked <=> root.workspace-layout-replace-matching;
+                            }
+                            Button {
+                                text: "Apply reviewed layouts";
+                                accessible-id: "workspace-layout-profile-apply";
+                                enabled: root.workspace-layout-profile-ready;
+                                clicked => { root.apply-workspace-layout-import(); }
+                            }
+                        }
+                        Text {
+                            accessible-id: "workspace-layout-profile-status";
+                            accessible-label: "Layout profile review status";
+                            text: root.workspace-layout-profile-status;
+                            color: root.workspace-layout-profile-ready ? root.success-color : root.secondary-text;
+                            font-size: 11px;
+                            wrap: word-wrap;
                         }
                     }
                 }

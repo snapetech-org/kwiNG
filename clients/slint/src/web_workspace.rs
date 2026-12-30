@@ -3,8 +3,9 @@
 
 use crate::{
     MainWindow, WorkspacePane, WorkspaceTab, host_keys, pane_layout::Direction,
-    pane_layout::Orientation, terminal_core::TerminalCore, terminal_grid, update_history,
-    update_review, update_terminal_view, web_accessibility, workspace_order,
+    pane_layout::Orientation, pane_layout::PaneTemplate, terminal_core::TerminalCore,
+    terminal_grid, update_history, update_review, update_terminal_view, web_accessibility,
+    workspace_layouts, workspace_order,
 };
 use js_sys::ArrayBuffer;
 use slint::ComponentHandle;
@@ -208,6 +209,47 @@ impl BrowserWorkspace {
 
     fn pane_placements(&self) -> Vec<(i32, crate::pane_layout::Rect)> {
         self.pane_layout.placements()
+    }
+
+    fn layout_template(&self) -> (PaneTemplate, usize) {
+        (self.pane_layout.template(), self.pane_layout.active_index())
+    }
+
+    fn restore_layout(
+        &mut self,
+        template: &PaneTemplate,
+        active_pane: usize,
+        size: (u16, u16),
+    ) -> bool {
+        let count = template.pane_count();
+        if !(1..=4).contains(&count) {
+            return false;
+        }
+        let ids = (0..count)
+            .map(|_| self.allocate_tab_id())
+            .collect::<Vec<_>>();
+        let Some(layout) =
+            crate::pane_layout::PaneLayout::from_template(template, &ids, active_pane)
+        else {
+            return false;
+        };
+        let mut restored = Vec::with_capacity(count);
+        for id in &ids {
+            restored.push(Rc::new(RefCell::new(BrowserTab::new(
+                *id,
+                "New session".to_owned(),
+                size,
+                &self.theme,
+            ))));
+        }
+        self.tabs.extend(restored);
+        self.pane_layout = layout;
+        self.active = self
+            .tabs
+            .iter()
+            .position(|tab| tab.borrow().id == self.pane_layout.active_id())
+            .unwrap_or(self.active);
+        true
     }
 
     fn split_active(&mut self, size: (u16, u16), orientation: Orientation) -> Option<i32> {
@@ -438,6 +480,78 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     let pending_close_tab = Rc::new(RefCell::new(None::<i32>));
     window.set_workspace_tabs_supported(true);
     window.set_session_title("No session".into());
+
+    let save_layout_workspace = Rc::clone(&workspace);
+    let save_layout_window = window.as_weak();
+    window.on_save_workspace_layout(move |name| {
+        let Some(window) = save_layout_window.upgrade() else {
+            return;
+        };
+        let (root, active_pane) = save_layout_workspace.borrow().layout_template();
+        match workspace_layouts::save(workspace_layouts::Layout {
+            name: name.to_string(),
+            root,
+            active_pane,
+        }) {
+            Ok(()) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout(name.clone());
+                window.set_workspace_layout_name(name.clone());
+                window.set_workspace_layout_status("Saved the current pane arrangement.".into());
+            }
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
+    let restore_layout_workspace = Rc::clone(&workspace);
+    let restore_layout_window = window.as_weak();
+    window.on_restore_workspace_layout(move |name| {
+        let Some(window) = restore_layout_window.upgrade() else {
+            return;
+        };
+        if window.get_connecting() {
+            window.set_workspace_layout_status("Wait for the connection attempt to finish.".into());
+            return;
+        }
+        let Some(layout) = workspace_layouts::find(name.as_str()) else {
+            window.set_workspace_layout_status("Saved workspace layout was not found.".into());
+            crate::refresh_saved_workspace_layouts(&window);
+            return;
+        };
+        if !restore_layout_workspace.borrow_mut().restore_layout(
+            &layout.root,
+            layout.active_pane,
+            terminal_grid(&window),
+        ) {
+            window.set_workspace_layout_status("The saved workspace layout is invalid.".into());
+            return;
+        }
+        let workspace = restore_layout_workspace.borrow();
+        let active = workspace.active();
+        show_active_tab(&window, &mut active.borrow_mut());
+        refresh_tabs(&window, &workspace);
+        window.set_settings_visible(false);
+        window.set_workspace_layout_status(
+            "Opened fresh sessions from the saved layout. No remote connection was resumed.".into(),
+        );
+    });
+
+    let remove_layout_window = window.as_weak();
+    window.on_remove_workspace_layout(move |name| {
+        let Some(window) = remove_layout_window.upgrade() else {
+            return;
+        };
+        match workspace_layouts::remove(name.as_str()) {
+            Ok(true) => {
+                crate::refresh_saved_workspace_layouts(&window);
+                window.set_selected_workspace_layout("".into());
+                window.set_workspace_layout_status("Removed the saved layout.".into());
+            }
+            Ok(false) => window.set_workspace_layout_status("Saved layout was not found.".into()),
+            Err(error) => window.set_workspace_layout_status(error.into()),
+        }
+    });
+
     window.set_status("Connect through a user-managed secure gateway".into());
     refresh_tabs(window, &workspace.borrow());
 

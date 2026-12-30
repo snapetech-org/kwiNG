@@ -12,6 +12,27 @@ pub enum Orientation {
     Vertical,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum PaneTemplate {
+    Pane,
+    Split {
+        orientation: Orientation,
+        ratio: f32,
+        first: Box<PaneTemplate>,
+        second: Box<PaneTemplate>,
+    },
+}
+
+impl PaneTemplate {
+    pub fn pane_count(&self) -> usize {
+        match self {
+            Self::Pane => 1,
+            Self::Split { first, second, .. } => first.pane_count() + second.pane_count(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Left,
@@ -67,6 +88,41 @@ impl PaneLayout {
         let mut panes = Vec::new();
         self.root.collect(&mut panes);
         panes
+    }
+
+    pub fn template(&self) -> PaneTemplate {
+        self.root.template()
+    }
+
+    pub fn active_index(&self) -> usize {
+        self.pane_ids()
+            .iter()
+            .position(|id| *id == self.active_id)
+            .unwrap_or(0)
+    }
+
+    pub fn from_template(
+        template: &PaneTemplate,
+        pane_ids: &[i32],
+        active_index: usize,
+    ) -> Option<Self> {
+        if !(1..=4).contains(&pane_ids.len())
+            || template.pane_count() != pane_ids.len()
+            || active_index >= pane_ids.len()
+            || pane_ids.iter().any(|id| *id <= 0)
+        {
+            return None;
+        }
+        let mut unique = pane_ids.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.len() != pane_ids.len() {
+            return None;
+        }
+        let mut ids = pane_ids.iter().copied();
+        let root = Node::from_template(template, &mut ids)?;
+        let active_id = pane_ids[active_index];
+        Some(Self { root, active_id })
     }
 
     pub fn contains(&self, id: i32) -> bool {
@@ -183,6 +239,43 @@ impl PaneLayout {
 }
 
 impl Node {
+    fn template(&self) -> PaneTemplate {
+        match self {
+            Self::Pane(_) => PaneTemplate::Pane,
+            Self::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } => PaneTemplate::Split {
+                orientation: *orientation,
+                ratio: *ratio,
+                first: Box::new(first.template()),
+                second: Box::new(second.template()),
+            },
+        }
+    }
+
+    fn from_template(template: &PaneTemplate, ids: &mut impl Iterator<Item = i32>) -> Option<Self> {
+        match template {
+            PaneTemplate::Pane => Some(Self::Pane(ids.next()?)),
+            PaneTemplate::Split {
+                orientation,
+                ratio,
+                first,
+                second,
+            } if ratio.is_finite() && (MIN_SPLIT_RATIO..=MAX_SPLIT_RATIO).contains(ratio) => {
+                Some(Self::Split {
+                    orientation: *orientation,
+                    ratio: *ratio,
+                    first: Box::new(Self::from_template(first, ids)?),
+                    second: Box::new(Self::from_template(second, ids)?),
+                })
+            }
+            PaneTemplate::Split { .. } => None,
+        }
+    }
+
     fn collect(&self, panes: &mut Vec<i32>) {
         match self {
             Self::Pane(id) => panes.push(*id),

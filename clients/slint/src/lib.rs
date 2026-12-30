@@ -22,6 +22,7 @@ mod terminal_search;
 mod web_accessibility;
 #[cfg(target_arch = "wasm32")]
 mod web_workspace;
+mod workspace_layouts;
 mod workspace_order;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -117,6 +118,86 @@ pub fn run() {
         window.set_settings_profile_ready(false);
         window.invoke_apply_terminal_theme(profile.theme.into());
     });
+    let pending_layout_import = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+    let export_layout_window = window.as_weak();
+    window.on_export_workspace_layouts(move || {
+        let Some(window) = export_layout_window.upgrade() else {
+            return "".into();
+        };
+        match workspace_layouts::export_json() {
+            Ok(json) => {
+                window.set_workspace_layout_profile_json(json.clone().into());
+                window.set_workspace_layout_profile_status(
+                    "Exported versioned pane layouts. The file contains no session data or credentials."
+                        .into(),
+                );
+                json.into()
+            }
+            Err(error) => {
+                window.set_workspace_layout_profile_status(error.into());
+                window.get_workspace_layout_profile_json()
+            }
+        }
+    });
+    let preview_layout_window = window.as_weak();
+    let preview_layout_pending = std::rc::Rc::clone(&pending_layout_import);
+    window.on_preview_workspace_layout_import(move |json| {
+        let Some(window) = preview_layout_window.upgrade() else {
+            return;
+        };
+        match workspace_layouts::parse_json(json.as_str()) {
+            Ok(layouts) if !layouts.is_empty() => {
+                window.set_workspace_layout_profile_status(
+                    format!("Ready to import {} saved pane layouts. Review matching names before applying.", layouts.len())
+                        .into(),
+                );
+                *preview_layout_pending.borrow_mut() = Some(json.to_string());
+                window.set_workspace_layout_profile_ready(true);
+            }
+            Ok(_) => {
+                preview_layout_pending.borrow_mut().take();
+                window.set_workspace_layout_profile_status("The import contains no saved layouts.".into());
+                window.set_workspace_layout_profile_ready(false);
+            }
+            Err(error) => {
+                preview_layout_pending.borrow_mut().take();
+                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_ready(false);
+            }
+        }
+    });
+    let apply_layout_window = window.as_weak();
+    let apply_layout_pending = std::rc::Rc::clone(&pending_layout_import);
+    window.on_apply_workspace_layout_import(move || {
+        let Some(window) = apply_layout_window.upgrade() else {
+            return;
+        };
+        let Some(json) = apply_layout_pending.borrow_mut().take() else {
+            window.set_workspace_layout_profile_status(
+                "Review a valid layout profile before applying it.".into(),
+            );
+            window.set_workspace_layout_profile_ready(false);
+            return;
+        };
+        match workspace_layouts::import_json(&json, window.get_workspace_layout_replace_matching())
+        {
+            Ok(count) => {
+                refresh_saved_workspace_layouts(&window);
+                window.set_workspace_layout_profile_json(
+                    workspace_layouts::export_json().unwrap_or_default().into(),
+                );
+                window.set_workspace_layout_profile_status(
+                    format!("Imported {count} saved pane layouts.").into(),
+                );
+                window.set_workspace_layout_profile_ready(false);
+            }
+            Err(error) => {
+                *apply_layout_pending.borrow_mut() = Some(json);
+                window.set_workspace_layout_profile_status(error.into());
+                window.set_workspace_layout_profile_ready(true);
+            }
+        }
+    });
     window.on_lookup_host_key(|host, port| {
         let Ok(port) = port.as_str().trim().parse::<u16>() else {
             return "".into();
@@ -202,6 +283,14 @@ fn refresh_saved_profiles(window: &MainWindow) {
     window.set_saved_profiles(std::rc::Rc::new(slint::VecModel::from(names)).into());
 }
 
+pub(crate) fn refresh_saved_workspace_layouts(window: &MainWindow) {
+    let names = workspace_layouts::list()
+        .into_iter()
+        .map(|layout| layout.name.into())
+        .collect::<Vec<slint::SharedString>>();
+    window.set_saved_workspace_layouts(std::rc::Rc::new(slint::VecModel::from(names)).into());
+}
+
 fn install_profile_callbacks(window: &MainWindow) {
     let load_window = window.as_weak();
     window.on_load_profile(move |name| {
@@ -243,6 +332,7 @@ fn install_profile_callbacks(window: &MainWindow) {
             match profiles::save(profile.clone()) {
                 Ok(()) => {
                     refresh_saved_profiles(&window);
+                    refresh_saved_workspace_layouts(&window);
                     window.set_selected_profile(profile.name.clone().into());
                     window.set_profile_name(profile.name.into());
                     window.set_status(
@@ -397,6 +487,7 @@ fn install_action_callbacks(window: &MainWindow) {
             "workspace.pane.resize-vertical" => window.invoke_resize_workspace_pane(1, 0.05),
             "workspace.pane.shrink-horizontal" => window.invoke_resize_workspace_pane(0, -0.05),
             "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
+            "workspace.layout.manage" => window.set_settings_visible(true),
             "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
             "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
             _ => {}
