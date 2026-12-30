@@ -164,6 +164,7 @@ private Q_SLOTS:
     void privatePaneAutomation();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
+    void commandDraftVaultSecretExpiry();
     void fullWorkspaceHistorySearch();
     void shortcutRouteDiagnostics();
     void applicationShortcutReleasePhase();
@@ -1984,6 +1985,39 @@ void WindowManagerTest::commandDraftSnippetSearch()
     search->setProperty("text", QStringLiteral("no-match-%1").arg(suffix));
     matches = dialog->property("filteredSnippets").toList();
     QVERIFY(matches.isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+}
+
+void WindowManagerTest::commandDraftVaultSecretExpiry()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *action = window->findChild<QObject *>(QStringLiteral("draftAction"));
+    QVERIFY(action);
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    QTRY_VERIFY(window->findChild<QObject *>(QStringLiteral("commandDraft")));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("commandDraft"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+
+    auto *editor = dialog->findChild<QObject *>(QStringLiteral("draftEditor"));
+    QVERIFY(editor);
+    editor->setProperty("text", QStringLiteral("printf '%s' {{token:secret}}"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "beginParameters"));
+    dialog->setProperty("vaultSecretLifetimeMs", 50);
+    dialog->setProperty("parameterValues", QVariantList{QStringLiteral("synthetic-vault-value")});
+    QVERIFY(QMetaObject::invokeMethod(dialog, "leaseVaultParameter", Q_ARG(int, 0)));
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->property("parameterValues").toList().value(0).toString().isEmpty(), 2000);
+    QVERIFY(dialog->property("message").toString().contains(QStringLiteral("expired")));
+    QVERIFY(!dialog->property("revealSecret").toBool());
+
+    dialog->setProperty("vaultSecretLifetimeMs", 10000);
+    dialog->setProperty("parameterValues", QVariantList{QStringLiteral("clear-now-value")});
+    QVERIFY(QMetaObject::invokeMethod(dialog, "leaseVaultParameter", Q_ARG(int, 0)));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "clearVaultValues"));
+    QVERIFY(dialog->property("parameterValues").toList().value(0).toString().isEmpty());
+    QVERIFY(dialog->property("vaultSecretExpiryByIndex").toMap().isEmpty());
     QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
 }
 

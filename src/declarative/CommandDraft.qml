@@ -27,6 +27,8 @@ Controls.Dialog {
     property bool rawAccepted: false
     property bool revealSecret: false
     property bool confirmSavedCredentials: false
+    property int vaultSecretLifetimeMs: 5 * 60 * 1000
+    property var vaultSecretExpiryByIndex: ({})
     readonly property bool validDraft: sessionModel.validDraft(editor.text)
     readonly property var templateInfo: sessionModel.templateInfo(editor.text)
     readonly property bool unresolved: !literalBraces && (!templateInfo.valid || templateInfo.parameters.length > 0)
@@ -55,6 +57,7 @@ Controls.Dialog {
             const index = dialog.templateInfo.parameters.findIndex(parameter => parameter.name === parameterName && parameter.type === "secret");
             if (dialog.visible && dialog.filling && dialog.targetId === dialog.sessionModel.currentPaneId() && index >= 0) {
                 dialog.setParameter(index, secretValue);
+                dialog.leaseVaultParameter(index);
                 dialog.revealSecret = false;
                 dialog.message = KI18n.i18nc("@info", "Loaded into the masked field. Reveal the exact command when you are ready to review it.");
             }
@@ -64,6 +67,8 @@ Controls.Dialog {
     function resetParameters(): void {
         filling = false;
         parameterValues = [];
+        vaultSecretExpiryByIndex = ({});
+        vaultSecretExpiryTimer.stop();
         rawAccepted = false;
         revealSecret = false;
         confirmSavedCredentials = false;
@@ -83,6 +88,66 @@ Controls.Dialog {
         const next = parameterValues.slice();
         next[index] = value;
         parameterValues = next;
+    }
+
+    function leaseVaultParameter(index: int): void {
+        const expiries = Object.assign({}, vaultSecretExpiryByIndex);
+        expiries[index] = Date.now() + Math.max(1, vaultSecretLifetimeMs);
+        vaultSecretExpiryByIndex = expiries;
+        scheduleVaultSecretExpiry();
+    }
+
+    function scheduleVaultSecretExpiry(): void {
+        let nextExpiry = Number.MAX_SAFE_INTEGER;
+        for (const key of Object.keys(vaultSecretExpiryByIndex)) {
+            nextExpiry = Math.min(nextExpiry, Number(vaultSecretExpiryByIndex[key]));
+        }
+        if (nextExpiry === Number.MAX_SAFE_INTEGER) {
+            vaultSecretExpiryTimer.stop();
+            return;
+        }
+        vaultSecretExpiryTimer.interval = Math.max(1, nextExpiry - Date.now());
+        vaultSecretExpiryTimer.restart();
+    }
+
+    function expireVaultValues(): void {
+        const now = Date.now();
+        const values = parameterValues.slice();
+        const expiries = Object.assign({}, vaultSecretExpiryByIndex);
+        let expired = false;
+        for (const key of Object.keys(expiries)) {
+            if (Number(expiries[key]) > now) continue;
+            const index = Number(key);
+            if (Number.isInteger(index) && index >= 0 && index < values.length) values[index] = "";
+            delete expiries[key];
+            expired = true;
+        }
+        if (expired) {
+            parameterValues = values;
+            vaultSecretExpiryByIndex = expiries;
+            revealSecret = false;
+            message = KI18n.i18nc("@info", "A vault-loaded value expired and was cleared from this draft.");
+        }
+        scheduleVaultSecretExpiry();
+    }
+
+    function clearVaultValues(): void {
+        const values = parameterValues.slice();
+        for (const key of Object.keys(vaultSecretExpiryByIndex)) {
+            const index = Number(key);
+            if (Number.isInteger(index) && index >= 0 && index < values.length) values[index] = "";
+        }
+        parameterValues = values;
+        vaultSecretExpiryByIndex = ({});
+        vaultSecretExpiryTimer.stop();
+        revealSecret = false;
+        message = KI18n.i18nc("@info", "Vault-loaded values were cleared from this draft.");
+    }
+
+    Timer {
+        id: vaultSecretExpiryTimer
+        repeat: false
+        onTriggered: dialog.expireVaultValues()
     }
 
     objectName: "commandDraft"
@@ -876,6 +941,14 @@ Controls.Dialog {
                                     dialog.message = KI18n.i18nc("@info", "Cannot load the saved value. Keep the target on a running private pane and review the selected label.");
                                 }
                             }
+                        }
+                        Controls.Button {
+                            objectName: "clearLoadedVaultValues"
+                            visible: parameter.modelData.type === "secret"
+                                && Object.keys(dialog.vaultSecretExpiryByIndex).length > 0
+                            Layout.fillWidth: true
+                            text: KI18n.i18nc("@action:button", "Clear loaded vault values now")
+                            onClicked: dialog.clearVaultValues()
                         }
                     }
                 }
