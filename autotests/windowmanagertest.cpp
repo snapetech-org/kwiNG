@@ -160,6 +160,8 @@ private Q_SLOTS:
     void tabRowAcrylicMaterial();
     void newTabPresetMenuFolders();
     void workflowDialogs();
+    void pasteTabConversionPrompt();
+    void nativeMarkdownSelectionPreview();
     void clipboardHistoryScopes();
     void workspaceSetRoundTrip();
     void workspaceSetPortableTemplate();
@@ -997,6 +999,95 @@ void WindowManagerTest::clipboardHistoryScopes()
     QVERIFY(QMetaObject::invokeMethod(window, "showClipboardHistory"));
     QCoreApplication::processEvents();
     QVERIFY(!dialog->property("visible").toBool());
+}
+
+void WindowManagerTest::pasteTabConversionPrompt()
+{
+    Windows fixture;
+    fixture.settings.setPromptConvertTabsToSpaces(true);
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *terminal = window->property("terminal").value<TerminalView *>();
+    QVERIFY(terminal);
+    QSignalSpy requested{terminal, &TerminalView::tabsToSpacesPasteRequested};
+    QSignalSpy accepted{terminal, &TerminalView::pasteAccepted};
+
+    terminal->requestPaste(QStringLiteral("left\tright"));
+    QCOMPARE(requested.size(), 1);
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("pasteTabsConversionPrompt"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QCOMPARE(dialog->property("pasteContent").toString(), QStringLiteral("left\tright"));
+    QVERIFY(dialog->findChild<QObject *>(QStringLiteral("pasteTabsKeepButton")));
+    QVERIFY(dialog->findChild<QObject *>(QStringLiteral("pasteTabsConvertButton")));
+    QVERIFY(dialog->findChild<QObject *>(QStringLiteral("pasteTabsCancelButton")));
+
+    dialog->setProperty("doNotAskAgain", true);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "finish", Q_ARG(bool, false)));
+    QVERIFY(!fixture.settings.promptConvertTabsToSpaces());
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QTRY_COMPARE(accepted.size(), 1);
+    QCOMPARE(accepted.first().first().toString(), QStringLiteral("left\tright"));
+
+    fixture.settings.setPromptConvertTabsToSpaces(true);
+    terminal->requestPaste(QStringLiteral("left\tright"));
+    QCOMPARE(requested.size(), 2);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "finish", Q_ARG(bool, true)));
+    QTRY_COMPARE(accepted.size(), 2);
+    QCOMPARE(accepted.last().first().toString(), QStringLiteral("left    right"));
+
+    terminal->requestPaste(QStringLiteral("left\tright"));
+    QCOMPARE(requested.size(), 3);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.size(), 2);
+}
+
+void WindowManagerTest::nativeMarkdownSelectionPreview()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *terminal = window->property("terminal").value<TerminalView *>();
+    QVERIFY(terminal);
+    const auto session = fixture.manager.sessions(window)->currentSession();
+    QVERIFY(session);
+    session->feed("# Heading\r\n\r\n**Bold text**\r\n\r\n![diagram](https://assets.example/diagram.png)\r\n");
+    terminal->selectAll();
+    QTRY_VERIFY(terminal->hasSelection());
+    const QString selected{terminal->selectedText()};
+    QVERIFY(selected.contains(QStringLiteral("# Heading")));
+    const QString selectionBefore{terminal->selectedText()};
+
+    auto *action = window->findChild<QObject *>(QStringLiteral("renderSelectionNativelyAction"));
+    QVERIFY(action);
+    QVERIFY(action->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("markdownSelectionDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QCOMPARE(dialog->property("sourceText").toString(), selected);
+    auto *preview = dialog->findChild<QObject *>(QStringLiteral("markdownSelectionText"));
+    auto *sourceView = dialog->findChild<QObject *>(QStringLiteral("markdownSelectionSourceText"));
+    auto *showSource = dialog->findChild<QObject *>(QStringLiteral("markdownSelectionShowSource"));
+    QVERIFY(preview && sourceView && showSource);
+    QCOMPARE(preview->property("textFormat").toInt(), int(Qt::MarkdownText));
+    const QString safePreview{preview->property("text").toString()};
+    QVERIFY(safePreview.contains(QStringLiteral("# Heading")));
+    QVERIFY(safePreview.contains(QStringLiteral("**Bold text**")));
+    QVERIFY(safePreview.contains(QStringLiteral("diagram")));
+    QVERIFY(!safePreview.contains(QStringLiteral("https://assets.example")));
+    QVERIFY(dialog->property("sourceText").toString().contains(QStringLiteral("https://assets.example")));
+
+    dialog->setProperty("showSource", true);
+    QCOMPARE(sourceView->property("textFormat").toInt(), int(Qt::PlainText));
+    QCOMPARE(sourceView->property("text").toString().trimmed(), selected.trimmed());
+    QVERIFY(!preview->property("text").toString().contains(QStringLiteral("https://assets.example")));
+    QCOMPARE(terminal->selectedText(), selectionBefore);
+    QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
 }
 
 void WindowManagerTest::workspaceSetRoundTrip()

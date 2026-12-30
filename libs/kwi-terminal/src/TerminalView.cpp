@@ -1727,6 +1727,33 @@ bool TerminalView::linkActivationAllowed(Qt::KeyboardModifiers modifiers) const
 
 void TerminalView::requestPaste(const QString &text)
 {
+    if (m_promptConvertTabsToSpaces && text.contains(QLatin1Char('\t'))) {
+        if (m_session && !m_session->isReadOnly() && !m_session->pasteInProgress()) {
+            Q_EMIT tabsToSpacesPasteRequested(m_session, text, false);
+        }
+        return;
+    }
+
+    requestPasteAfterTabConversionReview(text);
+}
+
+bool TerminalView::promptConvertTabsToSpaces() const
+{
+    return m_promptConvertTabsToSpaces;
+}
+
+void TerminalView::setPromptConvertTabsToSpaces(bool enabled)
+{
+    if (m_promptConvertTabsToSpaces == enabled) {
+        return;
+    }
+
+    m_promptConvertTabsToSpaces = enabled;
+    Q_EMIT promptConvertTabsToSpacesChanged();
+}
+
+void TerminalView::requestPasteAfterTabConversionReview(const QString &text)
+{
     if (!m_session || m_session->isReadOnly() || m_session->pasteInProgress()) {
         return;
     }
@@ -1933,6 +1960,19 @@ bool TerminalView::pasteSlow()
 }
 
 bool TerminalView::requestSlowPaste(const QString &text)
+{
+    if (m_promptConvertTabsToSpaces && text.contains(QLatin1Char('\t'))) {
+        if (m_session && !m_session->isReadOnly() && !m_session->pasteInProgress() && !text.isEmpty()) {
+            Q_EMIT tabsToSpacesPasteRequested(m_session, text, true);
+            return true;
+        }
+        return false;
+    }
+
+    return requestSlowPasteAfterTabConversionReview(text);
+}
+
+bool TerminalView::requestSlowPasteAfterTabConversionReview(const QString &text)
 {
     if (!m_session || m_session->isReadOnly() || m_session->pasteInProgress() || text.isEmpty()) {
         return false;

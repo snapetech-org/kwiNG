@@ -37,6 +37,7 @@ public:
 Q_SIGNALS:
     void contextMenuRequested(const QPoint &globalPosition, const QUrl &link);
     void multilinePasteRequested(Kwi::Session *origin, const QString &text);
+    void tabsToSpacesPasteRequested(Kwi::Session *origin, const QString &text, bool slowPaste);
     void linkActivated(const QUrl &url);
 
     /** NOTE: Direct, synchronous connection only! */

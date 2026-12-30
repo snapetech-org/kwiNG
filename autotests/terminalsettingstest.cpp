@@ -45,6 +45,7 @@ private Q_SLOTS:
     void useAcrylicInTabRowPersistsAndTracksDefaults();
     void confirmCloseAllTabsPersistsAndTracksDefaults();
     void alwaysOnTopPersistsAndTracksDefaults();
+    void promptConvertTabsToSpacesPersistsAndTracksDefaults();
     void sixelScrollsRightPersistsAndTracksDefaults();
     void keyModeTimeoutPersistsAndClamps();
     void pasteRatesPersistAndUpdateSessions();
@@ -137,6 +138,24 @@ void TerminalSettingsTest::attentionNotificationFiltersPersist()
     reopened.resetBehaviorDefaults();
     QVERIFY(reopened.notifyOnActivity());
     QVERIFY(!reopened.notifyWhileFocused());
+}
+
+void TerminalSettingsTest::promptConvertTabsToSpacesPersistsAndTracksDefaults()
+{
+    {
+        TerminalSettings settings;
+        QVERIFY(!settings.promptConvertTabsToSpaces());
+        QSignalSpy changed{&settings, &TerminalPreferences::promptConvertTabsToSpacesChanged};
+        settings.setPromptConvertTabsToSpaces(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(settings.save());
+    }
+
+    TerminalSettings reopened;
+    QVERIFY(reopened.promptConvertTabsToSpaces());
+    QVERIFY(reopened.canResetBehavior());
+    reopened.resetBehaviorDefaults();
+    QVERIFY(!reopened.promptConvertTabsToSpaces());
 }
 
 void TerminalSettingsTest::palettePinsPersistAndValidate()

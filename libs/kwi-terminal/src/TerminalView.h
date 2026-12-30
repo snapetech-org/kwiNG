@@ -212,6 +212,12 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      */
     Q_PROPERTY(bool confirmMultilinePaste MEMBER m_confirmMultilinePaste NOTIFY confirmMultilinePasteChanged)
     /*!
+     * \qmlproperty bool TerminalView::promptConvertTabsToSpaces
+     * Whether paste text containing tabs asks for conversion before the normal
+     * multiline review and paste approval. The default is false.
+     */
+    Q_PROPERTY(bool promptConvertTabsToSpaces READ promptConvertTabsToSpaces WRITE setPromptConvertTabsToSpaces NOTIFY promptConvertTabsToSpacesChanged)
+    /*!
      * \qmlproperty bool TerminalView::copyOnSelect
      * Whether completing a mouse selection copies it to the clipboard. The default
      * is false. The primary selection is updated regardless of this setting on
@@ -514,6 +520,12 @@ public:
      */
     Q_INVOKABLE void requestPaste(const QString &text);
     Q_INVOKABLE bool requestSlowPaste(const QString &text);
+    /*! Continues paste after the user answered the tab conversion prompt. */
+    Q_INVOKABLE void requestPasteAfterTabConversionReview(const QString &text);
+    /*! Continues paced paste after the user answered the tab conversion prompt. */
+    Q_INVOKABLE bool requestSlowPasteAfterTabConversionReview(const QString &text);
+    bool promptConvertTabsToSpaces() const;
+    void setPromptConvertTabsToSpaces(bool enabled);
     /*!
      * \qmlmethod void TerminalView::selectAll()
      * Selects all retained terminal text and leaves keyboardSelectionMode.
@@ -602,6 +614,7 @@ Q_SIGNALS:
     void backgroundImageVisibleChanged();
     void paddingChanged();
     void confirmMultilinePasteChanged();
+    void promptConvertTabsToSpacesChanged();
     void copyOnSelectChanged();
     void requireCtrlForLinksChanged();
     void selectionChanged();
@@ -622,6 +635,8 @@ Q_SIGNALS:
     void multilinePasteRequested(Kwi::Session *origin, const QString &text);
     /*! Emitted when a paced paste needs the same multiline review. */
     void slowMultilinePasteRequested(Kwi::Session *origin, const QString &text);
+    /*! Emitted before paste when text contains tabs and conversion prompting is enabled. */
+    void tabsToSpacesPasteRequested(Kwi::Session *origin, const QString &text, bool slowPaste);
     /*!
      * \qmlsignal TerminalView::contextMenuRequested(point position)
      * Emitted when a context menu is requested at \a position in view coordinates.
@@ -786,6 +801,7 @@ private:
     QPointF m_dragStart;
 
     bool m_confirmMultilinePaste{true};
+    bool m_promptConvertTabsToSpaces{false};
     bool m_copyOnSelect{false};
     bool m_requireCtrlForLinks{true};
 

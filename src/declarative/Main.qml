@@ -172,7 +172,7 @@ Kirigami.ApplicationWindow {
     readonly property var profileKeyboardMappings: root.readProfileKeyboardMappings()
     readonly property var activeCustomKeyboardMode: root.activeKeyboardMode.startsWith("custom:")
         ? root.customKeyboardModes.find(mode => mode.id === root.activeKeyboardMode.slice(7)) ?? null : null
-    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !advancedPasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
+    readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !pasteTabsLoader.showing && !markdownSelectionLoader.showing && !advancedPasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property var savedPaneLayoutTemplates: {
         try {
             const templates = JSON.parse(root.appSettings.paneLayoutTemplates || "[]");
@@ -1258,6 +1258,19 @@ Kirigami.ApplicationWindow {
             advancedDialog.open();
     }
 
+    function showNativeMarkdownPreview(source: string): void {
+        if (source.length === 0)
+            return;
+        if (source.length > 128 * 1024) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Selected Markdown is larger than the 128 Ki-character preview limit."));
+            return;
+        }
+
+        const dialog = markdownSelectionLoader.load() as MarkdownSelectionDialog;
+        dialog.sourceText = source;
+        dialog.open();
+    }
+
     function activateClipboardHistoryEntry(text: string): void {
         const dialog = clipboardHistoryLoader.dialog as ClipboardHistoryDialog;
         if (dialog?.selectForAdvancedPaste)
@@ -1295,6 +1308,7 @@ Kirigami.ApplicationWindow {
         if (action === alwaysOnTopAction) return KI18n.i18nc("@info:keywords", "always on top keep above floating overlay window stack");
         if (action === copyWithStylesAction) return KI18n.i18nc("@info:keywords", "copy rich text HTML style colors fonts selection clipboard");
         if (action === copyWithControlSequencesAction) return KI18n.i18nc("@info:keywords", "copy ANSI VT escape sequences colors formatting SGR terminal selection clipboard");
+        if (action === renderSelectionNativelyAction) return KI18n.i18nc("@info:keywords", "render selection natively markdown preview formatted source read only headings tables lists");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === pasteSlowAction) return KI18n.i18nc("@info:keywords", "paste slowly pace rate throttle 16 bytes delay clipboard input");
@@ -1579,7 +1593,7 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "Cannot duplicate a private pane into a non-private pane");
         if ((action === outputWatchesAction || action === paneMarksAction || action === commandTimelineAction || action === saveRedactedOutputAction) && root.currentSession.privatePane)
             return KI18n.i18nc("@info:status", "Unavailable in a private pane");
-        if ((action === copyAction || action === copyWithStylesAction || action === copyWithControlSequencesAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
+        if ((action === copyAction || action === copyWithStylesAction || action === copyWithControlSequencesAction || action === renderSelectionNativelyAction || action === saveSelectedOutputAction || action === printSelectionAction) && !root.terminal?.hasSelection)
             return KI18n.i18nc("@info:status", "Select terminal text first");
         if ((action === pasteAction || action === pasteSelectionAction) && root.currentSession.readOnly)
             return KI18n.i18nc("@info:status", "Pane is read-only");
@@ -1726,6 +1740,7 @@ Kirigami.ApplicationWindow {
             [quickSelectAction, KI18n.i18nc("@info", "Find visible web addresses, paths, file-and-line locations, IPv4 addresses, hexadecimal IDs or configured regular-expression matches. Select up to 64 targets, choose line-break, space, comma or JSON joining, then copy or insert them in screen order through the normal paste policy. Open a URL explicitly, or review a local file and editor before jumping to its line. SSH and container paths are not opened as local files."), "workspace-tools.md#output-local-files-and-portability"],
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
+            [renderSelectionNativelyAction, KI18n.i18nc("@info", "Show selected Markdown in a read-only native preview without changing terminal output. Embedded images are omitted."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
             [advancedPasteAction, KI18n.i18nc("@info", "Choose plain text, HTML rendered as text, or a file and link list when available. Edit the result before it enters the terminal, pretty-print valid JSON, convert tabs to a chosen number of spaces, apply bounded regex replacement, escape spaces and backslashes, or encode or decode UTF-8 Base64. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
@@ -1808,7 +1823,7 @@ Kirigami.ApplicationWindow {
                 paneModeResizeUpAction, paneModeResizeDownAction, paneModeSplitRightAction, paneModeSplitBelowAction,
                 paneModeMaximizeAction, paneModeCloseAction]],
             [KI18n.i18nc("@title:group", "Keyboard Modes"), customKeyboardModeActions.actions.concat([enterPaneModeAction, enterTabModeAction, exitKeyboardModeAction])],
-            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSlowAction, advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action,
+            [KI18n.i18nc("@title:group", "Terminal"), [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, pasteAction, pasteSlowAction, advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action,
                 pasteFasterAction, pasteSlowerAction, pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction,
                 selectAllAction, selectionModeAction, readOnlyAction, findAction, findNextAction,
                 findPreviousAction, zoomInAction, zoomOutAction, resetZoomAction, saveOutputAction, saveSelectedOutputAction, saveRedactedOutputAction, printSelectionAction,
@@ -3008,6 +3023,15 @@ Kirigami.ApplicationWindow {
     }
 
     Kirigami.Action {
+        id: renderSelectionNativelyAction
+        objectName: "renderSelectionNativelyAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.terminal"
+        AC.ActionCollection.action: "render_selection_natively"
+        enabled: root.terminalActionsEnabled && root.terminal && root.terminal.hasSelection
+        onTriggered: root.showNativeMarkdownPreview(root.terminal.selectedText)
+    }
+
+    Kirigami.Action {
         id: pasteAction
 
         objectName: "pasteAction"
@@ -3953,6 +3977,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: copyAction }
         Controls.MenuItem { action: copyWithStylesAction }
         Controls.MenuItem { action: copyWithControlSequencesAction }
+        Controls.MenuItem { action: renderSelectionNativelyAction }
         Controls.MenuItem { action: pasteAction }
         Controls.MenuItem { action: pasteSlowAction }
         Controls.MenuItem { action: advancedPasteAction }
@@ -4455,7 +4480,7 @@ Kirigami.ApplicationWindow {
 
             NativeMenu {
                 title: KI18n.i18nc("@title:menu", "Edit")
-                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, pasteAction, pasteSlowAction,
+                actions: [copyAction, copyWithStylesAction, copyWithControlSequencesAction, renderSelectionNativelyAction, pasteAction, pasteSlowAction,
                           advancedPasteAction, pasteEscapeSpecialAction, pasteFileBase64Action, pasteFasterAction, pasteSlowerAction,
                           pasteSlowFasterAction, pasteSlowSlowerAction, cancelSlowPasteAction, pasteSelectionAction, pasteHistoryAction, draftAction, runMacrosAction, menuSeparator,
                           selectAllAction, selectionModeAction, readOnlyAction, menuSeparator,
@@ -5129,6 +5154,13 @@ Kirigami.ApplicationWindow {
                     pasteDialog.slowPaste = false;
                     pasteDialog.open();
                 }
+                onTabsToSpacesPasteRequested: (origin, text, slowPaste) => {
+                    const dialog = pasteTabsLoader.load() as PasteTabsDialog;
+                    dialog.targetSession = origin;
+                    dialog.pasteContent = text;
+                    dialog.slowPaste = slowPaste;
+                    dialog.open();
+                }
                 onSlowMultilinePasteRequested: (origin, text) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     pasteDialog.targetSession = origin;
@@ -5289,6 +5321,10 @@ Kirigami.ApplicationWindow {
 
                     Controls.MenuItem {
                         action: copyWithControlSequencesAction
+                    }
+
+                    Controls.MenuItem {
+                        action: renderSelectionNativelyAction
                     }
 
                     Controls.MenuItem {
@@ -5481,6 +5517,16 @@ Kirigami.ApplicationWindow {
     }
 
     DialogLoader {
+        id: pasteTabsLoader
+        sourceComponent: PasteTabsDialog {}
+    }
+
+    DialogLoader {
+        id: markdownSelectionLoader
+        source: Qt.resolvedUrl("MarkdownSelectionDialog.qml")
+    }
+
+    DialogLoader {
         id: advancedPasteLoader
         sourceComponent: AdvancedPasteDialog {
             onPasteHistoryRequested: root.showClipboardHistoryForAdvancedPaste()
@@ -5597,6 +5643,137 @@ Kirigami.ApplicationWindow {
             pasteContent = "";
             targetSession = null;
             slowPaste = false;
+        }
+    }
+
+    component PasteTabsDialog: Kirigami.PromptDialog {
+        id: pasteTabsDialog
+
+        objectName: "pasteTabsConversionPrompt"
+
+        property string pasteContent
+        property var targetSession: null
+        property bool slowPaste: false
+        property bool doNotAskAgain: false
+
+        parent: Controls.Overlay.overlay
+        preferredWidth: Kirigami.Units.gridUnit * 34
+        contentBottomPadding: Kirigami.Units.smallSpacing
+        closePolicy: Controls.Popup.CloseOnEscape
+        dialogType: Kirigami.PromptDialog.Information
+        title: KI18n.i18nc("@title:window", "Convert Tabs to Spaces?")
+
+        footer: Controls.ToolBar {
+            position: Controls.ToolBar.Footer
+            padding: Kirigami.Units.largeSpacing
+            background: null
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.largeSpacing
+
+                Controls.CheckBox {
+                    objectName: "pasteTabsDoNotAskAgain"
+                    text: KI18n.i18nc("@option:check", "Do not ask again")
+                    enabled: !root.appSettings.isPromptConvertTabsToSpacesImmutable
+                    Accessible.description: root.appSettings.isPromptConvertTabsToSpacesImmutable
+                        ? KI18n.i18nc("@info:accessibility", "This preference is controlled by system settings.") : ""
+                    checked: pasteTabsDialog.doNotAskAgain
+                    onToggled: pasteTabsDialog.doNotAskAgain = checked
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Controls.Button {
+                    id: pasteTabsCancelButton
+                    objectName: "pasteTabsCancelButton"
+                    text: KI18n.i18nc("@action:button", "Cancel")
+                    onClicked: pasteTabsDialog.reject()
+                }
+
+                Controls.Button {
+                    objectName: "pasteTabsKeepButton"
+                    text: KI18n.i18nc("@action:button", "Paste unchanged")
+                    onClicked: pasteTabsDialog.finish(false)
+                }
+
+                Controls.Button {
+                    objectName: "pasteTabsConvertButton"
+                    text: KI18n.i18nc("@action:button", "Convert to spaces")
+                    onClicked: pasteTabsDialog.finish(true)
+                }
+            }
+        }
+
+        function finish(convertTabs: bool): void {
+            const session = targetSession;
+            const terminalView = root.terminal;
+            const useSlowPaste = slowPaste;
+            if (session && terminalView && session === terminalView.session && !session.readOnly) {
+                if (doNotAskAgain && !root.appSettings.isPromptConvertTabsToSpacesImmutable) {
+                    root.appSettings.promptConvertTabsToSpaces = false;
+                    root.appSettings.save();
+                }
+
+                let text = pasteContent;
+                if (convertTabs) {
+                    const transformed = terminalView.transformPasteText(text, "tabs_to_spaces", "4");
+                    if (!transformed.ok) {
+                        root.showPassiveNotification(transformed.error);
+                        close();
+                        return;
+                    }
+                    text = transformed.text;
+                }
+
+                close();
+                pasteContent = "";
+                targetSession = null;
+                slowPaste = false;
+                if (useSlowPaste)
+                    terminalView.requestSlowPasteAfterTabConversionReview(text);
+                else
+                    terminalView.requestPasteAfterTabConversionReview(text);
+                return;
+            }
+
+            close();
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
+
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@info", "This text contains tab characters. Convert each tab to four spaces before pasting?")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 12, root.height / 3)
+                contentWidth: availableWidth
+                Controls.ScrollBar.horizontal.policy: Controls.ScrollBar.AlwaysOff
+
+                Controls.TextArea {
+                    objectName: "pasteTabsPreview"
+                    text: TextFormatting.escapeBidiControls(pasteTabsDialog.pasteContent.slice(0, 2000))
+                    textFormat: TextEdit.PlainText
+                    readOnly: true
+                    font.family: root.appSettings.fontFamily
+                    wrapMode: TextEdit.Wrap
+                    Accessible.name: KI18n.i18nc("@info:accessibility", "Paste with tabs preview")
+                }
+            }
+        }
+
+        onAboutToShow: doNotAskAgain = false
+        onOpened: pasteTabsCancelButton.forceActiveFocus()
+        onClosed: {
+            pasteContent = "";
+            targetSession = null;
+            slowPaste = false;
+            root.focusTerminal();
         }
     }
 

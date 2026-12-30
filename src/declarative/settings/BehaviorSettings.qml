@@ -281,6 +281,22 @@ SettingsPage {
                     }
                 }
             }
+
+            Forms.FormEntry {
+                contentItem: Controls.CheckBox {
+                    Layout.fillWidth: true
+                    objectName: "promptConvertTabsToSpacesSetting"
+                    text: KI18n.i18nc("@option:check", "Prompt to convert tabs to spaces when pasting")
+                    enabled: !root.appSettings.isPromptConvertTabsToSpacesImmutable
+                    Accessible.description: root.lockedSettingDescription(root.appSettings.isPromptConvertTabsToSpacesImmutable)
+                    checked: root.appSettings.promptConvertTabsToSpaces
+
+                    onToggled: {
+                        root.appSettings.promptConvertTabsToSpaces = checked;
+                        root.appSettings.save();
+                    }
+                }
+            }
         }
 
         Forms.FormGroup {

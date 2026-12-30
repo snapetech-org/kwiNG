@@ -168,6 +168,7 @@ private Q_SLOTS:
     void modifiedArrowsReachChild();
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
+    void promptsForTabConversionBeforePasteReview();
     void advancedPasteTransformsAreBounded();
     void clipboardTextRepresentationsAreEditableAndBounded();
     void pasteFileBase64UsesOneLocalClipboardFile();
@@ -416,6 +417,38 @@ void TerminalInputTest::confirmsAndSanitizesPaste()
     QCOMPARE(requested.first().at(0).value<Kwi::Session *>(), &fixture.session);
     fixture.session.pasteApprovedText(requested.first().at(1).toString());
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[200~one\rtwo[201~\t") + QStringLiteral("\u202eשלום👩‍💻").toUtf8() + QByteArray("\x1b[201~"));
+}
+
+// The optional tab prompt precedes multiline approval and can resume normal or paced paste without prompting twice.
+void TerminalInputTest::promptsForTabConversionBeforePasteReview()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.view.setPromptConvertTabsToSpaces(true);
+    QSignalSpy tabPrompt{&fixture.view, &TerminalView::tabsToSpacesPasteRequested};
+    QSignalSpy multilinePrompt{&fixture.view, &TerminalView::multilinePasteRequested};
+    QSignalSpy slowMultilinePrompt{&fixture.view, &TerminalView::slowMultilinePasteRequested};
+
+    const QString multiline{QStringLiteral("one\ttwo\nthree")};
+    fixture.view.requestPaste(multiline);
+    QCOMPARE(tabPrompt.size(), 1);
+    QCOMPARE(tabPrompt.first().at(0).value<Kwi::Session *>(), &fixture.session);
+    QCOMPARE(tabPrompt.first().at(1).toString(), multiline);
+    QCOMPARE(tabPrompt.first().at(2).toBool(), false);
+    QCOMPARE(multilinePrompt.size(), 0);
+    QVERIFY(fixture.captured().isEmpty());
+
+    fixture.view.requestPasteAfterTabConversionReview(QStringLiteral("one    two\nthree"));
+    QCOMPARE(multilinePrompt.size(), 1);
+    QCOMPARE(multilinePrompt.first().at(1).toString(), QStringLiteral("one    two\nthree"));
+    QVERIFY(fixture.captured().isEmpty());
+
+    QVERIFY(fixture.view.requestSlowPaste(QStringLiteral("one\ttwo")));
+    QCOMPARE(tabPrompt.size(), 2);
+    QCOMPARE(tabPrompt.last().at(2).toBool(), true);
+    QCOMPARE(slowMultilinePrompt.size(), 0);
+    QVERIFY(fixture.view.requestSlowPasteAfterTabConversionReview(QStringLiteral("one    two")));
+    QTRY_COMPARE(fixture.captured(), QByteArrayLiteral("one    two"));
 }
 
 // Advanced Paste applies reversible text transforms and rejects invalid or oversized input.

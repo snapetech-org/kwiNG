@@ -130,6 +130,7 @@ TerminalSettings::TerminalSettings(QObject *parent)
                                 &TerminalPreferences::confirmCloseAllTabsChanged,
                                 &TerminalPreferences::alwaysOnTopChanged,
                                 &TerminalPreferences::confirmMultilinePasteChanged,
+                                &TerminalPreferences::promptConvertTabsToSpacesChanged,
                                 &TerminalPreferences::copyOnSelectChanged,
                                 &TerminalPreferences::visualBellChanged,
                                 &TerminalPreferences::notifyOnBellChanged,

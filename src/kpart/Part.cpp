@@ -44,6 +44,7 @@
 #include <QPalette>
 #include <QPoint>
 #include <QPushButton>
+#include <QPointer>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -293,6 +294,14 @@ void Part::addSessionWidget(TerminalSession *session)
     page->setObjectName(QStringLiteral("kwiPartTerminal"));
     page->installEventFilter(this);
     page->setSession(session);
+    page->terminalView()->setProperty("confirmMultilinePaste", m_settings->confirmMultilinePaste());
+    page->terminalView()->setPromptConvertTabsToSpaces(m_settings->promptConvertTabsToSpaces());
+    connect(m_settings, &TerminalPreferences::confirmMultilinePasteChanged, page->terminalView(), [this, page] {
+        page->terminalView()->setProperty("confirmMultilinePaste", m_settings->confirmMultilinePaste());
+    });
+    connect(m_settings, &TerminalPreferences::promptConvertTabsToSpacesChanged, page->terminalView(), [this, page] {
+        page->terminalView()->setPromptConvertTabsToSpaces(m_settings->promptConvertTabsToSpaces());
+    });
     m_pages.insert(session, container);
     m_syncingTabs = true;
     m_tabs->insertTab(m_sessions->indexOf(session), container, session->title());
@@ -329,6 +338,52 @@ void Part::addSessionWidget(TerminalSession *session)
 
     connect(page, &TerminalWidget::contextMenuRequested, this, &Part::contextMenu);
     connect(page, &TerminalWidget::linkActivated, m_desktop, &DesktopIntegration::openUrl);
+    connect(page, &TerminalWidget::tabsToSpacesPasteRequested, this, [this, page](Session *origin, const QString &text, bool slowPaste) {
+        auto *dialog = new QMessageBox(QMessageBox::Question,
+                                       i18nd("kwi", "Convert Tabs to Spaces?"),
+                                       i18nd("kwi", "This text contains tab characters. Convert each tab to four spaces before pasting?"),
+                                       QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel,
+                                       widget()->window());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setTextFormat(Qt::PlainText);
+        dialog->setDetailedText(TextFormatting::escapeBidiControls(text.left(2000)));
+        dialog->setDefaultButton(QMessageBox::Cancel);
+        dialog->setEscapeButton(QMessageBox::Cancel);
+        dialog->button(QMessageBox::Yes)->setText(i18nd("kwi", "Convert to spaces"));
+        dialog->button(QMessageBox::No)->setText(i18nd("kwi", "Paste unchanged"));
+        auto *doNotAskAgain = new QCheckBox(i18ndc("kwi", "@option:check", "Do not ask again"), dialog);
+        doNotAskAgain->setEnabled(!m_settings->isPromptConvertTabsToSpacesImmutable());
+        dialog->setCheckBox(doNotAskAgain);
+        const QPointer<Session> target{origin};
+        const QPointer<TerminalView> targetView{page->terminalView()};
+
+        connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
+        connect(dialog, &QMessageBox::finished, this, [this, target, targetView, text, slowPaste, doNotAskAgain](int result) {
+            if ((result == QMessageBox::Yes || result == QMessageBox::No) && target && targetView
+                && activeSession() == target && targetView->session() == target) {
+                if (doNotAskAgain->isChecked() && !m_settings->isPromptConvertTabsToSpacesImmutable()) {
+                    m_settings->setPromptConvertTabsToSpaces(false);
+                    m_settings->save();
+                }
+
+                QString pasteText{text};
+                if (result == QMessageBox::Yes) {
+                    const auto transformed{targetView->transformPasteText(text, QStringLiteral("tabs_to_spaces"), QStringLiteral("4"))};
+                    if (!transformed.value(QStringLiteral("ok")).toBool()) {
+                        return;
+                    }
+                    pasteText = transformed.value(QStringLiteral("text")).toString();
+                }
+
+                if (slowPaste) {
+                    targetView->requestSlowPasteAfterTabConversionReview(pasteText);
+                } else {
+                    targetView->requestPasteAfterTabConversionReview(pasteText);
+                }
+            }
+        });
+        dialog->open();
+    });
     connect(page, &TerminalWidget::multilinePasteRequested, this, [this](Session *origin, const QString &text) {
         auto *dialog = new QMessageBox(QMessageBox::Warning,
                                        i18nd("kwi", "Paste Multiple Lines?"),

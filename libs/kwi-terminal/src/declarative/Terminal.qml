@@ -93,8 +93,10 @@ FocusScope {
         with \a origin and \a text unchanged.
     */
     signal multilinePasteRequested(Session origin, string text)
-    /*! Emitted when a paced multiline paste needs confirmation. */
+    /*! Forwards a paced multiline paste review request from the contained view. */
     signal slowMultilinePasteRequested(Session origin, string text)
+    /*! Forwards a tab conversion prompt request from the contained view. */
+    signal tabsToSpacesPasteRequested(Session origin, string text, bool slowPaste)
     /*!
         \qmlsignal Terminal::contextMenuRequested(point position)
         Forwards \l {TerminalView::contextMenuRequested()}{view.contextMenuRequested()}
@@ -157,7 +159,7 @@ FocusScope {
 
         onMultilinePasteRequested: (origin, text) => root.multilinePasteRequested(origin, text)
         onSlowMultilinePasteRequested: (origin, text) => root.slowMultilinePasteRequested(origin, text)
-        onContextMenuRequested: position => root.contextMenuRequested(position)
+        onTabsToSpacesPasteRequested: (origin, text, slowPaste) => root.tabsToSpacesPasteRequested(origin, text, slowPaste)
         onLinkActivated: url => root.linkActivated(url)
 
         TapHandler {

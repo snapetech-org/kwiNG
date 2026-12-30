@@ -167,6 +167,7 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "copy"; text: KI18n.i18nc("@action", "Copy"); icon.name: "edit-copy"; defaultShortcut: "Ctrl+Shift+C" }
         AC.ActionData { name: "copy_with_styles"; text: KI18n.i18nc("@action", "Copy with Styles"); icon.name: "edit-copy" }
         AC.ActionData { name: "copy_with_control_sequences"; text: KI18n.i18nc("@action", "Copy with Control Sequences"); icon.name: "edit-copy" }
+        AC.ActionData { name: "render_selection_natively"; text: KI18n.i18nc("@action", "Render Selection Natively"); icon.name: "text-markdown" }
         AC.ActionData { name: "paste"; text: KI18n.i18nc("@action", "Paste"); icon.name: "edit-paste"; defaultShortcut: "Ctrl+Shift+V"; defaultAlternateShortcut: "Shift+Ins" }
         AC.ActionData { name: "paste_slow"; text: KI18n.i18nc("@action", "Paste Slowly"); icon.name: "edit-paste" }
         AC.ActionData { name: "paste_advanced"; text: KI18n.i18nc("@action", "Advanced Paste"); icon.name: "document-edit" }

@@ -108,6 +108,7 @@ TerminalComponents.Terminal {
         && (applicationSession.presetUnfocusedCursorShape.length > 0 || applicationSession.presetUnfocusedCursorHeight > 0)
     view.cursorBlinking: settings ? settings.cursorBlinking : false
     view.confirmMultilinePaste: settings ? settings.confirmMultilinePaste : true
+    view.promptConvertTabsToSpaces: settings ? settings.promptConvertTabsToSpaces : false
     view.copyOnSelect: settings ? settings.copyOnSelect : false
     view.requireCtrlForLinks: settings ? settings.requireCtrlForLinks : true
 }
