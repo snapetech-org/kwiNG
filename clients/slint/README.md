@@ -33,6 +33,12 @@ browser qualification.
 Open **Settings** to choose a dark, light, or high-contrast theme. The choice
 updates the app and all open terminal tabs, then persists on this device.
 
+Settings also lets you choose the UI language or follow the device or browser
+language. The selection persists locally and travels in the portable settings
+profile. The client bundles the project's available translations so it can
+switch languages offline; strings without a matching translation remain in
+English.
+
 ## Build and run
 
 Install Rust 1.96 or newer and the native build prerequisites for Slint’s Winit

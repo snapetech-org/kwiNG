@@ -50,6 +50,13 @@ pub fn run() {
 }
 
 pub(crate) fn initialize_window(window: &MainWindow) {
+    appearance::select_initial_locale();
+    window.set_locale_names(
+        std::rc::Rc::new(slint::VecModel::from(appearance::locale_names())).into(),
+    );
+    window.set_locale_index(appearance::locale_index() as i32);
+    window.on_load_locale(|| appearance::locale_index() as i32);
+    window.on_save_locale(|index| appearance::save_locale(index.max(0) as usize));
     window.on_open_terminal_link(|value| {
         let Some(uri) = terminal_core::TerminalCore::normalize_hyperlink_uri(value.as_str()) else {
             return false;
@@ -91,10 +98,11 @@ pub(crate) fn initialize_window(window: &MainWindow) {
                 } else {
                     "terminal shortcuts"
                 };
+                let language = appearance::locale_label(&profile.locale);
                 window.set_settings_profile_status(
                     format!(
-                        "Ready to apply: {} theme, {:.1} pt default font, {shortcuts}.",
-                        profile.theme, profile.font_size_pt
+                        "Ready to apply: {} theme, {:.1} pt default font, {shortcuts}, {language} language.",
+                        profile.theme, profile.font_size_pt,
                     )
                     .into(),
                 );
@@ -128,10 +136,18 @@ pub(crate) fn initialize_window(window: &MainWindow) {
             window.set_settings_profile_ready(false);
             return;
         }
+        if !appearance::select_locale(&profile.locale) {
+            window.set_settings_profile_status(
+                "Could not activate the language in this settings profile.".into(),
+            );
+            window.set_settings_profile_ready(false);
+            return;
+        }
         window.invoke_apply_imported_settings(
             profile.theme.clone().into(),
             profile.font_size_pt,
             profile.app_shortcuts,
+            appearance::locale_index_for(&profile.locale) as i32,
         );
         window.set_settings_profile_json(appearance::export_settings_profile().into());
         window.set_settings_profile_status("Preferences applied and saved on this device.".into());

@@ -4,7 +4,57 @@
 // 10.5 pt at 96 logical pixels per inch preserves the original 14 px display.
 pub const INITIAL_POINTS: f32 = 10.5;
 pub const DEFAULT_THEME: &str = "Dark";
-const SETTINGS_PROFILE_VERSION: u8 = 1;
+const LOCALES: &[(&str, &str)] = &[
+    ("ar", "العربية"),
+    ("az", "Azərbaycan dili"),
+    ("bg", "Български"),
+    ("bn", "বাংলা"),
+    ("ca", "Català"),
+    ("ca@valencia", "Català (valencià)"),
+    ("cs", "Čeština"),
+    ("da", "Dansk"),
+    ("de", "Deutsch"),
+    ("en", "English"),
+    ("es", "Español"),
+    ("fa", "فارسی"),
+    ("fi", "Suomi"),
+    ("fr", "Français"),
+    ("he", "עברית"),
+    ("hi", "हिन्दी"),
+    ("hu", "Magyar"),
+    ("id", "Bahasa Indonesia"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ka", "ქართული"),
+    ("kk", "Қазақ тілі"),
+    ("ko", "한국어"),
+    ("lt", "Lietuvių"),
+    ("lv", "Latviešu"),
+    ("ms", "Bahasa Melayu"),
+    ("nb", "Norsk bokmål"),
+    ("nl", "Nederlands"),
+    ("nn", "Norsk nynorsk"),
+    ("pl", "Polski"),
+    ("pt", "Português"),
+    ("pt_BR", "Português do Brasil"),
+    ("ru", "Русский"),
+    ("sk", "Slovenčina"),
+    ("sl", "Slovenščina"),
+    ("sr", "Српски"),
+    ("sr@ijekavian", "Српски (ијекавски)"),
+    ("sr@ijekavianlatin", "Srpski (ijekavski)"),
+    ("sr@latin", "Srpski (latinica)"),
+    ("sv", "Svenska"),
+    ("th", "ไทย"),
+    ("tr", "Türkçe"),
+    ("ug", "ئۇيغۇرچە"),
+    ("uk", "Українська"),
+    ("uz", "Oʻzbekcha"),
+    ("vi", "Tiếng Việt"),
+    ("zh_CN", "简体中文"),
+    ("zh_TW", "繁體中文"),
+];
+const SETTINGS_PROFILE_VERSION: u8 = 2;
 const SETTINGS_PROFILE_LIMIT: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -14,6 +64,18 @@ pub struct SettingsProfile {
     pub theme: String,
     pub font_size_pt: f32,
     pub app_shortcuts: bool,
+    pub locale: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsProfileDocument {
+    version: u8,
+    theme: String,
+    font_size_pt: f32,
+    app_shortcuts: bool,
+    #[serde(default)]
+    locale: Option<String>,
 }
 
 impl SettingsProfile {
@@ -23,10 +85,16 @@ impl SettingsProfile {
             theme: DEFAULT_THEME.to_owned(),
             font_size_pt: INITIAL_POINTS,
             app_shortcuts: false,
+            locale: "auto".to_owned(),
         }
     }
 
     fn current() -> Self {
+        if let Some(saved) = store::read("preferences-v2")
+            && let Ok(saved) = parse_settings_profile(&saved)
+        {
+            return saved;
+        }
         if let Some(saved) = store::read("preferences-v1")
             && let Ok(saved) = parse_settings_profile(&saved)
         {
@@ -46,6 +114,11 @@ impl SettingsProfile {
             .as_deref()
             .and_then(parse_shortcut_mode)
             .unwrap_or(false);
+        profile.locale = store::read("language")
+            .as_deref()
+            .and_then(parse_locale)
+            .unwrap_or("auto")
+            .to_owned();
         profile
     }
 }
@@ -54,11 +127,22 @@ pub fn parse_settings_profile(json: &str) -> Result<SettingsProfile, &'static st
     if json.len() > SETTINGS_PROFILE_LIMIT {
         return Err("Settings profile exceeds the 4 KiB limit.");
     }
-    let mut profile: SettingsProfile =
+    let document: SettingsProfileDocument =
         serde_json::from_str(json).map_err(|_| "Settings profile JSON is invalid.")?;
-    if profile.version != SETTINGS_PROFILE_VERSION {
-        return Err("Settings profile version is not supported.");
-    }
+    let locale = match (document.version, document.locale) {
+        (1, None) => "auto",
+        (SETTINGS_PROFILE_VERSION, Some(locale)) => {
+            parse_locale(&locale).ok_or("Settings profile has an unsupported language.")?
+        }
+        _ => return Err("Settings profile version is not supported."),
+    };
+    let mut profile = SettingsProfile {
+        version: SETTINGS_PROFILE_VERSION,
+        theme: document.theme,
+        font_size_pt: document.font_size_pt,
+        app_shortcuts: document.app_shortcuts,
+        locale: locale.to_owned(),
+    };
     let Some(theme) = parse_theme(&profile.theme) else {
         return Err("Settings profile has an unsupported theme.");
     };
@@ -78,7 +162,7 @@ pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
     let Ok(json) = serde_json::to_string(profile) else {
         return false;
     };
-    parse_settings_profile(&json).is_ok() && store::write("preferences-v1", &json)
+    parse_settings_profile(&json).is_ok() && store::write("preferences-v2", &json)
 }
 
 fn valid_size(points: f32) -> bool {
@@ -141,6 +225,120 @@ pub fn save_theme(value: &str) -> bool {
     let mut profile = SettingsProfile::current();
     profile.theme = theme.to_owned();
     save_settings_profile(&profile)
+}
+
+pub fn locale_names() -> Vec<slint::SharedString> {
+    std::iter::once("Automatic".into())
+        .chain(LOCALES.iter().map(|(_, name)| (*name).into()))
+        .collect()
+}
+
+pub fn locale_index() -> usize {
+    locale_index_for(&SettingsProfile::current().locale)
+}
+
+pub fn select_initial_locale() {
+    let profile = SettingsProfile::current();
+    let _ = select_locale(&profile.locale);
+}
+
+pub fn save_locale(index: usize) -> bool {
+    let Some(saved_locale) = index
+        .checked_sub(1)
+        .and_then(|index| LOCALES.get(index).map(|(code, _)| *code))
+        .or_else(|| (index == 0).then_some("auto"))
+    else {
+        return false;
+    };
+    if !select_locale(saved_locale) {
+        return false;
+    }
+    let mut profile = SettingsProfile::current();
+    profile.locale = saved_locale.to_owned();
+    save_settings_profile(&profile)
+}
+
+pub fn locale_index_for(locale: &str) -> usize {
+    if locale == "auto" {
+        return 0;
+    }
+    LOCALES
+        .iter()
+        .position(|(code, _)| *code == locale)
+        .map_or(0, |index| index + 1)
+}
+
+pub fn locale_label(locale: &str) -> &'static str {
+    if locale == "auto" {
+        return "Automatic";
+    }
+    LOCALES
+        .iter()
+        .find(|(code, _)| *code == locale)
+        .map_or("English", |(_, name)| name)
+}
+
+fn parse_locale(locale: &str) -> Option<&'static str> {
+    (locale == "auto").then_some("auto").or_else(|| {
+        LOCALES
+            .iter()
+            .find(|(code, _)| *code == locale)
+            .map(|(code, _)| *code)
+    })
+}
+
+pub fn select_locale(locale: &str) -> bool {
+    let Some(locale) = parse_locale(locale) else {
+        return false;
+    };
+    let active_locale = if locale == "auto" {
+        detected_locale()
+    } else {
+        locale
+    };
+    slint::select_bundled_translation(active_locale).is_ok()
+}
+
+fn detected_locale() -> &'static str {
+    let Some(locale) = sys_locale::get_locale() else {
+        return "";
+    };
+    let locale = locale.to_ascii_lowercase().replace('_', "-");
+    if locale.contains("valencia") {
+        return "ca@valencia";
+    }
+    let parts = locale.split('-').collect::<Vec<_>>();
+    let language = parts.first().copied().unwrap_or_default();
+    if language == "pt" && parts.iter().any(|part| *part == "br") {
+        return "pt_BR";
+    }
+    if language == "zh" {
+        return if parts
+            .iter()
+            .any(|part| matches!(*part, "tw" | "hk" | "mo" | "hant"))
+        {
+            "zh_TW"
+        } else {
+            "zh_CN"
+        };
+    }
+    if language == "sr" {
+        return if parts.iter().any(|part| *part == "ijekavian") {
+            if parts.iter().any(|part| *part == "latn") {
+                "sr@ijekavianlatin"
+            } else {
+                "sr@ijekavian"
+            }
+        } else if parts.iter().any(|part| *part == "latn") {
+            "sr@latin"
+        } else {
+            "sr"
+        };
+    }
+    LOCALES
+        .iter()
+        .find(|(code, _)| *code == language)
+        .map_or("", |(code, _)| code)
 }
 
 pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt::style::RgbColor) {
@@ -270,16 +468,24 @@ mod tests {
     #[test]
     fn settings_profiles_are_versioned_bounded_and_strict() {
         let profile = SettingsProfile {
-            version: 1,
+            version: 2,
             theme: "High contrast".to_owned(),
             font_size_pt: 16.5,
             app_shortcuts: true,
+            locale: "fr".to_owned(),
         };
         let json = serde_json::to_string(&profile).expect("serialize settings profile");
         assert_eq!(parse_settings_profile(&json), Ok(profile.clone()));
+        let migrated = parse_settings_profile(
+            r#"{"version":1,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
+        )
+        .expect("migrate a version 1 settings profile");
+        assert_eq!(migrated.version, SETTINGS_PROFILE_VERSION);
+        assert_eq!(migrated.locale, "auto");
 
         for json in [
             r#"{"version":2,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false}"#,
+            r#"{"version":3,"theme":"Dark","font_size_pt":10.5,"app_shortcuts":false,"locale":"auto"}"#,
             r#"{"version":1,"theme":"Blue","font_size_pt":10.5,"app_shortcuts":false}"#,
             r#"{"version":1,"theme":"Dark","font_size_pt":5.9,"app_shortcuts":false}"#,
             r#"{"version":1,"theme":"Dark","font_size_pt":72.1,"app_shortcuts":false}"#,
