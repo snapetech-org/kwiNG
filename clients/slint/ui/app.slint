@@ -139,6 +139,18 @@ export struct WorkspaceTab {
     connected: bool,
 }
 
+export struct WorkspacePane {
+    id: int,
+    title: string,
+    active: bool,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    rows: [TerminalRow],
+    images: [TerminalImage],
+}
+
 export struct WorkspaceAction {
     id: string,
     label: string,
@@ -146,6 +158,220 @@ export struct WorkspaceAction {
     shortcut: string,
     enabled: bool,
     unavailable-reason: string,
+}
+
+component WorkspaceTerminalPane inherits Rectangle {
+    in property <int> pane-id: 0;
+    in property <string> pane-title: "Terminal";
+    in property <bool> active: false;
+    in property <[TerminalRow]> rows: [];
+    in property <[TerminalImage]> images: [];
+    in property <length> cell-width: 8px;
+    in property <length> cell-height: 16px;
+    in property <length> terminal-font: 12px;
+    in property <color> background-color: #0d1117;
+    in property <color> pane-border-color: #394453;
+    in property <color> pane-active-border-color: #65c8ff;
+    in property <color> foreground-color: #e6edf3;
+    callback focus-pane(int);
+    callback open-link(string);
+    callback scroll-history(int);
+    callback report-mouse(float, float, int, int, bool, bool, bool) -> bool;
+    callback open-review(int, int, int, int);
+    clip: true;
+    background: root.background-color;
+    border-color: root.active ? root.pane-active-border-color : root.pane-border-color;
+    border-width: root.active ? 2px : 1px;
+    accessible-role: region;
+    accessible-label: root.pane-title + " terminal pane";
+    accessible-id: "workspace-pane-" + root.pane-id;
+
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 26px;
+            background: root.active ? #253849 : #171c24;
+            TouchArea {
+                accessible-role: button;
+                accessible-label: "Focus terminal pane: " + root.pane-title;
+                accessible-id: "workspace-pane-focus-" + root.pane-id;
+                accessible-action-default => { root.focus-pane(root.pane-id); }
+                clicked => { root.focus-pane(root.pane-id); }
+            }
+            Text {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                accessible-role: none;
+                text: root.pane-title;
+                color: root.foreground-color;
+                font-size: 11px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            VerticalLayout {
+                spacing: 0px;
+                for row[row-index] in root.rows: Rectangle {
+                    accessible-role: text;
+                    accessible-id: "terminal-pane-" + root.pane-id + "-row-" + row-index;
+                    accessible-label: row.accessible-label;
+                    accessible-value: row.accessible-value;
+                    width: root.width;
+                    height: root.cell-height;
+                    clip: true;
+                    background: transparent;
+                    TouchArea {
+                        enabled: true;
+                        private property <bool> mouse-captured: false;
+                        private property <int> captured-button: 0;
+                        private property <length> remainder: 0px;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                root.focus-pane(root.pane-id);
+                                let button = event.button == PointerEventButton.left ? 1
+                                    : event.button == PointerEventButton.right ? 2
+                                    : event.button == PointerEventButton.middle ? 3 : 0;
+                                if (button != 0 && root.report-mouse(
+                                    self.mouse-x / 1px,
+                                    row-index * root.cell-height / 1px + self.mouse-y / 1px,
+                                    0, button, event.modifiers.control,
+                                    event.modifiers.alt, event.modifiers.shift)) {
+                                    self.mouse-captured = true;
+                                    self.captured-button = button;
+                                }
+                            } else if (event.kind == PointerEventKind.move) {
+                                let button = self.mouse-captured ? self.captured-button : 0;
+                                root.report-mouse(
+                                    self.mouse-x / 1px,
+                                    row-index * root.cell-height / 1px + self.mouse-y / 1px,
+                                    2, button, event.modifiers.control,
+                                    event.modifiers.alt, event.modifiers.shift);
+                            } else if (event.kind == PointerEventKind.up) {
+                                if (self.mouse-captured) {
+                                    root.report-mouse(
+                                        self.mouse-x / 1px,
+                                        row-index * root.cell-height / 1px + self.mouse-y / 1px,
+                                        1, self.captured-button, event.modifiers.control,
+                                        event.modifiers.alt, event.modifiers.shift);
+                                    self.mouse-captured = false;
+                                    self.captured-button = 0;
+                                } else if (event.button == PointerEventButton.left
+                                    && (abs(self.mouse-x - self.pressed-x) >= 4px
+                                        || abs(self.mouse-y - self.pressed-y) >= 4px)) {
+                                    root.open-review(
+                                        row-index,
+                                        round(self.pressed-x / root.cell-width),
+                                        row-index,
+                                        round(self.mouse-x / root.cell-width));
+                                }
+                            }
+                        }
+                        scroll-event(event) => {
+                            if (event.delta-y == 0px || event.modifiers.control) { return reject; }
+                            if ((self.remainder < 0px) != (event.delta-y < 0px)) { self.remainder = 0px; }
+                            self.remainder += event.delta-y;
+                            let steps = round(self.remainder / max(1px, root.cell-height));
+                            self.remainder -= steps * max(1px, root.cell-height);
+                            if (steps != 0) {
+                                root.focus-pane(root.pane-id);
+                                root.scroll-history(steps);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                    for image in root.images: Image {
+                        visible: image.layer == 0
+                            && image.y < ((row-index + 1) * root.cell-height / 1px)
+                            && image.y + image.height > (row-index * root.cell-height / 1px);
+                        x: image.x * 1px;
+                        y: (image.y - row-index * root.cell-height / 1px) * 1px;
+                        width: image.width * 1px;
+                        height: image.height * 1px;
+                        source: image.source;
+                        accessible-label: "Terminal graphic";
+                    }
+                    for segment in row.segments: Rectangle {
+                        x: segment.column * root.cell-width;
+                        width: segment.columns * root.cell-width;
+                        height: root.cell-height;
+                        background: segment.background;
+                    }
+                    for image in root.images: Image {
+                        visible: image.layer == 1
+                            && image.y < ((row-index + 1) * root.cell-height / 1px)
+                            && image.y + image.height > (row-index * root.cell-height / 1px);
+                        x: image.x * 1px;
+                        y: (image.y - row-index * root.cell-height / 1px) * 1px;
+                        width: image.width * 1px;
+                        height: image.height * 1px;
+                        source: image.source;
+                        accessible-label: "Terminal graphic";
+                    }
+                    for segment in row.segments: Rectangle {
+                        x: segment.column * root.cell-width;
+                        width: segment.columns * root.cell-width;
+                        height: root.cell-height;
+                        background: transparent;
+                        Text {
+                            accessible-role: none;
+                            width: parent.width;
+                            height: parent.height;
+                            text: segment.text;
+                            color: segment.foreground;
+                            font-family: "monospace";
+                            font-size: root.terminal-font;
+                            font-weight: segment.bold ? 700 : 400;
+                            font-italic: segment.italic;
+                            opacity: segment.dim ? 0.7 : 1;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                        if segment.underline || !segment.hyperlink.is-empty: Rectangle {
+                            y: parent.height - 2px;
+                            width: parent.width;
+                            height: 1px;
+                                background: segment.hyperlink.is-empty ? segment.foreground : root.pane-active-border-color;
+                        }
+                        if !segment.hyperlink.is-empty: TouchArea {
+                            accessible-role: button;
+                            accessible-label: "Open terminal link: " + segment.text;
+                            accessible-action-default => {
+                                root.focus-pane(root.pane-id);
+                                root.open-link(segment.hyperlink);
+                            }
+                            clicked => {
+                                root.focus-pane(root.pane-id);
+                                root.open-link(segment.hyperlink);
+                            }
+                        }
+                    }
+                    for image in root.images: Image {
+                        visible: image.layer == 2
+                            && image.y < ((row-index + 1) * root.cell-height / 1px)
+                            && image.y + image.height > (row-index * root.cell-height / 1px);
+                        x: image.x * 1px;
+                        y: (image.y - row-index * root.cell-height / 1px) * 1px;
+                        width: image.width * 1px;
+                        height: image.height * 1px;
+                        source: image.source;
+                        accessible-label: "Terminal graphic";
+                    }
+                    if row.cursor-visible: Rectangle {
+                        x: row.cursor-column * root.cell-width;
+                        y: 1px;
+                        width: 2px;
+                        height: parent.height - 2px;
+                        background: root.foreground-color;
+                    }
+                }
+            }
+        }
+    }
 }
 
 export component MainWindow inherits Window {
@@ -198,11 +424,13 @@ export component MainWindow inherits Window {
     in-out property <string> session-title: "Local shell";
     in property <bool> workspace-tabs-supported: false;
     in-out property <[WorkspaceTab]> workspace-tabs: [];
+    in-out property <[WorkspacePane]> workspace-panes: [];
     in-out property <int> active-workspace-tab-id: 0;
     in-out property <int> active-workspace-tab-index: 0;
     in-out property <bool> workspace-can-move-left: false;
     in-out property <bool> workspace-can-move-right: false;
     in-out property <bool> workspace-can-restore: false;
+    in-out property <bool> workspace-can-split: false;
     private property <string> handled-workspace-tab-shortcut: "";
     pure function workspace-tab-index(value: string) -> int {
         if (value == "1") { return 0; }
@@ -222,6 +450,9 @@ export component MainWindow inherits Window {
     callback request-close-workspace-tab(int);
     callback confirm-close-workspace-tab();
     callback restore-closed-workspace-tab();
+    callback split-workspace-pane(int);
+    callback focus-workspace-pane(int);
+    callback resize-workspace-pane(int, float);
     in-out property <bool> close-tab-review-visible: false;
     in-out property <string> close-tab-title: "";
     in-out property <bool> window-close-review-visible: false;
@@ -315,8 +546,8 @@ export component MainWindow inherits Window {
     private property <bool> save-failed: false;
     in-out property <bool> app-shortcuts: false;
     private property <bool> shortcut-save-failed: false;
-    out property <length> viewport-width: terminal-view.visible-width;
-    out property <length> viewport-height: terminal-view.visible-height;
+    out property <length> viewport-width: root.workspace-panes.length > 1 ? terminal-area.width : terminal-view.visible-width;
+    out property <length> viewport-height: root.workspace-panes.length > 1 ? terminal-area.height : terminal-view.visible-height;
     out property <length> cell-width: glyph-probe.preferred-width / 10;
     out property <length> cell-height: max(glyph-probe.preferred-height, root.terminal-font * 18 / 14);
     callback save-font(float) -> bool;
@@ -706,6 +937,8 @@ export component MainWindow inherits Window {
     changed workspace-can-move-left => { root.refresh-action-results(); }
     changed workspace-can-move-right => { root.refresh-action-results(); }
     changed workspace-can-restore => { root.refresh-action-results(); }
+    changed workspace-can-split => { root.refresh-action-results(); }
+    changed workspace-panes => { root.refresh-action-results(); }
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -945,6 +1178,22 @@ export component MainWindow inherits Window {
                                 accessible-label: "Restore recently closed tab";
                                 enabled: root.workspace-can-restore && !root.modal-active && !root.connecting;
                                 clicked => { root.restore-closed-workspace-tab(); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 34px;
+                                text: "▣→";
+                                accessible-id: "workspace-pane-split-right";
+                                accessible-label: "Split pane right";
+                                enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
+                                clicked => { root.split-workspace-pane(0); terminal-area.focus(); }
+                            }
+                            Button {
+                                width: 34px;
+                                text: "▣↓";
+                                accessible-id: "workspace-pane-split-down";
+                                accessible-label: "Split pane down";
+                                enabled: root.workspace-can-split && !root.modal-active && !root.connecting;
+                                clicked => { root.split-workspace-pane(1); terminal-area.focus(); }
                             }
                         }
                     }
@@ -1239,6 +1488,7 @@ export component MainWindow inherits Window {
                             accept
                         }
                         terminal-view := ScrollView {
+                            visible: root.workspace-panes.length <= 1;
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                             VerticalLayout {
@@ -1365,6 +1615,46 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                        Rectangle {
+                            visible: root.workspace-panes.length > 1;
+                            width: terminal-area.width;
+                            height: terminal-area.height;
+                            background: transparent;
+                            clip: true;
+                            for pane in root.workspace-panes: WorkspaceTerminalPane {
+                            x: pane.x * terminal-area.width;
+                            y: pane.y * terminal-area.height;
+                            width: pane.width * terminal-area.width;
+                            height: pane.height * terminal-area.height;
+                            pane-id: pane.id;
+                            pane-title: pane.title;
+                            active: pane.active;
+                            rows: pane.rows;
+                            images: pane.images;
+                            cell-width: root.cell-width;
+                            cell-height: root.cell-height;
+                            terminal-font: root.terminal-font;
+                            background-color: root.terminal-background;
+                            pane-border-color: root.border-color;
+                            pane-active-border-color: root.accent-color;
+                            foreground-color: root.primary-text;
+                            focus-pane(id) => {
+                                root.select-workspace-tab(id);
+                                terminal-area.focus();
+                            }
+                            open-link(url) => { root.review-terminal-link(url); }
+                            scroll-history(lines) => { root.scroll-history(lines); }
+                            report-mouse(x, y, action, button, control, alt, shift) => {
+                                return root.input-ready && root.send-mouse(
+                                    x, y,
+                                    pane.width * terminal-area.width / 1px,
+                                    pane.height * terminal-area.height / 1px,
+                                    root.cell-width / 1px,
+                                    root.cell-height / 1px,
+                                    action, button, control, alt, shift);
+                            }
+                            }
+                        }
                         TouchArea {
                             mouse-cursor: text;
                             private property <bool> mouse-captured: false;
@@ -1394,7 +1684,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             private property <length> remainder: 0px;
-                            enabled: !root.modal-active;
+                            enabled: !root.modal-active && root.workspace-panes.length <= 1;
                     clicked => {
                         root.terminal-text-input-visible = false;
                         terminal-area.focus();

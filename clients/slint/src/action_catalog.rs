@@ -207,6 +207,76 @@ const ACTIONS: &[ActionDefinition] = &[
         search_terms: "reopen restore undo closed history scrollback",
     },
     ActionDefinition {
+        id: "workspace.pane.split-right",
+        label: "Split pane right",
+        description: "Open a fresh terminal session in a pane to the right of the current pane.",
+        shortcut: "",
+        search_terms: "split pane side by side horizontal terminal session",
+    },
+    ActionDefinition {
+        id: "workspace.pane.split-down",
+        label: "Split pane down",
+        description: "Open a fresh terminal session below the current pane.",
+        shortcut: "",
+        search_terms: "split pane below vertical terminal session",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-left",
+        label: "Focus pane to the left",
+        description: "Move terminal input focus to the nearest pane on the left.",
+        shortcut: "",
+        search_terms: "navigate select previous pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-right",
+        label: "Focus pane to the right",
+        description: "Move terminal input focus to the nearest pane on the right.",
+        shortcut: "",
+        search_terms: "navigate select next pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-up",
+        label: "Focus pane above",
+        description: "Move terminal input focus to the nearest pane above.",
+        shortcut: "",
+        search_terms: "navigate select previous pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.focus-down",
+        label: "Focus pane below",
+        description: "Move terminal input focus to the nearest pane below.",
+        shortcut: "",
+        search_terms: "navigate select next pane",
+    },
+    ActionDefinition {
+        id: "workspace.pane.resize-horizontal",
+        label: "Expand current pane horizontally",
+        description: "Move the nearest vertical divider to give the current pane more width.",
+        shortcut: "",
+        search_terms: "resize pane divider wider columns",
+    },
+    ActionDefinition {
+        id: "workspace.pane.resize-vertical",
+        label: "Expand current pane vertically",
+        description: "Move the nearest horizontal divider to give the current pane more height.",
+        shortcut: "",
+        search_terms: "resize pane divider taller rows",
+    },
+    ActionDefinition {
+        id: "workspace.pane.shrink-horizontal",
+        label: "Shrink current pane horizontally",
+        description: "Move the nearest vertical divider to give the current pane less width.",
+        shortcut: "",
+        search_terms: "resize pane divider narrower columns",
+    },
+    ActionDefinition {
+        id: "workspace.pane.shrink-vertical",
+        label: "Shrink current pane vertically",
+        description: "Move the nearest horizontal divider to give the current pane less height.",
+        shortcut: "",
+        search_terms: "resize pane divider shorter rows",
+    },
+    ActionDefinition {
         id: "workspace.tab.move-left",
         label: "Move current tab left",
         description: "Move the current session one position earlier.",
@@ -235,7 +305,9 @@ struct ActionContext {
     workspace_can_move_left: bool,
     workspace_can_move_right: bool,
     workspace_can_restore: bool,
+    workspace_can_split: bool,
     workspace_tab_count: usize,
+    workspace_pane_count: usize,
     history_offset: i32,
     history_lines: i32,
     alternate_screen: bool,
@@ -259,7 +331,9 @@ impl ActionContext {
             workspace_can_move_left: window.get_workspace_can_move_left(),
             workspace_can_move_right: window.get_workspace_can_move_right(),
             workspace_can_restore: window.get_workspace_can_restore(),
+            workspace_can_split: window.get_workspace_can_split(),
             workspace_tab_count: window.get_workspace_tabs().row_count(),
+            workspace_pane_count: window.get_workspace_panes().row_count(),
             history_offset: window.get_history_offset(),
             history_lines: window.get_history_lines(),
             alternate_screen: window.get_alternate_screen(),
@@ -426,6 +500,37 @@ impl ActionContext {
                     ""
                 } else {
                     "There are no recently closed tabs to restore."
+                },
+            ),
+            "workspace.pane.split-right" | "workspace.pane.split-down" => (
+                self.workspace_tabs_supported && self.workspace_can_split && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_can_split {
+                    ""
+                } else {
+                    "The workspace already has four visible panes."
+                },
+            ),
+            "workspace.pane.focus-left"
+            | "workspace.pane.focus-right"
+            | "workspace.pane.focus-up"
+            | "workspace.pane.focus-down"
+            | "workspace.pane.resize-horizontal"
+            | "workspace.pane.resize-vertical"
+            | "workspace.pane.shrink-horizontal"
+            | "workspace.pane.shrink-vertical" => (
+                self.workspace_tabs_supported && self.workspace_pane_count > 1 && !self.connecting,
+                if !self.workspace_tabs_supported {
+                    "Session tabs are unavailable on this platform."
+                } else if self.connecting {
+                    "Wait for the current connection attempt to finish."
+                } else if self.workspace_pane_count > 1 {
+                    ""
+                } else {
+                    "Split a terminal pane first."
                 },
             ),
             "workspace.tab.move-left" | "workspace.tab.select-previous" => (
@@ -871,5 +976,29 @@ mod tests {
             )[0]
             .enabled
         );
+    }
+
+    #[test]
+    fn pane_actions_follow_split_capacity_and_visible_panes() {
+        let single = ActionContext {
+            workspace_tabs_supported: true,
+            workspace_can_split: true,
+            ..ActionContext::default()
+        };
+        assert!(search_with_context("split pane right", single)[0].enabled);
+        assert!(!search_with_context("focus pane left", single)[0].enabled);
+
+        let split = ActionContext {
+            workspace_pane_count: 2,
+            ..single
+        };
+        assert!(search_with_context("focus pane left", split)[0].enabled);
+        assert!(search_with_context("expand current pane horizontally", split)[0].enabled);
+
+        let full = ActionContext {
+            workspace_can_split: false,
+            ..split
+        };
+        assert!(!search_with_context("split pane right", full)[0].enabled);
     }
 }

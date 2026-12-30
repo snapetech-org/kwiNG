@@ -10,6 +10,7 @@ mod credentials;
 mod host_keys;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_workspace;
+mod pane_layout;
 mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
@@ -386,6 +387,16 @@ fn install_action_callbacks(window: &MainWindow) {
                 }
             }
             "workspace.tab.restore-closed" => window.invoke_restore_closed_workspace_tab(),
+            "workspace.pane.split-right" => window.invoke_split_workspace_pane(0),
+            "workspace.pane.split-down" => window.invoke_split_workspace_pane(1),
+            "workspace.pane.focus-left" => window.invoke_focus_workspace_pane(0),
+            "workspace.pane.focus-right" => window.invoke_focus_workspace_pane(1),
+            "workspace.pane.focus-up" => window.invoke_focus_workspace_pane(2),
+            "workspace.pane.focus-down" => window.invoke_focus_workspace_pane(3),
+            "workspace.pane.resize-horizontal" => window.invoke_resize_workspace_pane(0, 0.05),
+            "workspace.pane.resize-vertical" => window.invoke_resize_workspace_pane(1, 0.05),
+            "workspace.pane.shrink-horizontal" => window.invoke_resize_workspace_pane(0, -0.05),
+            "workspace.pane.shrink-vertical" => window.invoke_resize_workspace_pane(1, -0.05),
             "workspace.tab.move-left" => window.invoke_move_workspace_tab(-1),
             "workspace.tab.move-right" => window.invoke_move_workspace_tab(1),
             _ => {}
@@ -433,6 +444,20 @@ fn terminal_grid(window: &MainWindow) -> (u16, u16) {
     if width <= 0.0 || height <= 0.0 {
         // The native surface may not have received its first layout yet.
         return (28, 96);
+    }
+    appearance::grid(
+        width,
+        height,
+        window.get_cell_width(),
+        window.get_cell_height(),
+    )
+}
+
+pub(crate) fn pane_terminal_grid(window: &MainWindow, rect: pane_layout::Rect) -> (u16, u16) {
+    let width = (window.get_viewport_width() * rect.width - 4.0).max(0.0);
+    let height = (window.get_viewport_height() * rect.height - 30.0).max(0.0);
+    if width <= 0.0 || height <= 0.0 {
+        return (2, 2);
     }
     appearance::grid(
         width,
@@ -730,6 +755,7 @@ mod accessibility_tests {
         window.set_workspace_can_move_left(true);
         window.set_workspace_can_move_right(true);
         window.set_workspace_can_restore(true);
+        window.set_workspace_can_split(true);
 
         for (label, accessible_id) in [
             ("Move current tab left", "workspace-tab-move-left"),
@@ -738,6 +764,8 @@ mod accessibility_tests {
             ("Close tab, Production", "workspace-tab-close-7"),
             ("Open a new terminal tab", "workspace-tab-new"),
             ("Restore recently closed tab", "workspace-tab-restore"),
+            ("Split pane right", "workspace-pane-split-right"),
+            ("Split pane down", "workspace-pane-split-down"),
         ] {
             let control = ElementHandle::find_by_accessible_label(&window, label)
                 .next()
