@@ -260,6 +260,7 @@ Kirigami.Page {
             shortcut: binding.shortcut,
             matchMode: binding.matchMode || "logical",
             physicalStrokes: Array.isArray(binding.physicalStrokes) ? binding.physicalStrokes.slice() : [],
+            triggerOnRelease: !!binding.triggerOnRelease,
             actions: Array.isArray(binding.actions) && binding.actions.length > 0 ? binding.actions.slice() : [{
                 actionId: binding.actionId,
                 text: binding.text,
@@ -269,6 +270,7 @@ Kirigami.Page {
             sharingPolicy: binding.sharingPolicy || (binding.shared ? "all" : "none"),
             sharedModeIds: Array.isArray(binding.sharedModeIds) ? binding.sharedModeIds.slice() : []
         }));
+        bindingOnRelease.checked = false;
         root.editingBindingActions = [];
         root.customEntryPhysicalStrokes = [];
         customModeEntryPhysicalMatch.checked = false;
@@ -291,6 +293,7 @@ Kirigami.Page {
         customModePresetScope.currentIndex = 0;
         root.selectedModePresetNames = [];
         root.editingBindings = [];
+        bindingOnRelease.checked = false;
         root.editingBindingActions = [];
         root.customModePhysicalStrokes = [];
         customModePhysicalMatch.checked = false;
@@ -318,7 +321,8 @@ Kirigami.Page {
             : sharingPolicy === "selected" ? KI18n.i18nc("@info", " · shared with selected modes")
             : sharingPolicy === "except" ? KI18n.i18nc("@info", " · shared except selected modes") : "";
         const matchPrefix = binding.matchMode === "physical" ? KI18n.i18nc("@info", "Physical ") : "";
-        return matchPrefix + binding.shortcut + " · " + labels.join(" → ") + sharingLabel;
+        const releasePrefix = binding.triggerOnRelease ? KI18n.i18nc("@info", "On release · ") : "";
+        return matchPrefix + releasePrefix + binding.shortcut + " · " + labels.join(" → ") + sharingLabel;
     }
 
     function toggleSharedMode(id: string, checked: bool): void {
@@ -413,6 +417,7 @@ Kirigami.Page {
             shortcut: shortcut,
             matchMode: physical ? "physical" : "logical",
             physicalStrokes: physical ? physicalStrokes : [],
+            triggerOnRelease: bindingOnRelease.checked,
             actions: actions,
             shared: sharingPolicy === "all",
             sharingPolicy: sharingPolicy,
@@ -424,6 +429,7 @@ Kirigami.Page {
         bindingShortcut.clear();
         bindingText.clear();
         bindingForwardKey.clear();
+        bindingOnRelease.checked = false;
         shareBindingScope.currentIndex = 0;
         root.editingSharedModeIds = [];
         root.customModeMessage = "";
@@ -958,6 +964,12 @@ Kirigami.Page {
                                 : KI18n.i18nc("@info", "No physical strokes captured.")
                         wrapMode: Text.Wrap
                     }
+                }
+                Controls.CheckBox {
+                    id: bindingOnRelease
+                    objectName: "customModeBindingOnRelease"
+                    text: KI18n.i18nc("@option", "Trigger on key release")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Consume the matched key press and repeats, then run the binding once when the final key is released. If the window loses focus first, the pending action is cancelled.")
                 }
                 RowLayout {
                     Layout.fillWidth: true

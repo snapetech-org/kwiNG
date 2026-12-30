@@ -656,6 +656,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     auto *modeBindingAction = window->findChild<QObject *>(QStringLiteral("customModeBindingAction"));
     auto *modeBindingText = window->findChild<QObject *>(QStringLiteral("customModeBindingText"));
     auto *modeBindingForwardKey = window->findChild<QObject *>(QStringLiteral("customModeBindingForwardKey"));
+    auto *modeBindingOnRelease = window->findChild<QObject *>(QStringLiteral("customModeBindingOnRelease"));
     auto *modePhysicalMatch = window->findChild<QObject *>(QStringLiteral("customModePhysicalMatch"));
     auto *captureModePhysicalStrokeButton = window->findChild<QObject *>(QStringLiteral("captureCustomModePhysicalStrokeButton"));
     auto *modeTimeout = window->findChild<QObject *>(QStringLiteral("customModeTimeout"));
@@ -670,6 +671,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(modeBindingAction);
     QVERIFY(modeBindingText);
     QVERIFY(modeBindingForwardKey);
+    QVERIFY(modeBindingOnRelease);
     QVERIFY(modePhysicalMatch);
     QVERIFY(captureModePhysicalStrokeButton);
     QVERIFY(modeTimeout);
@@ -734,6 +736,10 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QCoreApplication::sendEvent(dialog, &secondModePhysicalCapture);
     QTRY_COMPARE(page->property("customModePhysicalStrokes").toList().size(), 2);
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    modeBindingShortcut->setProperty("text", QStringLiteral("Y"));
+    modeBindingAction->setProperty("currentIndex", 10);
+    modeBindingOnRelease->setProperty("checked", true);
+    QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
     modeExitAfterAction->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
     QTRY_VERIFY(fixture.settings.customKeyboardModes().contains(QStringLiteral("Review")));
@@ -742,7 +748,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     const auto savedBindings = modes.first().toObject().value(QStringLiteral("bindings")).toArray();
     QCOMPARE(modes.first().toObject().value(QStringLiteral("entryMatchMode")).toString(), QStringLiteral("physical"));
     QCOMPARE(modes.first().toObject().value(QStringLiteral("entryPhysicalStrokes")).toArray().size(), 2);
-    QCOMPARE(savedBindings.size(), 3);
+    QCOMPARE(savedBindings.size(), 4);
     QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'literal text\\n'"));
@@ -750,6 +756,8 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QVERIFY(savedBindings.at(1).toObject().value(QStringLiteral("shared")).toBool());
     QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("matchMode")).toString(), QStringLiteral("physical"));
     QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("physicalStrokes")).toArray().size(), 2);
+    QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("shortcut")).toString(), QStringLiteral("Y"));
+    QVERIFY(savedBindings.at(3).toObject().value(QStringLiteral("triggerOnRelease")).toBool());
     const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
     QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
@@ -1080,6 +1088,38 @@ void ApplicationTest::keyboardRouteInspectorLayers()
              QStringLiteral("Alternate shell"));
     QTest::keyClick(window, Qt::Key_Return);
     QTRY_VERIFY2(focusedPane->historyText().contains(QStringLiteral("alternate-profile-map")), qPrintable(focusedPane->historyText()));
+
+    auto releaseModes = QJsonDocument::fromJson(fixture.settings.customKeyboardModes().toUtf8()).array().toVariantList();
+    releaseModes.push_back(QVariantMap{{QStringLiteral("id"), QStringLiteral("release-phase-mode")},
+                                       {QStringLiteral("name"), QStringLiteral("Release phase")},
+                                       {QStringLiteral("entryShortcut"), QStringLiteral("Ctrl+Alt+R")},
+                                       {QStringLiteral("timeoutMs"), 5000},
+                                       {QStringLiteral("exitAfterAction"), true},
+                                       {QStringLiteral("bindings"), QVariantList{QVariantMap{
+                                            {QStringLiteral("shortcut"), QStringLiteral("X")},
+                                            {QStringLiteral("triggerOnRelease"), true},
+                                            {QStringLiteral("actionId"), QStringLiteral("pane_split_right")}}}}});
+    QVERIFY(fixture.settings.saveCustomKeyboardModes(releaseModes).isEmpty());
+    QTest::keyClick(window, Qt::Key_R, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:release-phase-mode"));
+    const int panesBeforeRelease = sessions->currentTab()->paneCount();
+    QTest::keyPress(window, Qt::Key_X);
+    QCOMPARE(sessions->currentTab()->paneCount(), panesBeforeRelease);
+    QKeyEvent repeatedReleaseBinding{QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QStringLiteral("x"), true};
+    QCoreApplication::sendEvent(window, &repeatedReleaseBinding);
+    QCOMPARE(sessions->currentTab()->paneCount(), panesBeforeRelease);
+    QTest::keyRelease(window, Qt::Key_X);
+    QTRY_COMPARE(sessions->currentTab()->paneCount(), panesBeforeRelease + 1);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    QTest::keyClick(window, Qt::Key_R, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:release-phase-mode"));
+    const int panesBeforeCancelledRelease = sessions->currentTab()->paneCount();
+    QTest::keyPress(window, Qt::Key_X);
+    QEvent deactivated{QEvent::WindowDeactivate};
+    QCoreApplication::sendEvent(window, &deactivated);
+    QTest::keyRelease(window, Qt::Key_X);
+    QCOMPARE(sessions->currentTab()->paneCount(), panesBeforeCancelledRelease);
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

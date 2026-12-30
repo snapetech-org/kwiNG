@@ -786,6 +786,7 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
             QJsonObject normalizedBinding{{QStringLiteral("shortcut"), normalizedShortcut},
                                           {QStringLiteral("actions"), normalizedActions},
                                           {QStringLiteral("matchMode"), matchMode},
+                                          {QStringLiteral("triggerOnRelease"), binding.value(QStringLiteral("triggerOnRelease")).toBool()},
                                           {QStringLiteral("shared"), binding.value(QStringLiteral("shared")).toBool()}};
             if (matchMode == QLatin1String("physical")) {
                 normalizedBinding.insert(QStringLiteral("physicalStrokes"), normalizedPhysicalStrokes);

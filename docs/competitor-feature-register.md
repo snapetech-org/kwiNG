@@ -33,8 +33,13 @@ preedit events also flush buffered prefixes before passing through, and
 GroupSwitch distinguishes AltGr from Ctrl+Alt. The settings inspector can
 capture either a single press or a consumed press and its matching release.
 Profile mappings now have an explicit portable export/import choice and travel
-through encrypted profile sync. Release-triggered app bindings, terminal
-keyboard-protocol release support, and native platform qualification remain open.
+through encrypted profile sync. Custom named-mode app bindings can opt to run
+on the matched key release; kwiNG consumes the initial press and repeats,
+dispatches once on release, and cancels the action if focus changes or the
+window deactivates. Terminal programs can also opt into kitty-protocol
+press/repeat/release input reporting, already implemented in the terminal
+input layer. The app-wide Qt shortcut editor still triggers on press, and
+native platform qualification remains open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -261,9 +266,12 @@ strokes. Dead-key presses bypass route matching and replay any pending prefix;
 input-method preedit events flush buffered prefixes before passing through;
 AltGr's GroupSwitch modifier stays distinct from ordinary Ctrl+Alt. The
 settings inspector reports a one-shot press or an opt-in matched press/release
-pair. Profile-map export/import and encrypted sync are implemented with field
-review. Release-triggered app bindings, terminal keyboard-protocol release
-support, and native platform qualification remain open.
+pair. Named-mode bindings can trigger on press or on the matching release;
+release bindings consume their press and repeats and cancel on focus change.
+The terminal input layer implements kitty-protocol press, repeat, and release
+events. Profile-map export/import and encrypted sync are implemented with
+field review. Global app shortcut release phases and native platform
+qualification remain open.
 [WezTerm key bindings](https://wezterm.org/config/keys.html),
 [kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 [Zellij modes](https://zellij.dev/documentation/keybindings-modes),
@@ -290,8 +298,11 @@ GroupSwitch participates in exact modifier matching so AltGr does not
 accidentally activate a plain Ctrl+Alt route. Mode
 entries can also use captured one-to-four-stroke physical sequences. The
 settings inspector can capture matched press/release phases. Release-triggered
-app mappings, terminal key-release protocol support, and native platform
-qualification remain open.
+application actions are available in custom named modes; profile-specific
+terminal maps themselves remain press-triggered. The terminal input layer
+already emits kitty-protocol press/repeat/release events when requested by a
+terminal program. Global application shortcut release phases and native
+platform qualification remain open.
 [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
 [WezTerm physical and mapped keys](https://wezterm.org/config/keys.html),
 [kitty layout fallback and keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/),
@@ -315,6 +326,19 @@ ownership and compositor/global shortcut internals also remain outside this
 diagnostic. [WezTerm key event diagnostics](https://wezterm.org/config/lua/config/debug_key_events.html),
 [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol),
 [kitty mapping diagnostics](https://sw.kovidgoyal.net/kitty/mapping/).
+
+## Implementation slice: release-triggered application bindings
+
+The custom named-mode editor lets each action binding run on key press or on
+the matching key release. A release binding consumes its matched press and
+auto-repeat events, then dispatches once on release. Multi-stroke bindings
+wait for the last stroke's release; if focus changes before that release, the
+pending action is cancelled instead of being sent to a different pane. The
+headless application test verifies no action on press or repeat and one action
+on release; settings coverage checks that the phase persists. The app-wide Qt
+shortcut editor and profile-specific terminal maps remain press-triggered.
+The terminal input layer already supports the kitty keyboard protocol's
+opt-in press/repeat/release reports. [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol).
 
 ## Implementation slice: clipboard history
 

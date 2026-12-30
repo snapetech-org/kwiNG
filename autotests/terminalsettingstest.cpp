@@ -404,6 +404,7 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
                                              {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C")}},
                                 QVariantMap{{QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+A, B")},
                                              {QStringLiteral("matchMode"), QStringLiteral("physical")},
+                                            {QStringLiteral("triggerOnRelease"), true},
                                              {QStringLiteral("physicalStrokes"), QVariantList{
                                                   QVariantMap{{QStringLiteral("nativeScanCode"), 30},
                                                               {QStringLiteral("modifiers"), static_cast<int>(Qt::ControlModifier | Qt::AltModifier)}},
@@ -444,6 +445,7 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
     QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("literal text"));
     QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S, Ctrl+C"));
     QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("matchMode")).toString(), QStringLiteral("physical"));
+    QVERIFY(savedBindings.at(4).toObject().value(QStringLiteral("triggerOnRelease")).toBool());
     QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("physicalStrokes")).toArray().size(), 2);
 
     const QString validSavedValue = settings.customKeyboardModes();

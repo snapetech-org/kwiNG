@@ -804,6 +804,7 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
             CustomKeyboardRoute route{sequence, activeModeId, actionId, false, payload, false, 0, 0, {}};
             route.physical = physical;
             route.physicalSequence = std::move(physicalSequence);
+            route.triggerOnRelease = binding.value(QStringLiteral("triggerOnRelease")).toBool();
             state.routes.push_back(std::move(route));
             resolvedSequences.insert(sequenceKey);
         }
@@ -984,7 +985,11 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
             it->pendingExact = {};
             it->hasPendingExact = false;
             if (dispatchExact) {
-                Q_EMIT customKeyboardShortcutActivated(window, route.modeId, route.actionId, route.entersMode, route.payload);
+                if (!replayEvents.isEmpty()) {
+                    dispatchCustomKeyboardRoute(window, route, replayEvents.constLast());
+                } else {
+                    Q_EMIT customKeyboardShortcutActivated(window, route.modeId, route.actionId, route.entersMode, route.payload);
+                }
             } else if (replayTarget) {
                 for (const PendingKeyboardKey &pendingKey : replayEvents) {
                     QKeyEvent replay{QEvent::KeyPress,
@@ -1011,12 +1016,46 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
     }
 }
 
+void WindowManager::dispatchCustomKeyboardRoute(QQuickWindow *window,
+                                                const CustomKeyboardRoute &route,
+                                                const PendingKeyboardKey &key,
+                                                bool released)
+{
+    if (route.triggerOnRelease && !released) {
+        auto state = m_customKeyboardRoutes.find(window);
+        if (state == m_customKeyboardRoutes.end()) {
+            return;
+        }
+        const bool alreadyWaiting = std::ranges::any_of(state->pendingReleases, [&key](const PendingKeyboardRelease &pending) {
+            return pending.key.key == key.key
+                && (pending.key.nativeScanCode == 0 || key.nativeScanCode == 0 || pending.key.nativeScanCode == key.nativeScanCode);
+        });
+        if (!alreadyWaiting) {
+            state->pendingReleases.push_back({route, key, window->activeFocusItem()});
+        }
+        return;
+    }
+    Q_EMIT customKeyboardShortcutActivated(window, route.modeId, route.actionId, route.entersMode, route.payload);
+}
+
 bool WindowManager::eventFilter(QObject *watched, QEvent *event)
 {
     auto *window = qobject_cast<QQuickWindow *>(watched);
     if (!window) {
         return QObject::eventFilter(watched, event);
     }
+    const auto keyIdentityMatches = [](const PendingKeyboardKey &pressed, const QKeyEvent &event) {
+        if (pressed.key != event.key()) {
+            return false;
+        }
+        if (pressed.nativeScanCode != 0 && event.nativeScanCode() != 0) {
+            return pressed.nativeScanCode == event.nativeScanCode();
+        }
+        if (pressed.nativeVirtualKey != 0 && event.nativeVirtualKey() != 0) {
+            return pressed.nativeVirtualKey == event.nativeVirtualKey();
+        }
+        return true;
+    };
     if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::WindowBlocked) {
         if (window == m_keyEventCaptureWindow) {
             cancelKeyEventCapture(window);
@@ -1029,6 +1068,7 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             it->pendingEvents.clear();
             it->pendingTarget.clear();
             it->pendingExact = {};
+            it->pendingReleases.clear();
             it->hasPendingExact = false;
         }
         return QObject::eventFilter(watched, event);
@@ -1086,6 +1126,47 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         Q_EMIT keyboardEventCaptured(window, details);
         return true;
     }
+    if (event->type() == QEvent::KeyRelease && window != m_keyEventCaptureWindow) {
+        auto routeState = m_customKeyboardRoutes.find(window);
+        if (routeState != m_customKeyboardRoutes.end()) {
+            auto *releasedKey = static_cast<QKeyEvent *>(event);
+            for (qsizetype index = 0; index < routeState->pendingReleases.size(); ++index) {
+                const PendingKeyboardRelease pending = routeState->pendingReleases.at(index);
+                if (!keyIdentityMatches(pending.key, *releasedKey)) {
+                    continue;
+                }
+                if (releasedKey->isAutoRepeat()) {
+                    return true;
+                }
+                routeState->pendingReleases.removeAt(index);
+                if (pending.target && pending.target == window->activeFocusItem()) {
+                    dispatchCustomKeyboardRoute(window, pending.route, pending.key, true);
+                }
+                return true;
+            }
+            if (routeState->hasPendingExact && routeState->pendingExact.triggerOnRelease && !routeState->pendingEvents.isEmpty()
+                && keyIdentityMatches(routeState->pendingEvents.constLast(), *releasedKey)) {
+                if (releasedKey->isAutoRepeat()) {
+                    return true;
+                }
+                const CustomKeyboardRoute pending = routeState->pendingExact;
+                const PendingKeyboardKey pressed = routeState->pendingEvents.constLast();
+                const bool sameTarget = routeState->pendingTarget && routeState->pendingTarget == window->activeFocusItem();
+                if (routeState->sequenceTimer) {
+                    routeState->sequenceTimer->stop();
+                }
+                routeState->pending.clear();
+                routeState->pendingEvents.clear();
+                routeState->pendingTarget.clear();
+                routeState->pendingExact = {};
+                routeState->hasPendingExact = false;
+                if (sameTarget) {
+                    dispatchCustomKeyboardRoute(window, pending, pressed, true);
+                }
+                return true;
+            }
+        }
+    }
     if (event->type() != QEvent::KeyPress) {
         return QObject::eventFilter(watched, event);
     }
@@ -1096,7 +1177,16 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         if (routeState == m_customKeyboardRoutes.end() || !routeState->enabled) {
             return QObject::eventFilter(watched, event);
         }
-        if (key->isAutoRepeat() || key->key() == Qt::Key_unknown) {
+        if (key->isAutoRepeat()) {
+            const bool sequenceKey = std::ranges::any_of(routeState->pendingEvents, [key, &keyIdentityMatches](const PendingKeyboardKey &pressed) {
+                return keyIdentityMatches(pressed, *key);
+            });
+            const bool releaseKey = std::ranges::any_of(routeState->pendingReleases, [key, &keyIdentityMatches](const PendingKeyboardRelease &pending) {
+                return keyIdentityMatches(pending.key, *key);
+            });
+            return sequenceKey || releaseKey ? true : QObject::eventFilter(watched, event);
+        }
+        if (key->key() == Qt::Key_unknown) {
             return QObject::eventFilter(watched, event);
         }
         const bool modifierKey{key->key() == Qt::Key_Shift || key->key() == Qt::Key_Control || key->key() == Qt::Key_Alt
@@ -1153,7 +1243,8 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         };
 
         routeState->pending.push_back(keyCombination);
-        routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count()), key->nativeScanCode()});
+        routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count()),
+                                             key->nativeScanCode(), key->nativeVirtualKey()});
         if (routeState->pendingEvents.size() == 1) {
             routeState->pendingTarget = window->activeFocusItem();
         }
@@ -1161,6 +1252,7 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
         bool partialMatch{false};
         matchSequence(routeState->pending, routeState->pendingEvents, &exactRoute, &partialMatch);
         if (!exactRoute.sequence.isEmpty() && !partialMatch) {
+            const PendingKeyboardKey matchedKey = routeState->pendingEvents.constLast();
             if (routeState->sequenceTimer) {
                 routeState->sequenceTimer->stop();
             }
@@ -1169,11 +1261,7 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             routeState->pendingTarget.clear();
             routeState->pendingExact = {};
             routeState->hasPendingExact = false;
-            const QString modeId = exactRoute.modeId;
-            const QString actionId = exactRoute.actionId;
-            const bool entersMode = exactRoute.entersMode;
-            const QVariantMap payload = exactRoute.payload;
-            Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode, payload);
+            dispatchCustomKeyboardRoute(window, exactRoute, matchedKey);
             return true;
         }
         if (partialMatch) {
@@ -1202,11 +1290,15 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
             routeState->sequenceTimer->stop();
         }
         if (dispatchPendingExact) {
-            Q_EMIT customKeyboardShortcutActivated(window,
-                                                   pendingExact.modeId,
-                                                   pendingExact.actionId,
-                                                   pendingExact.entersMode,
-                                                   pendingExact.payload);
+            if (!pendingEvents.isEmpty()) {
+                dispatchCustomKeyboardRoute(window, pendingExact, pendingEvents.constLast());
+            } else {
+                Q_EMIT customKeyboardShortcutActivated(window,
+                                                       pendingExact.modeId,
+                                                       pendingExact.actionId,
+                                                       pendingExact.entersMode,
+                                                       pendingExact.payload);
+            }
         } else if (hadPending && pendingTarget) {
             for (qsizetype index = 0; index + 1 < pendingEvents.size(); ++index) {
                 const PendingKeyboardKey &pendingKey = pendingEvents[static_cast<int>(index)];
@@ -1225,20 +1317,18 @@ bool WindowManager::eventFilter(QObject *watched, QEvent *event)
                 return QObject::eventFilter(watched, event);
             }
             routeState->pending.push_back(keyCombination);
-            routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count()), key->nativeScanCode()});
+            routeState->pendingEvents.push_back({key->key(), key->modifiers(), key->text(), key->isAutoRepeat(), static_cast<ushort>(key->count()),
+                                                 key->nativeScanCode(), key->nativeVirtualKey()});
             routeState->pendingTarget = window->activeFocusItem();
             matchSequence(routeState->pending, routeState->pendingEvents, &exactRoute, &partialMatch);
             if (!exactRoute.sequence.isEmpty() && !partialMatch) {
+                const PendingKeyboardKey matchedKey = routeState->pendingEvents.constLast();
                 routeState->pending.clear();
                 routeState->pendingEvents.clear();
                 routeState->pendingTarget.clear();
                 routeState->pendingExact = {};
                 routeState->hasPendingExact = false;
-                const QString modeId = exactRoute.modeId;
-                const QString actionId = exactRoute.actionId;
-                const bool entersMode = exactRoute.entersMode;
-                const QVariantMap payload = exactRoute.payload;
-                Q_EMIT customKeyboardShortcutActivated(window, modeId, actionId, entersMode, payload);
+                dispatchCustomKeyboardRoute(window, exactRoute, matchedKey);
                 return true;
             }
             if (partialMatch) {

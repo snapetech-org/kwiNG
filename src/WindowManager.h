@@ -175,6 +175,7 @@ private:
         quint32 nativeScanCode{};
         quint32 physicalModifiers{};
         QList<PhysicalKeyboardStroke> physicalSequence;
+        bool triggerOnRelease{false};
     };
     struct PendingKeyboardKey {
         int key{};
@@ -183,6 +184,12 @@ private:
         bool autoRepeat{false};
         ushort count{1};
         quint32 nativeScanCode{};
+        quint32 nativeVirtualKey{};
+    };
+    struct PendingKeyboardRelease {
+        CustomKeyboardRoute route;
+        PendingKeyboardKey key;
+        QPointer<QQuickItem> target;
     };
     struct CustomKeyboardRouteState {
         QList<CustomKeyboardRoute> routes;
@@ -191,10 +198,15 @@ private:
         QList<PendingKeyboardKey> pendingEvents;
         QPointer<QQuickItem> pendingTarget;
         CustomKeyboardRoute pendingExact;
+        QList<PendingKeyboardRelease> pendingReleases;
         QPointer<QTimer> sequenceTimer;
         bool hasPendingExact{false};
         bool enabled{false};
     };
+    void dispatchCustomKeyboardRoute(QQuickWindow *window,
+                                     const CustomKeyboardRoute &route,
+                                     const PendingKeyboardKey &key,
+                                     bool released = false);
     class WindowContext;
     [[nodiscard]] WindowContext *createWindow();
     void initializeWindow(WindowContext *context);
