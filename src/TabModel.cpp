@@ -536,7 +536,7 @@ std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
                                              const QString &presetName,
                                              ContainerRegistry *containers,
                                              const QString &inheritedContainer = {},
-                                             bool hold = false, bool sshReconnect = false)
+                                             bool hold = false, bool sshReconnect = false, bool startImmediately = false)
 {
     auto session = std::make_unique<TerminalSession>(settings, presets);
 
@@ -572,9 +572,15 @@ std::unique_ptr<TerminalSession> makeSession(TerminalSettings *settings,
 
     session->setHoldOpen(hold);
     if(sshReconnect)session->setSshReconnect(launch);
-    QTimer::singleShot(0, session.get(), [target = session.get(), launch] {
-        target->start(launch);
-    });
+    if (startImmediately) {
+        if (!session->start(launch)) {
+            return {};
+        }
+    } else {
+        QTimer::singleShot(0, session.get(), [target = session.get(), launch] {
+            target->start(launch);
+        });
+    }
 
     return session;
 }
@@ -1839,7 +1845,12 @@ bool TabModel::restorePreparedWorkspace(const QByteArray &bytes, bool allowRepla
     return true;
 }
 
-bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName, bool hold, const QString &title,bool sshReconnect)
+bool TabModel::launchTab(const LaunchRequest &request,
+                         const QString &presetName,
+                         bool hold,
+                         const QString &title,
+                         bool sshReconnect,
+                         bool startImmediately)
 {
     const bool traceStartup{StartupTrace::enabled()};
     QElapsedTimer startupPhase;
@@ -1847,7 +1858,15 @@ bool TabModel::launchTab(const LaunchRequest &request, const QString &presetName
         startupPhase.start();
     }
     auto session =
-        makeSession(m_settings, m_presets, request, presetName, m_containers, currentSession() ? currentSession()->launchContainerId() : QString{}, hold,sshReconnect);
+        makeSession(m_settings,
+                    m_presets,
+                    request,
+                    presetName,
+                    m_containers,
+                    currentSession() ? currentSession()->launchContainerId() : QString{},
+                    hold,
+                    sshReconnect,
+                    startImmediately);
     if (traceStartup) {
         StartupTrace::duration("terminal-session-created", startupPhase.nsecsElapsed());
         startupPhase.restart();

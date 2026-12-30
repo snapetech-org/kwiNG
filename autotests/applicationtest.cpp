@@ -107,6 +107,7 @@ private Q_SLOTS:
     void inputMethodComposition();
     void keyboardPanes();
     void actionPicker();
+    void startupStartsShellBeforeQml();
     void actionPickerFirstInput();
     void firstInputLatency();
     void firstShortcutLatency();
@@ -448,6 +449,39 @@ void ApplicationTest::actionPickerFirstInput()
     QVERIFY(secondPaneActionsLoader);
     QVERIFY(secondPaneActionsLoader->property("active").toBool());
     QVERIFY(secondPaneActionsLoader->property("item").value<QObject *>());
+}
+
+void ApplicationTest::startupStartsShellBeforeQml()
+{
+    ApplicationFixture fixture;
+    QVERIFY(fixture.prepareShell());
+    QVERIFY(fixture.presets.setDefaultPreset(QStringLiteral("Test shell")));
+
+    QPointer<QQuickWindow> window{fixture.windows.launch({.startup = true})};
+    QVERIFY(window);
+    auto *sessions = fixture.windows.sessions(window);
+    QVERIFY(sessions);
+    auto *session = sessions->currentSession();
+    QVERIFY(session);
+    // Clean startup starts the PTY before synchronously constructing Main.qml.
+    QCOMPARE(session->state(), Session::State::Starting);
+
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QTRY_VERIFY(qobject_cast<TerminalView *>(window->activeFocusItem()));
+    QTRY_VERIFY(session->isActive());
+    QSignalSpy outputSpy{session, &Session::outputChunkReceived};
+    typeText(window, "echo k01startupready");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY([&] {
+        for (const auto &arguments : outputSpy) {
+            if (arguments.size() == 1 && arguments.constFirst().toByteArray().contains("k01startupready")) {
+                return true;
+            }
+        }
+        return false;
+    }());
 }
 
 // Measure first terminal text with deferred action setup held behind the frame callback.

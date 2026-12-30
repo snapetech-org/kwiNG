@@ -60,7 +60,7 @@ if(BUILD_APP)
     target_compile_definitions(applicationtest PRIVATE QT_FORCE_ASSERTS)
     ecm_mark_as_test(applicationtest)
     foreach(workflow IN ITEMS
-            keyboardTabsAndSearch inputMethodComposition actionPicker actionPickerFirstInput
+            keyboardTabsAndSearch inputMethodComposition actionPicker startupStartsShellBeforeQml actionPickerFirstInput
             firstInputLatency firstShortcutLatency firstToolLatency secondWindowLatency secondWindowFirstShortcutLatency
             secondWindowActionsOnDemand presetActionsLoadAfterFirstFrame keyToolBarLazyInitialization
             keyboardPanes closePaneButton detachPreservesSession pastePreview gettingStartedTour desktopWallpaperFallback

@@ -1011,6 +1011,15 @@ void WindowManager::disposeWindow(WindowContext *context)
 
 WindowManager::WindowContext *WindowManager::createWindow()
 {
+    auto *context = createWindowContext();
+    if (!context || !createWindowSurface(context)) {
+        return nullptr;
+    }
+    return context;
+}
+
+WindowManager::WindowContext *WindowManager::createWindowContext()
+{
     const bool traceStartup{StartupTrace::enabled()};
     QElapsedTimer startupPhase;
     if (traceStartup) {
@@ -1018,11 +1027,105 @@ WindowManager::WindowContext *WindowManager::createWindow()
     }
     auto *context = new WindowContext{m_settings, m_presets, this};
     context->workspaceGroupId = m_activeWorkspaceGroupId;
-    QQmlComponent component{m_engine.get()};
     if (traceStartup) {
         StartupTrace::duration("window-context-ready", startupPhase.nsecsElapsed());
-        startupPhase.restart();
     }
+
+    connect(context->sessions, &TabModel::allClosed, context, [this, context] {
+        disposeWindow(context);
+    });
+
+    connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::updateProgress);
+    connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::currentIndexChanged, this, &WindowManager::automationSessionsChanged);
+    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::tabPaneCountChanged, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::rowsMoved, this, &WindowManager::panePickerChanged);
+    connect(context->sessions, &TabModel::countChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::currentIndexChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::currentSessionChanged, this, [this] {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::sessionAdded, this, [this](TerminalSession *) {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::sessionRemoved, this, [this](TerminalSession *) {
+        scheduleWorkspaceSetRecoverySnapshot();
+    });
+    connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
+        Q_EMIT automationSessionsChanged();
+        connect(session, &TerminalSession::attentionChanged, context, [this] {
+            Q_EMIT panePickerChanged();
+        });
+        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
+            Q_EMIT panePickerChanged();
+        });
+        connect(session, &TerminalSession::progressChanged, context, [this] {
+            updateProgress();
+        });
+        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
+            scheduleWorkspaceSetRecoverySnapshot();
+        });
+        connect(session, &TerminalSession::privatePaneChanged, this, &WindowManager::automationSessionsChanged);
+    });
+    connect(context->sessions, &TabModel::sessionRemoved, context, [context](TerminalSession *session) {
+        disconnect(session, nullptr, context, nullptr);
+    });
+    connect(context->sessions, &TabModel::sessionRemoved, this, &WindowManager::automationSessionsChanged);
+
+    connect(context->sessions,
+            &TabModel::newWindowRequested,
+            this,
+            [this](const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer) {
+                LaunchOptions options{};
+                options.presetName = presetName;
+                options.launch.contextDirectory = contextDirectory;
+                if (!inheritedContainer.isEmpty()) {
+                    options.launch.container = inheritedContainer;
+                }
+                launch(options);
+            });
+
+    connect(context->sessions, &TabModel::detachRequested, this, [this, context](TerminalTab *tab) {
+        detach(context, tab);
+    });
+
+    connect(context->sessions, &TabModel::quitRequested, this, [this, context](bool force) {
+        requestQuit(context, force);
+    });
+
+    connect(context->sessions, &TabModel::closeRequestCancelled, this, [this, context] {
+        cancelQuit(context->sessions);
+    });
+
+    connect(context, &QObject::destroyed, this, [this, context] {
+        m_windows.removeAll(context);
+        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
+        updateProgress();
+    });
+
+    m_windows.append(context);
+
+    return context;
+}
+
+bool WindowManager::createWindowSurface(WindowContext *context)
+{
+    if (!context) {
+        return false;
+    }
+
+    const bool traceStartup{StartupTrace::enabled()};
+    QElapsedTimer startupPhase;
+    if (traceStartup) {
+        startupPhase.start();
+    }
+    QQmlComponent component{m_engine.get()};
     component.loadFromModule(QStringLiteral("io.github.snapetech_org.kwing"), QStringLiteral("Main"));
     if (traceStartup) {
         StartupTrace::duration("main-qml-loaded", startupPhase.nsecsElapsed());
@@ -1049,7 +1152,7 @@ WindowManager::WindowContext *WindowManager::createWindow()
         delete root;
         delete context;
 
-        return nullptr;
+        return false;
     }
 
     context->window->QObject::setParent(context);
@@ -1107,32 +1210,6 @@ WindowManager::WindowContext *WindowManager::createWindow()
         }
     });
 
-    connect(context->sessions, &TabModel::allClosed, context, [this, context] {
-        disposeWindow(context);
-    });
-
-    connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::updateProgress);
-    connect(context->sessions, &TabModel::currentSessionChanged, this, &WindowManager::automationSessionsChanged);
-    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::automationSessionsChanged);
-    connect(context->sessions, &TabModel::currentIndexChanged, this, &WindowManager::automationSessionsChanged);
-    connect(context->sessions, &TabModel::countChanged, this, &WindowManager::panePickerChanged);
-    connect(context->sessions, &TabModel::tabPaneCountChanged, this, &WindowManager::panePickerChanged);
-    connect(context->sessions, &TabModel::rowsMoved, this, &WindowManager::panePickerChanged);
-    connect(context->sessions, &TabModel::countChanged, this, [this] {
-        scheduleWorkspaceSetRecoverySnapshot();
-    });
-    connect(context->sessions, &TabModel::currentIndexChanged, this, [this] {
-        scheduleWorkspaceSetRecoverySnapshot();
-    });
-    connect(context->sessions, &TabModel::currentSessionChanged, this, [this] {
-        scheduleWorkspaceSetRecoverySnapshot();
-    });
-    connect(context->sessions, &TabModel::sessionAdded, this, [this](TerminalSession *) {
-        scheduleWorkspaceSetRecoverySnapshot();
-    });
-    connect(context->sessions, &TabModel::sessionRemoved, this, [this](TerminalSession *) {
-        scheduleWorkspaceSetRecoverySnapshot();
-    });
     connect(context->window, &QWindow::xChanged, this, [this] {
         scheduleWorkspaceSetRecoverySnapshot();
     });
@@ -1148,65 +1225,11 @@ WindowManager::WindowContext *WindowManager::createWindow()
     connect(context->window, &QWindow::windowStateChanged, this, [this] {
         scheduleWorkspaceSetRecoverySnapshot();
     });
-    connect(context->sessions, &TabModel::sessionAdded, context, [this, context](TerminalSession *session) {
-        Q_EMIT automationSessionsChanged();
-        connect(session, &TerminalSession::attentionChanged, context, [this] {
-            Q_EMIT panePickerChanged();
-        });
-        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
-            Q_EMIT panePickerChanged();
-        });
-        connect(session, &TerminalSession::progressChanged, context, [this] {
-            updateProgress();
-        });
-        connect(session, &TerminalSession::privatePaneChanged, context, [this] {
-            scheduleWorkspaceSetRecoverySnapshot();
-        });
-        connect(session, &TerminalSession::privatePaneChanged, this, &WindowManager::automationSessionsChanged);
-    });
-    connect(context->sessions, &TabModel::sessionRemoved, context, [context](TerminalSession *session) {
-        disconnect(session, nullptr, context, nullptr);
-    });
-    connect(context->sessions, &TabModel::sessionRemoved, this, &WindowManager::automationSessionsChanged);
-
-    connect(context->sessions,
-            &TabModel::newWindowRequested,
-            this,
-            [this](const QString &presetName, const QString &contextDirectory, const QString &inheritedContainer) {
-                LaunchOptions options{};
-                options.presetName = presetName;
-                options.launch.contextDirectory = contextDirectory;
-                if (!inheritedContainer.isEmpty()) {
-                    options.launch.container = inheritedContainer;
-                }
-                launch(options);
-            });
-
-    connect(context->sessions, &TabModel::detachRequested, this, [this, context](TerminalTab *tab) {
-        detach(context, tab);
-    });
-
-    connect(context->sessions, &TabModel::quitRequested, this, [this, context](bool force) {
-        requestQuit(context, force);
-    });
-
     connect(context->sessions, &TabModel::closeConfirmationRequested, context->window, [this, context] {
         activate(context);
     });
 
-    connect(context->sessions, &TabModel::closeRequestCancelled, this, [this, context] {
-        cancelQuit(context->sessions);
-    });
-
-    connect(context, &QObject::destroyed, this, [this, context] {
-        m_windows.removeAll(context);
-        QMetaObject::invokeMethod(this, &WindowManager::panePickerChanged, Qt::QueuedConnection);
-        updateProgress();
-    });
-
-    m_windows.append(context);
-
-    return context;
+    return true;
 }
 
 void WindowManager::initializeWindow(WindowContext *context)
@@ -2479,18 +2502,29 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
         }
     }
 
+    LaunchRequest request{options.launch};
+    QString presetName{options.presetName};
+    bool restored = false;
+
     if (newWindow) {
         // Reject a missing explicit preset before creating any QML window.
         if(!options.presetName.isEmpty()&&!m_presets->preset(options.presetName))return nullptr;
-        context = createWindow();
+        if (plainStartup && pendingRecovery.isEmpty() && !m_settings->restoreLastLayoutOnStartup()) {
+            context = createWindowContext();
+            if (context && context->sessions->recoveryEntries().isEmpty()) {
+                restored = context->sessions->launchTab(request, presetName, options.hold, options.title, false, true);
+            }
+            if (!context || !createWindowSurface(context)) {
+                return nullptr;
+            }
+        } else {
+            context = createWindow();
+        }
     }
 
     if (!context) {
         return nullptr;
     }
-
-    LaunchRequest request{options.launch};
-    QString presetName{options.presetName};
 
     if (options.newTab && context->sessions->currentSession()) {
         const auto *current = context->sessions->currentSession();
@@ -2504,8 +2538,7 @@ QQuickWindow *WindowManager::launch(const LaunchOptions &options)
         }
     }
 
-    bool restored = false;
-    if (plainStartup && pendingRecovery.isEmpty()) {
+    if (!restored && plainStartup && pendingRecovery.isEmpty()) {
         const auto snapshots = context->sessions->recoveryEntries();
         if (!snapshots.isEmpty()) {
             pendingRecovery = snapshots.constFirst().toMap().value(QStringLiteral("name")).toString();

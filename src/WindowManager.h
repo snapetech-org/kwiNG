@@ -141,6 +141,8 @@ Q_SIGNALS:
 private:
     class WindowContext;
     [[nodiscard]] WindowContext *createWindow();
+    [[nodiscard]] WindowContext *createWindowContext();
+    [[nodiscard]] bool createWindowSurface(WindowContext *context);
     void initializeWindow(WindowContext *context);
     [[nodiscard]] WindowContext *contextForSessions(const TabModel *sessionModel) const;
     void activate(WindowContext *context, bool fullscreen = false);
