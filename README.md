@@ -45,6 +45,13 @@ through an operator-managed secure SSH gateway; mobile clients still connect
 directly to SSH. Vendor TV packaging and terminal feature parity remain active
 work. See the client’s platform matrix before relying on a target.
 
+<table>
+<tr>
+<td width="77%" align="center" valign="top"><a href="docs/readme/slint-browser.png"><img src="docs/readme/slint-browser.png" alt="The kwiNG Slint browser client before starting an SSH session" width="100%" /></a><br /><sub>Slint browser client</sub></td>
+<td width="23%" align="center" valign="top"><a href="docs/readme/slint-connection.png"><img src="docs/readme/slint-connection.png" alt="kwiNG browser connection profiles, gateway and SSH host settings" width="100%" /></a><br /><sub>Connect to SSH</sub></td>
+</tr>
+</table>
+
 Use **Find an Action** (Ctrl+Shift+P) to access command drafts, snippets, workspaces, connection and console tools, cross-pane search and group input. See the [workspace tools guide](docs/workspace-tools.md) and [competitor parity tracker](docs/competitor-parity-progress.md).
 
 ## Documentation
