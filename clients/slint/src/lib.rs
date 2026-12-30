@@ -31,6 +31,8 @@ pub fn run() {
         webbrowser::open(&uri).is_ok()
     });
     window.set_macos(cfg!(target_os = "macos"));
+    window.set_theme_name(appearance::load_theme().into());
+    window.on_save_theme(|theme| appearance::save_theme(theme.as_str()));
     window.set_default_font_pt(appearance::load());
     window.on_save_font(appearance::save);
     window.set_app_shortcuts(appearance::load_app_shortcuts());
@@ -320,4 +322,69 @@ pub fn android_main(app: slint::android::AndroidApp) {
         return;
     }
     run();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod accessibility_tests {
+    use super::*;
+    use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+
+    #[test]
+    fn terminal_rows_expose_accessible_values_and_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint accessibility test window");
+        let row = TerminalRow {
+            columns: 96,
+            cursor_column: -1,
+            cursor_visible: false,
+            search_highlight: false,
+            accessible_label: "Shell prompt".into(),
+            accessible_value: "user@host$ whoami".into(),
+            segments: std::rc::Rc::new(slint::VecModel::default()).into(),
+        };
+        let output = TerminalRow {
+            accessible_label: "Command output".into(),
+            accessible_value: "build completed".into(),
+            ..row.clone()
+        };
+        window.set_terminal_rows(std::rc::Rc::new(slint::VecModel::from(vec![row, output])).into());
+
+        let rows =
+            ElementHandle::find_by_accessible_label(&window, "Shell prompt").collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].accessible_role(), Some(AccessibleRole::Text));
+        assert_eq!(
+            rows[0].accessible_value().unwrap().as_str(),
+            "user@host$ whoami"
+        );
+        assert_eq!(rows[0].accessible_id().unwrap().as_str(), "terminal-row-0");
+
+        let output = ElementHandle::find_by_accessible_label(&window, "Command output")
+            .next()
+            .expect("command output row in Slint accessibility tree");
+        assert_eq!(output.accessible_role(), Some(AccessibleRole::Text));
+        assert_eq!(
+            output.accessible_value().unwrap().as_str(),
+            "build completed"
+        );
+        assert_eq!(output.accessible_id().unwrap().as_str(), "terminal-row-1");
+    }
+
+    #[test]
+    fn appearance_settings_expose_the_theme_selector_accessibly() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint settings test window");
+        window.set_settings_visible(true);
+
+        let theme = ElementHandle::find_by_accessible_label(
+            &window,
+            "Application and terminal color theme",
+        )
+        .next()
+        .expect("theme selector in Slint accessibility tree");
+        assert_eq!(theme.accessible_role(), Some(AccessibleRole::Combobox));
+        assert_eq!(theme.accessible_value().unwrap().as_str(), "Dark");
+    }
 }

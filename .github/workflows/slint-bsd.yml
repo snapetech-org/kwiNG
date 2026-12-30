@@ -10,6 +10,8 @@ on:
       - 'clients/slint/build.rs'
       - 'clients/slint/src/**'
       - 'clients/slint/ui/**'
+      - 'clients/slint/packaging/**'
+      - 'clients/slint/tests/test_desktop_bundle.py'
       - '.github/workflows/slint-bsd.yml'
   push:
     branches: [main]
@@ -19,6 +21,8 @@ on:
       - 'clients/slint/build.rs'
       - 'clients/slint/src/**'
       - 'clients/slint/ui/**'
+      - 'clients/slint/packaging/**'
+      - 'clients/slint/tests/test_desktop_bundle.py'
       - '.github/workflows/slint-bsd.yml'
 
 permissions:
@@ -41,7 +45,7 @@ jobs:
         with:
           release: '15.2'
           arch: x86_64
-          copyback: false
+          copyback: true
           prepare: |
             set -eu
             pkg install -y rust pkgconf fontconfig freetype2 libX11 libXcursor libxkbcommon wayland
@@ -51,10 +55,27 @@ jobs:
           run: |
             set -eu
             export ZIG=/tmp/zig-x86_64-freebsd-0.17.1/zig
+            export CARGO_TARGET_DIR=/tmp/kwing-slint-target
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
             cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            mkdir -p clients/slint/target/release
+            cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
+      - name: Package FreeBSD desktop bundle
+        run: >-
+          python3 clients/slint/packaging/package_desktop.py
+          --binary clients/slint/target/release/kwing-slint
+          --platform FreeBSD
+          --architecture x86_64
+          --output "$RUNNER_TEMP/kwing-slint-bsd-bundles"
+      - name: Upload FreeBSD desktop bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-desktop-bundle-FreeBSD-x86_64
+          path: ${{ runner.temp }}/kwing-slint-bsd-bundles/*
+          if-no-files-found: error
+          retention-days: 14
 
   netbsd:
     needs: freebsd
@@ -69,7 +90,7 @@ jobs:
         with:
           release: '11.1'
           arch: x86_64
-          copyback: false
+          copyback: true
           prepare: |
             set -eu
             ftp -o /tmp/xbase.tar.xz https://cdn.NetBSD.org/pub/NetBSD/NetBSD-11.1/amd64/binary/sets/xbase.tar.xz
@@ -84,10 +105,27 @@ jobs:
           run: |
             set -eu
             export ZIG=/tmp/zig-x86_64-netbsd-0.17.1/zig
+            export CARGO_TARGET_DIR=/tmp/kwing-slint-target
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
             cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            mkdir -p clients/slint/target/release
+            cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
+      - name: Package NetBSD desktop bundle
+        run: >-
+          python3 clients/slint/packaging/package_desktop.py
+          --binary clients/slint/target/release/kwing-slint
+          --platform NetBSD
+          --architecture x86_64
+          --output "$RUNNER_TEMP/kwing-slint-bsd-bundles"
+      - name: Upload NetBSD desktop bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-desktop-bundle-NetBSD-x86_64
+          path: ${{ runner.temp }}/kwing-slint-bsd-bundles/*
+          if-no-files-found: error
+          retention-days: 14
 
   openbsd:
     needs: netbsd
@@ -102,7 +140,7 @@ jobs:
         with:
           release: '8.0'
           arch: x86_64
-          copyback: false
+          copyback: true
           prepare: |
             set -eu
             ftp -o /tmp/xbase80.tgz https://cdn.openbsd.org/pub/OpenBSD/8.0/amd64/xbase80.tgz
@@ -118,7 +156,24 @@ jobs:
             set -eu
             export PKG_CONFIG=/usr/local/bin/pkg-config
             export ZIG=/tmp/zig-x86_64-openbsd-0.17.1/zig
+            export CARGO_TARGET_DIR=/tmp/kwing-slint-target
             rustc --version
             cargo --version
             cargo build --locked --release --manifest-path clients/slint/Cargo.toml
             cargo test --locked --release --lib --manifest-path clients/slint/Cargo.toml
+            mkdir -p clients/slint/target/release
+            cp "$CARGO_TARGET_DIR/release/kwing-slint" clients/slint/target/release/kwing-slint
+      - name: Package OpenBSD desktop bundle
+        run: >-
+          python3 clients/slint/packaging/package_desktop.py
+          --binary clients/slint/target/release/kwing-slint
+          --platform OpenBSD
+          --architecture x86_64
+          --output "$RUNNER_TEMP/kwing-slint-bsd-bundles"
+      - name: Upload OpenBSD desktop bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: slint-desktop-bundle-OpenBSD-x86_64
+          path: ${{ runner.temp }}/kwing-slint-bsd-bundles/*
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: 2026 SnapeTech contributors
+# SPDX-License-Identifier: GPL-3.0-only
+
+from __future__ import annotations
+
+import io
+import plistlib
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT / "clients/slint/packaging"))
+
+from package_desktop import package_desktop  # noqa: E402
+
+
+class DesktopBundleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory(prefix="kwing-desktop-bundle-test-")
+        self.root = Path(self.temporary.name)
+        self.binary = self.root / "kwing-slint"
+        self.binary.write_bytes(b"test executable")
+        self.output = self.root / "output"
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_linux_tarball_contains_installable_files_and_permissions(self) -> None:
+        package = package_desktop(self.binary, "Linux", "X64", self.output)
+        self.assertEqual(package.name, "kwing-slint-0.1.0-linux-x86_64.tar.gz")
+        extracted = self.root / "extracted"
+        extracted.mkdir()
+        with tarfile.open(package, "r:gz") as archive:
+            names = set(archive.getnames())
+            executable = archive.getmember("kwing-slint-0.1.0-linux-x86_64/bin/kwing-slint")
+            installer = archive.getmember("kwing-slint-0.1.0-linux-x86_64/install.sh")
+            archive.extractall(extracted)
+        self.assertIn("kwing-slint-0.1.0-linux-x86_64/share/applications/io.github.snapetech_org.kwing.desktop", names)
+        self.assertIn("kwing-slint-0.1.0-linux-x86_64/GPL-3.0-only.txt", names)
+        self.assertTrue(executable.mode & stat.S_IXUSR)
+        self.assertTrue(installer.mode & stat.S_IXUSR)
+
+        prefix = self.root / 'install prefix & "quoted" % $cash `tick`'
+        staged = extracted / "kwing-slint-0.1.0-linux-x86_64"
+        subprocess.run(["sh", str(staged / "install.sh"), str(prefix)], check=True, capture_output=True, text=True)
+        desktop_entry = prefix / "share/applications/io.github.snapetech_org.kwing.desktop"
+        installed_exec = (prefix / "bin/kwing-slint").as_posix()
+        escaped_exec = (
+            installed_exec.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("%", "%%")
+            .replace("`", "\\`")
+            .replace("$", "\\$")
+        )
+        self.assertIn(f'Exec="{escaped_exec}"', desktop_entry.read_text(encoding="utf-8"))
+
+    def test_windows_archive_contains_native_executable(self) -> None:
+        package = package_desktop(self.binary, "Windows", "ARM64", self.output)
+        self.assertEqual(package.name, "kwing-slint-0.1.0-windows-aarch64.zip")
+        with zipfile.ZipFile(package) as archive:
+            names = set(archive.namelist())
+        prefix = "kwing-slint-0.1.0-windows-aarch64/"
+        self.assertIn(prefix + "kwing-slint.exe", names)
+        self.assertIn(prefix + "README.md", names)
+        self.assertIn(prefix + "GPL-3.0-only.txt", names)
+
+    def test_bsd_archives_have_a_generic_unix_launcher_and_install_script(self) -> None:
+        for platform in ("FreeBSD", "NetBSD", "OpenBSD"):
+            with self.subTest(platform=platform):
+                package = package_desktop(self.binary, platform, "x86_64", self.output)
+                self.assertEqual(
+                    package.name,
+                    f"kwing-slint-0.1.0-{platform.lower()}-x86_64.tar.gz",
+                )
+                with tarfile.open(package, "r:gz") as archive:
+                    prefix = f"kwing-slint-0.1.0-{platform.lower()}-x86_64/"
+                    names = set(archive.getnames())
+                    self.assertIn(prefix + "bin/kwing-slint", names)
+                    self.assertIn(prefix + "install.sh", names)
+                    self.assertIn(prefix + "GPL-3.0-only.txt", names)
+                    self.assertIn(
+                        prefix + "share/applications/io.github.snapetech_org.kwing.desktop",
+                        names,
+                    )
+
+    def test_macos_archive_contains_app_bundle_metadata(self) -> None:
+        package = package_desktop(self.binary, "macOS", "ARM64", self.output)
+        self.assertEqual(package.name, "kwing-slint-0.1.0-macos-aarch64.zip")
+        with zipfile.ZipFile(package) as archive:
+            info_path = "kwing-slint-0.1.0-macos-aarch64/kwiNG.app/Contents/Info.plist"
+            info = plistlib.load(io.BytesIO(archive.read(info_path)))
+            executable = "kwing-slint-0.1.0-macos-aarch64/kwiNG.app/Contents/MacOS/kwing-slint"
+            self.assertIn(executable, archive.namelist())
+        self.assertEqual(info["CFBundleIdentifier"], "org.snapetech.kwing.slint")
+        self.assertEqual(info["CFBundleExecutable"], "kwing-slint")
+        self.assertEqual(info["CFBundlePackageType"], "APPL")
+
+
+if __name__ == "__main__":
+    unittest.main()

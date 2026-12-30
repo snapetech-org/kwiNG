@@ -21,6 +21,9 @@ in the user's configuration directory (app storage on mobile) or browser
 local storage. If storage is unavailable, zoom still works and the control
 offers to retry saving.
 
+Open **Settings** to choose a dark, light, or high-contrast theme. The choice
+updates the app and all open terminal tabs, then persists on this device.
+
 ## Build and run
 
 Install Rust 1.96 or newer and the native build prerequisites for Slint’s Winit
@@ -159,6 +162,8 @@ unsigned Android App Bundle, unsigned iOS
 simulator and arm64 device apps, webOS IPK, Vega VPKG packages and Linux gateway executable as
 14-day GitHub Actions artifacts. Tizen WGT creation still needs a locally
 configured Samsung TV certificate profile and its distributor package ID.
+The BSD workflow also uploads generic FreeBSD, NetBSD, and OpenBSD user-install
+tarballs as 14-day artifacts.
 The mobile artifacts are for device qualification; signed store packages are
 not produced by this workflow. The gateway artifact is an unsigned server
 binary and still needs an operator-managed TLS proxy and deployment.
@@ -170,7 +175,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | Linux desktop | Slint Winit, X11 or Wayland | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
 | Windows desktop | Slint Winit; hosted x64 and native Windows 11 ARM64 build and launch checks | ConPTY through `portable-pty`; pinned SSH password, imported private key, keyboard-interactive/MFA, and Windows OpenSSH agent pipe |
 | macOS desktop | Slint Winit | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK` |
-| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`) | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input and device qualification pending |
+| BSD desktop | Hosted release builds passed on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0 (`a97b07f`); the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; compositor, input, native package-manager format and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client | Password-only gateway transport; gateway deployment and end-to-end session qualification pending |
@@ -193,9 +198,10 @@ gateway use, and real-device qualification. See Samsung's
 LG's [web engine matrix](https://webostv.developer.lge.com/develop/specifications/web-api-and-web-engine),
 and Amazon's [Vega WebView guide](https://developer.amazon.com/docs/vega/latest/overview-of-webview).
 
-Native terminal surfaces expose the visible text viewport to screen readers as
-a single accessible text value. In the browser, the HTML controls provide
-keyboard-accessible Connect SSH, cancel, disconnect confirmation, older/newer
+Native terminal surfaces expose visible rows as separate accessible text,
+with viewport row IDs and OSC 133 prompt, command-input, and command-output
+labels; hyperlink controls remain individually actionable. In the browser, the HTML controls
+provide keyboard-accessible Connect SSH, cancel, disconnect confirmation, older/newer
 scrollback, text-size controls, live session status, transcript, and select/copy
 actions.
 Scrollback Find has exact search, previous/next navigation, status, and Escape
@@ -203,8 +209,10 @@ handling. The connection form has labeled gateway and SSH fields, saved-host-key
 lookup, validation status, Escape handling, and a focus trap.
 The terminal transcript and review dialog use DOM text and controls so browser
 assistive technology can reach and select output. When a shell emits OSC 133
-markers, the accessible transcript labels primary and continuation prompt rows.
-Screen-reader behavior still needs qualification on every browser and TV target.
+markers, the accessible transcript labels prompt, command-input, and
+command-output rows.
+Screen-reader behavior still needs qualification on every native OS, browser,
+and TV target.
 
 In a browser session, **Type to terminal** opens a masked DOM text field so
 touch keyboards can send text to the canvas terminal. Characters and completed
@@ -249,3 +257,12 @@ selection, search and copy. The browser SSH form uses the same gateway ticket
 flow as the Slint canvas dialog; its password and gateway token fields are
 cleared on submission or close. Screen-reader and real-browser behavior still
 need qualification.
+
+## Desktop bundles
+
+The **Slint clients** workflow builds portable Linux tarballs, Windows zip
+archives, and macOS app-bundle archives for its native desktop runners. The
+Linux archive includes an install script that defaults to `~/.local`. These
+are unsigned CI artifacts retained for 14 days; they are not store packages or
+signed releases. Signing, native installation and upgrade checks, and rollback
+qualification remain open.

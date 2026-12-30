@@ -4,6 +4,9 @@ import { Button, CheckBox, ComboBox, LineEdit, ScrollView, TextEdit } from "std-
 
 component PasswordInput inherits Rectangle {
     in-out property <string> text: "";
+    in property <color> theme-background: #10151c;
+    in property <color> theme-border: #394453;
+    in property <color> theme-text: #e6edf3;
     in property <string> input-label: "SSH password";
     in property <string> input-placeholder: "Password is not saved";
     accessible-role: text-input;
@@ -13,8 +16,8 @@ component PasswordInput inherits Rectangle {
     accessible-action-set-value(value) => { root.text = value; }
     public function focus-input() { password-input.focus(); }
     height: 42px;
-    background: #10151c;
-    border-color: #394453;
+    background: root.theme-background;
+    border-color: root.theme-border;
     border-width: 1px;
     border-radius: 5px;
 
@@ -27,7 +30,7 @@ component PasswordInput inherits Rectangle {
         input-type: password;
         input-method-hints: { capitalization: none, auto-correct: false, auto-complete: false };
         accessible-role: none;
-        color: #e6edf3;
+        color: root.theme-text;
         font-family: "monospace";
         font-size: 13px;
         vertical-alignment: center;
@@ -37,6 +40,7 @@ component PasswordInput inherits Rectangle {
 component TerminalSearchBar inherits HorizontalLayout {
     in-out property <string> query: "";
     in-out property <string> result-status: "";
+    in property <color> secondary-text-color: #a9b5c3;
     callback search(string, bool);
     callback close();
     height: self.visible ? 42px : 0px;
@@ -79,7 +83,7 @@ component TerminalSearchBar inherits HorizontalLayout {
         min-width: 80px;
         text: root.result-status;
         accessible-role: text;
-        color: #a9b5c3;
+        color: root.secondary-text-color;
         font-size: 11px;
         vertical-alignment: center;
     }
@@ -133,7 +137,29 @@ export component MainWindow inherits Window {
     title: "kwiNG";
     preferred-width: 1120px;
     preferred-height: 740px;
-    background: #11151b;
+    background: root.app-background;
+
+    in-out property <string> theme-name: "Dark";
+    in-out property <bool> settings-visible: false;
+    in-out property <bool> theme-save-failed: false;
+    callback save-theme(string) -> bool;
+    callback apply-terminal-theme(string);
+    private property <bool> light-theme: root.theme-name == "Light";
+    private property <bool> high-contrast-theme: root.theme-name == "High contrast";
+    private property <color> app-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f3f6f9 : #11151b;
+    private property <color> terminal-background: root.high-contrast-theme ? #000000 : root.light-theme ? #f8fafc : #0d1117;
+    private property <color> panel-background: root.high-contrast-theme ? #000000 : root.light-theme ? #ffffff : #171c24;
+    private property <color> raised-background: root.high-contrast-theme ? #111111 : root.light-theme ? #e5eaf0 : #202833;
+    private property <color> toolbar-background: root.high-contrast-theme ? #000000 : root.light-theme ? #e9eef3 : #141a22;
+    private property <color> border-color: root.high-contrast-theme ? #ffffff : root.light-theme ? #8794a1 : #394453;
+    private property <color> primary-text: root.high-contrast-theme ? #ffffff : root.light-theme ? #15202b : #e6edf3;
+    private property <color> secondary-text: root.high-contrast-theme ? #ffffff : root.light-theme ? #34414d : #a9b5c3;
+    private property <color> subtle-text: root.high-contrast-theme ? #ffffff : root.light-theme ? #52606d : #738091;
+    private property <color> accent-color: root.high-contrast-theme ? #00ffff : root.light-theme ? #005a9c : #65c8ff;
+    private property <color> warning-color: root.high-contrast-theme ? #ffff00 : root.light-theme ? #805400 : #e7bf79;
+    private property <color> success-color: root.high-contrast-theme ? #00ff66 : root.light-theme ? #007a3d : #75d39b;
+    private property <color> idle-color: root.high-contrast-theme ? #ffffff : root.light-theme ? #52606d : #92a0b1;
+    private property <color> modal-scrim: root.high-contrast-theme ? #000000dd : #00000088;
 
     in-out property <[TerminalRow]> terminal-rows: [];
     in-out property <[TerminalImage]> terminal-images: [];
@@ -159,6 +185,10 @@ export component MainWindow inherits Window {
     in property <bool> macos: false;
     in-out property <bool> mobile-input-supported: false;
     in-out property <bool> connection-panel-visible: false;
+    changed settings-visible => {
+        if (self.settings-visible) { theme-choice.focus(); }
+        else { terminal-area.focus(); }
+    }
     in-out property <string> ssh-host: "";
     in-out property <string> ssh-port: "22";
     in-out property <bool> port-error: false;
@@ -478,7 +508,7 @@ export component MainWindow inherits Window {
     callback cancel-ssh-authentication();
     callback disconnect-session();
     out property <bool> disconnect-review: false;
-    private property <bool> modal-active: root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
+    private property <bool> modal-active: root.settings-visible || root.connection-panel-visible || root.disconnect-review || root.close-tab-review-visible || root.review-visible || root.link-review-visible || root.authentication-prompt-visible;
 
     public function keep-session() {
         root.disconnect-review = false;
@@ -531,28 +561,34 @@ export component MainWindow inherits Window {
 
         Rectangle {
             height: 48px;
-            background: #1a2029;
+            background: root.panel-background;
             HorizontalLayout {
                 padding-left: root.width >= 720px ? 18px : 6px;
                 padding-right: root.width >= 720px ? 18px : 6px;
                 spacing: root.width >= 720px ? 12px : 4px;
                 Text {
                     text: "kwiNG";
-                    color: #e6edf3;
+                    color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
+                Button {
+                    text: "Settings";
+                    accessible-label: "Open appearance settings";
+                    enabled: !root.modal-active;
+                    clicked => { root.settings-visible = true; }
+                }
                 if root.width >= 720px: Text {
                     text: "Cross-platform client · Slint";
-                    color: #8b98a8;
+                    color: root.secondary-text;
                     font-size: 13px;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.width >= 720px: Text {
                     text: root.connecting ? "CONNECTING" : root.session-active ? "CONNECTED" : "DISCONNECTED";
-                    color: root.connecting ? #e7bf79 : root.session-active ? #75d39b : #92a0b1;
+                    color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color;
                     font-size: 11px;
                     font-weight: 700;
                     vertical-alignment: center;
@@ -591,29 +627,29 @@ export component MainWindow inherits Window {
                 min-height: 0px;
                 visible: root.width >= 720px;
                 clip: true;
-                background: #171c24;
+                background: root.panel-background;
                 VerticalLayout {
                     padding: 16px;
                     spacing: 10px;
                     Text {
                         text: "SESSIONS";
-                        color: #8793a2;
+                        color: root.secondary-text;
                         font-size: 11px;
                         font-weight: 700;
                     }
                     Rectangle {
                         height: 38px;
                         border-radius: 6px;
-                        background: #293441;
+                        background: root.raised-background;
                         HorizontalLayout {
                             padding-left: 10px;
                             spacing: 9px;
-                            Text { text: "●"; color: root.connecting ? #e7bf79 : root.session-active ? #76d39b : #92a0b1; vertical-alignment: center; }
+                            Text { text: "●"; color: root.connecting ? root.warning-color : root.session-active ? root.success-color : root.idle-color; vertical-alignment: center; }
                             Text {
                                 text: root.session-title;
                                 min-width: 0px;
                                 overflow: elide;
-                                color: #e6edf3;
+                                color: root.primary-text;
                                 font-size: 13px;
                                 vertical-alignment: center;
                             }
@@ -622,12 +658,12 @@ export component MainWindow inherits Window {
                     Rectangle { vertical-stretch: 1; }
                     Text {
                         text: "Remote access";
-                        color: #9aa6b4;
+                        color: root.secondary-text;
                         font-size: 12px;
                     }
                     Text {
                         text: "SSH sessions verify a pinned server fingerprint before authentication.";
-                        color: #738091;
+                        color: root.subtle-text;
                         font-size: 11px;
                         wrap: word-wrap;
                     }
@@ -644,15 +680,15 @@ export component MainWindow inherits Window {
                 min-width: 0px;
                 min-height: 0px;
                 clip: true;
-                background: #0d1117;
-                border-color: #29323d;
+                background: root.terminal-background;
+                border-color: root.border-color;
                 border-width: 1px;
                 VerticalLayout {
                     spacing: 0px;
                     Rectangle {
                         visible: root.workspace-tabs-supported;
                         height: root.workspace-tabs-supported ? 40px : 0px;
-                        background: #111720;
+                        background: root.toolbar-background;
                         HorizontalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
@@ -698,7 +734,7 @@ export component MainWindow inherits Window {
                     }
                     Rectangle {
                         height: 38px;
-                        background: #141a22;
+                        background: root.toolbar-background;
                         HorizontalLayout {
                             padding-left: 14px;
                             padding-right: 14px;
@@ -766,13 +802,14 @@ export component MainWindow inherits Window {
                                 text: root.app-shortcuts
                                     ? "Shift+PageUp/PageDown scrolls history"
                                     : "Keyboard input goes to the terminal";
-                                color: #92a0b1;
+                                color: root.idle-color;
                                 font-size: 11px;
                                 vertical-alignment: center;
                             }
                         }
                     }
                     search-bar := TerminalSearchBar {
+                        secondary-text-color: root.secondary-text;
                         visible: root.search-visible;
                         query <=> root.search-query;
                         result-status <=> root.search-status;
@@ -925,7 +962,7 @@ export component MainWindow inherits Window {
                                     height: root.cell-height;
                                     clip: true;
                                     background: transparent;
-                                    border-color: row.search-highlight ? #e7bf79 : transparent;
+                                    border-color: row.search-highlight ? root.warning-color : transparent;
                                     border-width: row.search-highlight ? 1px : 0px;
                                     for image in root.terminal-images: Image {
                                         visible: image.layer == 0
@@ -981,7 +1018,7 @@ export component MainWindow inherits Window {
                                             y: parent.height - 2px;
                                             width: parent.width;
                                             height: 1px;
-                                            background: segment.hyperlink.is-empty ? segment.foreground : #65c8ff;
+                                            background: segment.hyperlink.is-empty ? segment.foreground : root.accent-color;
                                         }
                                         if !segment.hyperlink.is-empty: TouchArea {
                                             accessible-role: button;
@@ -1033,7 +1070,7 @@ export component MainWindow inherits Window {
                                         y: 1px;
                                         width: 2px;
                                         height: parent.height - 2px;
-                                        background: #e6edf3;
+                                        background: root.primary-text;
                                     }
                                 }
                             }
@@ -1093,7 +1130,7 @@ export component MainWindow inherits Window {
 
         Rectangle {
             height: !root.input-error.is-empty || (!root.session-active && root.width < 600px) ? 60px : 30px;
-            background: #151b23;
+            background: root.panel-background;
             HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
@@ -1111,7 +1148,7 @@ export component MainWindow inherits Window {
                             ? root.input-error : root.save-failed ? "Could not save the font size" : root.status;
                         changed text => { status-view.content-y = 0px; }
                         wrap: word-wrap;
-                        color: !root.input-error.is-empty || root.save-failed ? #e7bf79 : #a9b5c3;
+                        color: !root.input-error.is-empty || root.save-failed ? root.warning-color : root.secondary-text;
                         font-size: 12px;
                         vertical-alignment: center;
                     }
@@ -1144,7 +1181,7 @@ export component MainWindow inherits Window {
                 }
                 if root.width >= 600px: Text {
                     text: "Default: " + root.default-font-pt + " pt";
-                    color: #738091;
+                    color: root.subtle-text;
                     font-size: 11px;
                     vertical-alignment: center;
                 }
@@ -1159,13 +1196,13 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) { root.dismiss-review(); accept }
             else { reject }
         }
-        Rectangle { background: #11151b; TouchArea {} }
+        Rectangle { background: root.app-background; TouchArea {} }
         VerticalLayout {
             padding: 8px;
             spacing: 6px;
             Text {
                 text: root.review-pending ? "Reading terminal history…" : "Select and copy · output paused for review";
-                color: #c2d0df;
+                color: root.primary-text;
                 wrap: word-wrap;
                 accessible-role: text;
             }
@@ -1193,7 +1230,7 @@ export component MainWindow inherits Window {
                 }
                 Text {
                     text: root.review-count;
-                    color: #c2d0df;
+                    color: root.primary-text;
                     accessible-role: text;
                     vertical-alignment: center;
                 }
@@ -1225,24 +1262,24 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) { root.keep-session(); accept }
             else { reject }
         }
-        Rectangle { background: #0008; TouchArea {} }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
         Rectangle {
             width: min(400px, root.width - 24px);
             height: min(180px, root.height - 24px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: #202833;
+            background: root.raised-background;
             border-radius: 9px;
             accessible-role: region;
             accessible-label: "Disconnect this session?";
             VerticalLayout {
                 padding: 16px;
                 spacing: 8px;
-                Text { text: "Disconnect this session?"; color: #e6edf3; font-weight: 700; }
-                Text { text: root.session-title; color: #e7bf79; overflow: elide; min-width: 0px; }
+                Text { text: "Disconnect this session?"; color: root.primary-text; font-weight: 700; }
+                Text { text: root.session-title; color: root.warning-color; overflow: elide; min-width: 0px; }
                 Text {
                     text: "This clears the terminal history and may stop running commands.";
-                    color: #c9d4e0;
+                    color: root.secondary-text;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
@@ -1273,14 +1310,14 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) { root.dismiss-link-review(); accept }
             else { reject }
         }
-        Rectangle { background: #0008; TouchArea {} }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
         Rectangle {
             width: min(500px, root.width - 24px);
             height: min(230px, root.height - 24px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: #202833;
-            border-color: #3b4655;
+            background: root.raised-background;
+            border-color: root.border-color;
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
@@ -1288,10 +1325,10 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: "Open terminal link?"; color: #e6edf3; font-weight: 700; }
+                Text { text: "Open terminal link?"; color: root.primary-text; font-weight: 700; }
                 Text {
                     text: root.terminal-link-url;
-                    color: #65c8ff;
+                    color: root.accent-color;
                     wrap: word-wrap;
                     overflow: elide;
                     max-height: 96px;
@@ -1300,7 +1337,7 @@ export component MainWindow inherits Window {
                 }
                 Text {
                     text: "Terminal output supplied this destination. Open it only if you trust the source.";
-                    color: #a9b5c3;
+                    color: root.secondary-text;
                     wrap: word-wrap;
                     font-size: 12px;
                 }
@@ -1328,14 +1365,14 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) { root.close-tab-review-visible = false; accept }
             else { reject }
         }
-        Rectangle { background: #0008; TouchArea {} }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
         Rectangle {
             width: min(420px, root.width - 24px);
             height: min(190px, root.height - 24px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: #202833;
-            border-color: #3b4655;
+            background: root.raised-background;
+            border-color: root.border-color;
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
@@ -1343,11 +1380,11 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px;
                 spacing: 9px;
-                Text { text: "Close terminal tab?"; color: #e6edf3; font-weight: 700; }
-                Text { text: root.close-tab-title; color: #e7bf79; overflow: elide; min-width: 0px; }
+                Text { text: "Close terminal tab?"; color: root.primary-text; font-weight: 700; }
+                Text { text: root.close-tab-title; color: root.warning-color; overflow: elide; min-width: 0px; }
                 Text {
                     text: "The shell or remote connection will close and its scrollback will be discarded.";
-                    color: #c9d4e0;
+                    color: root.secondary-text;
                     wrap: word-wrap;
                 }
                 HorizontalLayout {
@@ -1377,14 +1414,14 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) { root.cancel-ssh-authentication(); accept }
             else { reject }
         }
-        Rectangle { background: #0008; TouchArea {} }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
         Rectangle {
             width: min(460px, root.width - 24px);
             height: min(340px, root.height - 24px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: #202833;
-            border-color: #3b4655;
+            background: root.raised-background;
+            border-color: root.border-color;
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
@@ -1394,7 +1431,7 @@ export component MainWindow inherits Window {
                 spacing: 10px;
                 Text {
                     text: root.authentication-name.is-empty ? "Additional SSH authentication" : root.authentication-name;
-                    color: #e6edf3;
+                    color: root.primary-text;
                     font-size: 18px;
                     font-weight: 700;
                     wrap: word-wrap;
@@ -1402,14 +1439,14 @@ export component MainWindow inherits Window {
                 Text {
                     visible: !root.authentication-instructions.is-empty;
                     text: root.authentication-instructions;
-                    color: #a9b5c3;
+                    color: root.secondary-text;
                     font-size: 12px;
                     wrap: word-wrap;
                     max-height: 110px;
                 }
                 Text {
                     text: root.authentication-prompt;
-                    color: #e6edf3;
+                    color: root.primary-text;
                     wrap: word-wrap;
                 }
                 authentication-visible-response := LineEdit {
@@ -1420,6 +1457,9 @@ export component MainWindow inherits Window {
                     height: 42px;
                 }
                 authentication-secret-response := PasswordInput {
+                    theme-background: root.terminal-background;
+                    theme-border: root.border-color;
+                    theme-text: root.primary-text;
                     visible: !root.authentication-echo;
                     text <=> root.authentication-response;
                     input-label: root.authentication-prompt;
@@ -1454,14 +1494,14 @@ export component MainWindow inherits Window {
             if (event.text == Key.Escape) { root.cancel-panel(); accept }
             else { reject }
         }
-        Rectangle { background: #0008; TouchArea {} }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
         Rectangle {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             width: min(500px, root.width - 24px);
             height: min(560px, root.height - 24px);
-            background: #202833;
-            border-color: #3b4655;
+            background: root.raised-background;
+            border-color: root.border-color;
             border-width: 1px;
             border-radius: 9px;
             accessible-role: region;
@@ -1477,13 +1517,13 @@ export component MainWindow inherits Window {
                     spacing: 8px;
                     Text {
                         text: "Connect to SSH";
-                        color: #e6edf3;
+                        color: root.primary-text;
                         font-size: 18px;
                         font-weight: 700;
                     }
                     Text {
                         text: "Use a SHA256 fingerprint from a trusted channel or load a saved host key. SSH authentication starts only after the host key matches; responses are not saved.";
-                        color: #a9b5c3;
+                        color: root.secondary-text;
                         font-size: 12px;
                         wrap: word-wrap;
                         max-height: 48px;
@@ -1521,7 +1561,7 @@ export component MainWindow inherits Window {
                     }
                     Text {
                         text: "Profiles and exported JSON never contain passwords or tokens. Remembered SSH passwords use the device credential store.";
-                        color: #a9b5c3;
+                        color: root.secondary-text;
                         font-size: 12px;
                         wrap: word-wrap;
                         max-height: 36px;
@@ -1559,7 +1599,7 @@ export component MainWindow inherits Window {
                     Text {
                         visible: root.gateway-supported;
                         text: "Browser access needs a trusted HTTPS gateway. The gateway receives the SSH password to open this connection.";
-                        color: #e7bf79;
+                        color: root.warning-color;
                         font-size: 12px;
                         wrap: word-wrap;
                         max-height: 44px;
@@ -1572,6 +1612,9 @@ export component MainWindow inherits Window {
                         height: 42px;
                     }
                     PasswordInput {
+                        theme-background: root.terminal-background;
+                        theme-border: root.border-color;
+                        theme-text: root.primary-text;
                         visible: root.gateway-supported;
                         text <=> root.gateway-token;
                         input-label: "Gateway access token";
@@ -1603,7 +1646,7 @@ export component MainWindow inherits Window {
                     if root.port-error: Text {
                         text: "Enter an SSH port from 1 to 65535.";
                         accessible-role: text;
-                        color: #e7bf79;
+                        color: root.warning-color;
                         wrap: word-wrap;
                         font-size: 12px;
                     }
@@ -1651,7 +1694,7 @@ export component MainWindow inherits Window {
                         }
                         Text {
                             text: root.ssh-private-key-selected ? "SSH private key loaded for this attempt" : "Key file is not saved";
-                            color: #a9b5c3;
+                            color: root.secondary-text;
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
@@ -1666,12 +1709,18 @@ export component MainWindow inherits Window {
                         }
                     }
                     PasswordInput {
+                        theme-background: root.terminal-background;
+                        theme-border: root.border-color;
+                        theme-text: root.primary-text;
                         visible: root.use-ssh-private-key;
                         text <=> root.ssh-private-key-passphrase;
                         input-label: "SSH private-key passphrase";
                         input-placeholder: "Passphrase is not saved";
                     }
                     PasswordInput {
+                        theme-background: root.terminal-background;
+                        theme-border: root.border-color;
+                        theme-text: root.primary-text;
                         visible: !root.use-ssh-agent && !root.use-ssh-keyboard-interactive && !root.use-ssh-private-key;
                         text <=> root.ssh-password;
                         input-label: "SSH password";
@@ -1706,7 +1755,7 @@ export component MainWindow inherits Window {
                     }
                     Text {
                         text: root.port-error ? "" : root.status;
-                        color: #e7bf79;
+                        color: root.warning-color;
                         wrap: word-wrap;
                         font-size: 12px;
                     }
@@ -1727,6 +1776,65 @@ export component MainWindow inherits Window {
                                 root.ssh-private-key-selected = false;
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    settings-panel := FocusScope {
+        visible: root.settings-visible;
+        enabled: root.settings-visible;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.settings-visible = false; accept }
+            else { reject }
+        }
+        Rectangle { background: root.modal-scrim; TouchArea {} }
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: root.width < 460px ? root.width - 24px : 420px;
+            height: 242px;
+            border-radius: 8px;
+            background: root.raised-background;
+            border-color: root.border-color;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: "Appearance";
+                    color: root.primary-text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Choose a color theme for the app and terminal. The high-contrast theme uses a black surface and bright text.";
+                    color: root.secondary-text;
+                    wrap: word-wrap;
+                }
+                theme-choice := ComboBox {
+                    model: ["Dark", "Light", "High contrast"];
+                    current-value: root.theme-name;
+                    accessible-label: "Application and terminal color theme";
+                    selected(value) => {
+                        root.theme-name = value;
+                        root.theme-save-failed = !root.save-theme(value);
+                        root.apply-terminal-theme(value);
+                    }
+                }
+                Text {
+                    visible: root.theme-save-failed;
+                    text: "Theme is active but could not be saved on this device.";
+                    color: root.warning-color;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: "Close";
+                        clicked => { root.settings-visible = false; }
                     }
                 }
             }

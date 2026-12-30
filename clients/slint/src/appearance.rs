@@ -3,6 +3,7 @@
 
 // 10.5 pt at 96 logical pixels per inch preserves the original 14 px display.
 pub const INITIAL_POINTS: f32 = 10.5;
+pub const DEFAULT_THEME: &str = "Dark";
 
 fn valid_size(points: f32) -> bool {
     (6.0..=72.0).contains(&points)
@@ -42,6 +43,49 @@ pub fn save_app_shortcuts(enabled: bool) -> bool {
     store::write(
         "keyboard-shortcuts",
         if enabled { "app" } else { "terminal" },
+    )
+}
+
+pub fn parse_theme(value: &str) -> Option<&'static str> {
+    match value {
+        "Dark" => Some("Dark"),
+        "Light" => Some("Light"),
+        "High contrast" => Some("High contrast"),
+        _ => None,
+    }
+}
+
+pub fn load_theme() -> &'static str {
+    store::read("theme")
+        .as_deref()
+        .and_then(parse_theme)
+        .unwrap_or(DEFAULT_THEME)
+}
+
+pub fn save_theme(value: &str) -> bool {
+    let Some(theme) = parse_theme(value) else {
+        return false;
+    };
+    store::write("theme", theme)
+}
+
+pub fn terminal_colors(theme: &str) -> (ghostty_vt::style::RgbColor, ghostty_vt::style::RgbColor) {
+    let (foreground, background) = match parse_theme(theme).unwrap_or(DEFAULT_THEME) {
+        "Light" => ((25, 32, 40), (248, 250, 252)),
+        "High contrast" => ((255, 255, 255), (0, 0, 0)),
+        _ => ((216, 222, 232), (13, 17, 23)),
+    };
+    (
+        ghostty_vt::style::RgbColor {
+            r: foreground.0,
+            g: foreground.1,
+            b: foreground.2,
+        },
+        ghostty_vt::style::RgbColor {
+            r: background.0,
+            g: background.1,
+            b: background.2,
+        },
     )
 }
 
@@ -142,6 +186,23 @@ mod tests {
         for value in ["", "true", "false", "APP", "app ", "cli"] {
             assert_eq!(parse_shortcut_mode(value), None);
         }
+    }
+
+    #[test]
+    fn accepts_only_supported_themes_and_provides_distinct_terminal_colors() {
+        assert_eq!(parse_theme("Dark"), Some("Dark"));
+        assert_eq!(parse_theme("Light"), Some("Light"));
+        assert_eq!(parse_theme("High contrast"), Some("High contrast"));
+        for value in ["", "dark", "Light ", "custom"] {
+            assert_eq!(parse_theme(value), None);
+        }
+
+        let dark = terminal_colors("Dark");
+        let light = terminal_colors("Light");
+        let contrast = terminal_colors("High contrast");
+        assert_ne!(dark, light);
+        assert_ne!(light, contrast);
+        assert_eq!(terminal_colors("unknown"), dark);
     }
 
     #[test]

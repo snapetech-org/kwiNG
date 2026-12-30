@@ -14,7 +14,7 @@ use ghostty_vt::{
         Event as MouseEvent, Position as MousePosition,
     },
     render::{CellIterator, ImageIterator, ImageLayer, RenderState, RowIterator},
-    screen::{CellWide, RowSemanticPrompt},
+    screen::{CellSemanticContent, CellWide, RowSemanticPrompt},
     search::{Search, Status as SearchStatus},
     selection::Selection,
     style::RgbColor,
@@ -33,17 +33,6 @@ const MAX_HYPERLINK_URI_BYTES: usize = 4096;
 const MAX_RENDERED_IMAGE_PIXELS: usize = 4_000_000;
 const MAX_RENDERED_IMAGE_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RENDERED_IMAGE_FRAME_BYTES: usize = 32 * 1024 * 1024;
-const DEFAULT_FOREGROUND: RgbColor = RgbColor {
-    r: 216,
-    g: 222,
-    b: 232,
-};
-const DEFAULT_BACKGROUND: RgbColor = RgbColor {
-    r: 13,
-    g: 17,
-    b: 23,
-};
-
 /// Per-session terminal state shared by the native and WebAssembly clients.
 /// All libghostty handles stay on the Slint event-loop thread.
 pub struct TerminalCore {
@@ -64,12 +53,19 @@ pub struct TerminalCore {
     animation_clock: Instant,
     next_animation_tick_ms: Option<u64>,
     animation_needs_scan: bool,
+    semantic_prompt_seen: bool,
 }
 
 impl TerminalCore {
+    #[cfg(test)]
     pub fn new(rows: u16, columns: u16) -> Self {
+        Self::new_with_theme(rows, columns, "Dark")
+    }
+
+    pub fn new_with_theme(rows: u16, columns: u16, theme: &str) -> Self {
         set_png_decoder(Some(Box::new(BoundedPngDecoder::default())))
             .expect("libghostty-vt rejected the PNG decoder");
+        let (foreground, background) = crate::appearance::terminal_colors(theme);
         let mut terminal = Terminal::new(TerminalOptions {
             rows,
             cols: columns,
@@ -80,10 +76,10 @@ impl TerminalCore {
             .set_scrollback_max_lines(Some(MAX_SCROLLBACK_LINES))
             .expect("libghostty-vt rejected the scrollback limit");
         terminal
-            .set_default_fg_color(Some(DEFAULT_FOREGROUND))
+            .set_default_fg_color(Some(foreground))
             .expect("libghostty-vt rejected the default foreground");
         terminal
-            .set_default_bg_color(Some(DEFAULT_BACKGROUND))
+            .set_default_bg_color(Some(background))
             .expect("libghostty-vt rejected the default background");
         terminal.set_clipboard_write_policy(ghostty_vt::terminal::ClipboardWritePolicy::Deny);
         terminal
@@ -116,7 +112,19 @@ impl TerminalCore {
             animation_clock: Instant::now(),
             next_animation_tick_ms: None,
             animation_needs_scan: true,
+            semantic_prompt_seen: false,
         }
+    }
+
+    pub fn set_theme(&mut self, theme: &str) -> Result<()> {
+        let (foreground, background) = crate::appearance::terminal_colors(theme);
+        self.terminal
+            .set_default_fg_color(Some(foreground))
+            .context("set terminal theme foreground")?;
+        self.terminal
+            .set_default_bg_color(Some(background))
+            .context("set terminal theme background")?;
+        Ok(())
     }
 
     pub fn process(&mut self, bytes: &[u8]) -> Vec<Event> {
@@ -580,9 +588,12 @@ impl TerminalCore {
                     .context("read terminal row")?
                     .semantic_prompt()
                     .context("read terminal row semantic prompt")?;
+                self.semantic_prompt_seen |= semantic_prompt != RowSemanticPrompt::None;
                 let mut segments = Vec::<TerminalSegment>::new();
                 let mut styles = Vec::<SegmentStyle>::new();
                 let mut accessible_line = String::new();
+                let mut has_command_input = false;
+                let mut has_command_output = false;
                 {
                     let mut cells = cell_iterator
                         .update(row)
@@ -593,6 +604,14 @@ impl TerminalCore {
                             break;
                         }
                         let raw = cells.raw_cell().context("read terminal cell")?;
+                        match raw
+                            .semantic_content()
+                            .context("read terminal cell semantic content")?
+                        {
+                            CellSemanticContent::Input => has_command_input = true,
+                            CellSemanticContent::Output => has_command_output = true,
+                            CellSemanticContent::Prompt => {}
+                        }
                         let wide = raw.wide().context("read terminal cell width")?;
                         if matches!(wide, CellWide::SpacerTail | CellWide::SpacerHead) {
                             column = column.saturating_add(1);
@@ -670,16 +689,41 @@ impl TerminalCore {
                     });
                 let accessible_value = accessible_line.trim_end().to_owned();
                 let accessible_label = match semantic_prompt {
+                    RowSemanticPrompt::Prompt if has_command_input => {
+                        "Shell prompt and command input"
+                    }
                     RowSemanticPrompt::Prompt => "Shell prompt",
+                    RowSemanticPrompt::Continuation if has_command_input => {
+                        "Continuation prompt and command input"
+                    }
                     RowSemanticPrompt::Continuation => "Continuation prompt",
+                    RowSemanticPrompt::None if has_command_input => "Command input",
+                    RowSemanticPrompt::None
+                        if self.semantic_prompt_seen
+                            && has_command_output
+                            && !accessible_value.is_empty() =>
+                    {
+                        "Command output"
+                    }
                     RowSemanticPrompt::None => "",
                 };
-                let accessible_line = match accessible_label {
-                    "Shell prompt" => format!("Prompt: {accessible_value}"),
-                    "Continuation prompt" => {
-                        format!("Prompt continuation: {accessible_value}")
+                let accessible_line = if matches!(
+                    semantic_prompt,
+                    RowSemanticPrompt::Prompt | RowSemanticPrompt::Continuation
+                ) {
+                    match semantic_prompt {
+                        RowSemanticPrompt::Prompt => {
+                            format!("Prompt: {accessible_value}")
+                        }
+                        RowSemanticPrompt::Continuation => {
+                            format!("Prompt continuation: {accessible_value}")
+                        }
+                        RowSemanticPrompt::None => unreachable!(),
                     }
-                    _ => accessible_value.clone(),
+                } else if accessible_label == "Command output" {
+                    format!("Command output: {accessible_value}")
+                } else {
+                    accessible_value.clone()
                 };
                 rendered_rows.push(TerminalRow {
                     columns: i32::from(columns),
@@ -1396,12 +1440,85 @@ mod tests {
         terminal.process(b"\x1b]133;A\x07user@host$ \x1b]133;B\x07whoami\x1b]133;C\x07\r\nuser");
 
         let (accessible_text, rows, _) = terminal.render().unwrap();
-        assert_eq!(rows[0].accessible_label.as_str(), "Shell prompt");
+        assert_eq!(
+            rows[0].accessible_label.as_str(),
+            "Shell prompt and command input"
+        );
         assert_eq!(rows[0].accessible_value.as_str(), "user@host$ whoami");
-        assert_eq!(rows[1].accessible_label.as_str(), "");
+        assert_eq!(rows[1].accessible_label.as_str(), "Command output");
         assert_eq!(rows[1].accessible_value.as_str(), "user");
         assert!(accessible_text.starts_with("Prompt: user@host$ whoami"));
-        assert!(accessible_text.contains("\nuser"));
+        assert!(accessible_text.contains("\nCommand output: user"));
+    }
+
+    #[test]
+    fn accessible_rows_label_command_output_from_osc_133() {
+        let mut terminal = TerminalCore::new(4, 32);
+        terminal.process(
+            b"\x1b]133;A\x07user@host$ \x1b]133;B\x07printf result\x1b]133;C\x07\r\nresult\r\n\x1b]133;D;0\x07",
+        );
+
+        let (accessible_text, rows, _) = terminal.render().unwrap();
+        let output = rows
+            .iter()
+            .find(|row| row.accessible_value.as_str() == "result")
+            .expect("visible command output row");
+        assert_eq!(output.accessible_label.as_str(), "Command output");
+        assert!(accessible_text.contains("Command output: result"));
+    }
+
+    #[test]
+    fn plain_terminal_text_is_not_mislabeled_as_shell_output() {
+        let mut terminal = TerminalCore::new(2, 16);
+        terminal.process("hello".as_bytes());
+        let (_, rows, _) = terminal.render().unwrap();
+        assert_eq!(rows[0].accessible_label.as_str(), "");
+    }
+
+    #[test]
+    fn theme_changes_update_default_terminal_foreground_and_background() {
+        use slint::Model;
+
+        let mut terminal = TerminalCore::new_with_theme(2, 16, "Light");
+        terminal.process(b"plain");
+        let (_, rows, _) = terminal.render().unwrap();
+        let segment = rows[0].segments.row_data(0).expect("plain text segment");
+        assert_eq!(
+            (
+                segment.foreground.red(),
+                segment.foreground.green(),
+                segment.foreground.blue()
+            ),
+            (25, 32, 40)
+        );
+        assert_eq!(
+            (
+                segment.background.red(),
+                segment.background.green(),
+                segment.background.blue()
+            ),
+            (248, 250, 252)
+        );
+
+        terminal.set_theme("High contrast").unwrap();
+        let (_, rows, _) = terminal.render().unwrap();
+        let segment = rows[0].segments.row_data(0).expect("plain text segment");
+        assert_eq!(
+            (
+                segment.foreground.red(),
+                segment.foreground.green(),
+                segment.foreground.blue()
+            ),
+            (255, 255, 255)
+        );
+        assert_eq!(
+            (
+                segment.background.red(),
+                segment.background.green(),
+                segment.background.blue()
+            ),
+            (0, 0, 0)
+        );
     }
 
     #[test]

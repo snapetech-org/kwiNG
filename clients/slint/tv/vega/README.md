@@ -21,7 +21,9 @@ tv/vega/package.sh
 Set `VEGA_CLI` to use a CLI outside `PATH`, or set `KWING_WEB_SOURCE` to use a
 browser bundle in another directory. The packages are copied to
 `clients/slint/tv/vega/build/`. The hosted workflow installs the vendor SDK and
-uploads the generated packages; its first result is still pending.
+uploads the generated architecture-specific packages. CI has verified package
+generation; simulator and physical-device installation and runtime checks are
+still required.
 
 The app gives initial focus to an actionable browser control. The shared web
 client uses directional keys to move focus through visible controls, opens

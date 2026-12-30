@@ -61,7 +61,7 @@ struct BrowserTab {
 }
 
 impl BrowserTab {
-    fn new(id: i32, title: String, size: (u16, u16)) -> Self {
+    fn new(id: i32, title: String, size: (u16, u16), theme: &str) -> Self {
         Self {
             id,
             title,
@@ -70,7 +70,7 @@ impl BrowserTab {
             handlers: None,
             output: VecDeque::new(),
             queued_bytes: 0,
-            terminal: TerminalCore::new(size.0, size.1),
+            terminal: TerminalCore::new_with_theme(size.0, size.1, theme),
             search_query: String::new(),
             previous_state: BrowserState::Idle,
             reported_size: None,
@@ -88,14 +88,14 @@ impl BrowserTab {
         self.handlers.take();
     }
 
-    fn reset(&mut self, title: String, state: BrowserState, size: (u16, u16)) {
+    fn reset(&mut self, title: String, state: BrowserState, size: (u16, u16), theme: &str) {
         self.shutdown();
         self.title = title;
         self.state = state.clone();
         self.previous_state = state;
         self.output.clear();
         self.queued_bytes = 0;
-        self.terminal = TerminalCore::new(size.0, size.1);
+        self.terminal = TerminalCore::new_with_theme(size.0, size.1, theme);
         self.search_query.clear();
         self.reported_size = None;
     }
@@ -105,18 +105,21 @@ struct BrowserWorkspace {
     tabs: Vec<Rc<RefCell<BrowserTab>>>,
     active: usize,
     next_id: i32,
+    theme: String,
 }
 
 impl BrowserWorkspace {
-    fn new(size: (u16, u16)) -> Self {
+    fn new(size: (u16, u16), theme: String) -> Self {
         Self {
             tabs: vec![Rc::new(RefCell::new(BrowserTab::new(
                 1,
                 "No session".to_owned(),
                 size,
+                &theme,
             )))],
             active: 0,
             next_id: 2,
+            theme,
         }
     }
 
@@ -148,6 +151,14 @@ impl BrowserWorkspace {
         workspace_order::move_active(&mut self.tabs, &mut self.active, direction)
     }
 
+    fn set_theme(&mut self, theme: &str) -> anyhow::Result<()> {
+        self.theme = theme.to_owned();
+        for tab in &self.tabs {
+            tab.borrow_mut().terminal.set_theme(theme)?;
+        }
+        Ok(())
+    }
+
     fn create_tab(&mut self, size: (u16, u16)) {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1).max(1);
@@ -155,6 +166,7 @@ impl BrowserWorkspace {
             id,
             "New session".to_owned(),
             size,
+            &self.theme,
         ))));
         self.active = self.tabs.len() - 1;
     }
@@ -164,9 +176,12 @@ impl BrowserWorkspace {
             return false;
         };
         if self.tabs.len() == 1 {
-            self.tabs[0]
-                .borrow_mut()
-                .reset("New session".to_owned(), BrowserState::Idle, size);
+            self.tabs[0].borrow_mut().reset(
+                "New session".to_owned(),
+                BrowserState::Idle,
+                size,
+                &self.theme,
+            );
             self.active = 0;
             return true;
         }
@@ -226,7 +241,26 @@ pub fn run(window: &MainWindow) -> slint::Timer {
     web_accessibility::install_review_close(window);
     web_accessibility::install_connection_events(window);
 
-    let workspace = Rc::new(RefCell::new(BrowserWorkspace::new(terminal_grid(window))));
+    let workspace = Rc::new(RefCell::new(BrowserWorkspace::new(
+        terminal_grid(window),
+        window.get_theme_name().to_string(),
+    )));
+    let apply_theme_workspace = Rc::clone(&workspace);
+    let apply_theme_window = window.as_weak();
+    window.on_apply_terminal_theme(move |theme| {
+        let Some(window) = apply_theme_window.upgrade() else {
+            return;
+        };
+        let mut workspace = apply_theme_workspace.borrow_mut();
+        if let Err(error) = workspace.set_theme(theme.as_str()) {
+            window.set_status(format!("Could not apply terminal theme: {error}").into());
+            return;
+        }
+        let active = workspace.active();
+        if let Err(error) = update_terminal_view(&window, &mut active.borrow_mut().terminal) {
+            window.set_status(format!("Could not redraw terminal theme: {error}").into());
+        }
+    });
     let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
     let pending_close_tab = Rc::new(RefCell::new(None::<i32>));
     window.set_workspace_tabs_supported(true);
@@ -499,11 +533,17 @@ pub fn run(window: &MainWindow) -> slint::Timer {
             };
             let signal = controller.signal();
             let (rows, columns) = terminal_grid(&window);
+            let theme = window.get_theme_name();
             let label = format!("SSH · {username}@{host}:{port}");
             let tab_id = target.borrow().id;
             target
                 .borrow_mut()
-                .reset(label.clone(), BrowserState::Connecting, (rows, columns));
+                .reset(
+                    label.clone(),
+                    BrowserState::Connecting,
+                    (rows, columns),
+                    theme.as_str(),
+                );
             target.borrow_mut().abort = Some(controller);
             window.set_session_title(label.into());
             window.set_connecting(true);
@@ -682,11 +722,13 @@ pub fn run(window: &MainWindow) -> slint::Timer {
         let Some(window) = disconnect_window.upgrade() else {
             return;
         };
+        let theme = window.get_theme_name();
         let tab = disconnect_workspace.borrow().active();
         tab.borrow_mut().reset(
             "No session".to_owned(),
             BrowserState::Closed,
             terminal_grid(&window),
+            theme.as_str(),
         );
         window.set_connecting(false);
         window.set_session_active(false);

@@ -28,12 +28,13 @@ impl NativeTab {
         title: String,
         transport: Option<Box<dyn SessionTransport>>,
         size: (u16, u16),
+        theme: &str,
     ) -> Self {
         Self {
             id,
             title,
             transport,
-            terminal: TerminalCore::new(size.0, size.1),
+            terminal: TerminalCore::new_with_theme(size.0, size.1, theme),
             previous_state: None,
             previous_size: size,
             search_query: String::new(),
@@ -53,13 +54,14 @@ impl NativeTab {
         title: String,
         transport: Option<Box<dyn SessionTransport>>,
         size: (u16, u16),
+        theme: &str,
     ) {
         if let Some(mut old) = self.transport.take() {
             old.close();
         }
         self.title = title;
         self.transport = transport;
-        self.terminal = TerminalCore::new(size.0, size.1);
+        self.terminal = TerminalCore::new_with_theme(size.0, size.1, theme);
         self.previous_state = None;
         self.previous_size = size;
         self.search_query.clear();
@@ -70,6 +72,7 @@ pub struct NativeWorkspace {
     tabs: Vec<NativeTab>,
     active: usize,
     next_id: i32,
+    theme: String,
 }
 
 impl NativeWorkspace {
@@ -77,11 +80,13 @@ impl NativeWorkspace {
         title: String,
         transport: Option<Box<dyn SessionTransport>>,
         size: (u16, u16),
+        theme: String,
     ) -> Self {
         Self {
-            tabs: vec![NativeTab::new(1, title, transport, size)],
+            tabs: vec![NativeTab::new(1, title, transport, size, &theme)],
             active: 0,
             next_id: 2,
+            theme,
         }
     }
 
@@ -129,6 +134,14 @@ impl NativeWorkspace {
         workspace_order::move_active(&mut self.tabs, &mut self.active, direction)
     }
 
+    pub fn set_theme(&mut self, theme: &str) -> anyhow::Result<()> {
+        self.theme = theme.to_owned();
+        for tab in &mut self.tabs {
+            tab.terminal.set_theme(theme)?;
+        }
+        Ok(())
+    }
+
     pub fn create_tab(
         &mut self,
         title: String,
@@ -137,7 +150,8 @@ impl NativeWorkspace {
     ) -> i32 {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1).max(1);
-        self.tabs.push(NativeTab::new(id, title, transport, size));
+        self.tabs
+            .push(NativeTab::new(id, title, transport, size, &self.theme));
         self.active = self.tabs.len() - 1;
         id
     }
@@ -149,7 +163,7 @@ impl NativeWorkspace {
             return false;
         };
         if self.tabs.len() == 1 {
-            self.tabs[0].reset("New session".to_owned(), None, size);
+            self.tabs[0].reset("New session".to_owned(), None, size, &self.theme);
             self.active = 0;
             return true;
         }
@@ -194,7 +208,24 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
         "New session".to_owned(),
         None,
         initial_size,
+        window.get_theme_name().to_string(),
     )));
+    let apply_theme_workspace = Rc::clone(&workspace);
+    let apply_theme_window = window.as_weak();
+    window.on_apply_terminal_theme(move |theme| {
+        let Some(window) = apply_theme_window.upgrade() else {
+            return;
+        };
+        let mut workspace = apply_theme_workspace.borrow_mut();
+        if let Err(error) = workspace.set_theme(theme.as_str()) {
+            window.set_status(format!("Could not apply terminal theme: {error}").into());
+            return;
+        }
+        let active = workspace.active_mut();
+        if let Err(error) = update_terminal_view(&window, &mut active.terminal) {
+            window.set_status(format!("Could not redraw terminal theme: {error}").into());
+        }
+    });
     let pending = Rc::new(RefCell::new(None::<PendingSession>));
     let pending_close_tab = Rc::new(Cell::new(None::<i32>));
     let search_request = Rc::new(RefCell::new(None::<(String, bool)>));
@@ -759,10 +790,13 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
             return;
         };
         let size = terminal_grid(&window);
-        disconnect_workspace
-            .borrow_mut()
-            .active_mut()
-            .reset("New session".to_owned(), None, size);
+        let theme = window.get_theme_name();
+        disconnect_workspace.borrow_mut().active_mut().reset(
+            "New session".to_owned(),
+            None,
+            size,
+            theme.as_str(),
+        );
         window.set_session_active(false);
         window.set_session_title("New session".into());
         window.set_input_error("".into());
@@ -865,8 +899,9 @@ pub fn run(window: &MainWindow) -> anyhow::Result<slint::Timer> {
                                 .into(),
                             );
                         }
+                        let theme = window.get_theme_name();
                         if let Some(tab) = timer_workspace.borrow_mut().tab_mut(target) {
-                            tab.reset(label, Some(transport), (rows, cols));
+                            tab.reset(label, Some(transport), (rows, cols), theme.as_str());
                             tabs_changed = true;
                             if target == previous_active_id {
                                 changed = true;
