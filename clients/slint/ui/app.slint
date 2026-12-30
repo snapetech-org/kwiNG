@@ -780,6 +780,7 @@ export component MainWindow inherits Window {
                             Button {
                                 width: 34px;
                                 text: "←";
+                                accessible-id: "workspace-tab-move-left";
                                 accessible-label: "Move current tab left";
                                 enabled: root.workspace-can-move-left && !root.modal-active && !root.connecting;
                                 clicked => { root.move-workspace-tab(-1); terminal-area.focus(); }
@@ -787,6 +788,7 @@ export component MainWindow inherits Window {
                             Button {
                                 width: 34px;
                                 text: "→";
+                                accessible-id: "workspace-tab-move-right";
                                 accessible-label: "Move current tab right";
                                 enabled: root.workspace-can-move-right && !root.modal-active && !root.connecting;
                                 clicked => { root.move-workspace-tab(1); terminal-area.focus(); }
@@ -796,12 +798,14 @@ export component MainWindow inherits Window {
                                 Button {
                                     enabled: !tab.active && !root.modal-active && !root.connecting;
                                     text: (tab.active ? "◆ " : tab.connected ? "● " : "○ ") + tab.title;
+                                    accessible-id: "workspace-tab-" + tab.id;
                                     accessible-label: (tab.active ? "Current tab, " : "Switch to tab, ") + tab.title;
                                     clicked => { root.select-workspace-tab(tab.id); terminal-area.focus(); }
                                 }
                                 Button {
                                     width: 32px;
                                     text: "×";
+                                    accessible-id: "workspace-tab-close-" + tab.id;
                                     accessible-label: "Close tab, " + tab.title;
                                     enabled: !root.modal-active && !root.connecting;
                                     clicked => { root.request-close-workspace-tab(tab.id); }
@@ -810,6 +814,7 @@ export component MainWindow inherits Window {
                             Button {
                                 width: 42px;
                                 text: "+";
+                                accessible-id: "workspace-tab-new";
                                 accessible-label: "Open a new terminal tab";
                                 enabled: !root.modal-active && !root.connecting;
                                 clicked => { root.new-workspace-tab(); terminal-area.focus(); }
@@ -1994,6 +1999,7 @@ export component MainWindow inherits Window {
                                         horizontal-stretch: 1;
                                         text: action.label;
                                         enabled: action.enabled;
+                                        accessible-id: action.id;
                                         accessible-label: action.enabled
                                             ? action.label
                                             : action.label + ". Unavailable: " + action.unavailable-reason;

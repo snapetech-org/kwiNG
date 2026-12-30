@@ -507,6 +507,39 @@ mod accessibility_tests {
             .next()
             .expect("terminal find action");
         assert_eq!(action.accessible_role(), Some(AccessibleRole::Button));
+        assert_eq!(action.accessible_id().unwrap().as_str(), "terminal.find");
+    }
+
+    #[test]
+    fn workspace_tab_controls_expose_stable_accessible_ids() {
+        i_slint_backend_testing::init_no_event_loop();
+
+        let window = MainWindow::new().expect("create Slint workspace accessibility test window");
+        window.set_workspace_tabs_supported(true);
+        window.set_workspace_tabs(
+            std::rc::Rc::new(slint::VecModel::from(vec![WorkspaceTab {
+                id: 7,
+                title: "Production".into(),
+                connected: true,
+                active: true,
+            }]))
+            .into(),
+        );
+        window.set_workspace_can_move_left(true);
+        window.set_workspace_can_move_right(true);
+
+        for (label, accessible_id) in [
+            ("Move current tab left", "workspace-tab-move-left"),
+            ("Move current tab right", "workspace-tab-move-right"),
+            ("Current tab, Production", "workspace-tab-7"),
+            ("Close tab, Production", "workspace-tab-close-7"),
+            ("Open a new terminal tab", "workspace-tab-new"),
+        ] {
+            let control = ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .unwrap_or_else(|| panic!("workspace control {label}"));
+            assert_eq!(control.accessible_id().unwrap().as_str(), accessible_id);
+        }
     }
 
     #[test]
