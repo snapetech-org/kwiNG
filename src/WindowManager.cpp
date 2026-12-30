@@ -609,6 +609,7 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
                                                        const QString &activeModeId,
                                                        const QVariantList &modeResolutionOrder,
                                                        const QString &activePresetName,
+                                                       const QVariantList &profileKeyboardMappings,
                                                        bool enabled)
 {
     static const QSet<QString> supportedActions{
@@ -772,6 +773,51 @@ void WindowManager::configureCustomKeyboardModeRoutes(QQuickWindow *window,
                 ? QStringLiteral("stack") : QStringLiteral("replace");
             state.routes.push_back({entry, modeId, {}, true, {{QStringLiteral("activationPolicy"), policy}}});
         }
+    }
+
+    for (const QVariant &mappingValue : profileKeyboardMappings) {
+        const QVariantMap mapping = mappingValue.toMap();
+        if (mapping.value(QStringLiteral("presetName")).toString() != activePresetName) {
+            continue;
+        }
+        const QKeySequence sequence = QKeySequence::fromString(mapping.value(QStringLiteral("shortcut")).toString(), QKeySequence::PortableText);
+        const QString actionId = mapping.value(QStringLiteral("actionId")).toString();
+        if (sequence.isEmpty() || sequence.count() > 4
+            || (actionId != QLatin1String("terminal_send_text") && actionId != QLatin1String("terminal_send_key")
+                && actionId != QLatin1String("terminal_ignore"))) {
+            continue;
+        }
+        if (std::ranges::any_of(state.routes, [&sequence](const CustomKeyboardRoute &route) { return route.sequence == sequence; })) {
+            continue;
+        }
+        QVariantMap action{{QStringLiteral("actionId"), actionId}};
+        if (actionId == QLatin1String("terminal_send_text")) {
+            const QString text = mapping.value(QStringLiteral("text")).toString();
+            if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
+                || text.contains(QChar::Null)) {
+                continue;
+            }
+            action.insert(QStringLiteral("text"), text);
+        } else if (actionId == QLatin1String("terminal_send_key")) {
+            const QKeySequence forwardKey = QKeySequence::fromString(mapping.value(QStringLiteral("forwardKey")).toString(), QKeySequence::PortableText);
+            if (forwardKey.isEmpty() || forwardKey.count() < 1 || forwardKey.count() > 4) {
+                continue;
+            }
+            QVariantList keys;
+            for (qsizetype index = 0; index < forwardKey.count(); ++index) {
+                const QKeyCombination combination = forwardKey[static_cast<int>(index)];
+                keys.push_back(QVariantMap{{QStringLiteral("key"), static_cast<int>(combination.key())},
+                                           {QStringLiteral("modifiers"), combination.keyboardModifiers().toInt()}});
+            }
+            action.insert(QStringLiteral("keys"), keys);
+        }
+        state.routes.push_back({sequence,
+                                {},
+                                actionId,
+                                false,
+                                {{QStringLiteral("profileInputMapping"), true},
+                                 {QStringLiteral("presetName"), activePresetName},
+                                 {QStringLiteral("actions"), QVariantList{action}}}});
     }
 
     const bool firstRegistration = !m_customKeyboardRoutes.contains(window);

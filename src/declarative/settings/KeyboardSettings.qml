@@ -28,8 +28,15 @@ Kirigami.Page {
     property var editingBindingActions: []
     property var editingSharedModeIds: []
     property var selectedModePresetNames: []
+    property var profileMappings: []
     property int selectedCustomModeIndex: -1
     property string customModeMessage: ""
+    property string profileMappingMessage: ""
+    readonly property var profileMappingActionOptions: [
+        { id: "terminal_send_text", text: KI18n.i18nc("@action", "Insert terminal text") },
+        { id: "terminal_send_key", text: KI18n.i18nc("@action", "Forward terminal key") },
+        { id: "terminal_ignore", text: KI18n.i18nc("@action", "Ignore key") }
+    ]
     readonly property var customModeActionOptions: [
         { id: "pane_focus_left", text: KI18n.i18nc("@action", "Focus Pane Left") },
         { id: "pane_focus_right", text: KI18n.i18nc("@action", "Focus Pane Right") },
@@ -76,6 +83,74 @@ Kirigami.Page {
             root.loadCustomMode(0);
         else
             root.newCustomMode();
+    }
+
+    function loadProfileMappings(): void {
+        try {
+            const decoded = JSON.parse(root.appSettings.profileKeyboardMappings || "[]");
+            root.profileMappings = Array.isArray(decoded) ? decoded.slice(0, 2048) : [];
+        } catch (error) {
+            root.profileMappings = [];
+        }
+    }
+
+    function addProfileMapping(): void {
+        const presetName = profileMappingPreset.currentText;
+        const shortcut = profileMappingShortcut.text.trim();
+        const option = root.profileMappingActionOptions[profileMappingAction.currentIndex];
+        if (!presetName || !shortcut || !option) {
+            root.profileMappingMessage = KI18n.i18nc("@info", "Choose a launch profile and enter a key sequence.");
+            return;
+        }
+        if (root.profileMappings.some(mapping => mapping.presetName === presetName && mapping.shortcut.toUpperCase() === shortcut.toUpperCase())) {
+            root.profileMappingMessage = KI18n.i18nc("@info", "That sequence already has a mapping in this launch profile.");
+            return;
+        }
+        const mapping = { presetName: presetName, shortcut: shortcut, actionId: option.id };
+        if (option.id === "terminal_send_text") {
+            if (profileMappingPayload.text.length === 0 || /[\r\n\u0000]/.test(profileMappingPayload.text)) {
+                root.profileMappingMessage = KI18n.i18nc("@info", "Enter plain text without line breaks. The mapping never presses Enter.");
+                return;
+            }
+            mapping.text = profileMappingPayload.text;
+        } else if (option.id === "terminal_send_key") {
+            if (profileMappingPayload.text.trim().length === 0) {
+                root.profileMappingMessage = KI18n.i18nc("@info", "Enter a terminal key sequence of one to four strokes.");
+                return;
+            }
+            mapping.forwardKey = profileMappingPayload.text.trim();
+        }
+        root.profileMappings = root.profileMappings.concat([mapping]);
+        profileMappingShortcut.clear();
+        profileMappingPayload.clear();
+        root.profileMappingMessage = KI18n.i18nc("@info", "Mapping added. Save the profile mappings to activate it.");
+    }
+
+    function removeProfileMapping(presetName: string, shortcut: string): void {
+        root.profileMappings = root.profileMappings.filter(mapping => mapping.presetName !== presetName || mapping.shortcut !== shortcut);
+    }
+
+    function saveProfileMappings(): void {
+        const error = root.appSettings.saveProfileKeyboardMappings(root.profileMappings);
+        root.profileMappingMessage = error.length > 0 ? error : KI18n.i18nc("@info", "Profile key mappings saved.");
+    }
+
+    function profileMappingLabel(mapping): string {
+        if (mapping.actionId === "terminal_send_text")
+            return mapping.shortcut + " → " + KI18n.i18nc("@info", "text (%1 characters)", String(mapping.text ?? "").length);
+        if (mapping.actionId === "terminal_send_key")
+            return mapping.shortcut + " → " + String(mapping.forwardKey ?? "");
+        return mapping.shortcut + " → " + KI18n.i18nc("@info", "ignore");
+    }
+
+    function profileMappingConflictText(): string {
+        const sequence = profileMappingShortcut.text.trim();
+        if (!sequence || !root.editor)
+            return "";
+        return root.windowManager.shortcutDiagnostics(root.editor.model, sequence)
+            .filter(entry => entry.layer === "application" || entry.layer === "desktop")
+            .map(entry => entry.key + ": " + entry.first + " · " + entry.second)
+            .join("; ");
     }
 
     function loadCustomMode(index: int): void {
@@ -304,10 +379,15 @@ Kirigami.Page {
     Component.onCompleted: {
         updateDiagnostics();
         loadCustomModes();
+        loadProfileMappings();
     }
     Connections {
         target: root.windowManager
         function onPresetActionsChanged(): void { root.refresh(); }
+    }
+    Connections {
+        target: root.appSettings
+        function onProfileKeyboardMappingsChanged(): void { root.loadProfileMappings(); }
     }
     Connections {
         target: root.editor ? root.editor.model : null
@@ -368,6 +448,100 @@ Kirigami.Page {
                 onValueModified: {
                     root.appSettings.keyModeTimeoutMs = value;
                     root.appSettings.saveChanges();
+                }
+            }
+        }
+        Controls.GroupBox {
+            title: KI18n.i18nc("@title", "Profile terminal key mappings")
+            Layout.fillWidth: true
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: KI18n.i18nc("@info", "These routes apply only while a pane using the selected launch profile is focused. Active named-mode routes take precedence. A matching profile map is checked before application shortcuts, so it can replace a shortcut with the same sequence; unmapped keys continue to the terminal.")
+                }
+                Controls.ComboBox {
+                    id: profileMappingPreset
+                    objectName: "profileKeyboardMappingPreset"
+                    Layout.fillWidth: true
+                    model: root.terminalPresets.names
+                    currentIndex: Math.max(0, model.indexOf(root.terminalPresets.defaultPresetName))
+                    Accessible.name: KI18n.i18nc("@label", "Launch profile for terminal key mappings")
+                }
+                Repeater {
+                    model: root.profileMappings.filter(mapping => mapping.presetName === profileMappingPreset.currentText)
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            text: root.profileMappingLabel(modelData)
+                        }
+                        Controls.Button {
+                            text: KI18n.i18nc("@action:button", "Remove")
+                            Accessible.name: KI18n.i18nc("@action", "Remove profile key mapping")
+                            onClicked: root.removeProfileMapping(modelData.presetName, modelData.shortcut)
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.TextField {
+                        id: profileMappingShortcut
+                        objectName: "profileKeyboardMappingShortcut"
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                        placeholderText: KI18n.i18nc("@info:placeholder", "Key sequence")
+                        Accessible.name: KI18n.i18nc("@label:textbox", "Profile terminal key sequence")
+                    }
+                    Controls.ComboBox {
+                        id: profileMappingAction
+                        objectName: "profileKeyboardMappingAction"
+                        Layout.fillWidth: true
+                        model: root.profileMappingActionOptions
+                        textRole: "text"
+                        Accessible.name: KI18n.i18nc("@label", "Profile terminal key mapping action")
+                    }
+                }
+                Controls.Label {
+                    objectName: "profileKeyboardMappingConflictNotice"
+                    Layout.fillWidth: true
+                    visible: profileMappingConflictText().length > 0
+                    wrapMode: Text.Wrap
+                    text: KI18n.i18nc("@info", "This sequence also matches: %1", profileMappingConflictText())
+                }
+                Controls.TextField {
+                    id: profileMappingPayload
+                    objectName: "profileKeyboardMappingPayload"
+                    Layout.fillWidth: true
+                    placeholderText: profileMappingAction.currentIndex === 0
+                        ? KI18n.i18nc("@info:placeholder", "Plain terminal text")
+                        : KI18n.i18nc("@info:placeholder", "Terminal key sequence, e.g. Ctrl+S")
+                    visible: profileMappingAction.currentIndex !== 2
+                    Accessible.name: profileMappingAction.currentIndex === 0
+                        ? KI18n.i18nc("@label:textbox", "Text to insert into the terminal")
+                        : KI18n.i18nc("@label:textbox", "Terminal key sequence to forward")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Button {
+                        objectName: "addProfileKeyboardMappingButton"
+                        text: KI18n.i18nc("@action:button", "Add mapping")
+                        onClicked: root.addProfileMapping()
+                    }
+                    Controls.Button {
+                        objectName: "saveProfileKeyboardMappingsButton"
+                        text: KI18n.i18nc("@action:button", "Save profile mappings")
+                        onClicked: root.saveProfileMappings()
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: root.profileMappingMessage
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
         }

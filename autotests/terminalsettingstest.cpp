@@ -46,6 +46,7 @@ private Q_SLOTS:
     void sixelScrollsRightPersistsAndTracksDefaults();
     void keyModeTimeoutPersistsAndClamps();
     void customKeyboardModesPersistAndValidate();
+    void profileKeyboardMappingsPersistAndValidate();
 };
 
 void TerminalSettingsTest::init()
@@ -510,6 +511,55 @@ void TerminalSettingsTest::customKeyboardModesPersistAndValidate()
 
     TerminalSettings reopened;
     QCOMPARE(reopened.customKeyboardModes(), scopedSettings.customKeyboardModes());
+}
+
+void TerminalSettingsTest::profileKeyboardMappingsPersistAndValidate()
+{
+    TerminalSettings settings;
+    const QVariantList mappings{
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Work")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+H")},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                    {QStringLiteral("text"), QStringLiteral("printf 'profile mapping'")}},
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Work")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+K")},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_send_key")},
+                    {QStringLiteral("forwardKey"), QStringLiteral("Ctrl+S, Ctrl+C")}},
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Incident")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+H")},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}}};
+    QSignalSpy changed{&settings, &TerminalPreferences::profileKeyboardMappingsChanged};
+    QVERIFY(settings.saveProfileKeyboardMappings(mappings).isEmpty());
+    QCOMPARE(changed.count(), 1);
+    const QJsonDocument parsed = QJsonDocument::fromJson(settings.profileKeyboardMappings().toUtf8());
+    QVERIFY(parsed.isArray());
+    QCOMPARE(parsed.array().size(), 3);
+    QCOMPARE(parsed.array().at(1).toObject().value(QStringLiteral("forwardKey")).toString(), QStringLiteral("Ctrl+S, Ctrl+C"));
+
+    const QString validSavedValue = settings.profileKeyboardMappings();
+    QVariantList invalidMappings = mappings;
+    invalidMappings[1] = QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Work")},
+                                     {QStringLiteral("shortcut"), QStringLiteral("Alt+Ctrl+H")},
+                                     {QStringLiteral("actionId"), QStringLiteral("terminal_ignore")}};
+    QVERIFY(!settings.saveProfileKeyboardMappings(invalidMappings).isEmpty());
+    QCOMPARE(settings.profileKeyboardMappings(), validSavedValue);
+
+    invalidMappings = mappings;
+    QVariantMap invalidMapping = invalidMappings.first().toMap();
+    invalidMapping.insert(QStringLiteral("text"), QStringLiteral("line one\nline two"));
+    invalidMappings[0] = invalidMapping;
+    QVERIFY(!settings.saveProfileKeyboardMappings(invalidMappings).isEmpty());
+    QCOMPARE(settings.profileKeyboardMappings(), validSavedValue);
+
+    invalidMappings = mappings;
+    invalidMapping = invalidMappings.first().toMap();
+    invalidMapping.insert(QStringLiteral("actionId"), QStringLiteral("launch_arbitrary_command"));
+    invalidMappings[0] = invalidMapping;
+    QVERIFY(!settings.saveProfileKeyboardMappings(invalidMappings).isEmpty());
+    QCOMPARE(settings.profileKeyboardMappings(), validSavedValue);
+
+    TerminalSettings reopened;
+    QCOMPARE(reopened.profileKeyboardMappings(), settings.profileKeyboardMappings());
 }
 
 int main(int argc, char **argv)

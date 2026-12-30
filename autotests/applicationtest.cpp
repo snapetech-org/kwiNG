@@ -549,6 +549,36 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTest::keyRelease(dialog, Qt::Key_Shift);
     QCOMPARE(captured.count(), 0);
 
+    auto *profileMappingPreset = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingPreset"));
+    auto *profileMappingShortcut = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingShortcut"));
+    auto *profileMappingAction = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingAction"));
+    auto *profileMappingPayload = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingPayload"));
+    auto *profileMappingConflictNotice = window->findChild<QObject *>(QStringLiteral("profileKeyboardMappingConflictNotice"));
+    auto *addProfileMappingButton = window->findChild<QObject *>(QStringLiteral("addProfileKeyboardMappingButton"));
+    auto *saveProfileMappingsButton = window->findChild<QObject *>(QStringLiteral("saveProfileKeyboardMappingsButton"));
+    QVERIFY(profileMappingPreset);
+    QVERIFY(profileMappingShortcut);
+    QVERIFY(profileMappingAction);
+    QVERIFY(profileMappingPayload);
+    QVERIFY(profileMappingConflictNotice);
+    QVERIFY(addProfileMappingButton);
+    QVERIFY(saveProfileMappingsButton);
+    const QStringList profileNames = fixture.presets.names();
+    const int testShellIndex = profileNames.indexOf(QStringLiteral("Test shell"));
+    QVERIFY(testShellIndex >= 0);
+    profileMappingPreset->setProperty("currentIndex", testShellIndex);
+    profileMappingShortcut->setProperty("text", QStringLiteral("Ctrl+Shift+P"));
+    QTRY_VERIFY(profileMappingConflictNotice->property("visible").toBool());
+    profileMappingShortcut->setProperty("text", QStringLiteral("Ctrl+Alt+G"));
+    profileMappingAction->setProperty("currentIndex", 0);
+    profileMappingPayload->setProperty("text", QStringLiteral("printf 'profile-input-map\\n'"));
+    QVERIFY(QMetaObject::invokeMethod(addProfileMappingButton, "clicked"));
+    QVERIFY(QMetaObject::invokeMethod(saveProfileMappingsButton, "clicked"));
+    QTRY_VERIFY(fixture.settings.profileKeyboardMappings().contains(QStringLiteral("profile-input-map")));
+    const auto savedProfileMappings = QJsonDocument::fromJson(fixture.settings.profileKeyboardMappings().toUtf8()).array();
+    QCOMPARE(savedProfileMappings.size(), 1);
+    QCOMPARE(savedProfileMappings.first().toObject().value(QStringLiteral("presetName")).toString(), QStringLiteral("Test shell"));
+
     auto *modeEditor = window->findChild<QObject *>(QStringLiteral("customKeyboardModesEditor"));
     auto *newModeButton = window->findChild<QObject *>(QStringLiteral("newCustomModeButton"));
     QVERIFY(modeEditor);
@@ -777,6 +807,58 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:profile-only-mode"));
     QTest::keyClick(window, Qt::Key_T);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QCOMPARE(modePane->currentPresetName(), QStringLiteral("Test shell"));
+    auto *focusedPane = qobject_cast<TerminalSession *>(window->property("currentSession").value<QObject *>());
+    QVERIFY(focusedPane);
+    QCOMPARE(focusedPane->currentPresetName(), QStringLiteral("Test shell"));
+
+    QVERIFY(fixture.presets.savePreset(QStringLiteral("Alternate shell"), {}));
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:profile-only-mode"));
+    QVERIFY(focusedPane->setCurrentPreset(QStringLiteral("Alternate shell")));
+    QTRY_COMPARE(focusedPane->currentPresetName(), QStringLiteral("Alternate shell"));
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+    QVERIFY(focusedPane->setCurrentPreset(QStringLiteral("Test shell")));
+    QTRY_COMPARE(focusedPane->currentPresetName(), QStringLiteral("Test shell"));
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:profile-only-mode"));
+    QTest::keyClick(window, Qt::Key_T);
+    QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QString{});
+
+    QTRY_COMPARE(window->property("profileKeyboardMappings").toList().size(), 1);
+    QSignalSpy profileMappingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier | Qt::AltModifier);
+    QTRY_COMPARE(profileMappingActivated.count(), 1);
+    const QVariantMap profilePayload = profileMappingActivated.first().at(4).toMap();
+    QVERIFY(profilePayload.value(QStringLiteral("profileInputMapping")).toBool());
+    const QVariantList profileActions = profilePayload.value(QStringLiteral("actions")).toList();
+    QCOMPARE(profileActions.size(), 1);
+    QCOMPARE(profileActions.first().toMap().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
+    QCOMPARE(profileActions.first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'profile-input-map\\n'"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY2(focusedPane->historyText().contains(QStringLiteral("profile-input-map")), qPrintable(focusedPane->historyText()));
+
+    const QVariantList scopedMappings{
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Test shell")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+G")},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                    {QStringLiteral("text"), QStringLiteral("printf 'profile-input-map\\n'")}},
+        QVariantMap{{QStringLiteral("presetName"), QStringLiteral("Alternate shell")},
+                    {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Alt+G, A")},
+                    {QStringLiteral("actionId"), QStringLiteral("terminal_send_text")},
+                    {QStringLiteral("text"), QStringLiteral("printf 'alternate-profile-map\\n'")}}};
+    QVERIFY(fixture.settings.saveProfileKeyboardMappings(scopedMappings).isEmpty());
+    QVERIFY(focusedPane->setCurrentPreset(QStringLiteral("Alternate shell")));
+    QTRY_COMPARE(focusedPane->currentPresetName(), QStringLiteral("Alternate shell"));
+    QSignalSpy alternateProfileMappingActivated{&fixture.windows, &WindowManager::customKeyboardShortcutActivated};
+    QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(alternateProfileMappingActivated.count(), 0);
+    QTest::keyClick(window, Qt::Key_A);
+    QTRY_COMPARE(alternateProfileMappingActivated.count(), 1);
+    QCOMPARE(alternateProfileMappingActivated.first().at(4).toMap().value(QStringLiteral("presetName")).toString(),
+             QStringLiteral("Alternate shell"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY2(focusedPane->historyText().contains(QStringLiteral("alternate-profile-map")), qPrintable(focusedPane->historyText()));
 }
 
 void ApplicationTest::windowsTerminalPresetImportReview()

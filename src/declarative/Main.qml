@@ -169,6 +169,7 @@ Kirigami.ApplicationWindow {
     property string activeKeyboardMode: ""
     property var keyboardModeStack: []
     readonly property var customKeyboardModes: root.readCustomKeyboardModes()
+    readonly property var profileKeyboardMappings: root.readProfileKeyboardMappings()
     readonly property var activeCustomKeyboardMode: root.activeKeyboardMode.startsWith("custom:")
         ? root.customKeyboardModes.find(mode => mode.id === root.activeKeyboardMode.slice(7)) ?? null : null
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
@@ -187,7 +188,7 @@ Kirigami.ApplicationWindow {
         root.applyProfileBlurState();
         root.updateCustomKeyboardModeRoutes();
     }
-    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", [], "", false)
+    Component.onDestruction: root.windowManager.configureCustomKeyboardModeRoutes(root, [], "", [], "", [], false)
 
     Connections {
         target: root.windowManager
@@ -197,6 +198,8 @@ Kirigami.ApplicationWindow {
                 return;
             if (entersMode)
                 root.enterCustomKeyboardMode(modeId, String(payload.activationPolicy ?? "replace"));
+            else if (payload.profileInputMapping)
+                root.dispatchProfileKeyboardMapping(payload);
             else if (root.activeKeyboardMode === "custom:" + modeId)
                 root.dispatchCustomKeyboardAction(actionId, payload);
         }
@@ -222,6 +225,7 @@ Kirigami.ApplicationWindow {
     }
     onActiveKeyboardModeChanged: updateCustomKeyboardModeRoutes()
     onCustomKeyboardModesChanged: updateCustomKeyboardModeRoutes()
+    onProfileKeyboardMappingsChanged: updateCustomKeyboardModeRoutes()
     onCurrentTabChanged: clearKeyboardModeStack()
     onCurrentSessionChanged: {
         clearKeyboardModeStack();
@@ -1204,6 +1208,15 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    function readProfileKeyboardMappings(): var {
+        try {
+            const mappings = JSON.parse(root.appSettings.profileKeyboardMappings || "[]");
+            return Array.isArray(mappings) ? mappings.slice(0, 2048) : [];
+        } catch (error) {
+            return [];
+        }
+    }
+
     function updateCustomKeyboardModeRoutes(): void {
         const activeModeId = root.activeKeyboardMode.startsWith("custom:") ? root.activeKeyboardMode.slice(7) : "";
         const activePresetName = root.currentSession ? root.currentSession.currentPresetName : "";
@@ -1218,6 +1231,7 @@ Kirigami.ApplicationWindow {
             activeModeId,
             modeResolutionOrder,
             activePresetName,
+            root.profileKeyboardMappings,
             root.terminalActionsEnabled);
     }
 
@@ -1294,6 +1308,27 @@ Kirigami.ApplicationWindow {
             if (!action || !action.enabled)
                 break;
             action.trigger();
+        }
+    }
+
+    function dispatchProfileKeyboardMapping(payload: var): void {
+        const session = root.currentSession;
+        if (!session || session.readOnly || !session.active || session.currentPresetName !== String(payload.presetName ?? ""))
+            return;
+        for (const step of payload.actions ?? []) {
+            const stepId = String(step.actionId ?? "");
+            if (stepId === "terminal_ignore")
+                continue;
+            if (stepId === "terminal_send_text") {
+                session.sendInput(String(step.text ?? ""));
+                continue;
+            }
+            if (stepId === "terminal_send_key") {
+                for (const key of step.keys ?? [])
+                    root.terminal?.sendKey(Number(key.key), Number(key.modifiers), "");
+                continue;
+            }
+            break;
         }
     }
 

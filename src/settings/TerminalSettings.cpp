@@ -785,6 +785,72 @@ QString TerminalSettings::saveCustomKeyboardModes(const QVariantList &modes)
     return {};
 }
 
+QString TerminalSettings::saveProfileKeyboardMappings(const QVariantList &mappings)
+{
+    if (mappings.size() > 2048) {
+        return i18n("Keep at most 2,048 profile key mappings.");
+    }
+
+    QJsonArray normalizedMappings;
+    QHash<QString, int> mappingCountByPreset;
+    QSet<QString> uniqueShortcuts;
+    for (const QVariant &mappingValue : mappings) {
+        const QVariantMap mapping = mappingValue.toMap();
+        const QString presetName = mapping.value(QStringLiteral("presetName")).toString().trimmed();
+        const QString shortcutText = mapping.value(QStringLiteral("shortcut")).toString().trimmed();
+        const QString actionId = mapping.value(QStringLiteral("actionId")).toString();
+        if (presetName.isEmpty() || presetName.size() > 128 || presetName.contains(QLatin1Char('\n')) || presetName.contains(QLatin1Char('\r'))) {
+            return i18n("Profile key mappings need a launch profile name of at most 128 characters.");
+        }
+        if (++mappingCountByPreset[presetName.toCaseFolded()] > 32) {
+            return i18n("Keep at most 32 key mappings per launch profile.");
+        }
+        if (shortcutText.size() > 256) {
+            return i18n("Profile key sequences can contain at most four strokes.");
+        }
+        const QKeySequence shortcut = QKeySequence::fromString(shortcutText, QKeySequence::PortableText);
+        const QString normalizedShortcut = shortcut.toString(QKeySequence::PortableText);
+        const QString shortcutKey = presetName.toCaseFolded() + QLatin1Char('\n') + normalizedShortcut;
+        if (shortcut.isEmpty() || shortcut.count() > 4 || normalizedShortcut.isEmpty() || uniqueShortcuts.contains(shortcutKey)) {
+            return i18n("Profile key mappings need unique key sequences of one to four strokes per launch profile.");
+        }
+
+        QJsonObject normalizedMapping{{QStringLiteral("presetName"), presetName},
+                                      {QStringLiteral("shortcut"), normalizedShortcut},
+                                      {QStringLiteral("actionId"), actionId}};
+        if (actionId == QLatin1String("terminal_send_text")) {
+            const QString text = mapping.value(QStringLiteral("text")).toString();
+            if (text.isEmpty() || text.size() > 512 || text.contains(QLatin1Char('\r')) || text.contains(QLatin1Char('\n'))
+                || text.contains(QChar::Null)) {
+                return i18n("Profile text mappings must contain 1 to 512 characters and cannot include Enter or line breaks.");
+            }
+            normalizedMapping.insert(QStringLiteral("text"), text);
+        } else if (actionId == QLatin1String("terminal_send_key")) {
+            const QString forwardKeyText = mapping.value(QStringLiteral("forwardKey")).toString().trimmed();
+            if (forwardKeyText.size() > 128 || forwardKeyText.count(QLatin1Char(',')) > 3) {
+                return i18n("A forwarded terminal key sequence can contain one to four strokes.");
+            }
+            const QKeySequence forwardKey = QKeySequence::fromString(forwardKeyText, QKeySequence::PortableText);
+            if (forwardKey.isEmpty() || forwardKey.count() < 1 || forwardKey.count() > 4) {
+                return i18n("A forwarded terminal key sequence can contain one to four strokes.");
+            }
+            normalizedMapping.insert(QStringLiteral("forwardKey"), forwardKey.toString(QKeySequence::PortableText));
+        } else if (actionId != QLatin1String("terminal_ignore")) {
+            return i18n("A profile key mapping refers to an unsupported terminal action.");
+        }
+        uniqueShortcuts.insert(shortcutKey);
+        normalizedMappings.append(normalizedMapping);
+    }
+
+    const QString previous = profileKeyboardMappings();
+    setProfileKeyboardMappings(QString::fromUtf8(QJsonDocument{normalizedMappings}.toJson(QJsonDocument::Compact)));
+    if (!save()) {
+        setProfileKeyboardMappings(previous);
+        return i18n("Could not save profile key mappings.");
+    }
+    return {};
+}
+
 void TerminalSettings::setBackgroundOpacity(qreal value)
 {
     if (std::isfinite(value)) {

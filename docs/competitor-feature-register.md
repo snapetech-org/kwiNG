@@ -24,9 +24,10 @@ Nested modes can stack and resolve bindings from the active mode through earlier
 bindings can be shared with every mode, selected modes, or all except selected
 modes. Overlapping key prefixes wait one second for a longer match; exact
 prefixes run on timeout, and unmatched prefix keys are replayed to the
-terminal. Unassigned keys continue to the terminal. Named modes can be
-scoped to selected launch profiles; profile-specific base input overrides
-outside named modes and physical-key/IME-qualified routes remain open.
+terminal. Unassigned keys continue to the terminal. Named modes can be scoped
+to selected launch profiles, and the focused pane's profile can provide its own
+terminal text/key/ignore mappings outside named modes. Physical-key/IME-qualified
+routes remain open.
 Windows Terminal profile migration now maps direct focused and unfocused color
 overrides and stores unfocused light/dark schemes in presets and portable sync.
 Profile font weight, OpenType features and variable axes, focused/unfocused
@@ -246,12 +247,28 @@ change, dialogs that disable terminal actions, and timeout also leave it.
 Unmapped keys continue to the terminal. The defaults are H/J/K/L for pane
 focus, Shift+H/J/K/L for resize, R/D for split, M for maximize and X for close;
 Tab Mode uses [/] to switch, Shift+[/] to move, T to create, C to close, and E
-to rename. User-created mode tables, profile-scoped terminal maps, key-release
-and physical-vs-mapped identity, AltGr/IME behavior, and native platform
-qualification remain open. [WezTerm key bindings](https://wezterm.org/config/keys.html),
+to rename. Key-release and physical-vs-mapped identity, AltGr/IME behavior, and
+native platform qualification remain open.
+[WezTerm key bindings](https://wezterm.org/config/keys.html),
 [kitty mappings](https://sw.kovidgoyal.net/kitty/mapping/),
 [Zellij modes](https://zellij.dev/documentation/keybindings-modes),
 [Windows Terminal actions](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions).
+
+## Implementation slice: profile-specific terminal key maps
+
+iTerm2 gives each profile its own key mappings that override its global key
+table, and kitty supports multi-stroke mappings that send text or key events or
+discard a key. kwiNG now lets a user save up to 32 terminal mappings per launch
+profile, each with a one-to-four-stroke sequence and one of three actions:
+insert up to 512 characters of text without Enter, forward one-to-four terminal
+key strokes, or ignore the matched key. Routing follows the focused pane's
+profile and refreshes when focus or profile changes. Matching custom-mode routes
+take precedence; profile routes are checked before app shortcuts and the
+keyboard editor reports matching app or registered desktop shortcuts. Unmapped
+keys continue to the terminal. Mappings are local app settings and are not yet
+included in profile export/sync. Physical-key matching, key-release rules,
+AltGr/IME behavior, and native platform qualification remain open. [iTerm2 profile key mappings](https://iterm2.com/documentation-preferences-profiles-keys.html),
+[kitty keyboard mappings](https://sw.kovidgoyal.net/kitty/mapping/).
 
 ## Implementation slice: one-shot key diagnostics
 

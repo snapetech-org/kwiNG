@@ -123,6 +123,7 @@ public:
                                                        const QString &activeModeId,
                                                        const QVariantList &modeResolutionOrder,
                                                        const QString &activePresetName,
+                                                       const QVariantList &profileKeyboardMappings,
                                                        bool enabled);
 
     [[nodiscard]] int count() const;
