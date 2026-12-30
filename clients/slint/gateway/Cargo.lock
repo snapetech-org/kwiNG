@@ -2183,6 +2183,7 @@ dependencies = [
  "dirs",
  "ghostty-vt-sys",
  "int-enum",
+ "png",
 ]
 
 [[package]]
@@ -3341,6 +3342,7 @@ dependencies = [
  "keyring",
  "keyring-core",
  "ndk-context",
+ "png",
  "portable-pty",
  "rfd",
  "russh",
