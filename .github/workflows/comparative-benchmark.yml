@@ -111,12 +111,14 @@ jobs:
           test -x build/bin/applicationtest
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env \
             XDG_RUNTIME_DIR=/tmp/kwing-benchmark-runtime LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
-            python benchmarks/first-tool-qualification.py \
-              --test-binary build/bin/applicationtest --repeats 30 --timeout 60 \
-              --out evidence/k01-first-tool.json
-          python benchmarks/first-tool-qualification.py \
-            --test-binary build/bin/applicationtest --test-case keyToolBarFirstUseLatency \
-            --repeats 30 --timeout 60 --out evidence/k01-key-toolbar-first-use.json
+            bash -euc '
+              python benchmarks/first-tool-qualification.py \
+                --test-binary build/bin/applicationtest --repeats 30 --timeout 60 \
+                --out evidence/k01-first-tool.json
+              python benchmarks/first-tool-qualification.py \
+                --test-binary build/bin/applicationtest --test-case keyToolBarFirstUseLatency \
+                --repeats 30 --timeout 60 --out evidence/k01-key-toolbar-first-use.json
+            '
       - name: Exercise ten actual tabs with nine concurrent writers and PNG frames
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' env \
