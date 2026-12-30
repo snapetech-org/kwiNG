@@ -615,6 +615,9 @@ void WindowManagerTest::workflowDialogs()
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostSearch")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostGroupPath")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshHostTags")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshIdentityFile")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshCertificateFile")));
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshIdentityAgent")));
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshSaveGroupDefaults")));
             auto *routeReview = dialog->findChild<QObject *>(QStringLiteral("sshRouteReview"));
             QVERIFY(routeReview);

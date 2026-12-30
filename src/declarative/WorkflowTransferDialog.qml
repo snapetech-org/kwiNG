@@ -226,6 +226,15 @@ Controls.Dialog {
                         Accessible.name: KI18n.i18nc("@info:accessibility", "Snippet group and tags")
                     }
                     Controls.Label {
+                        visible: dialog.kind === "hosts" && dialog.revision.length > 0
+                            && dialog.detail?.localAuthenticationOmitted === true
+                        Layout.fillWidth: true
+                        text: KI18n.i18nc("@info", "This transfer omits machine-local identity, certificate and agent paths. Existing local authentication bindings are kept when a host is updated.")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        Accessible.name: KI18n.i18nc("@info:accessibility", "Local SSH authentication paths are excluded from portable transfer")
+                    }
+                    Controls.Label {
                         visible: dialog.detail?.status === "conflict"
                         Layout.fillWidth: true
                         text: KI18n.i18nc("@label", "Existing value (would be replaced)")

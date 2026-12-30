@@ -1085,9 +1085,10 @@ QStringList TabModel::sshAliases() const
     return WorkflowStore::sshAliases();
 }
 
-bool TabModel::saveSshHost(const QString &name, const QString &destination, const QString &group, const QStringList &tags)
+bool TabModel::saveSshHost(const QString &name, const QString &destination, const QString &group, const QStringList &tags,
+                           const QString &identityFile, const QString &certificateFile, const QString &identityAgent)
 {
-    return WorkflowStore::saveHost(name, destination, group, tags);
+    return WorkflowStore::saveHost(name, destination, group, tags, identityFile, certificateFile, identityAgent);
 }
 
 bool TabModel::removeSshHost(const QString &name)

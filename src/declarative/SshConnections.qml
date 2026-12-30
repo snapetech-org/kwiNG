@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.ki18n
 import org.kde.kirigami as Kirigami
@@ -51,6 +52,7 @@ Controls.Dialog {
         }).map(record => {
             const details = [record.group ?? "", (record.tags ?? []).map(tag => "#" + tag).join(" ")].filter(value => value.length > 0).join(" · ");
             return {name: record.name, value: record.value, group: record.group ?? "", tags: record.tags ?? [],
+                    identityFile: record.identityFile ?? "", certificateFile: record.certificateFile ?? "", identityAgent: record.identityAgent ?? "",
                     label: details.length > 0 ? record.name + " — " + details : record.name};
         });
         if (savedBox) savedBox.currentIndex = -1;
@@ -90,6 +92,9 @@ Controls.Dialog {
         hostSearch.clear();
         groupPath.clear();
         tagsField.clear();
+        identityFileField.clear();
+        certificateFileField.clear();
+        identityAgentField.clear();
         groupUser.clear();
         groupPort.value = 0;
         groupJump.clear();
@@ -105,12 +110,28 @@ Controls.Dialog {
         hostSearch.clear();
         groupPath.clear();
         tagsField.clear();
+        identityFileField.clear();
+        certificateFileField.clear();
+        identityAgentField.clear();
         selectedSavedName = "";
         records = [];
         filteredHosts = [];
         aliasesBox.model = [];
         routeReview = ({valid: false});
         deleting = false;
+    }
+
+    Dialogs.FileDialog {
+        id: identityChooser
+        title: KI18n.i18nc("@title:window", "Choose SSH Identity or Public Key")
+        fileMode: Dialogs.FileDialog.OpenFile
+        onAccepted: identityFileField.text = selectedFile.toLocalFile()
+    }
+    Dialogs.FileDialog {
+        id: certificateChooser
+        title: KI18n.i18nc("@title:window", "Choose OpenSSH User Certificate")
+        fileMode: Dialogs.FileDialog.OpenFile
+        onAccepted: certificateFileField.text = selectedFile.toLocalFile()
     }
 
     contentItem: Controls.ScrollView {
@@ -179,6 +200,9 @@ Controls.Dialog {
                     destination.text = record.value;
                     groupPath.text = record.group;
                     tagsField.text = record.tags.join(", ");
+                    identityFileField.text = record.identityFile;
+                    certificateFileField.text = record.certificateFile;
+                    identityAgentField.text = record.identityAgent;
                     dialog.deleting = false;
                 }
             }
@@ -197,6 +221,9 @@ Controls.Dialog {
                     nameField.clear();
                     groupPath.clear();
                     tagsField.clear();
+                    identityFileField.clear();
+                    certificateFileField.clear();
+                    identityAgentField.clear();
                     savedBox.currentIndex = -1;
                     dialog.inspectRoute(currentText);
                 }
@@ -310,6 +337,54 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
+            text: KI18n.i18nc("@title", "Authentication for this host")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: identityFileField
+                objectName: "sshIdentityFile"
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "Identity private-key or .pub file (optional)")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "OpenSSH identity file; a public key can select a matching agent identity")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Browse…")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Browse for an SSH identity or public key file")
+                onClicked: identityChooser.open()
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
+                id: certificateFileField
+                objectName: "sshCertificateFile"
+                Layout.fillWidth: true
+                placeholderText: KI18n.i18nc("@info:placeholder", "OpenSSH user certificate file (optional)")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "OpenSSH user certificate file")
+            }
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Browse…")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Browse for an OpenSSH user certificate file")
+                onClicked: certificateChooser.open()
+            }
+        }
+        Controls.TextField {
+            id: identityAgentField
+            objectName: "sshIdentityAgent"
+            Layout.fillWidth: true
+            placeholderText: KI18n.i18nc("@info:placeholder", "Agent socket, SSH_AUTH_SOCK, or none (blank uses system agent)")
+            Accessible.name: KI18n.i18nc("@info:accessibility", "OpenSSH authentication agent socket")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "Only local file or agent references are saved. kwiNG never reads, copies or exports private-key contents. A selected identity is offered alone; use a .pub file to select its matching key from the agent.")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+        }
+
+        Controls.Label {
+            Layout.fillWidth: true
             visible: groupPath.text.trim().length > 0
             wrapMode: Text.WordWrap
             text: {
@@ -415,7 +490,8 @@ Controls.Dialog {
                 text: dialog.exists(nameField.text.trim()) ? KI18n.i18nc("@action:button", "Replace Saved") : KI18n.i18nc("@action:button", "Save")
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
                 onClicked: {
-                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPath.text.trim(), dialog.parsedTags());
+                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPath.text.trim(), dialog.parsedTags(),
+                                                               identityFileField.text.trim(), certificateFileField.text.trim(), identityAgentField.text.trim());
                     dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Enter a name and a valid SSH destination without command-line options.");
                     if (ok) {
                         const savedName = nameField.text.trim();

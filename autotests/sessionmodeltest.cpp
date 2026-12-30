@@ -574,6 +574,8 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     const auto child = parent + QStringLiteral("/West");
     const auto host = QStringLiteral("Parity host ") + suffix;
     const auto explicitHost = QStringLiteral("Explicit user host ") + suffix;
+    const QString identityFile = QStringLiteral("/tmp/kwing-fixture-identity");
+    const QString certificateFile = QStringLiteral("/tmp/kwing-fixture-identity-cert.pub");
     const auto cleanup = qScopeGuard([&] {
         Q_UNUSED(remove(Kind::Hosts, host));
         Q_UNUSED(remove(Kind::Hosts, explicitHost));
@@ -584,9 +586,11 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QVERIFY(saveHostGroup(parent, QStringLiteral("team-user"), 2200, QStringLiteral("edge-gateway")));
     QVERIFY(saveHostGroup(child, {}, 2222, {}));
     QVERIFY(saveHost(host, QStringLiteral("app-west.example"), child,
-                     {QStringLiteral("production"), QStringLiteral("database")}));
+                     {QStringLiteral("production"), QStringLiteral("database")},
+                     identityFile, certificateFile, QStringLiteral("SSH_AUTH_SOCK")));
     QVERIFY(!saveHost(host, QStringLiteral("app-west.example"), child,
                       {QStringLiteral("duplicate"), QStringLiteral("DUPLICATE")}));
+    QVERIFY(!saveHost(host, QStringLiteral("app-west.example"), child, {}, QStringLiteral("relative-key")));
 
     const auto listed = entries(Kind::Hosts);
     const auto saved = std::find_if(listed.cbegin(), listed.cend(), [&host](const QVariant &item) {
@@ -596,6 +600,9 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QCOMPARE(saved->toMap().value(QStringLiteral("group")).toString(), child);
     QCOMPARE(saved->toMap().value(QStringLiteral("tags")).toStringList(),
              QStringList({QStringLiteral("production"), QStringLiteral("database")}));
+    QCOMPARE(saved->toMap().value(QStringLiteral("identityFile")).toString(), identityFile);
+    QCOMPARE(saved->toMap().value(QStringLiteral("certificateFile")).toString(), certificateFile);
+    QCOMPARE(saved->toMap().value(QStringLiteral("identityAgent")).toString(), QStringLiteral("SSH_AUTH_SOCK"));
 
     const auto inherited = hostGroupSettings(child);
     QCOMPARE(inherited.value(QStringLiteral("user")).toString(), QStringLiteral("team-user"));
@@ -605,7 +612,11 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("edge-gateway"));
     QCOMPARE(inherited.value(QStringLiteral("jumpSource")).toString(), parent);
     QCOMPARE(savedSshCommand(host, false),
-             (QStringList{QStringLiteral("ssh"), QStringLiteral("-l"), QStringLiteral("team-user"),
+             (QStringList{QStringLiteral("ssh"), QStringLiteral("-i"), identityFile,
+                          QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes"),
+                          QStringLiteral("-o"), QStringLiteral("CertificateFile=%1").arg(certificateFile),
+                          QStringLiteral("-o"), QStringLiteral("IdentityAgent=SSH_AUTH_SOCK"),
+                          QStringLiteral("-l"), QStringLiteral("team-user"),
                           QStringLiteral("-p"), QStringLiteral("2222"), QStringLiteral("-J"),
                           QStringLiteral("edge-gateway"), QStringLiteral("app-west.example")}));
     const auto reconnect = savedSshCommand(host, true);
@@ -621,6 +632,36 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
 
     const auto portable = portableEntry(Kind::Hosts, host);
     QVERIFY(!portable.isEmpty());
+    QVERIFY(portable.contains("\"localAuthenticationOmitted\":true"));
+    QVERIFY(!portable.contains(identityFile.toUtf8()));
+    QVERIFY(!portable.contains(certificateFile.toUtf8()));
+    QVERIFY(!portable.contains("SSH_AUTH_SOCK"));
+    QTemporaryDir exportDirectory;
+    QVERIFY(exportDirectory.isValid());
+    const auto exportUrl = QUrl::fromLocalFile(exportDirectory.filePath(QStringLiteral("hosts.json")));
+    QVERIFY(exportFile(Kind::Hosts, exportUrl));
+    QFile exportedHosts(exportUrl.toLocalFile());
+    QVERIFY(exportedHosts.open(QIODevice::ReadOnly));
+    const auto exportedBytes = exportedHosts.readAll();
+    QVERIFY(exportedBytes.contains("localAuthenticationOmitted"));
+    QVERIFY(!exportedBytes.contains(identityFile.toUtf8()));
+    QVERIFY(!exportedBytes.contains(certificateFile.toUtf8()));
+    QVERIFY(saveHost(host, QStringLiteral("app-west.example"), child,
+                     {QStringLiteral("production"), QStringLiteral("database")},
+                     QStringLiteral("/tmp/local-rotated-key"), {}, QStringLiteral("none")));
+    auto localReview = reviewImportBytes(Kind::Hosts, portable);
+    QVERIFY(localReview.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(localReview.value(QStringLiteral("entries")).toList().first().toMap().value(QStringLiteral("status")).toString(),
+             QStringLiteral("same"));
+    QVERIFY(localReview.value(QStringLiteral("entries")).toList().first().toMap().value(QStringLiteral("localAuthenticationOmitted")).toBool());
+    QVERIFY(importBytes(Kind::Hosts, portable, localReview.value(QStringLiteral("revision")).toString(), {host}, false));
+    const auto afterPortableUpdate = entries(Kind::Hosts);
+    const auto keptProfile = std::find_if(afterPortableUpdate.cbegin(), afterPortableUpdate.cend(), [&host](const QVariant &item) {
+        return item.toMap().value(QStringLiteral("name")).toString() == host;
+    });
+    QVERIFY(keptProfile != afterPortableUpdate.cend());
+    QCOMPARE(keptProfile->toMap().value(QStringLiteral("identityFile")).toString(), QStringLiteral("/tmp/local-rotated-key"));
+    QCOMPARE(keptProfile->toMap().value(QStringLiteral("identityAgent")).toString(), QStringLiteral("none"));
     QCOMPARE(remove(Kind::Hosts, host), true);
     QVERIFY(saveHostGroup(child, QStringLiteral("local-user"), 2201, QStringLiteral("local-gateway")));
     auto review = reviewImportBytes(Kind::Hosts, portable);
@@ -641,6 +682,7 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     QCOMPARE(restoredHost->toMap().value(QStringLiteral("group")).toString(), child);
     QCOMPARE(restoredHost->toMap().value(QStringLiteral("tags")).toStringList(),
              QStringList({QStringLiteral("production"), QStringLiteral("database")}));
+    QCOMPARE(restoredHost->toMap().value(QStringLiteral("identityFile")).toString(), QString{});
     const auto restoredSettings = hostGroupSettings(child);
     QCOMPARE(restoredSettings.value(QStringLiteral("user")).toString(), QStringLiteral("team-user"));
     QCOMPARE(restoredSettings.value(QStringLiteral("port")).toInt(), 2222);

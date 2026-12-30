@@ -106,7 +106,8 @@ public:
     [[nodiscard]] Q_INVOKABLE QStringList syncableProfiles() const;
     [[nodiscard]] Q_INVOKABLE QStringList teamNames(const QString &kind) const;
     [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;
-    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination, const QString &group = {}, const QStringList &tags = {});
+    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination, const QString &group = {}, const QStringList &tags = {},
+                                 const QString &identityFile = {}, const QString &certificateFile = {}, const QString &identityAgent = {});
     Q_INVOKABLE bool removeSshHost(const QString &name);
     [[nodiscard]] Q_INVOKABLE QVariantList sshHostGroups() const;
     [[nodiscard]] Q_INVOKABLE QVariantMap sshHostGroupSettings(const QString &group) const;
