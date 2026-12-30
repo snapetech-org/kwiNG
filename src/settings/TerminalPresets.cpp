@@ -763,6 +763,12 @@ struct Import {
     QString profileId;
     QString sourceDirectory;
     QString menuFolder;
+    QString hostDestination;
+    QString hostGroup;
+    QStringList hostTags;
+    QString hostProtocol;
+    int hostPort{};
+    bool hostTagsOmitted{false};
     QStringList omittedFields;
     QVariantMap windowsTerminalPalettes;
     QVariantMap windowsTerminalSchemeNames;
@@ -1502,6 +1508,32 @@ struct TermiusCsvHost {
     qint64 port{};
 };
 
+struct TermiusTags {
+    QStringList values;
+    bool omitted{false};
+};
+
+TermiusTags parseTermiusTags(const QString &source)
+{
+    TermiusTags result;
+    QSet<QString> seen;
+    const auto values = source.split(QRegularExpression(QStringLiteral("[,;|]")), Qt::SkipEmptyParts);
+    for (const auto &raw : values) {
+        const auto tag = raw.trimmed();
+        if (tag.isEmpty()) continue;
+        const auto folded = tag.toCaseFolded();
+        if (tag.size() > 32 || !WorkflowStore::validText(tag)
+            || tag.contains(QLatin1Char('\n')) || tag.contains(QLatin1Char('\t'))
+            || result.values.size() >= 8 || seen.contains(folded)) {
+            result.omitted = true;
+            continue;
+        }
+        seen.insert(folded);
+        result.values.append(tag);
+    }
+    return result;
+}
+
 std::optional<TermiusCsvHost> termiusCsvHost(const TermiusCsvDocument &document, qsizetype rowIndex)
 {
     if (rowIndex < 0 || rowIndex + 1 >= document.rows.size())
@@ -1606,6 +1638,9 @@ std::optional<Import> decodeTermiusCsvImport(const QByteArray &bytes, const QStr
     Import result;
     result.name = host->label;
     result.sourceFormat = QStringLiteral("Termius Host");
+    result.hostDestination = host->user.isEmpty() ? host->address : host->user + QLatin1Char('@') + host->address;
+    result.hostPort = static_cast<int>(host->port);
+    result.hostProtocol = host->protocol;
     result.menuFolder = host->group;
     if (!result.menuFolder.isEmpty()) {
         while (result.menuFolder.startsWith(QLatin1Char('/')))
@@ -1617,6 +1652,10 @@ std::optional<Import> decodeTermiusCsvImport(const QByteArray &bytes, const QStr
             result.omittedFields.append(QStringLiteral("host group (folder path is not supported)"));
         }
     }
+    result.hostGroup = result.menuFolder;
+    const auto tags = parseTermiusTags(host->tags);
+    result.hostTags = tags.values;
+    result.hostTagsOmitted = tags.omitted;
     if (host->protocol == QLatin1String("ssh")) {
         result.launch.command = {QStringLiteral("ssh")};
         if (!host->user.isEmpty())
@@ -1632,7 +1671,9 @@ std::optional<Import> decodeTermiusCsvImport(const QByteArray &bytes, const QStr
             result.omittedFields.append(QStringLiteral("host username (Telnet username is negotiated after connection)"));
     }
     if (!host->tags.isEmpty())
-        result.omittedFields.append(QStringLiteral("host tags (not represented by terminal presets)"));
+        result.omittedFields.append(QStringLiteral("host tags (not represented by terminal presets; optionally preserved in a saved SSH connection)"));
+    if (tags.omitted)
+        result.omittedFields.append(QStringLiteral("some host tags (more than eight, duplicate, or unsupported labels)"));
     if (!host->password.isEmpty())
         result.omittedFields.append(QStringLiteral("password (credential values are never imported)"));
     if (document->columns.contains(QStringLiteral("password")) && host->password.isEmpty())
@@ -4763,6 +4804,12 @@ QVariantMap TerminalPresets::reviewTermiusHost(const QUrl &url, const QString &p
     auto review = summary(imported->name, imported->launch, 0, {}, {}, 0, -1, {}, {}, imported->sourceFormat, {}, imported->omittedFields);
     review.insert(QStringLiteral("profileId"), profileId);
     review.insert(QStringLiteral("sourceGroup"), imported->menuFolder);
+    review.insert(QStringLiteral("hostDestination"), imported->hostDestination);
+    review.insert(QStringLiteral("hostGroup"), imported->hostGroup);
+    review.insert(QStringLiteral("hostTags"), imported->hostTags);
+    review.insert(QStringLiteral("hostTagsOmitted"), imported->hostTagsOmitted);
+    review.insert(QStringLiteral("hostProtocol"), imported->hostProtocol);
+    review.insert(QStringLiteral("hostPort"), imported->hostPort);
     review.insert(QStringLiteral("revision"), hash(bytes));
     review.insert(QStringLiteral("conflict"), preset(imported->name).has_value());
     return review;
@@ -5576,7 +5623,8 @@ bool TerminalPresets::importReviewedTermiusHost(const QUrl &url,
                                                 const QString &revision,
                                                 const QString &profileId,
                                                 const QString &name,
-                                                bool command)
+                                                bool command,
+                                                bool saveConnection)
 {
     const auto bytes = readImport(url);
     const auto imported = decodeTermiusCsvImport(bytes, profileId);
@@ -5584,15 +5632,38 @@ bool TerminalPresets::importReviewedTermiusHost(const QUrl &url,
         return setError(i18n("The Termius CSV changed or cannot be read. Review the file again."));
     if (!validName(name) || !WorkflowStore::validName(name) || name == builtinPresetName())
         return setError(i18n("Choose a valid new preset name."));
+    if (saveConnection && imported->hostProtocol != QLatin1String("ssh"))
+        return setError(i18n("Only SSH rows can be saved as SSH connections."));
     refresh();
     if (preset(name))
         return setError(i18n("A preset with this name exists. Choose another name; imports never replace a preset."));
+    const QStringList previousMenuFolders = menuFolders();
     if (!savePreset(name, selectedLaunch(imported->launch, command, false, false), false))
         return false;
     if (!imported->menuFolder.isEmpty() && !setMenuFolderForPreset(name, imported->menuFolder)) {
         const QString folderError = errorString();
         removePreset(name);
         return setError(folderError);
+    }
+    if (saveConnection && !WorkflowStore::saveHost(name, imported->hostDestination, imported->hostGroup,
+                                                    imported->hostTags, {}, {}, {}, imported->hostPort, false)) {
+        if (!removePreset(name)) {
+            const QString rollbackError = errorString();
+            return setError(i18n("The saved SSH connection could not be created, and the imported preset could not be rolled back: %1").arg(rollbackError));
+        }
+        QStringList newMenuFolders;
+        for (const auto &folder : menuFolders()) {
+            if (!previousMenuFolders.contains(folder))
+                newMenuFolders.append(folder);
+        }
+        std::sort(newMenuFolders.begin(), newMenuFolders.end(), [](const QString &left, const QString &right) {
+            const int leftDepth = left.count(QLatin1Char('/'));
+            const int rightDepth = right.count(QLatin1Char('/'));
+            return leftDepth == rightDepth ? left < right : leftDepth > rightDepth;
+        });
+        for (const auto &folder : newMenuFolders)
+            (void)removeMenuFolder(folder);
+        return setError(i18n("A saved SSH connection with this name already exists, or the imported route is invalid."));
     }
     setError({});
     return true;

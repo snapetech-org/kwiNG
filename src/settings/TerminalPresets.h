@@ -170,7 +170,7 @@ public:
     Q_INVOKABLE bool importReviewedTabbyProfile(const QUrl &url, const QString &revision, const QString &profileId,
                                                 const QString &name, bool command);
     Q_INVOKABLE bool importReviewedTermiusHost(const QUrl &url, const QString &revision, const QString &profileId,
-                                               const QString &name, bool command);
+                                               const QString &name, bool command, bool saveConnection = false);
     Q_INVOKABLE bool importReviewedOpenSshHost(const QUrl &url, const QString &revision, const QString &profileId,
                                                const QString &name, bool command);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewPresetExport(const QString &name, bool command, bool directory, bool container, bool appearance,

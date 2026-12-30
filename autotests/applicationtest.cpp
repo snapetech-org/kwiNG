@@ -9,6 +9,7 @@
 #include "TerminalTab.h"
 #include "TerminalView.h"
 #include "TerminalColors.h"
+#include "WorkflowStore.h"
 #include "WindowManager.h"
 #include "settings/AutomationGrantStore.h"
 #include "settings/TerminalPaletteModel.h"
@@ -1812,6 +1813,14 @@ void ApplicationTest::termiusCsvHostImportReview()
         "Platform/Prod,\"Prod, Database\",\"database,critical\",db.example.test,SSH,2209,deploy,never-display-this-secret\r\n"
         "Network,Router,network,router.example.test,Telnet,23,,\r\n"
         "Devices,Serial,hardware,console.example.test,Serial,0,,\r\n"};
+    const QString importedName{QStringLiteral("Imported Termius database")};
+    const QString collisionName{QStringLiteral("Existing Termius route collision")};
+    const auto cleanup = qScopeGuard([&] {
+        Q_UNUSED(WorkflowStore::remove(WorkflowStore::Kind::Hosts, importedName));
+        Q_UNUSED(WorkflowStore::remove(WorkflowStore::Kind::Hosts, collisionName));
+        Q_UNUSED(fixture.presets.removePreset(importedName));
+        Q_UNUSED(fixture.presets.removePreset(collisionName));
+    });
     QCOMPARE(file.write(bytes), bytes.size());
     file.close();
 
@@ -1841,7 +1850,13 @@ void ApplicationTest::termiusCsvHostImportReview()
                           QStringLiteral("2209"),
                           QStringLiteral("db.example.test")}));
     const QStringList omitted = plan.value(QStringLiteral("omittedFields")).toStringList();
-    QVERIFY(omitted.contains(QStringLiteral("host tags (not represented by terminal presets)")));
+    QVERIFY(std::any_of(omitted.cbegin(), omitted.cend(), [](const QString &field) {
+        return field.startsWith(QStringLiteral("host tags (not represented by terminal presets;"));
+    }));
+    QCOMPARE(plan.value(QStringLiteral("hostDestination")).toString(), QStringLiteral("deploy@db.example.test"));
+    QCOMPARE(plan.value(QStringLiteral("hostGroup")).toString(), QStringLiteral("Platform/Prod"));
+    QCOMPARE(plan.value(QStringLiteral("hostTags")).toStringList(), QStringList({QStringLiteral("database"), QStringLiteral("critical")}));
+    QCOMPARE(plan.value(QStringLiteral("hostPort")).toInt(), 2209);
     QVERIFY(omitted.contains(QStringLiteral("password (credential values are never imported)")));
     QVERIFY(!QJsonDocument::fromVariant(plan).toJson().contains("never-display-this-secret"));
     const auto telnet = fixture.presets.reviewTermiusHost(fileUrl, QStringLiteral("row:1"));
@@ -1850,12 +1865,48 @@ void ApplicationTest::termiusCsvHostImportReview()
 
     auto *nameField = page->findChild<QObject *>(QStringLiteral("presetTransferName"));
     auto *includeCommand = page->findChild<QObject *>(QStringLiteral("presetImportCommand"));
-    QVERIFY(nameField && includeCommand);
-    nameField->setProperty("text", QStringLiteral("Imported Termius database"));
+    auto *saveHost = page->findChild<QObject *>(QStringLiteral("saveTermiusHostConnection"));
+    QVERIFY(nameField && includeCommand && saveHost);
+    nameField->setProperty("text", importedName);
     includeCommand->setProperty("checked", true);
+    saveHost->setProperty("checked", true);
+    QCOMPARE(saveHost->property("checked").toBool(), true);
     QVERIFY(QMetaObject::invokeMethod(review, "commit"));
-    QTRY_VERIFY(fixture.presets.preset(QStringLiteral("Imported Termius database")).has_value());
+    QTRY_VERIFY(fixture.presets.preset(importedName).has_value());
     QVERIFY(fixture.presets.menuFolders().contains(QStringLiteral("Platform/Prod")));
+    const auto savedHosts = WorkflowStore::entries(WorkflowStore::Kind::Hosts);
+    const auto savedHost = std::find_if(savedHosts.cbegin(), savedHosts.cend(), [&importedName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == importedName;
+    });
+    QVERIFY(savedHost != savedHosts.cend());
+    QCOMPARE(savedHost->toMap().value(QStringLiteral("value")).toString(), QStringLiteral("deploy@db.example.test"));
+    QCOMPARE(savedHost->toMap().value(QStringLiteral("group")).toString(), QStringLiteral("Platform/Prod"));
+    QCOMPARE(savedHost->toMap().value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("database"), QStringLiteral("critical")}));
+    QCOMPARE(savedHost->toMap().value(QStringLiteral("port")).toInt(), 2209);
+
+    const QByteArray conflictBytes{
+        "Groups,Label,Tags,Hostname/IP,Protocol,Port,Username,Password\r\n"
+        "Temporary/Transaction,Collision route,safe,db.example.test,SSH,2209,deploy,never-import-this-secret\r\n"};
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write(conflictBytes), conflictBytes.size());
+    file.close();
+    QVERIFY(WorkflowStore::saveHost(collisionName, QStringLiteral("original.example.test"), {}, {}));
+    QVERIFY(QMetaObject::invokeMethod(review, "openImport", Q_ARG(QUrl, fileUrl), Q_ARG(QString, QStringLiteral("row:0"))));
+    nameField->setProperty("text", collisionName);
+    includeCommand->setProperty("checked", true);
+    saveHost->setProperty("checked", true);
+    bool hostConflict = false;
+    QVERIFY(QMetaObject::invokeMethod(review, "hostNameConflict", Q_RETURN_ARG(bool, hostConflict)));
+    QVERIFY(hostConflict);
+    QVERIFY(QMetaObject::invokeMethod(review, "commit"));
+    QVERIFY(!fixture.presets.preset(collisionName));
+    const auto hostsAfterConflict = WorkflowStore::entries(WorkflowStore::Kind::Hosts);
+    const auto preservedHost = std::find_if(hostsAfterConflict.cbegin(), hostsAfterConflict.cend(), [&collisionName](const QVariant &entry) {
+        return entry.toMap().value(QStringLiteral("name")).toString() == collisionName;
+    });
+    QVERIFY(preservedHost != hostsAfterConflict.cend());
+    QCOMPARE(preservedHost->toMap().value(QStringLiteral("value")).toString(), QStringLiteral("original.example.test"));
+    QVERIFY(!fixture.presets.menuFolders().contains(QStringLiteral("Temporary/Transaction")));
 
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     QByteArray changedBytes = bytes;
@@ -1868,8 +1919,6 @@ void ApplicationTest::termiusCsvHostImportReview()
                                                        QStringLiteral("Stale Termius"),
                                                        true));
     QVERIFY(!fixture.presets.preset(QStringLiteral("Stale Termius")));
-    QVERIFY(fixture.presets.removePreset(QStringLiteral("Imported Termius database")));
-
     const QString malformedPath{source.filePath(QStringLiteral("malformed.csv"))};
     QFile malformed{malformedPath};
     QVERIFY(malformed.open(QIODevice::WriteOnly));

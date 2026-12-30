@@ -4298,7 +4298,7 @@ Kirigami.ApplicationWindow {
                 text: KI18n.i18nc("@title", "Presets")
                 icon.name: "view-list-details"
                 page: () => Qt.createComponent("io.github.snapetech_org.kwing", "PresetsSettings")
-                initialProperties: () => ({ appSettings: root.appSettings, terminalPresets: root.terminalPresets, terminalPalettes: root.terminalPalettes, editor: root.windowManager.presetEditorFor(root.sessionModel) })
+                initialProperties: () => ({ appSettings: root.appSettings, terminalPresets: root.terminalPresets, terminalPalettes: root.terminalPalettes, editor: root.windowManager.presetEditorFor(root.sessionModel), sessionModel: root.sessionModel })
             },
 
             Settings.ConfigurationModule {

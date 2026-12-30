@@ -578,11 +578,13 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     const auto child = parent + QStringLiteral("/West");
     const auto host = QStringLiteral("Parity host ") + suffix;
     const auto explicitHost = QStringLiteral("Explicit user host ") + suffix;
+    const auto hostPortOverride = QStringLiteral("Per-host port override ") + suffix;
     const QString identityFile = QStringLiteral("/tmp/kwing-fixture-identity");
     const QString certificateFile = QStringLiteral("/tmp/kwing-fixture-identity-cert.pub");
     const auto cleanup = qScopeGuard([&] {
         Q_UNUSED(remove(Kind::Hosts, host));
         Q_UNUSED(remove(Kind::Hosts, explicitHost));
+        Q_UNUSED(remove(Kind::Hosts, hostPortOverride));
         Q_UNUSED(saveHostGroup(child, {}, 0, {}));
         Q_UNUSED(saveHostGroup(parent, {}, 0, {}));
     });
@@ -633,6 +635,30 @@ void TabModelTest::sshHostGroupsAndSavedRoute()
     const auto explicitCommand = savedSshCommand(explicitHost, false);
     QVERIFY(!explicitCommand.contains(QStringLiteral("-l")));
     QVERIFY(explicitCommand.contains(QStringLiteral("named-user@app-west.example")));
+
+    QVERIFY(saveHost(hostPortOverride, QStringLiteral("special-port.example"), child, {}, {}, {}, {}, 2209));
+    const auto portCommand = savedSshCommand(hostPortOverride, false);
+    QVERIFY(!saveHost(hostPortOverride, QStringLiteral("would-overwrite.example"), child, {}, {}, {}, {}, 2223, false));
+    QCOMPARE(savedSshCommand(hostPortOverride, false), portCommand);
+    QCOMPARE(portCommand, (QStringList{QStringLiteral("ssh"), QStringLiteral("-l"), QStringLiteral("team-user"),
+        QStringLiteral("-p"), QStringLiteral("2209"), QStringLiteral("-J"), QStringLiteral("edge-gateway"),
+        QStringLiteral("special-port.example")}));
+    QVERIFY(!saveHost(hostPortOverride, QStringLiteral("special-port.example"), child, {}, {}, {}, {}, 65536));
+    QVERIFY(!saveHost(hostPortOverride, QStringLiteral("special-port.example"), child, {}, {}, {}, {}, -1));
+    const auto hostsWithPort = entries(Kind::Hosts);
+    const auto hostWithPort = std::find_if(hostsWithPort.cbegin(), hostsWithPort.cend(),
+        [&hostPortOverride](const QVariant &item) { return item.toMap().value(QStringLiteral("name")).toString() == hostPortOverride; });
+    QVERIFY(hostWithPort != hostsWithPort.cend());
+    QCOMPARE(hostWithPort->toMap().value(QStringLiteral("port")).toInt(), 2209);
+    const auto portPortable = portableEntry(Kind::Hosts, hostPortOverride);
+    QVERIFY(!portPortable.isEmpty());
+    QVERIFY(portPortable.contains("\"port\":2209"));
+    QVERIFY(remove(Kind::Hosts, hostPortOverride));
+    const auto portReview = reviewImportBytes(Kind::Hosts, portPortable);
+    QVERIFY(portReview.value(QStringLiteral("valid")).toBool());
+    QVERIFY(importBytes(Kind::Hosts, portPortable, portReview.value(QStringLiteral("revision")).toString(),
+                        {hostPortOverride}, false));
+    QCOMPARE(savedSshCommand(hostPortOverride, false), portCommand);
 
     QCOMPARE(savedRemoteCommand(host, QStringLiteral("sftp"), 0, {}, 0),
              (QStringList{QStringLiteral("sftp"), QStringLiteral("-i"), identityFile,

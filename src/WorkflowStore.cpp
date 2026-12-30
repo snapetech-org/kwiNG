@@ -280,16 +280,19 @@ bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
         const auto fields = it.value().toObject();
         const auto tags = fields.value(QStringLiteral("tags")).toArray();
         const auto group = fields.value(QStringLiteral("group"));
-        if (fields.size() < 2 || fields.size() > 5 || !group.isString() || !fields.value(QStringLiteral("tags")).isArray()
+        if (fields.size() < 2 || fields.size() > 6 || !group.isString() || !fields.value(QStringLiteral("tags")).isArray()
             || !validHostGroupPath(group.toString(), true) || tags.size() > 8) return false;
         const QSet<QString> allowed{QStringLiteral("group"), QStringLiteral("tags"), QStringLiteral("identityFile"),
-                                    QStringLiteral("certificateFile"), QStringLiteral("identityAgent")};
+                                    QStringLiteral("certificateFile"), QStringLiteral("identityAgent"), QStringLiteral("port")};
         for (auto field = fields.constBegin(); field != fields.constEnd(); ++field) {
             if (!allowed.contains(field.key())) return false;
             if (field.key() == QLatin1String("identityFile") || field.key() == QLatin1String("certificateFile")) {
                 if (!field.value().isString() || !validSshFileReference(field.value().toString())) return false;
             } else if (field.key() == QLatin1String("identityAgent")) {
                 if (!field.value().isString() || !validSshAgentReference(field.value().toString())) return false;
+            } else if (field.key() == QLatin1String("port")) {
+                const int port = field.value().toInt(-1);
+                if (!field.value().isDouble() || port < 1 || port > 65535 || field.value().toDouble() != port) return false;
             }
         }
         QSet<QString> seen;
@@ -308,7 +311,8 @@ QJsonObject hostMetadataValue(const QJsonObject &metadata, const QString &name)
     const auto value = metadata.value(name);
     const auto fields = value.toObject();
     QJsonObject result{{QStringLiteral("group"), fields.value(QStringLiteral("group")).toString()},
-                       {QStringLiteral("tags"), fields.value(QStringLiteral("tags")).toArray()}};
+                       {QStringLiteral("tags"), fields.value(QStringLiteral("tags")).toArray()},
+                       {QStringLiteral("port"), fields.value(QStringLiteral("port")).toInt()}};
     for (const auto &key : {QStringLiteral("identityFile"), QStringLiteral("certificateFile"), QStringLiteral("identityAgent")}) {
         const auto setting = fields.value(key).toString();
         if (!setting.isEmpty()) result.insert(key, setting);
@@ -821,6 +825,7 @@ QVariantList entries(Kind kind)
             entry.insert(QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString());
             entry.insert(QStringLiteral("certificateFile"), fields.value(QStringLiteral("certificateFile")).toString());
             entry.insert(QStringLiteral("identityAgent"), fields.value(QStringLiteral("identityAgent")).toString());
+            entry.insert(QStringLiteral("port"), fields.value(QStringLiteral("port")).toInt());
         }
         result.append(entry);
     }
@@ -864,11 +869,12 @@ bool saveSnippet(const QString &name, const QString &text, const QString &group,
 }
 
 bool saveHost(const QString &name, const QString &destination, const QString &group, const QStringList &tags,
-              const QString &identityFile, const QString &certificateFile, const QString &identityAgent)
+              const QString &identityFile, const QString &certificateFile, const QString &identityAgent, int port,
+              bool replaceExisting)
 {
     if (!validName(name) || !validDestination(destination) || !validHostGroupPath(group, true) || tags.size() > 8
         || !validSshFileReference(identityFile) || !validSshFileReference(certificateFile)
-        || !validSshAgentReference(identityAgent)) return false;
+        || !validSshAgentReference(identityAgent) || port < 0 || port > 65535) return false;
     QSet<QString> seen;
     QJsonArray tagArray;
     for (const auto &tag : tags) {
@@ -881,14 +887,16 @@ bool saveHost(const QString &name, const QString &destination, const QString &gr
     const auto lock = lockStore(Kind::Hosts);
     if (!lock) return false;
     auto records = load(Kind::Hosts);
-    if (!records) return false;
+    if (!records || (!replaceExisting && records->contains(name))) return false;
     records->insert(name, destination);
     auto metadata = readHostMetadata();
     QJsonObject fields{{QStringLiteral("group"), group}, {QStringLiteral("tags"), tagArray}};
     if (!identityFile.isEmpty()) fields.insert(QStringLiteral("identityFile"), identityFile);
     if (!certificateFile.isEmpty()) fields.insert(QStringLiteral("certificateFile"), certificateFile);
     if (!identityAgent.isEmpty()) fields.insert(QStringLiteral("identityAgent"), identityAgent);
-    if (group.isEmpty() && tags.isEmpty() && identityFile.isEmpty() && certificateFile.isEmpty() && identityAgent.isEmpty()) metadata.remove(name);
+    if (port > 0) fields.insert(QStringLiteral("port"), port);
+    if (group.isEmpty() && tags.isEmpty() && identityFile.isEmpty() && certificateFile.isEmpty()
+        && identityAgent.isEmpty() && port == 0) metadata.remove(name);
     else metadata.insert(name, fields);
     return write(Kind::Hosts, *records, std::nullopt, metadata, readHostGroups());
 }
@@ -1066,7 +1074,8 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
         if (incomingHasMetadata && kind == Kind::Snippets) sameMetadata = existingMetadata == incomingMetadata;
         else if (incomingHasMetadata && kind == Kind::Hosts) {
             sameMetadata = existingMetadata.value(QStringLiteral("group")) == incomingMetadata.value(QStringLiteral("group"))
-                && existingMetadata.value(QStringLiteral("tags")) == incomingMetadata.value(QStringLiteral("tags"));
+                && existingMetadata.value(QStringLiteral("tags")) == incomingMetadata.value(QStringLiteral("tags"))
+                && existingMetadata.value(QStringLiteral("port")) == incomingMetadata.value(QStringLiteral("port"));
         }
         bool groupConflict = false;
         if (kind == Kind::Hosts) {
@@ -1083,6 +1092,8 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
             entry.insert(QStringLiteral("incomingTags"), incomingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
             entry.insert(QStringLiteral("existingGroup"), existingMetadata.value(QStringLiteral("group")).toString());
             entry.insert(QStringLiteral("existingTags"), existingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
+            entry.insert(QStringLiteral("incomingPort"), incomingMetadata.value(QStringLiteral("port")).toInt());
+            entry.insert(QStringLiteral("existingPort"), existingMetadata.value(QStringLiteral("port")).toInt());
         } else if (kind == Kind::Hosts) {
             entry.insert(QStringLiteral("incomingGroup"), incomingMetadata.value(QStringLiteral("group")).toString());
             entry.insert(QStringLiteral("incomingTags"), incomingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
@@ -1121,7 +1132,8 @@ bool importBytes(Kind kind,const QByteArray &bytes,const QString &revision,const
             const auto existing = hostMetadataValue(metadata, name);
             const auto incomingFields = hostMetadataValue(incomingMetadata, name);
             metadataConflict = existing.value(QStringLiteral("group")) != incomingFields.value(QStringLiteral("group"))
-                || existing.value(QStringLiteral("tags")) != incomingFields.value(QStringLiteral("tags"));
+                || existing.value(QStringLiteral("tags")) != incomingFields.value(QStringLiteral("tags"))
+                || existing.value(QStringLiteral("port")) != incomingFields.value(QStringLiteral("port"));
         }
         const auto incomingGroups = kind == Kind::Hosts ? hostGroupSubset(document->hostMetadata, document->hostGroups, {name}) : QJsonObject{};
         bool groupConflict = false;
@@ -1141,7 +1153,8 @@ bool importBytes(Kind kind,const QByteArray &bytes,const QString &revision,const
                 || !merged.value(QStringLiteral("certificateFile")).toString().isEmpty()
                 || !merged.value(QStringLiteral("identityAgent")).toString().isEmpty();
             if (merged.value(QStringLiteral("group")).toString().isEmpty()
-                && merged.value(QStringLiteral("tags")).toArray().isEmpty() && !hasLocalAuthentication) metadata.remove(name);
+                && merged.value(QStringLiteral("tags")).toArray().isEmpty() && !hasLocalAuthentication
+                && merged.value(QStringLiteral("port")).toInt() == 0) metadata.remove(name);
             else metadata.insert(name, merged);
             for (auto group = incomingGroups.constBegin(); group != incomingGroups.constEnd(); ++group)
                 groups.insert(group.key(), group.value());
@@ -1219,7 +1232,8 @@ QStringList savedSshCommand(const QString &name, bool reconnect)
         const auto user = settings.value(QStringLiteral("user")).toString();
         if (!user.isEmpty()) command << QStringLiteral("-l") << user;
     }
-    const int port = settings.value(QStringLiteral("port")).toInt();
+    const int hostPort = profile.value(QStringLiteral("port")).toInt();
+    const int port = hostPort > 0 ? hostPort : settings.value(QStringLiteral("port")).toInt();
     if (port > 0) command << QStringLiteral("-p") << QString::number(port);
     const auto jumpHost = settings.value(QStringLiteral("jumpHost")).toString();
     if (!jumpHost.isEmpty()) command << QStringLiteral("-J") << jumpHost;

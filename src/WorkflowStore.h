@@ -21,7 +21,8 @@ constexpr qsizetype MaxText = 16384;
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
 [[nodiscard]] bool saveHost(const QString &name, const QString &destination, const QString &group, const QStringList &tags,
-                            const QString &identityFile = {}, const QString &certificateFile = {}, const QString &identityAgent = {});
+                            const QString &identityFile = {}, const QString &certificateFile = {}, const QString &identityAgent = {},
+                            int port = 0, bool replaceExisting = true);
 [[nodiscard]] QVariantList hostGroups();
 [[nodiscard]] QVariantMap hostGroupSettings(const QString &group);
 [[nodiscard]] bool saveHostGroup(const QString &group, const QString &user, int port, const QString &jumpHost);

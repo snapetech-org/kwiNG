@@ -19,6 +19,7 @@ SettingsPage {
     required property PresetCatalog terminalPresets
     required property ColorSchemeModel terminalPalettes
     required property PresetEditor editor
+    property var sessionModel: null
 
     property string menuFolderSettingsSelection: ""
     property string newMenuFolderPath: ""
@@ -1789,6 +1790,7 @@ SettingsPage {
         closePolicy: Controls.Popup.CloseOnEscape
         title: importing ? KI18n.i18nc("@title:window", "Review Preset Import") : KI18n.i18nc("@title:window", "Review Preset Export")
         function resetChoices(): void {
+            saveAsTermiusHost.checked = false;
             includeCommand.checked = false;
             includeDirectory.checked = false;
             includeContainer.checked = false;
@@ -1804,6 +1806,16 @@ SettingsPage {
             includeConfirmCloseAllTabs.checked = false;
             includeAlwaysOnTop.checked = false;
             message = "";
+        }
+        function hostNameConflict(): bool {
+            return saveAsTermiusHost.checked && !!root.sessionModel
+                && root.sessionModel.sshHosts().some(record => record.name === nameField.text.trim());
+        }
+        function visibleOmissions() {
+            const fields = (review.omittedFields ?? []).slice();
+            return saveAsTermiusHost.checked
+                ? fields.filter(field => !field.startsWith("host tags (not represented by terminal presets;"))
+                : fields;
         }
         function openImport(file: url, profileId: string): void {
             importing = true;
@@ -1978,7 +1990,7 @@ SettingsPage {
                         nameField.text.trim(), includeCommand.checked)
                     : review.sourceFormat === "Termius Host"
                     ? root.terminalPresets.importReviewedTermiusHost(sourceFile, review.revision, sourceProfileId,
-                        nameField.text.trim(), includeCommand.checked)
+                        nameField.text.trim(), includeCommand.checked, saveAsTermiusHost.checked)
                     : review.sourceFormat === "OpenSSH"
                     ? root.terminalPresets.importReviewedOpenSshHost(sourceFile, review.revision, sourceProfileId,
                         nameField.text.trim(), includeCommand.checked)
@@ -2111,6 +2123,33 @@ SettingsPage {
                     Layout.fillWidth: true
                     visible: transferReview.importing && root.terminalPresets.names.includes(nameField.text.trim())
                     text: KI18n.i18nc("@info", "This name already exists. Choose another name; no replacement is allowed.")
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                }
+                Controls.CheckBox {
+                    id: saveAsTermiusHost
+                    objectName: "saveTermiusHostConnection"
+                    visible: transferReview.importing && transferReview.review.valid
+                        && transferReview.review.sourceFormat === "Termius Host"
+                        && transferReview.review.hostProtocol === "ssh" && !!root.sessionModel
+                    text: KI18n.i18nc("@option:check", "Also add this route to saved SSH connections")
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Saves the reviewed address, username, port, group and supported tags in the Connections list. Key files and passwords are not copied.")
+                    onToggled: transferReview.message = ""
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: saveAsTermiusHost.checked
+                    text: KI18n.i18nc("@info", "Connection: %1 · port %2 · group %3 · tags %4",
+                        transferReview.review.hostDestination ?? "", transferReview.review.hostPort ?? 22,
+                        transferReview.review.hostGroup || KI18n.i18nc("@info", "none"),
+                        (transferReview.review.hostTags ?? []).join(", ") || KI18n.i18nc("@info", "none"))
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: transferReview.hostNameConflict()
+                    text: KI18n.i18nc("@info", "A saved SSH connection already uses this name. Choose a different name; existing connections are never replaced by migration.")
                     color: Kirigami.Theme.negativeTextColor
                     wrapMode: Text.WordWrap
                 }
@@ -2555,8 +2594,8 @@ SettingsPage {
                 }
                 Controls.Label {
                     Layout.fillWidth: true
-                    visible: (transferReview.review.omittedFields?.length ?? 0) > 0
-                    text: KI18n.i18nc("@info", "Not imported: %1", (transferReview.review.omittedFields ?? []).join(", "))
+                    visible: transferReview.visibleOmissions().length > 0
+                    text: KI18n.i18nc("@info", "Not imported: %1", transferReview.visibleOmissions().join(", "))
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }
@@ -2575,13 +2614,16 @@ SettingsPage {
             Controls.Button {
                 text: transferReview.importing ? KI18n.i18nc("@action:button", "Import selected fields") : KI18n.i18nc("@action:button", "Choose export file…")
                 enabled: transferReview.review.valid && (!transferReview.importing
-                    || (nameField.text.trim().length > 0 && !root.terminalPresets.names.includes(nameField.text.trim())))
+                    || (nameField.text.trim().length > 0 && !root.terminalPresets.names.includes(nameField.text.trim())
+                        && !transferReview.hostNameConflict()))
                 Accessible.description: !transferReview.review.valid
                     ? KI18n.i18nc("@info:accessibility", "The source preset could not be read.")
                     : transferReview.importing && nameField.text.trim().length === 0
                         ? KI18n.i18nc("@info:accessibility", "Enter a unique preset name to continue.")
                         : transferReview.importing && root.terminalPresets.names.includes(nameField.text.trim())
                             ? KI18n.i18nc("@info:accessibility", "Choose another name. Existing presets cannot be replaced.")
+                        : transferReview.hostNameConflict()
+                            ? KI18n.i18nc("@info:accessibility", "Choose another name. Existing SSH connections cannot be replaced by migration.")
                             : ""
                 onClicked: transferReview.commit()
             }

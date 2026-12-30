@@ -58,7 +58,7 @@ Controls.Dialog {
         }).map(record => {
             const details = [record.group ?? "", (record.tags ?? []).map(tag => "#" + tag).join(" ")].filter(value => value.length > 0).join(" · ");
             return {name: record.name, value: record.value, group: record.group ?? "", tags: record.tags ?? [],
-                    identityFile: record.identityFile ?? "", certificateFile: record.certificateFile ?? "", identityAgent: record.identityAgent ?? "",
+                    identityFile: record.identityFile ?? "", certificateFile: record.certificateFile ?? "", identityAgent: record.identityAgent ?? "", port: record.port ?? 0,
                     label: details.length > 0 ? record.name + " — " + details : record.name};
         });
         if (savedBox) savedBox.currentIndex = -1;
@@ -144,6 +144,7 @@ Controls.Dialog {
         identityFileField.clear();
         certificateFileField.clear();
         identityAgentField.clear();
+        hostPort.value = 0;
         groupUser.clear();
         groupPort.value = 0;
         groupJump.clear();
@@ -167,6 +168,7 @@ Controls.Dialog {
         identityFileField.clear();
         certificateFileField.clear();
         identityAgentField.clear();
+        hostPort.value = 0;
         selectedSavedName = "";
         trustReview = ({valid: false});
         trustRemovalArmed = false;
@@ -267,6 +269,7 @@ Controls.Dialog {
                     identityFileField.text = record.identityFile;
                     certificateFileField.text = record.certificateFile;
                     identityAgentField.text = record.identityAgent;
+                    hostPort.value = record.port;
                     dialog.deleting = false;
                 }
             }
@@ -298,6 +301,7 @@ Controls.Dialog {
                     identityFileField.clear();
                     certificateFileField.clear();
                     identityAgentField.clear();
+                    hostPort.value = 0;
                     savedBox.currentIndex = -1;
                     dialog.inspectRoute(currentText);
                 }
@@ -534,6 +538,18 @@ Controls.Dialog {
             }
         }
 
+        Controls.Label { text: KI18n.i18nc("@label:spinbox", "SSH port override (0 inherits group default)") }
+        Controls.SpinBox {
+            id: hostPort
+            objectName: "sshHostPort"
+            Layout.fillWidth: true
+            from: 0
+            to: 65535
+            value: 0
+            editable: true
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Saved SSH host port; zero inherits the nearest group default")
+        }
+
         Controls.Label { text: KI18n.i18nc("@label:textbox", "Host group path") }
         Controls.TextField {
             id: groupPath
@@ -709,7 +725,7 @@ Controls.Dialog {
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
                 onClicked: {
                     const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPath.text.trim(), dialog.parsedTags(),
-                                                               identityFileField.text.trim(), certificateFileField.text.trim(), identityAgentField.text.trim());
+                                                               identityFileField.text.trim(), certificateFileField.text.trim(), identityAgentField.text.trim(), hostPort.value);
                     dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Enter a name and a valid SSH destination without command-line options.");
                     if (ok) {
                         const savedName = nameField.text.trim();
