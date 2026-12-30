@@ -952,6 +952,79 @@ private Q_SLOTS:
         QVERIFY(lineEndingTerminal.feed(packet));
         QVERIFY2(lineEndingTerminal.historyText().contains(QStringLiteral("alpha\nbeta")),qPrintable(lineEndingTerminal.historyText()));
         QVERIFY(!lineEndingTerminal.historyText().contains(QStringLiteral("alpha\n\nbeta")));
+
+        Terminal featureTerminal{80,32};
+        QVERIFY(featureTerminal.resize(80,32,{10,20}));
+        const QByteArray markdownFeatures="A paragraph split\nacross source lines.\n\n"
+            "- [x] complete\n- [ ] open\n- nested\n  - child\n\n"
+            "> quoted line\n> second quote line\n\n"
+            "| Name | Value |\n| --- | ---: |\n| first | 7 |\n| **second** | 12 |\n\n"
+            "~~~cpp\nint number = 1;\n~~~\n\n"
+            "Visit https://docs.example/a?b=1&amp;c=2, www.example.org, and support@example.org.\n\n"
+            "See note[^tip].\n\n[^tip]: Footnote text.\n";
+        packet=QByteArray("\x1b]1337;File=inline=1;type=text/markdown;mode=regular:")+markdownFeatures.toBase64()+"\x07";
+        QVERIFY(featureTerminal.feed(packet));
+        const auto featureText=featureTerminal.historyText();
+        QVERIFY(featureText.contains(QStringLiteral("A paragraph split across source lines.")));
+        QVERIFY(featureText.contains(QStringLiteral("☑ complete")));
+        QVERIFY(featureText.contains(QStringLiteral("☐ open")));
+        QVERIFY(featureText.contains(QStringLiteral("  • child")));
+        QVERIFY(featureText.contains(QStringLiteral("│ quoted line")));
+        QVERIFY(featureText.contains(QStringLiteral("Name   │ Value")));
+        QVERIFY(featureText.contains(QStringLiteral("───────┼──────")));
+        QVERIFY(featureText.contains(QStringLiteral("second │ 12")));
+        QVERIFY(featureText.contains(QStringLiteral("See note[1].")));
+        QVERIFY(featureText.contains(QStringLiteral("Footnotes\n1. Footnote text.")));
+        QVERIFY(featureText.contains(QStringLiteral("b=1&c=2")));
+        QVERIFY(!featureText.contains(QStringLiteral("&amp;")));
+        Frame featureFrame;
+        QVERIFY(featureTerminal.snapshot(featureFrame));
+        const auto foregroundForWord=[&featureFrame](QStringView word)->std::optional<QRgb>{
+            for(const auto &row:featureFrame.rows){
+                for(int x=0;x+word.size()<=row.size();++x){
+                    bool matches=true;
+                    for(qsizetype offset=0;offset<word.size();++offset)
+                        if(row[x+offset].text!=word.mid(offset,1)){matches=false;break;}
+                    if(matches)return row[x].foreground;
+                }
+            }
+            return {};
+        };
+        const auto keywordForeground=foregroundForWord(QStringLiteral("int"));
+        const auto identifierForeground=foregroundForWord(QStringLiteral("number"));
+        QVERIFY(keywordForeground.has_value());
+        QVERIFY(identifierForeground.has_value());
+        QVERIFY(*keywordForeground!=*identifierForeground);
+        const auto inlineLinkForWord=[&featureTerminal,&featureFrame](QStringView word){
+            for(int y=0;y<featureFrame.rows.size();++y){
+                const auto &row=featureFrame.rows[y];
+                for(int x=0;x+word.size()<=row.size();++x){
+                    bool matches=true;
+                    for(qsizetype offset=0;offset<word.size();++offset)
+                        if(row[x+offset].text!=word.mid(offset,1)){matches=false;break;}
+                    if(matches)return featureTerminal.linkAt(QPoint(x,y));
+                }
+            }
+            return QString{};
+        };
+        QVERIFY(inlineLinkForWord(QStringLiteral("docs.example")).startsWith(QStringLiteral("https://docs.example/a?b=1&c=2")));
+        QCOMPARE(inlineLinkForWord(QStringLiteral("www.example.org")),QStringLiteral("https://www.example.org"));
+        QCOMPARE(inlineLinkForWord(QStringLiteral("support@example.org")),QStringLiteral("mailto:support@example.org"));
+
+        Terminal regularTableTerminal{12,12};
+        QVERIFY(regularTableTerminal.resize(12,12,{10,20}));
+        packet=QByteArray("\x1b]1337;File=inline=1;type=markdown;mode=regular:")+markdownFeatures.toBase64()+"\x07";
+        QVERIFY(regularTableTerminal.feed(packet));
+        QVERIFY(regularTableTerminal.historyText().contains(QStringLiteral("Name: first")));
+        Terminal wideTableTerminal{12,12};
+        QVERIFY(wideTableTerminal.resize(12,12,{10,20}));
+        packet=QByteArray("\x1b]1337;File=inline=1;type=markdown;mode=wide:")+markdownFeatures.toBase64()+"\x07";
+        QVERIFY(wideTableTerminal.feed(packet));
+        QVERIFY(wideTableTerminal.historyText().contains(QStringLiteral("Name   │ Value")));
+        Terminal invalidModeTerminal{12,12};
+        packet=QByteArray("\x1b]1337;File=inline=1;type=markdown;mode=sideways:")+markdownFeatures.toBase64()+"\x07";
+        QVERIFY(invalidModeTerminal.feed(packet));
+        QVERIFY(!invalidModeTerminal.historyText().contains(QStringLiteral("A paragraph split")));
     }
 
     void legacyInlineBitmapFormatCoverage()

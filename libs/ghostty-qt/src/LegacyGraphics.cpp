@@ -4,6 +4,7 @@
 
 #include <QBuffer>
 #include <QFont>
+#include <QHash>
 #include <QImage>
 #include <QImageReader>
 #include <QSet>
@@ -13,8 +14,10 @@
 #include <QTextCharFormat>
 #include <QTextDocument>
 #include <QTextFragment>
+#include <QTextCursor>
 #include <QTextList>
 #include <QTextListFormat>
+#include <QTextTable>
 #include <QUrl>
 #include <QVector>
 #include <QtEndian>
@@ -135,7 +138,10 @@ std::optional<ImageOptions> parseFileOptions(QByteArrayView header,bool allowDow
         }else if(name=="type"||name=="mode"){
             if(value.size()>128)return {};
             if(name=="type")options.type=QString::fromLatin1(value);
-            else options.mode=QString::fromLatin1(value);
+            else{
+                if(value!="regular"&&value!="wide")return {};
+                options.mode=QString::fromLatin1(value);
+            }
         }else return {};
     }
     if(!options.inlineImage&&!allowDownload)return {};
@@ -231,7 +237,284 @@ QString sanitizeInlineText(QString text)
     }
     return safe;
 }
-QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
+QString prepareInlineMarkdown(QString source)
+{
+    const auto lines=source.split(QLatin1Char('\n'));
+    QStringList body;
+    QHash<QString,QString> definitions;
+    QHash<QString,int> numbers;
+    QStringList order;
+    QString activeDefinition;
+    const QRegularExpression definition(QStringLiteral("^ {0,3}\\[\\^([^]\\r\\n]+)\\]:[ \\t]*(.*)$"));
+    const QRegularExpression fence(QStringLiteral("^ {0,3}(`{3,}|~{3,})"));
+    bool inFence=false;
+    QChar fenceCharacter;
+    int fenceLength=0;
+    for(const auto &line:lines){
+        const auto fenceMatch=fence.match(line);
+        if(fenceMatch.hasMatch()){
+            const auto token=fenceMatch.captured(1);
+            if(!inFence){inFence=true;fenceCharacter=token.front();fenceLength=token.size();}
+            else if(token.front()==fenceCharacter&&token.size()>=fenceLength){inFence=false;fenceLength=0;}
+            body.append(line);
+            continue;
+        }
+        if(!inFence){
+            const auto footnote=definition.match(line);
+            if(footnote.hasMatch()){
+                activeDefinition=footnote.captured(1).toCaseFolded();
+                definitions.insert(activeDefinition,footnote.captured(2));
+                continue;
+            }
+            if(!activeDefinition.isEmpty()&&line.startsWith(QStringLiteral("    "))){
+                definitions[activeDefinition]+=QLatin1Char(' ')+line.mid(4).trimmed();
+                continue;
+            }
+            activeDefinition.clear();
+            static const QRegularExpression quote(QStringLiteral("^([ \\t]*)(?:>[ \\t]?)+"));
+            const auto quoted=quote.match(line);
+            QString prepared=line;
+            if(quoted.hasMatch()){
+                QString prefix=quoted.captured(1);
+                for(qsizetype depth=0;depth<quoted.captured(0).count(QLatin1Char('>'));++depth)prefix+=QStringLiteral("│ ");
+                prepared=prefix+line.mid(quoted.capturedLength());
+            }
+            static const QRegularExpression task(QStringLiteral("^([ \\t]*(?:[-+*]|[0-9]+[.)])[ \\t]+)\\[([ xX])\\][ \\t]*"));
+            const auto taskMatch=task.match(prepared);
+            if(taskMatch.hasMatch()){
+                const auto checkbox=taskMatch.captured(2).trimmed().isEmpty()?QStringLiteral("☐ "):QStringLiteral("☑ ");
+                prepared.replace(0,taskMatch.capturedLength(),taskMatch.captured(1)+checkbox);
+            }
+            body.append(std::move(prepared));
+        }else body.append(line);
+    }
+    if(definitions.isEmpty())return body.join(QLatin1Char('\n'));
+
+    inFence=false;
+    QStringList resolved;
+    for(const auto &line:body){
+        const auto fenceMatch=fence.match(line);
+        if(fenceMatch.hasMatch()){
+            const auto token=fenceMatch.captured(1);
+            if(!inFence){inFence=true;fenceCharacter=token.front();fenceLength=token.size();}
+            else if(token.front()==fenceCharacter&&token.size()>=fenceLength){inFence=false;fenceLength=0;}
+            resolved.append(line);
+            continue;
+        }
+        if(inFence){resolved.append(line);continue;}
+        static const QRegularExpression reference(QStringLiteral("\\[\\^([^]\\r\\n]+)\\]"));
+        QString prepared=line;
+        auto iterator=reference.globalMatch(line);
+        qsizetype shifted=0;
+        while(iterator.hasNext()){
+            const auto match=iterator.next();
+            const auto key=match.captured(1).toCaseFolded();
+            if(!definitions.contains(key))continue;
+            if(!numbers.contains(key)){
+                numbers.insert(key,order.size()+1);
+                order.append(key);
+            }
+            const auto replacement=QStringLiteral("[")+QString::number(numbers.value(key))+QLatin1Char(']');
+            prepared.replace(match.capturedStart()+shifted,match.capturedLength(),replacement);
+            shifted+=replacement.size()-match.capturedLength();
+        }
+        resolved.append(std::move(prepared));
+    }
+    if(order.isEmpty())return source;
+    resolved.append(QString());
+    resolved.append(QStringLiteral("---"));
+    resolved.append(QString());
+    resolved.append(QStringLiteral("### Footnotes"));
+    resolved.append(QString());
+    for(const auto &key:order)resolved.append(QString::number(numbers.value(key))+QStringLiteral(". ")+definitions.value(key));
+    return resolved.join(QLatin1Char('\n'));
+}
+QString linkifyMarkdownAutoLinks(QString source)
+{
+    const QRegularExpression fence(QStringLiteral("^ {0,3}(`{3,}|~{3,})"));
+    const QRegularExpression link(QStringLiteral("^(https?://[^\\s<>]+|www\\.[^\\s<>]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"),QRegularExpression::CaseInsensitiveOption);
+    const auto lines=source.split(QLatin1Char('\n'));
+    QStringList result;
+    bool inFence=false;
+    QChar fenceCharacter;
+    int fenceLength=0;
+    for(const auto &line:lines){
+        const auto fenceMatch=fence.match(line);
+        if(fenceMatch.hasMatch()){
+            const auto token=fenceMatch.captured(1);
+            if(!inFence){inFence=true;fenceCharacter=token.front();fenceLength=token.size();}
+            else if(token.front()==fenceCharacter&&token.size()>=fenceLength){inFence=false;fenceLength=0;}
+            result.append(line);
+            continue;
+        }
+        if(inFence){result.append(line);continue;}
+        QString transformed;
+        for(qsizetype index=0;index<line.size();){
+            if(line.at(index)==QLatin1Char('`')){
+                qsizetype end=index;
+                while(end<line.size()&&line.at(end)==QLatin1Char('`'))++end;
+                const auto delimiter=line.mid(index,end-index);
+                const auto close=line.indexOf(delimiter,end);
+                if(close>=0){transformed+=line.mid(index,close+delimiter.size()-index);index=close+delimiter.size();continue;}
+            }
+            if(line.mid(index).startsWith(QStringLiteral("]("))){
+                const auto close=line.indexOf(QLatin1Char(')'),index+2);
+                if(close>=0){transformed+=line.mid(index,close-index+1);index=close+1;continue;}
+            }
+            const auto previous=index?line.at(index-1):QChar{};
+            const bool validBoundary=index==0||previous.isSpace()||QStringLiteral("([{<\"'=,:;").contains(previous);
+            if(validBoundary){
+                const auto match=link.matchView(QStringView(line).mid(index));
+                if(match.hasMatch()){
+                    auto display=match.captured(1);
+                    while(!display.isEmpty()&&QStringLiteral(".,;:!?)]}").contains(display.back()))display.chop(1);
+                    if(!display.isEmpty()){
+                        auto destination=display;
+                        if(display.startsWith(QStringLiteral("www."),Qt::CaseInsensitive))destination=QStringLiteral("https://")+display;
+                        else if(!display.contains(QLatin1Char(':'))&&display.contains(QLatin1Char('@')))destination=QStringLiteral("mailto:")+display;
+                        transformed+=QStringLiteral("[")+display+QStringLiteral("](<")+destination+QStringLiteral(">)");
+                        index+=display.size();
+                        continue;
+                    }
+                }
+            }
+            transformed.append(line.at(index++));
+        }
+        result.append(std::move(transformed));
+    }
+    return result.join(QLatin1Char('\n'));
+}
+QString tableCellText(const QTextTableCell &cell)
+{
+    auto cursor=cell.firstCursorPosition();
+    cursor.setPosition(cell.lastCursorPosition().position(),QTextCursor::KeepAnchor);
+    auto text=cursor.selectedText();
+    text.replace(QChar::ParagraphSeparator,QLatin1Char(' '));
+    text.replace(QChar::LineSeparator,QLatin1Char(' '));
+    return text.simplified();
+}
+QByteArray renderMarkdownTable(const QTextTable &table,int columns,bool wide)
+{
+    const int rowCount=table.rows(),columnCount=table.columns();
+    if(rowCount<=0||columnCount<=0||rowCount>MaxInlineDocumentLines||columnCount>128)return {};
+    QVector<QStringList> cells(rowCount,QStringList(columnCount));
+    QVector<int> widths(columnCount,1);
+    int total=3*(columnCount-1);
+    for(int row=0;row<rowCount;++row){
+        for(int column=0;column<columnCount;++column){
+            auto text=tableCellText(table.cellAt(row,column));
+            text.replace(QChar::ObjectReplacementCharacter,QStringLiteral("image omitted"));
+            cells[row][column]=text;
+            widths[column]=qMax(widths[column],qMin(64,text.size()));
+        }
+    }
+    for(const int width:widths)total+=width;
+    if(!wide&&columns>0&&total>columns){
+        QByteArray output;
+        for(int row=1;row<rowCount;++row){
+            if(row>1)output+="\r\n";
+            for(int column=0;column<columnCount;++column){
+                if(column>0)output+="\r\n";
+                const auto label=cells[0][column].isEmpty()?QStringLiteral("Column ")+QString::number(column+1):cells[0][column];
+                output+=label.toUtf8()+QByteArray(": ")+cells[row][column].toUtf8();
+            }
+        }
+        if(rowCount==1){
+            for(int column=0;column<columnCount;++column){if(column)output+=" │ ";output+=cells[0][column].toUtf8();}
+        }
+        return output;
+    }
+    QByteArray output;
+    for(int row=0;row<rowCount;++row){
+        if(row)output+="\r\n";
+        if(row==1){
+            for(int column=0;column<columnCount;++column){
+                if(column)output+="─┼─";
+                for(int cell=0;cell<widths[column];++cell)output+="─";
+            }
+            output+="\r\n";
+        }
+        for(int column=0;column<columnCount;++column){
+            if(column)output+=" │ ";
+            const auto value=cells[row][column];
+            output+=value.toUtf8();
+            output+=QByteArray(qMax(0,widths[column]-value.size()),' ');
+        }
+    }
+    return output;
+}
+QString documentLanguage(QString type,QString fileName)
+{
+    type=type.trimmed().toLower();
+    fileName=fileName.toLower();
+    const auto slash=type.lastIndexOf(QLatin1Char('/'));
+    if(slash>=0)type=type.mid(slash+1);
+    const auto dot=fileName.lastIndexOf(QLatin1Char('.'));
+    if(type.isEmpty()&&dot>=0)type=fileName.mid(dot+1);
+    if(type==QLatin1String("x-c++src")||type==QLatin1String("x-c++hdr"))return QStringLiteral("cpp");
+    if(type==QLatin1String("x-python"))return QStringLiteral("python");
+    if(type==QLatin1String("x-shellscript"))return QStringLiteral("shell");
+    if(type==QLatin1String("x-yaml"))return QStringLiteral("yaml");
+    if(type==QLatin1String("x-javascript"))return QStringLiteral("javascript");
+    if(type==QLatin1String("json")||type==QLatin1String("python")||type==QLatin1String("py")
+        ||type==QLatin1String("cpp")||type==QLatin1String("c++")||type==QLatin1String("c")
+        ||type==QLatin1String("h")||type==QLatin1String("hpp")||type==QLatin1String("js")
+        ||type==QLatin1String("javascript")||type==QLatin1String("ts")||type==QLatin1String("typescript")
+        ||type==QLatin1String("rs")||type==QLatin1String("rust")||type==QLatin1String("go")
+        ||type==QLatin1String("sh")||type==QLatin1String("bash")||type==QLatin1String("shell")
+        ||type==QLatin1String("yaml")||type==QLatin1String("yml"))return type;
+    return {};
+}
+QByteArray highlightCode(QStringView text,QString language)
+{
+    language=language.toLower();
+    const bool hashComments=language==QLatin1String("python")||language==QLatin1String("shell")
+        ||language==QLatin1String("bash")||language==QLatin1String("yaml")||language==QLatin1String("yml");
+    const bool slashComments=!hashComments&&language!=QLatin1String("json");
+    const QStringList keywords=language==QLatin1String("python")
+        ?QStringList{QStringLiteral("and"),QStringLiteral("as"),QStringLiteral("assert"),QStringLiteral("async"),QStringLiteral("await"),QStringLiteral("break"),QStringLiteral("class"),QStringLiteral("continue"),QStringLiteral("def"),QStringLiteral("del"),QStringLiteral("elif"),QStringLiteral("else"),QStringLiteral("except"),QStringLiteral("False"),QStringLiteral("finally"),QStringLiteral("for"),QStringLiteral("from"),QStringLiteral("global"),QStringLiteral("if"),QStringLiteral("import"),QStringLiteral("in"),QStringLiteral("is"),QStringLiteral("lambda"),QStringLiteral("None"),QStringLiteral("not"),QStringLiteral("or"),QStringLiteral("pass"),QStringLiteral("raise"),QStringLiteral("return"),QStringLiteral("True"),QStringLiteral("try"),QStringLiteral("while"),QStringLiteral("with"),QStringLiteral("yield")}
+        :language==QLatin1String("json")?QStringList{QStringLiteral("true"),QStringLiteral("false"),QStringLiteral("null")}
+        :language==QLatin1String("yaml")||language==QLatin1String("yml")?QStringList{QStringLiteral("true"),QStringLiteral("false"),QStringLiteral("null"),QStringLiteral("yes"),QStringLiteral("no")}
+        :QStringList{QStringLiteral("async"),QStringLiteral("await"),QStringLiteral("auto"),QStringLiteral("bool"),QStringLiteral("break"),QStringLiteral("case"),QStringLiteral("catch"),QStringLiteral("char"),QStringLiteral("class"),QStringLiteral("const"),QStringLiteral("constexpr"),QStringLiteral("continue"),QStringLiteral("def"),QStringLiteral("double"),QStringLiteral("else"),QStringLiteral("enum"),QStringLiteral("export"),QStringLiteral("extern"),QStringLiteral("false"),QStringLiteral("float"),QStringLiteral("fn"),QStringLiteral("for"),QStringLiteral("func"),QStringLiteral("function"),QStringLiteral("if"),QStringLiteral("impl"),QStringLiteral("import"),QStringLiteral("in"),QStringLiteral("inline"),QStringLiteral("int"),QStringLiteral("let"),QStringLiteral("long"),QStringLiteral("match"),QStringLiteral("mut"),QStringLiteral("namespace"),QStringLiteral("new"),QStringLiteral("null"),QStringLiteral("package"),QStringLiteral("private"),QStringLiteral("public"),QStringLiteral("return"),QStringLiteral("self"),QStringLiteral("short"),QStringLiteral("signed"),QStringLiteral("sizeof"),QStringLiteral("static"),QStringLiteral("struct"),QStringLiteral("switch"),QStringLiteral("template"),QStringLiteral("this"),QStringLiteral("throw"),QStringLiteral("true"),QStringLiteral("try"),QStringLiteral("type"),QStringLiteral("typename"),QStringLiteral("undefined"),QStringLiteral("unsigned"),QStringLiteral("using"),QStringLiteral("var"),QStringLiteral("void"),QStringLiteral("volatile"),QStringLiteral("while"),QStringLiteral("yield")};
+    QByteArray output;
+    const auto append=[&](QByteArrayView style,QStringView token){
+        if(!style.isEmpty())output.append(style.data(),style.size());
+        output+=token.toString().toUtf8();
+        if(!style.isEmpty())output+="\x1b[0m\x1b[38;5;81;48;5;236m";
+    };
+    for(qsizetype index=0;index<text.size();){
+        const qsizetype start=index;
+        QByteArrayView style;
+        const auto current=text.at(index);
+        if((hashComments&&current==QLatin1Char('#'))
+            ||(slashComments&&index+1<text.size()&&current==QLatin1Char('/')&&text.at(index+1)==QLatin1Char('/'))){
+            index=text.size();style="\x1b[38;5;244;3m";
+        }else if(slashComments&&index+1<text.size()&&current==QLatin1Char('/')&&text.at(index+1)==QLatin1Char('*')){
+            index+=2;
+            while(index+1<text.size()&&!(text.at(index)==QLatin1Char('*')&&text.at(index+1)==QLatin1Char('/')))++index;
+            index=qMin(text.size(),index+2);style="\x1b[38;5;244;3m";
+        }else if(current==QLatin1Char('"')||current==QLatin1Char('\'')
+                 ||(language!=QLatin1String("python")&&current==QLatin1Char('`'))){
+            const auto quote=current;++index;
+            while(index<text.size()){
+                if(text.at(index)==QLatin1Char('\\')){index=qMin(text.size(),index+2);continue;}
+                if(text.at(index++)==quote)break;
+            }
+            style="\x1b[38;5;114m";
+        }else if(current.isDigit()){
+            while(index<text.size()&&(text.at(index).isLetterOrNumber()||text.at(index)==QLatin1Char('.')||text.at(index)==QLatin1Char('_')))++index;
+            style="\x1b[38;5;215m";
+        }else if(current.isLetter()||current==QLatin1Char('_')||current==QLatin1Char('$')){
+            ++index;
+            while(index<text.size()&&(text.at(index).isLetterOrNumber()||text.at(index)==QLatin1Char('_')||text.at(index)==QLatin1Char('$')))++index;
+            const auto token=text.mid(start,index-start).toString();
+            if(keywords.contains(token))style="\x1b[38;5;213m";
+        }else ++index;
+        append(style,text.sliced(start,index-start));
+    }
+    return output;
+}
+QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options,int gridWidth)
 {
     if(data.isEmpty())return {};
     if(data.size()>MaxInlineDocumentBytes)
@@ -247,8 +530,16 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
     const bool markdown=type==QLatin1String("md")||type==QLatin1String(".md")
         ||type.contains(QLatin1String("markdown"))||fileName.endsWith(QLatin1String(".md"))
         ||fileName.endsWith(QLatin1String(".markdown"));
+    const auto inferredLanguage=documentLanguage(options.type,options.accessibleFileName);
     if(!markdown){
-        auto bytes=source.toUtf8();
+        auto bytes=inferredLanguage.isEmpty()?source.toUtf8():QByteArray{};
+        if(!inferredLanguage.isEmpty()){
+            const auto lines=source.split(QLatin1Char('\n'));
+            for(qsizetype line=0;line<lines.size();++line){
+                bytes+=highlightCode(QStringView(lines.at(line)),inferredLanguage);
+                if(line+1<lines.size())bytes+="\r\n";
+            }
+        }
         bytes.replace("\n","\r\n");
         if(bytes.size()>MaxInlineDocumentOutputBytes)return {};
         return bytes+QByteArray("\r\n");
@@ -258,6 +549,8 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
     // therefore never receives an image resource to load, remotely or locally.
     source.remove(QRegularExpression(QStringLiteral("<[^>\\r\\n]{0,2048}>")));
     source.replace(QStringLiteral("!["),QStringLiteral("["));
+    source=prepareInlineMarkdown(std::move(source));
+    source=linkifyMarkdownAutoLinks(std::move(source));
     if(source.count(QLatin1Char('\n'))>=MaxInlineDocumentLines)
         return QByteArray("Inline document omitted: exceeds kwiNG's 16,384 line render limit.\r\n");
 
@@ -273,15 +566,33 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
         return true;
     };
     const auto safeLink=[](const QString &href)->QByteArray{
-        const QUrl url{href,QUrl::StrictMode};
+        auto decodedHref=href;
+        decodedHref.replace(QStringLiteral("&amp;"),QStringLiteral("&"),Qt::CaseInsensitive);
+        decodedHref.replace(QStringLiteral("&quot;"),QStringLiteral("\""),Qt::CaseInsensitive);
+        decodedHref.replace(QStringLiteral("&apos;"),QStringLiteral("'"),Qt::CaseInsensitive);
+        decodedHref.replace(QStringLiteral("&lt;"),QStringLiteral("<"),Qt::CaseInsensitive);
+        decodedHref.replace(QStringLiteral("&gt;"),QStringLiteral(">"),Qt::CaseInsensitive);
+        const QUrl url{decodedHref,QUrl::StrictMode};
         const auto scheme=url.scheme().toLower();
         if(!url.isValid()||url.isEmpty()||(scheme!=QLatin1String("http")&&scheme!=QLatin1String("https")
             &&scheme!=QLatin1String("mailto")))return {};
         return url.toString(QUrl::FullyEncoded).toUtf8();
     };
 
+    QSet<const QTextTable*> renderedTables;
     for(QTextBlock block=document.begin();block.isValid();block=block.next()){
+        QTextCursor blockCursor(block);
+        if(const auto *table=blockCursor.currentTable()){
+            if(!renderedTables.contains(table)){
+                renderedTables.insert(table);
+                const auto tableBytes=renderMarkdownTable(*table,gridWidth,options.mode==QLatin1String("wide"));
+                if(!append(tableBytes))return {};
+                if(!tableBytes.isEmpty()&&block.next().isValid()&&!append("\r\n"))return {};
+            }
+            continue;
+        }
         const auto blockFormat=block.blockFormat();
+        const auto blockLanguage=blockFormat.property(QTextFormat::BlockCodeLanguage).toString().toLower();
         const int headingLevel=blockFormat.headingLevel();
         if(headingLevel>0&&!append("\x1b[1;36m"))return {};
         if(const auto *list=block.textList()){
@@ -290,6 +601,8 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
             const bool numbered=format.style()==QTextListFormat::ListDecimal
                 ||format.style()==QTextListFormat::ListLowerAlpha||format.style()==QTextListFormat::ListUpperAlpha
                 ||format.style()==QTextListFormat::ListLowerRoman||format.style()==QTextListFormat::ListUpperRoman;
+            const auto depth=qBound(1,format.indent(),8);
+            if(depth>1&&!append(QByteArray((depth-1)*2,' ')))return {};
             const auto prefix=numbered?QByteArray::number(itemNumber)+format.numberSuffix().toUtf8()+QByteArray(" "):QByteArray("• ");
             if(!append(prefix))return {};
         }else if(blockFormat.indent()>0){
@@ -320,7 +633,8 @@ QByteArray renderInlineDocument(QByteArrayView data,const ImageOptions &options)
             const auto link=format.isAnchor()?safeLink(format.anchorHref()):QByteArray{};
             if(!link.isEmpty())style+="\x1b]8;;"+link+"\x1b\\";
             if(!style.isEmpty()&&!append(style))return {};
-            const auto text=sanitizeInlineText(fragment.text()).toUtf8();
+            const auto safeText=sanitizeInlineText(fragment.text());
+            const auto text=blockLanguage.isEmpty()?safeText.toUtf8():highlightCode(QStringView(safeText),blockLanguage);
             if(!append(text))return {};
             if(!link.isEmpty()&&!append("\x1b]8;;\x1b\\"))return {};
             if(!style.isEmpty()&&!append("\x1b[0m"))return {};
@@ -567,7 +881,7 @@ void inlineBitmap(QByteArray &out,QByteArrayView header,const QByteArray &encode
     // signatures only. User supplied filenames never choose a Qt plugin.
     const auto format=imageReaderFormat(data);
     if(format.isEmpty()){
-        out+=renderInlineDocument(data,*options);
+        out+=renderInlineDocument(data,*options,grid.width());
         return;
     }
     QByteArray content=bytes;
