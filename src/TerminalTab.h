@@ -80,6 +80,7 @@ public:
     Q_INVOKABLE void cyclePane(bool backwards = false);
     Q_INVOKABLE void resizePane(Qt::Edge edge, qreal amount = 0.05);
     Q_INVOKABLE void equalize();
+    Q_INVOKABLE bool arrangePanes(const QString &layout);
 
 Q_SIGNALS:
     void rootChanged();
@@ -93,6 +94,8 @@ Q_SIGNALS:
 
 private:
     void connectSession(TerminalSession *session);
+    [[nodiscard]] PaneNode *makePaneChain(const QList<PaneNode *> &panes, Qt::Orientation axis, qsizetype first = 0) const;
+    [[nodiscard]] PaneNode *makePaneGrid(QList<PaneNode *> panes) const;
     void replaceNode(const PaneNode *node, PaneNode *replacement, PaneNode *parent);
     void detachNode(PaneNode *node);
     void splitNode(PaneNode *target, PaneNode *subtree, Qt::Edge edge);

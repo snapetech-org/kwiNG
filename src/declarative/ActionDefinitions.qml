@@ -85,6 +85,11 @@ AC.ActionCollectionManager {
         AC.ActionData { name: "close_pane"; text: KI18n.i18nc("@action", "Close Pane"); icon.name: "tab-close-other"; defaultShortcut: "Ctrl+Shift+W" }
         AC.ActionData { name: "maximize_pane"; text: KI18n.i18nc("@action", "Maximize Pane"); icon.name: "view-fullscreen"; defaultShortcut: "Ctrl+Shift+E" }
         AC.ActionData { name: "equalize_panes"; text: KI18n.i18nc("@action", "Equalize Panes"); icon.name: "view-grid"; defaultShortcut: "Ctrl+Shift+\\" }
+        AC.ActionData { name: "arrange_panes_columns"; text: KI18n.i18nc("@action", "Arrange Panes as Columns"); icon.name: "view-split-left-right" }
+        AC.ActionData { name: "arrange_panes_rows"; text: KI18n.i18nc("@action", "Arrange Panes as Rows"); icon.name: "view-split-top-bottom" }
+        AC.ActionData { name: "arrange_panes_grid"; text: KI18n.i18nc("@action", "Arrange Panes as Grid"); icon.name: "view-grid" }
+        AC.ActionData { name: "arrange_panes_main_left"; text: KI18n.i18nc("@action", "Arrange Panes with Main on Left"); icon.name: "go-previous" }
+        AC.ActionData { name: "arrange_panes_main_top"; text: KI18n.i18nc("@action", "Arrange Panes with Main on Top"); icon.name: "go-up" }
         AC.ActionData { name: "detach_pane"; text: KI18n.i18nc("@action", "Detach Pane"); icon.name: "window-new"; defaultShortcut: "Ctrl+Shift+H" }
         AC.ActionData { name: "pane_to_tab"; text: KI18n.i18nc("@action", "Move Pane to New Tab"); icon.name: "tab-new" }
         AC.ActionData { name: "next_pane"; text: KI18n.i18nc("@action", "Next Pane"); icon.name: "go-next"; defaultShortcut: "Ctrl+F11" }

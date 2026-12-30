@@ -54,6 +54,8 @@ private Q_SLOTS:
     void movingPanesPreservesIdentity();
     void transferringSubtreesPreservesIdentity();
     void equalizingRespectsOrientation();
+    void arrangementLayoutsPreserveRunningSessions();
+    void arrangementGridBalancesRaggedRows();
     void navigationAndResizing();
     void titlesStatusAndMaximization();
 };
@@ -220,6 +222,99 @@ void TerminalTabTest::equalizingRespectsOrientation()
     QCOMPARE(tab.normalizedGeometry(tab.paneForSession(second)).height(), 0.5);
     QCOMPARE(tab.normalizedGeometry(tab.paneForSession(fourth)).height(), 0.5);
     QCOMPARE(tab.normalizedGeometry(tab.paneForSession(first)).height(), 1);
+}
+
+// Applying a live arrangement changes only the split tree around existing sessions.
+void TerminalTabTest::arrangementLayoutsPreserveRunningSessions()
+{
+    Sessions sessions;
+    auto *first = sessions.create();
+    auto *second = sessions.create();
+    auto *third = sessions.create();
+    auto *fourth = sessions.create();
+    TerminalTab tab{first};
+    QAbstractItemModelTester tester{&tab, QAbstractItemModelTester::FailureReportingMode::QtTest};
+    QVERIFY(tab.splitPane(first, second, Qt::RightEdge));
+    QVERIFY(tab.splitPane(second, third, Qt::BottomEdge));
+    QVERIFY(tab.splitPane(third, fourth, Qt::RightEdge));
+    tab.setCurrentSession(fourth);
+    const QList<TerminalSession *> originalSessions{first, second, third, fourth};
+    const QList<PaneNode *> originalPanes{tab.paneForSession(first), tab.paneForSession(second), tab.paneForSession(third), tab.paneForSession(fourth)};
+
+    QVERIFY(!tab.arrangePanes(QStringLiteral("unknown")));
+    QCOMPARE(tab.currentSession(), fourth);
+    QVERIFY(tab.arrangePanes(QStringLiteral("columns")));
+    QCOMPARE(tab.root()->orientation(), Qt::Horizontal);
+    QCOMPARE(tab.currentSession(), fourth);
+    QCOMPARE(tab.sessions(), originalSessions);
+    for (int index = 0; index < originalSessions.size(); ++index) {
+        auto *session = originalSessions.at(index);
+        QCOMPARE(tab.paneForSession(session), originalPanes.at(index));
+        QCOMPARE(tab.normalizedGeometry(tab.paneForSession(session)).height(), 1.0);
+        QCOMPARE(tab.normalizedGeometry(tab.paneForSession(session)).width(), 0.25);
+    }
+
+    QVERIFY(tab.arrangePanes(QStringLiteral("rows")));
+    QCOMPARE(tab.root()->orientation(), Qt::Vertical);
+    for (auto *session : originalSessions) {
+        QCOMPARE(tab.normalizedGeometry(tab.paneForSession(session)).height(), 0.25);
+        QCOMPARE(tab.normalizedGeometry(tab.paneForSession(session)).width(), 1.0);
+    }
+
+    tab.setMaximized(true);
+    QVERIFY(tab.arrangePanes(QStringLiteral("grid")));
+    QVERIFY(!tab.maximized());
+    QCOMPARE(tab.root()->orientation(), Qt::Vertical);
+    QCOMPARE(tab.root()->ratio(), 0.5);
+    for (auto *session : originalSessions) {
+        QCOMPARE(tab.normalizedGeometry(tab.paneForSession(session)).size(), QSizeF(0.5, 0.5));
+    }
+
+    QVERIFY(tab.arrangePanes(QStringLiteral("main-left")));
+    QCOMPARE(tab.root()->orientation(), Qt::Horizontal);
+    QCOMPARE(tab.root()->ratio(), 0.6);
+    QCOMPARE(tab.normalizedGeometry(tab.paneForSession(fourth)), QRectF(0, 0, 0.6, 1));
+    QCOMPARE(tab.currentSession(), fourth);
+    QVERIFY(tab.arrangePanes(QStringLiteral("main-top")));
+    QCOMPARE(tab.root()->orientation(), Qt::Vertical);
+    QCOMPARE(tab.root()->ratio(), 0.6);
+    QCOMPARE(tab.normalizedGeometry(tab.paneForSession(fourth)), QRectF(0, 0, 1, 0.6));
+    QCOMPARE(tab.currentSession(), fourth);
+    const auto arrangedSessions = tab.sessions();
+    QCOMPARE(arrangedSessions.size(), originalSessions.size());
+    for (auto *session : originalSessions) {
+        QVERIFY(arrangedSessions.contains(session));
+    }
+}
+
+// A ragged grid gives each live pane the same share of available area.
+void TerminalTabTest::arrangementGridBalancesRaggedRows()
+{
+    Sessions factory;
+    QList<TerminalSession *> panes;
+    for (int index = 0; index < 5; ++index) {
+        panes.append(factory.create());
+    }
+
+    TerminalTab tab{panes.first()};
+    QAbstractItemModelTester tester{&tab, QAbstractItemModelTester::FailureReportingMode::QtTest};
+    for (qsizetype index = 1; index < panes.size(); ++index) {
+        QVERIFY(tab.splitPane(panes.at(index - 1), panes.at(index), Qt::RightEdge));
+    }
+
+    QList<PaneNode *> originalNodes;
+    for (auto *session : panes) {
+        originalNodes.append(tab.paneForSession(session));
+    }
+    QVERIFY(tab.arrangePanes(QStringLiteral("grid")));
+    QCOMPARE(tab.root()->orientation(), Qt::Vertical);
+    QCOMPARE(tab.root()->ratio(), 0.6);
+    QCOMPARE(tab.sessions().size(), panes.size());
+    for (qsizetype index = 0; index < panes.size(); ++index) {
+        const auto geometry = tab.normalizedGeometry(tab.paneForSession(panes.at(index)));
+        QCOMPARE(tab.paneForSession(panes.at(index)), originalNodes.at(index));
+        QVERIFY(qAbs(geometry.width() * geometry.height() - 0.2) < 0.00001);
+    }
 }
 
 // Pane navigation and resizing follow the split layout.

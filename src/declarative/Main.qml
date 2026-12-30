@@ -1256,6 +1256,11 @@ Kirigami.ApplicationWindow {
             pane_split_below: paneActions.splitBelow,
             pane_maximize: paneActions.maximize,
             pane_close: paneActions.close,
+            pane_arrange_columns: paneActions.arrangeColumns,
+            pane_arrange_rows: paneActions.arrangeRows,
+            pane_arrange_grid: paneActions.arrangeGrid,
+            pane_arrange_main_left: paneActions.arrangeMainLeft,
+            pane_arrange_main_top: paneActions.arrangeMainTop,
             tab_previous: previousTabAction,
             tab_next: nextTabAction,
             tab_move_left: moveTabLeftAction,
@@ -1399,7 +1404,9 @@ Kirigami.ApplicationWindow {
             return KI18n.i18nc("@info:status", "No unpinned tabs after the current tab");
         if (action === paneActions.focusDivider && root.currentTab?.maximized)
             return KI18n.i18nc("@info:status", "Restore the split layout before focusing a divider");
-        if ([paneActions.maximize, paneActions.equalize, paneActions.detach, paneActions.moveToTab,
+        if ([paneActions.maximize, paneActions.equalize, paneActions.arrangeColumns, paneActions.arrangeRows,
+             paneActions.arrangeGrid, paneActions.arrangeMainLeft, paneActions.arrangeMainTop,
+             paneActions.detach, paneActions.moveToTab,
              paneActions.next, paneActions.previous, paneActions.focusLeft, paneActions.focusRight,
              paneActions.focusUp, paneActions.focusDown, paneActions.focusDivider,
              paneActions.resizeLeft, paneActions.resizeRight,
@@ -1495,6 +1502,7 @@ Kirigami.ApplicationWindow {
         const topics = [
             [quickTerminalAction, KI18n.i18nc("@info", "On KDE Plasma, F12 summons or hides the dedicated quick terminal while kwiNG is running and its shortcut can be changed in System Settings. Behavior settings choose its display and size and can hide it when focus leaves. To launch kwiNG when closed, or on another desktop, assign kwing --summon through the desktop's global shortcut settings. X11 supports top placement; Wayland placement and activation depend on the compositor."), "workspace-tools.md#tabs-and-quick-terminal"],
             [paneActions.focusDivider, KI18n.i18nc("@info", "Move keyboard focus from the active terminal to its nearest pane divider. Use the indicated arrow keys to resize the panes; hold Shift for larger steps."), "workspace-tools.md#keyboard-and-accessibility"],
+            [paneActions.arrangeGrid, KI18n.i18nc("@info", "Rearrange the existing panes as columns, rows, a grid, or a main pane with supporting panes. Each running terminal keeps its process, history, profile and working directory."), "workspace-tools.md#workspace-layouts"],
             [paneActions.duplicate, KI18n.i18nc("@info", "Open a fresh pane with the current profile, working directory and container, then focus it. The running process and its environment are not cloned. Private panes cannot be duplicated into a regular pane."), "workspace-tools.md#workspace-layouts"],
             [duplicateTabAction, KI18n.i18nc("@info", "Open a fresh tab using the current launch preset, working-directory context and container. The running process and its modified environment are not cloned. Private panes cannot be duplicated into a regular tab."), "workspace-tools.md#tabs-and-quick-terminal"],
             [organizeTabsAction, KI18n.i18nc("@info", "Pin tabs to keep them at the start and protect from closure, give tabs group names, sort by group or title, and reopen recently closed local layouts as fresh shells."), "workspace-tools.md#tabs-and-quick-terminal"],
@@ -1561,6 +1569,8 @@ Kirigami.ApplicationWindow {
                 autoHideTabBarAction, focusModeAction]],
             [KI18n.i18nc("@title:group", "Panes"), [paneActions.splitRight, paneActions.splitBelow,
                 paneActions.splitAutomatically, paneActions.duplicate, paneActions.close, paneActions.maximize, paneActions.equalize,
+                paneActions.arrangeColumns, paneActions.arrangeRows, paneActions.arrangeGrid,
+                paneActions.arrangeMainLeft, paneActions.arrangeMainTop,
                 paneActions.detach, paneActions.moveToTab, paneActions.next, paneActions.previous,
                 paneActions.focusLeft, paneActions.focusRight, paneActions.focusUp, paneActions.focusDown,
                 paneActions.focusDivider, paneActions.resizeLeft, paneActions.resizeRight,
@@ -3616,6 +3626,15 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
         Controls.MenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
         Controls.MenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
+        Controls.Menu {
+            title: KI18n.i18nc("@title:menu", "Arrange Panes")
+            enabled: root.currentTab && root.currentTab.paneCount > 1
+            Controls.MenuItem { action: paneActions.arrangeColumns }
+            Controls.MenuItem { action: paneActions.arrangeRows }
+            Controls.MenuItem { action: paneActions.arrangeGrid }
+            Controls.MenuItem { action: paneActions.arrangeMainLeft }
+            Controls.MenuItem { action: paneActions.arrangeMainTop }
+        }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
         Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
@@ -4008,6 +4027,11 @@ Kirigami.ApplicationWindow {
                 NativeMenuItem { action: searchPanesAction; Accessible.description: enabled ? "" : root.actionUnavailableReason(searchPanesAction) }
                 NativeMenuItem { action: paneActions.maximize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.maximize) }
                 NativeMenuItem { action: paneActions.equalize; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.equalize) }
+                NativeMenuItem { action: paneActions.arrangeColumns; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeColumns) }
+                NativeMenuItem { action: paneActions.arrangeRows; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeRows) }
+                NativeMenuItem { action: paneActions.arrangeGrid; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeGrid) }
+                NativeMenuItem { action: paneActions.arrangeMainLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeMainLeft) }
+                NativeMenuItem { action: paneActions.arrangeMainTop; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.arrangeMainTop) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions.resizeLeft; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeLeft) }
                 NativeMenuItem { action: paneActions.resizeRight; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions.resizeRight) }
@@ -4651,6 +4675,15 @@ Kirigami.ApplicationWindow {
                         Controls.MenuItem { action: paneActions.splitAutomatically }
                         Controls.MenuItem { action: paneActions.duplicate; Accessible.description: root.actionUnavailableReason(paneActions.duplicate) }
                         Controls.MenuSeparator {}
+                        Controls.Menu {
+                            title: KI18n.i18nc("@title:menu", "Arrange Panes")
+                            enabled: root.currentTab && root.currentTab.paneCount > 1
+                            Controls.MenuItem { action: paneActions.arrangeColumns }
+                            Controls.MenuItem { action: paneActions.arrangeRows }
+                            Controls.MenuItem { action: paneActions.arrangeGrid }
+                            Controls.MenuItem { action: paneActions.arrangeMainLeft }
+                            Controls.MenuItem { action: paneActions.arrangeMainTop }
+                        }
                         Controls.MenuItem { action: paneActions.resizeLeft; Accessible.description: root.actionUnavailableReason(paneActions.resizeLeft) }
                         Controls.MenuItem { action: paneActions.resizeRight; Accessible.description: root.actionUnavailableReason(paneActions.resizeRight) }
                         Controls.MenuItem { action: paneActions.resizeUp; Accessible.description: root.actionUnavailableReason(paneActions.resizeUp) }

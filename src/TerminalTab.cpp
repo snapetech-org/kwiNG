@@ -8,6 +8,7 @@
 #include <QPointF>
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -491,6 +492,105 @@ void TerminalTab::resizePane(Qt::Edge edge, qreal amount)
 void TerminalTab::equalize()
 {
     equalizeNode(m_root);
+}
+
+bool TerminalTab::arrangePanes(const QString &layout)
+{
+    if (paneCount() < 2 || (layout != QLatin1String("columns") && layout != QLatin1String("rows")
+                            && layout != QLatin1String("grid") && layout != QLatin1String("main-left")
+                            && layout != QLatin1String("main-top"))) {
+        return false;
+    }
+
+    QList<PaneNode *> panes;
+    const auto currentSessions = sessions();
+    panes.reserve(currentSessions.size());
+    for (auto *session : currentSessions) {
+        if (auto *pane = paneForSession(session)) {
+            panes.append(pane);
+        }
+    }
+
+    beginResetModel();
+    PaneNode *newRoot = nullptr;
+    if (layout == QLatin1String("columns")) {
+        newRoot = makePaneChain(panes, Qt::Horizontal);
+    } else if (layout == QLatin1String("rows")) {
+        newRoot = makePaneChain(panes, Qt::Vertical);
+    } else if (layout == QLatin1String("grid")) {
+        newRoot = makePaneGrid(panes);
+    } else {
+        auto *mainPane = paneForSession(m_currentSession);
+        panes.removeOne(mainPane);
+        panes.prepend(mainPane);
+        const Qt::Orientation mainAxis{layout == QLatin1String("main-left") ? Qt::Horizontal : Qt::Vertical};
+        auto *supportingPanes = makePaneChain(panes, mainAxis == Qt::Horizontal ? Qt::Vertical : Qt::Horizontal, 1);
+        newRoot = new PaneNode(mainAxis, panes.first(), supportingPanes);
+        newRoot->setRatio(0.6);
+    }
+
+    if (!newRoot) {
+        endResetModel();
+        return false;
+    }
+
+    delete m_root;
+    m_root = newRoot;
+    m_root->setParent(this);
+    setMaximized(false);
+    endResetModel();
+    Q_EMIT rootChanged();
+    return true;
+}
+
+PaneNode *TerminalTab::makePaneChain(const QList<PaneNode *> &panes, Qt::Orientation axis, qsizetype first) const
+{
+    if (first >= panes.size()) {
+        return nullptr;
+    }
+    const qsizetype count{panes.size() - first};
+    if (count == 1) {
+        return panes.at(first);
+    }
+
+    auto *second = makePaneChain(panes, axis, first + 1);
+    auto *split = new PaneNode(axis, panes.at(first), second);
+    split->setRatio(qreal(1.0) / qreal(count));
+    return split;
+}
+
+PaneNode *TerminalTab::makePaneGrid(QList<PaneNode *> panes) const
+{
+    if (panes.size() < 2) {
+        return panes.isEmpty() ? nullptr : panes.first();
+    }
+
+    const int columnCount{int(std::ceil(std::sqrt(double(panes.size()))))};
+    QList<PaneNode *> rows;
+    QList<int> rowWeights;
+    while (!panes.isEmpty()) {
+        QList<PaneNode *> row;
+        for (int column = 0; column < columnCount && !panes.isEmpty(); ++column) {
+            row.append(panes.takeFirst());
+        }
+        rowWeights.append(row.size());
+        rows.append(makePaneChain(row, Qt::Horizontal));
+    }
+
+    std::function<PaneNode *(int, int)> buildRows = [&](int first, int end) -> PaneNode * {
+        if (end - first == 1) {
+            return rows.at(first);
+        }
+        int remainingWeight = 0;
+        for (int index = first + 1; index < end; ++index) {
+            remainingWeight += rowWeights.at(index);
+        }
+        auto *split = new PaneNode(Qt::Vertical, rows.at(first), buildRows(first + 1, end));
+        split->setRatio(qreal(rowWeights.at(first)) / (rowWeights.at(first) + remainingWeight));
+        return split;
+    };
+
+    return buildRows(0, rows.size());
 }
 
 void TerminalTab::connectSession(TerminalSession *session)

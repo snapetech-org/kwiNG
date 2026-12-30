@@ -81,6 +81,12 @@ some desktop compositors restrict application-controlled positioning. Set
 removal requires a second confirmation, and a changed saved revision must be
 reviewed again.
 
+To rearrange panes that are already running, open **Panes → Arrange Panes** and
+choose columns, rows, grid, main-left or main-top. These arrangements only change
+the split tree: each shell keeps its process, working directory, profile,
+scrollback and pane identity. Main-left and main-top give the focused pane the
+larger region and arrange the other panes along the opposite axis.
+
 Use **Switch Workspace** on a saved set to open its layout as a new running
 group and hide the currently visible group. **Open New Windows** remains
 available when you want both groups visible. Hidden groups keep their original

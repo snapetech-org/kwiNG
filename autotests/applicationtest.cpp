@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 
 #include "DesktopIntegration.h"
+#include "PaneNode.h"
 #include "SettingsTestSupport.h"
 #include "TabModel.h"
 #include "TerminalSession.h"
@@ -898,6 +899,11 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     modeBindingAction->setProperty("currentIndex", 10);
     modeBindingOnRelease->setProperty("checked", true);
     QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
+    modeBindingShortcut->setProperty("text", QStringLiteral("G"));
+    modeBindingAction->setProperty("currentIndex", 23);
+    modeBindingOnRelease->setProperty("checked", false);
+    modePhysicalMatch->setProperty("checked", false);
+    QVERIFY(QMetaObject::invokeMethod(addBindingButton, "clicked"));
     modeExitAfterAction->setProperty("checked", false);
     QVERIFY(QMetaObject::invokeMethod(saveModeButton, "clicked"));
     QTRY_VERIFY(fixture.settings.customKeyboardModes().contains(QStringLiteral("Review")));
@@ -906,7 +912,7 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     const auto savedBindings = modes.first().toObject().value(QStringLiteral("bindings")).toArray();
     QCOMPARE(modes.first().toObject().value(QStringLiteral("entryMatchMode")).toString(), QStringLiteral("physical"));
     QCOMPARE(modes.first().toObject().value(QStringLiteral("entryPhysicalStrokes")).toArray().size(), 2);
-    QCOMPARE(savedBindings.size(), 4);
+    QCOMPARE(savedBindings.size(), 5);
     QCOMPARE(savedBindings.first().toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_maximize"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("terminal_send_text"));
     QCOMPARE(savedBindings.at(1).toObject().value(QStringLiteral("text")).toString(), QStringLiteral("printf 'literal text\\n'"));
@@ -916,6 +922,8 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QCOMPARE(savedBindings.at(2).toObject().value(QStringLiteral("physicalStrokes")).toArray().size(), 2);
     QCOMPARE(savedBindings.at(3).toObject().value(QStringLiteral("shortcut")).toString(), QStringLiteral("Y"));
     QVERIFY(savedBindings.at(3).toObject().value(QStringLiteral("triggerOnRelease")).toBool());
+    QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("shortcut")).toString(), QStringLiteral("G"));
+    QCOMPARE(savedBindings.at(4).toObject().value(QStringLiteral("actionId")).toString(), QStringLiteral("pane_arrange_grid"));
     const QString customModeId = modes.first().toObject().value(QStringLiteral("id")).toString();
     QVERIFY(!customModeId.isEmpty());
     QVERIFY(dialog->close());
@@ -1021,6 +1029,12 @@ void ApplicationTest::keyboardRouteInspectorLayers()
     QKeyEvent reentryPhysicalSecond{QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, 54, 0x58, 0, QStringLiteral("x")};
     QCoreApplication::sendEvent(window, &reentryPhysicalSecond);
     QTRY_COMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
+    auto *customModeTab = sessions->currentTab();
+    customModeTab->root()->setRatio(0.7);
+    QTest::keyClick(window, Qt::Key_G);
+    QTRY_COMPARE(customModeTab->root()->ratio(), 0.5);
+    QCOMPARE(customModeTab->paneCount(), 2);
+    QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
     QTest::keyClick(window, Qt::Key_Q);
     QTRY_VERIFY(modePane->historyText().contains(QLatin1Char('q')));
     QCOMPARE(window->property("activeKeyboardMode").toString(), QStringLiteral("custom:") + customModeId);
@@ -2166,6 +2180,17 @@ void ApplicationTest::keyboardPanes()
     QTRY_COMPARE(window->activeFocusItem(), rightView.data());
     QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_COMPARE(window->activeFocusItem(), leftView.data());
+
+    auto *gridAction = window->findChild<QObject *>(QStringLiteral("arrangePanesGridAction"));
+    QVERIFY(gridAction);
+    QVERIFY(gridAction->property("enabled").toBool());
+    tab->root()->setRatio(0.7);
+    QVERIFY(QMetaObject::invokeMethod(gridAction, "trigger", Qt::DirectConnection));
+    QTRY_COMPARE(tab->root()->orientation(), Qt::Horizontal);
+    QCOMPARE(tab->root()->ratio(), 0.5);
+    QCOMPARE(tab->paneCount(), 2);
+    QCOMPARE(model->currentSession(), left.data());
+    QCOMPARE(right->processId(), rightPid);
 
     QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(left.isNull());

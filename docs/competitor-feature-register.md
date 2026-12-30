@@ -385,6 +385,23 @@ working-directory context, focuses it, and does not clone the process or its
 modified environment. The action is disabled for private panes because the new
 shell would otherwise be non-private.
 
+## Implementation slice: live pane arrangement presets
+
+kitty documents live Grid, Horizontal, Vertical, Tall, Fat, Stack and arbitrary
+Splits arrangements, while Windows Terminal documents directional split and
+duplicate actions. kwiNG now provides **Arrange Panes** presets for Columns,
+Rows, Grid, Main-left and Main-top. Applying one rebuilds only the split tree
+around existing pane and session objects, keeps the focused session selected,
+and preserves running processes and retained output. Main-left and Main-top
+give the focused pane 60% of the available axis and distribute the remaining
+panes evenly across the supporting region. Each arrangement can be assigned in
+the global action editor or a user-created keyboard mode. Current gaps include
+saved user-defined live presets, floating and stacked pane windows, spatially
+labeled focus cues, layout undo/redo, and richer drag previews.
+[kitty layouts](https://sw.kovidgoyal.net/kitty/layouts/),
+[Windows Terminal panes](https://learn.microsoft.com/en-us/windows/terminal/panes),
+[Zellij pane layouts](https://zellij.dev/features/)
+
 ## Implementation slice: duplicate tab
 
 Windows Terminal's Duplicate Tab copies the current profile and directory and

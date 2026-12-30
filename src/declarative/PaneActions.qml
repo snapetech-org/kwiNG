@@ -22,6 +22,11 @@ QtObject {
     signal focusRequested
     signal focusDividerRequested
 
+    function arrange(layout: string): void {
+        if (root.currentTab && root.currentTab.arrangePanes(layout))
+            root.focusRequested();
+    }
+
     readonly property Kirigami.Action splitRight: Kirigami.Action {
         objectName: "splitRightAction"
         AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
@@ -168,6 +173,46 @@ QtObject {
             root.currentTab.equalize();
             root.focusRequested();
         }
+    }
+
+    readonly property Kirigami.Action arrangeColumns: Kirigami.Action {
+        objectName: "arrangePanesColumnsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "arrange_panes_columns"
+        enabled: root.multiplePanesEnabled
+        onTriggered: root.arrange("columns")
+    }
+
+    readonly property Kirigami.Action arrangeRows: Kirigami.Action {
+        objectName: "arrangePanesRowsAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "arrange_panes_rows"
+        enabled: root.multiplePanesEnabled
+        onTriggered: root.arrange("rows")
+    }
+
+    readonly property Kirigami.Action arrangeGrid: Kirigami.Action {
+        objectName: "arrangePanesGridAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "arrange_panes_grid"
+        enabled: root.multiplePanesEnabled
+        onTriggered: root.arrange("grid")
+    }
+
+    readonly property Kirigami.Action arrangeMainLeft: Kirigami.Action {
+        objectName: "arrangePanesMainLeftAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "arrange_panes_main_left"
+        enabled: root.multiplePanesEnabled
+        onTriggered: root.arrange("main-left")
+    }
+
+    readonly property Kirigami.Action arrangeMainTop: Kirigami.Action {
+        objectName: "arrangePanesMainTopAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "arrange_panes_main_top"
+        enabled: root.multiplePanesEnabled
+        onTriggered: root.arrange("main-top")
     }
 
     readonly property Kirigami.Action detach: Kirigami.Action {

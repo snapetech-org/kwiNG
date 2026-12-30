@@ -68,7 +68,12 @@ Kirigami.Page {
         { id: "tab_close", text: KI18n.i18nc("@action", "Close Tab") },
         { id: "tab_rename", text: KI18n.i18nc("@action", "Rename Tab") },
         { id: "terminal_send_text", text: KI18n.i18nc("@action", "Insert Terminal Text") },
-        { id: "terminal_send_key", text: KI18n.i18nc("@action", "Forward a Terminal Key") }
+        { id: "terminal_send_key", text: KI18n.i18nc("@action", "Forward a Terminal Key") },
+        { id: "pane_arrange_columns", text: KI18n.i18nc("@action", "Arrange Panes as Columns") },
+        { id: "pane_arrange_rows", text: KI18n.i18nc("@action", "Arrange Panes as Rows") },
+        { id: "pane_arrange_grid", text: KI18n.i18nc("@action", "Arrange Panes as Grid") },
+        { id: "pane_arrange_main_left", text: KI18n.i18nc("@action", "Arrange Panes with Main on Left") },
+        { id: "pane_arrange_main_top", text: KI18n.i18nc("@action", "Arrange Panes with Main on Top") }
     ]
 
     objectName: "keyboardSettings"
