@@ -269,6 +269,7 @@ class KWI_TERMINAL_EXPORT Session : public QObject
      * terminal protocol replies continue to work.
      */
     Q_PROPERTY(bool readOnly READ isReadOnly WRITE setReadOnly NOTIFY readOnlyChanged)
+    Q_PROPERTY(bool slowPasteInProgress READ slowPasteInProgress NOTIFY slowPasteInProgressChanged)
     /*!
      * \qmlproperty bool Session::alternateScreen
      * \readonly
@@ -473,6 +474,13 @@ public:
      * \sa TerminalView::requestPaste(), TerminalView::multilinePasteRequested()
      */
     Q_INVOKABLE bool pasteApprovedText(const QString &text);
+    /*! \qmlmethod bool Session::pasteApprovedTextSlow(string text)
+     * Sanitizes and sends an approved paste in 16-byte chunks spaced 125 ms
+     * apart. The transfer remains owned by this session and can be cancelled.
+     */
+    Q_INVOKABLE bool pasteApprovedTextSlow(const QString &text);
+    [[nodiscard]] bool slowPasteInProgress() const;
+    Q_INVOKABLE void cancelSlowPaste();
     /*!
      * \qmlmethod string Session::historyText()
      * Returns the active screen's retained text, including its scrollback.
@@ -560,6 +568,8 @@ Q_SIGNALS:
      */
     void processInfoRefreshed();
     void readOnlyChanged();
+    void slowPasteInProgressChanged();
+    void slowPasteFinished(bool completed);
     void alternateScreenChanged();
     void scrollbackLinesChanged();
     void monitoringChanged();
@@ -617,6 +627,8 @@ private:
     void refreshSessionMetadata();
     void reportError(const QString &message);
     [[nodiscard]] QString observedDirectory() const;
+    void sendSlowPasteChunk();
+    void finishSlowPaste(bool completed);
 
     SessionEvents m_events;
     std::unique_ptr<GhosttyQt::Terminal> m_terminal;
@@ -642,6 +654,9 @@ private:
     QString m_notifiedForegroundName;
     int m_scrollbackLines{-1};
     QTimer m_silenceTimer;
+    QTimer m_slowPasteTimer;
+    QByteArray m_slowPasteBytes;
+    qsizetype m_slowPasteOffset{0};
     QElapsedTimer m_lastActivity;
     bool m_monitorActivity{false};
     bool m_monitorSilence{false};

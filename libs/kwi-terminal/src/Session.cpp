@@ -36,6 +36,18 @@ QString terminalErrorMessage(GhosttyQt::Terminal::Error error)
 
     Q_UNREACHABLE();
 }
+
+QString sanitizedPasteText(const QString &text)
+{
+    QString clean{text};
+    clean.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
+    clean.replace(QLatin1Char('\n'), QLatin1Char('\r'));
+    clean.removeIf([](QChar character) {
+        const auto code = character.unicode();
+        return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
+    });
+    return clean;
+}
 }
 
 Session::Session(QObject *parent)
@@ -109,6 +121,9 @@ Session::Session(QObject *parent)
     connect(&m_process, &PtyProcess::dataReceived, this, &Session::feed);
     m_silenceTimer.setSingleShot(true);
     m_silenceTimer.setTimerType(Qt::PreciseTimer);
+    m_slowPasteTimer.setInterval(125);
+    m_slowPasteTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_slowPasteTimer, &QTimer::timeout, this, &Session::sendSlowPasteChunk);
 
     connect(&m_silenceTimer, &QTimer::timeout, this, [this] {
         if (m_monitorSilence && !isFinished() && !m_closeRequested) {
@@ -383,6 +398,8 @@ void Session::finish(int code, QProcess::ExitStatus status)
         return;
     }
 
+    cancelSlowPaste();
+
     const bool crashed{status == QProcess::CrashExit && !m_closeRequested};
     const State result{crashed || (!m_started && !m_error.isEmpty()) ? State::Failed : State::Exited};
     m_exitCode = code;
@@ -433,6 +450,7 @@ void Session::close()
 
     setMonitorActivity(false);
     setMonitorSilence(false);
+    cancelSlowPaste();
 
     if (m_state == State::Starting && !m_started && !m_process.isRunning()) {
         // A host can cancel the launch from the Starting state notification.
@@ -625,18 +643,11 @@ bool Session::sendKeyEvent(int key, int modifiers, const QString &text)
 
 bool Session::pasteApprovedText(const QString &text)
 {
-    if (!m_terminal || m_readOnly) {
+    if (!m_terminal || m_readOnly || slowPasteInProgress()) {
         return false;
     }
 
-    QString clean{text};
-    clean.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
-    clean.replace(QLatin1Char('\n'), QLatin1Char('\r'));
-    clean.removeIf([](QChar character) {
-        const auto code = character.unicode();
-
-        return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
-    });
+    const QString clean{sanitizedPasteText(text)};
 
     const bool accepted{send(m_terminal->encodePaste(clean.toUtf8()))};
 
@@ -646,6 +657,95 @@ bool Session::pasteApprovedText(const QString &text)
     }
 
     return accepted;
+}
+
+bool Session::pasteApprovedTextSlow(const QString &text)
+{
+    constexpr qsizetype maximumBytes{64 * 1024};
+    constexpr qsizetype chunkSize{16};
+    if (!m_terminal || m_readOnly || slowPasteInProgress() || text.isEmpty()) {
+        return false;
+    }
+
+    const QString clean{sanitizedPasteText(text)};
+    const QByteArray bytes{m_terminal->encodePaste(clean.toUtf8())};
+    if (clean.isEmpty() || bytes.isEmpty() || bytes.size() > maximumBytes) {
+        return false;
+    }
+
+    m_slowPasteBytes = bytes;
+    m_slowPasteOffset = 0;
+    m_slowPasteTimer.start();
+    Q_EMIT slowPasteInProgressChanged();
+
+    const qsizetype amount{qMin(chunkSize, m_slowPasteBytes.size())};
+    if (!send(m_slowPasteBytes.first(amount))) {
+        finishSlowPaste(false);
+        return false;
+    }
+
+    m_slowPasteOffset = amount;
+    if (m_slowPasteOffset == m_slowPasteBytes.size()) {
+        m_terminal->scrollBottom();
+        m_terminal->clearSelection();
+        finishSlowPaste(true);
+    }
+    return true;
+}
+
+bool Session::slowPasteInProgress() const
+{
+    return m_slowPasteTimer.isActive();
+}
+
+void Session::cancelSlowPaste()
+{
+    if (slowPasteInProgress()) {
+        finishSlowPaste(false);
+    }
+}
+
+void Session::sendSlowPasteChunk()
+{
+    if (!slowPasteInProgress()) {
+        return;
+    }
+
+    constexpr qsizetype chunkSize{16};
+    if (!m_terminal || m_readOnly || m_slowPasteOffset >= m_slowPasteBytes.size()) {
+        finishSlowPaste(false);
+        return;
+    }
+
+    const qsizetype amount{qMin(chunkSize, m_slowPasteBytes.size() - m_slowPasteOffset)};
+    if (!send(m_slowPasteBytes.sliced(m_slowPasteOffset, amount))) {
+        finishSlowPaste(false);
+        return;
+    }
+
+    m_slowPasteOffset += amount;
+    if (m_slowPasteOffset == m_slowPasteBytes.size()) {
+        m_terminal->scrollBottom();
+        m_terminal->clearSelection();
+        finishSlowPaste(true);
+    }
+}
+
+void Session::finishSlowPaste(bool completed)
+{
+    if (!slowPasteInProgress()) {
+        return;
+    }
+
+    if (!completed && m_slowPasteOffset > 0 && m_slowPasteBytes.startsWith(QByteArray("\x1b[200~")) && !m_readOnly) {
+        send(QByteArray("\x1b[201~"));
+    }
+
+    m_slowPasteTimer.stop();
+    m_slowPasteBytes.clear();
+    m_slowPasteOffset = 0;
+    Q_EMIT slowPasteFinished(completed);
+    Q_EMIT slowPasteInProgressChanged();
 }
 
 Session::ProgressState Session::progressState() const
@@ -878,6 +978,9 @@ void Session::setReadOnly(bool readOnly)
         return;
     }
 
+    if (readOnly) {
+        cancelSlowPaste();
+    }
     m_readOnly = readOnly;
 
     Q_EMIT readOnlyChanged();

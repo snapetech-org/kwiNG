@@ -480,6 +480,11 @@ public:
      * Pastes the clipboard text through requestPaste().
      */
     Q_INVOKABLE void paste();
+    /*! \qmlmethod bool TerminalView::pasteSlow()
+     * Pastes the clipboard text through the normal review policy, then sends it
+     * in bounded, paced chunks when approved.
+     */
+    Q_INVOKABLE bool pasteSlow();
     /*!
      * \qmlmethod void TerminalView::pasteSelection()
      * Pastes the primary selection through requestPaste(). The platform must
@@ -495,6 +500,7 @@ public:
      * Does nothing without a session or when Session::readOnly is true.
      */
     Q_INVOKABLE void requestPaste(const QString &text);
+    Q_INVOKABLE bool requestSlowPaste(const QString &text);
     /*!
      * \qmlmethod void TerminalView::selectAll()
      * Selects all retained terminal text and leaves keyboardSelectionMode.
@@ -601,6 +607,8 @@ Q_SIGNALS:
      * while the confirmation is open. Do not paste if that session has been destroyed.
      */
     void multilinePasteRequested(Kwi::Session *origin, const QString &text);
+    /*! Emitted when a paced paste needs the same multiline review. */
+    void slowMultilinePasteRequested(Kwi::Session *origin, const QString &text);
     /*!
      * \qmlsignal TerminalView::contextMenuRequested(point position)
      * Emitted when a context menu is requested at \a position in view coordinates.

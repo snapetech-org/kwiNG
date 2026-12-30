@@ -168,6 +168,9 @@ private Q_SLOTS:
     void modifiedArrowsReachChild();
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
+    void slowPasteUsesPacedBracketedChunks();
+    void slowPasteRequiresReviewAndCanBeCancelled();
+    void slowPasteStopsWhenReadOnlyOrClosed();
     void reportsMouseTrackingModes_data();
     void reportsMouseTrackingModes();
     void mouseShiftCapture_data();
@@ -407,6 +410,84 @@ void TerminalInputTest::confirmsAndSanitizesPaste()
     QCOMPARE(requested.first().at(0).value<Kwi::Session *>(), &fixture.session);
     fixture.session.pasteApprovedText(requested.first().at(1).toString());
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[200~one\rtwo[201~\t") + QStringLiteral("\u202eשלום👩‍💻").toUtf8() + QByteArray("\x1b[201~"));
+}
+
+// Slow paste preserves one bracketed stream while pacing later byte chunks.
+void TerminalInputTest::slowPasteUsesPacedBracketedChunks()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?2004h");
+    QSignalSpy finished{&fixture.session, &Session::slowPasteFinished};
+    QElapsedTimer elapsed;
+    elapsed.start();
+
+    QVERIFY(fixture.session.pasteApprovedTextSlow(QStringLiteral("abcdefghijklmnopq")));
+    QVERIFY(fixture.session.slowPasteInProgress());
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), QByteArray("\x1b[200~abcdefghijklmnopq\x1b[201~"), 1000);
+    QVERIFY(elapsed.elapsed() >= 100);
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(finished.takeFirst().at(0).toBool(), true);
+    QVERIFY(!fixture.session.slowPasteInProgress());
+}
+
+// Multiline slow paste keeps the confirmation and cancellation closes an already-open bracketed paste.
+void TerminalInputTest::slowPasteRequiresReviewAndCanBeCancelled()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?2004h");
+    QGuiApplication::clipboard()->setText(QStringLiteral("a").repeated(64) + QLatin1Char('\n') + QStringLiteral("tail"));
+    QSignalSpy requested{&fixture.view, &TerminalView::slowMultilinePasteRequested};
+    QSignalSpy finished{&fixture.session, &Session::slowPasteFinished};
+    QVERIFY(fixture.view.pasteSlow());
+    QCOMPARE(requested.size(), 1);
+    QVERIFY(fixture.captured().isEmpty());
+    QCOMPARE(requested.first().at(0).value<Kwi::Session *>(), &fixture.session);
+
+    QVERIFY(fixture.session.pasteApprovedTextSlow(requested.first().at(1).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured().size(), 16, 1000);
+    const QByteArray firstChunk{fixture.captured()};
+    QVERIFY(firstChunk.startsWith("\x1b[200~"));
+    fixture.session.cancelSlowPaste();
+    const QByteArray cancelledStream{firstChunk + QByteArray("\x1b[201~")};
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), cancelledStream, 500);
+    QTest::qWait(160);
+    QCOMPARE(fixture.captured(), cancelledStream);
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(finished.takeFirst().at(0).toBool(), false);
+    QVERIFY(!fixture.session.slowPasteInProgress());
+}
+
+// Read-only changes and session close stop a paced transfer without leaving bracketed paste open.
+void TerminalInputTest::slowPasteStopsWhenReadOnlyOrClosed()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    fixture.session.feed("\x1b[?2004h");
+    QSignalSpy finished{&fixture.session, &Session::slowPasteFinished};
+
+    QVERIFY(fixture.session.pasteApprovedTextSlow(QStringLiteral("read-only-").repeated(8)));
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured().size(), 16, 1000);
+    const QByteArray firstChunk{fixture.captured()};
+    fixture.session.setReadOnly(true);
+    const QByteArray readOnlyStream{firstChunk + QByteArray("\x1b[201~")};
+    QTRY_COMPARE_WITH_TIMEOUT(fixture.captured(), readOnlyStream, 500);
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(finished.first().at(0).toBool(), false);
+    QTest::qWait(160);
+    QCOMPARE(fixture.captured(), readOnlyStream);
+
+    fixture.session.setReadOnly(false);
+    QVERIFY(fixture.session.pasteApprovedTextSlow(QStringLiteral("session-close-").repeated(8)));
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.captured().size() >= readOnlyStream.size() + 16, 1000);
+    const QByteArray secondChunk{fixture.captured()};
+    fixture.session.close();
+    QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 500);
+    QCOMPARE(finished.last().at(0).toBool(), false);
+    QVERIFY(!fixture.session.slowPasteInProgress());
+    QTest::qWait(160);
+    QCOMPARE(fixture.captured(), secondChunk);
 }
 
 void TerminalInputTest::reportsMouseTrackingModes_data()

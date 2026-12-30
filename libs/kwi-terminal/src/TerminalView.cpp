@@ -1722,7 +1722,7 @@ bool TerminalView::linkActivationAllowed(Qt::KeyboardModifiers modifiers) const
 
 void TerminalView::requestPaste(const QString &text)
 {
-    if (!m_session || m_session->isReadOnly()) {
+    if (!m_session || m_session->isReadOnly() || m_session->slowPasteInProgress()) {
         return;
     }
 
@@ -1744,6 +1744,32 @@ void TerminalView::requestPaste(const QString &text)
 void TerminalView::paste()
 {
     requestPaste(QGuiApplication::clipboard()->text());
+}
+
+bool TerminalView::pasteSlow()
+{
+    return requestSlowPaste(QGuiApplication::clipboard()->text());
+}
+
+bool TerminalView::requestSlowPaste(const QString &text)
+{
+    if (!m_session || m_session->isReadOnly() || m_session->slowPasteInProgress() || text.isEmpty()) {
+        return false;
+    }
+
+    if (m_confirmMultilinePaste && (text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r')))) {
+        Q_EMIT slowMultilinePasteRequested(m_session, text);
+        return true;
+    }
+
+    if (!m_session->pasteApprovedTextSlow(text)) {
+        return false;
+    }
+    Q_EMIT pasteAccepted(text);
+    refresh();
+    forceActiveFocus();
+    resetCursorBlink();
+    return true;
 }
 
 void TerminalView::pasteSelection()

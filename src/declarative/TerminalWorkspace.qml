@@ -27,6 +27,7 @@ FocusScope {
     readonly property real minimumHeight: tab && tab.stacked ? 0 : tree.minimumHeight
 
     signal multilinePasteRequested(TerminalComponents.Session origin, string text)
+    signal slowMultilinePasteRequested(TerminalComponents.Session origin, string text)
     signal contextMenuRequested(TerminalComponents.TerminalView terminalView, point position)
     signal linkActivated(url url)
     signal closePaneRequested(TerminalSession session)

@@ -2917,7 +2917,7 @@ void WindowManagerTest::applicationMenuStaysVisible()
     QVERIFY(editRow);
     auto *editMenu = editRow->property("subMenu").value<QObject *>();
     QVERIFY(editMenu);
-    for (const auto *name : {"copyWithStylesAction", "copyWithControlSequencesAction"}) {
+    for (const auto *name : {"copyWithStylesAction", "copyWithControlSequencesAction", "pasteSlowAction"}) {
         auto *action = window->findChild<QObject *>(QString::fromLatin1(name));
         QVERIFY2(action, name);
         bool found = false;
