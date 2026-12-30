@@ -7,6 +7,11 @@ apk=${1:?usage: smoke-x86_64.sh PATH_TO_APK}
 avd_name=kwing-ci-x86_64
 emulator_log=${RUNNER_TEMP:-${TMPDIR:-/tmp}}/kwing-android-emulator.log
 emulator_pid=
+android_sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+
+if [[ -n "$android_sdk" ]]; then
+    export PATH="$android_sdk/emulator:$android_sdk/platform-tools:$android_sdk/cmdline-tools/latest/bin:$PATH"
+fi
 
 if [[ ! -f "$apk" ]]; then
     echo "Android APK not found: $apk" >&2
