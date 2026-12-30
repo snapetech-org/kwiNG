@@ -1,0 +1,184 @@
+// SPDX-FileCopyrightText: 2026 SnapeTech contributors
+// SPDX-License-Identifier: GPL-3.0-only
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const webRoot = path.resolve(__dirname, "../web");
+const mimeTypes = new Map([
+    [".html", "text/html; charset=utf-8"],
+    [".js", "text/javascript; charset=utf-8"],
+    [".json", "application/json; charset=utf-8"],
+    [".wasm", "application/wasm"],
+]);
+
+function serveWebClient() {
+    const server = http.createServer((request, response) => {
+        let pathname;
+        try {
+            pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+        } catch {
+            response.writeHead(400).end("bad request");
+            return;
+        }
+        if (pathname === "/favicon.ico") {
+            response.writeHead(204).end();
+            return;
+        }
+        const relative = pathname === "/" ? "index.html" : pathname.slice(1);
+        const filename = path.resolve(webRoot, relative);
+        if (filename !== webRoot && !filename.startsWith(`${webRoot}${path.sep}`)) {
+            response.writeHead(403).end("forbidden");
+            return;
+        }
+        fs.readFile(filename, (error, body) => {
+            if (error) {
+                response.writeHead(error.code === "ENOENT" ? 404 : 500).end("not found");
+                return;
+            }
+            response.writeHead(200, {
+                "Content-Type": mimeTypes.get(path.extname(filename)) ?? "application/octet-stream",
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            });
+            response.end(body);
+        });
+    });
+    return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            resolve({ server, url: `http://127.0.0.1:${address.port}/` });
+        });
+    });
+}
+
+async function main() {
+    const { server, url } = await serveWebClient();
+    let browser;
+    try {
+        const launchOptions = {
+            headless: true,
+            args: ["--no-sandbox", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"],
+        };
+        if (process.env.KWING_CHROMIUM_EXECUTABLE_PATH) {
+            launchOptions.executablePath = process.env.KWING_CHROMIUM_EXECUTABLE_PATH;
+        }
+        browser = await chromium.launch(launchOptions);
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        await page.addInitScript(() => { Error.stackTraceLimit = 100; });
+        const pageErrors = [];
+        const browserErrors = [];
+        const httpErrors = [];
+        const failedRequests = [];
+        const startupFailureMessage = "Using exceptions for control flow, don't mind me. This isn't actually an error!";
+        const isExpectedWinitControlFlow = error => error.message === startupFailureMessage;
+        page.on("pageerror", error => {
+            if (!isExpectedWinitControlFlow(error)) pageErrors.push(error.stack ?? error.message);
+        });
+        const startupFailure = new Promise(resolve => page.on("pageerror", error => {
+            if (!isExpectedWinitControlFlow(error)) resolve(error);
+        }));
+        page.on("console", message => {
+            if (message.type() === "error") browserErrors.push(message.text());
+        });
+        page.on("response", response => {
+            if (response.status() >= 400) httpErrors.push(`${response.status()} ${response.url()}`);
+        });
+        page.on("requestfailed", request => failedRequests.push(`${request.url()}: ${request.failure()?.errorText}`));
+        await page.goto(url, { waitUntil: "commit" });
+        try {
+            await Promise.race([
+                page.waitForFunction(() => {
+                    const canvas = document.getElementById("canvas");
+                    return canvas && canvas.width >= 640 && canvas.height >= 400;
+                }, null, { timeout: 45_000 }),
+                startupFailure.then(error => { throw error; }),
+            ]);
+        } catch (error) {
+            const state = await page.locator("#canvas").evaluate(element => ({
+                width: element.width,
+                height: element.height,
+                clientWidth: element.clientWidth,
+                clientHeight: element.clientHeight,
+            })).catch(() => null);
+            throw new Error(`${error.message}; canvas=${JSON.stringify(state)}; pageErrors=${JSON.stringify(pageErrors)}; browserErrors=${JSON.stringify(browserErrors)}; httpErrors=${JSON.stringify(httpErrors)}; failedRequests=${JSON.stringify(failedRequests)}`);
+        }
+
+        const canvas = page.getByRole("application", { name: "kwiNG terminal" });
+        await canvas.waitFor({ state: "visible" });
+        const initialCanvas = await canvas.evaluate(element => ({
+            width: element.width,
+            height: element.height,
+            clientWidth: element.clientWidth,
+            clientHeight: element.clientHeight,
+        }));
+        assert.ok(initialCanvas.clientWidth >= 640, `canvas layout width: ${JSON.stringify(initialCanvas)}`);
+        assert.ok(initialCanvas.clientHeight >= 400, `canvas layout height: ${JSON.stringify(initialCanvas)}`);
+
+        await page.getByRole("button", { name: "Connect SSH" }).click();
+        const dialog = page.getByRole("dialog", { name: "Connect to SSH" });
+        await dialog.waitFor({ state: "visible" });
+        await page.waitForFunction(() => document.activeElement?.id === "kwing-ssh-host");
+        assert.equal(await canvas.evaluate(element => element.inert), true);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(() => document.activeElement?.id === "canvas");
+        assert.equal(await canvas.evaluate(element => element.inert), false);
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        try {
+            await page.waitForFunction(() => {
+                const element = document.getElementById("canvas");
+                return element && element.clientWidth >= 320 && element.clientWidth <= window.innerWidth
+                    && element.clientHeight >= 700 && element.clientHeight <= window.innerHeight;
+            }, null, { timeout: 5_000 });
+        } catch (error) {
+            const dimensions = await canvas.evaluate(element => ({
+                width: element.width,
+                height: element.height,
+                clientWidth: element.clientWidth,
+                clientHeight: element.clientHeight,
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight,
+            }));
+            throw new Error(`${error.message}; resized canvas=${JSON.stringify(dimensions)}`);
+        }
+        await page.getByRole("button", { name: "Connect SSH" }).click();
+        await dialog.waitFor({ state: "visible" });
+        const narrowDialog = await dialog.evaluate(element => {
+            const bounds = element.getBoundingClientRect();
+            return {
+                left: bounds.left,
+                right: bounds.right,
+                top: bounds.top,
+                bottom: bounds.bottom,
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight,
+                scrollHeight: element.scrollHeight,
+                clientHeight: element.clientHeight,
+            };
+        });
+        assert.ok(narrowDialog.left >= 0 && narrowDialog.right <= narrowDialog.viewportWidth,
+            `connection dialog fits narrow viewport: ${JSON.stringify(narrowDialog)}`);
+        assert.ok(narrowDialog.top >= 0 && narrowDialog.bottom <= narrowDialog.viewportHeight,
+            `connection dialog stays in narrow viewport: ${JSON.stringify(narrowDialog)}`);
+        assert.ok(narrowDialog.scrollHeight >= narrowDialog.clientHeight,
+            `connection dialog content can scroll: ${JSON.stringify(narrowDialog)}`);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+
+        assert.deepEqual(pageErrors, [], `browser page errors: ${pageErrors.join("; ")}`);
+        process.stdout.write("Chromium Slint browser smoke passed: WebAssembly canvas resize, modal focus and Escape, narrow viewport.\n");
+    } finally {
+        if (browser) await browser.close();
+        await new Promise(resolve => server.close(resolve));
+    }
+}
+
+main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

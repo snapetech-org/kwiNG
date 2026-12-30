@@ -118,9 +118,11 @@ impl TerminalCore {
         terminal
             .set_clipboard_write_max_bytes(Some(1024 * 1024))
             .expect("libghostty-vt rejected the clipboard limit");
-        terminal
-            .set_kitty_image_storage_limit(10_000_000)
-            .expect("libghostty-vt rejected the Kitty image storage limit");
+        if ghostty_vt::build_info::supports_kitty_graphics().unwrap_or(false) {
+            terminal
+                .set_kitty_image_storage_limit(10_000_000)
+                .expect("libghostty-vt rejected the Kitty image storage limit");
+        }
         let search = Search::new(&terminal).expect("libghostty-vt search allocation failed");
         let key_encoder = KeyEncoder::new().expect("libghostty-vt key encoder allocation failed");
         let mouse_encoder =

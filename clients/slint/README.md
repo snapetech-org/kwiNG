@@ -264,7 +264,10 @@ The BSD workflow also uploads generic FreeBSD, NetBSD, and OpenBSD user-install
 tarballs as 14-day artifacts.
 The mobile artifacts are for device qualification; signed store packages are
 not produced by this workflow. The gateway artifact is an unsigned server
-binary and still needs an operator-managed TLS proxy and deployment.
+binary and still needs an operator-managed TLS proxy and deployment. The
+WebAssembly job also launches the built app in Chromium and checks initial and
+responsive canvas sizing, accessible connection-dialog focus, Escape
+dismissal, and dialog containment on a narrow viewport.
 
 ## Current platform status
 
@@ -276,7 +279,7 @@ binary and still needs an operator-managed TLS proxy and deployment.
 | BSD desktop | Hosted release builds and unit tests run on FreeBSD 15.2, NetBSD 11.1 and OpenBSD 8.0; tests exercise POSIX PTY shell output and resize; the hosted workflow generates generic user-install tarballs | Local PTY; pinned SSH password, imported private key, keyboard-interactive/MFA, and SSH agent through `SSH_AUTH_SOCK`; interactive PTY, compositor, input, native package-manager format and device qualification pending |
 | Android | NativeActivity and Gradle project; Slint Android backend; min API 26, target API 36; `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; hosted Android 16 x86_64 emulator installs and launches its ABI APK | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
 | iOS | XcodeGen app project; Slint Winit backend; iOS 15+; hosted simulator and unsigned arm64 device builds | Pinned SSH password, imported private key, or keyboard-interactive/MFA; touch keyboard input |
-| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting and terminal I/O through a local password-authenticated SSH server | Password-only gateway transport; deployed gateway, real browser, and multi-session qualification pending |
+| WebAssembly | Slint Winit canvas backend, HTML host and authenticated WebSocket gateway client; host tests cover authorization, one-use tickets, target allowlisting and terminal I/O through a local password-authenticated SSH server; hosted Chromium launches the built app and checks canvas layout, dialog focus and Escape behavior | Password-only gateway transport; deployed gateway, cross-browser, and multi-session qualification pending |
 | Samsung Tizen TV | Tizen TV manifest and WGT packaging script embed the shared WebAssembly build into one HTML file | Requires a local Samsung TV certificate profile and its 10-character distributor package ID; package, D-pad, text-entry, signing and TV qualification pending |
 | LG webOS TV | Official webOS CLI packages a self-contained HTML entry point generated from the Slint WebAssembly build; minimum target webOS TV 5.0 | Hosted artifact, D-pad and text-entry behavior, and TV qualification pending |
 | Amazon Fire TV (Fire OS) | Android TV remote navigation and Leanback launcher metadata; ABI-split `armeabi-v7a` and `arm64-v8a` APKs; min API 26 | Fire OS 5 and 6 expose only API 22 and 25, below Slint's minimum; qualify Fire OS 7+ install and lifecycle, remote text entry and VoiceView, and signed Appstore package |
@@ -349,11 +352,13 @@ full snapshot across wrapped rows. The browser path uses the separately hosted
 SSH gateway described above. The shared Ghostty encoder follows terminal
 cursor, xterm modifyOtherKeys, and Kitty keyboard modes, including repeat and
 release actions. App/terminal shortcut mode and terminal font size persist per
-device. Native desktop, Android and WebAssembly clients render static and
-animated Kitty graphics with RGB, RGBA, grayscale, and bounded PNG data in the
-protocol's z layers. Android keeps Ghostty's Kitty graphics enabled by
-isolating its Wuffs symbols from the Android renderer at link time. Browser and
-native mobile graphics still need device qualification. Terminal IME
+device. Native desktop and Android clients render static and animated Kitty
+graphics with RGB, RGBA, grayscale, and bounded PNG data in the protocol's z
+layers. Ghostty disables Kitty graphics in its freestanding WebAssembly build
+because that target has no OS clock; the browser client currently supports
+Sixel graphics but not Kitty graphics. Android keeps Ghostty's Kitty graphics
+enabled by isolating its Wuffs symbols from the Android renderer at link time.
+Browser and native mobile graphics still need device qualification. Terminal IME
 composition, physical-layout and platform-modifier handling, marks, and
 per-target input qualification remain incomplete.
 

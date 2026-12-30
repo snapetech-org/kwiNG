@@ -262,6 +262,7 @@ mod storage {
         }
     "#)]
     extern "C" {
+        #[wasm_bindgen(js_name = read)]
         fn read_raw() -> Option<String>;
         pub fn write(value: &str) -> bool;
     }
