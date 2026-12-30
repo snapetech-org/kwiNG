@@ -60,6 +60,7 @@ const NAMED_SETTINGS_PROFILE_STORE_KEY: &str = "settings-profiles-v1";
 const NAMED_SETTINGS_PROFILE_VERSION: u8 = 1;
 const MAX_NAMED_SETTINGS_PROFILES: usize = 8;
 const MAX_SETTINGS_PROFILE_NAME_CHARS: usize = 48;
+#[cfg(not(target_arch = "wasm32"))]
 const WORKSPACE_RECOVERY_STORE_KEY: &str = "workspace-recovery-enabled";
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -324,10 +325,12 @@ pub fn save_settings_profile(profile: &SettingsProfile) -> bool {
     parse_settings_profile(&json).is_ok() && store::write("preferences-v2", &json)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn workspace_recovery_enabled() -> bool {
     parse_workspace_recovery_enabled(store::read(WORKSPACE_RECOVERY_STORE_KEY).as_deref())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_workspace_recovery_enabled(value: Option<&str>) -> bool {
     match value {
         None | Some("enabled") => true,
@@ -335,6 +338,7 @@ fn parse_workspace_recovery_enabled(value: Option<&str>) -> bool {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn save_workspace_recovery_enabled(enabled: bool) -> bool {
     store::write(
         WORKSPACE_RECOVERY_STORE_KEY,
@@ -640,6 +644,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn workspace_recovery_defaults_on_but_bad_values_fail_closed() {
         assert!(parse_workspace_recovery_enabled(None));
         assert!(parse_workspace_recovery_enabled(Some("enabled")));
