@@ -14,6 +14,7 @@ mod paste;
 #[cfg(not(target_arch = "wasm32"))]
 mod private_key_import;
 mod profiles;
+mod sixel;
 mod terminal_core;
 mod terminal_search;
 #[cfg(target_arch = "wasm32")]

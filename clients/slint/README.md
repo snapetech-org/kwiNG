@@ -21,6 +21,15 @@ in the user's configuration directory (app storage on mobile) or browser
 local storage. If storage is unavailable, zoom still works and the control
 offers to retry saving.
 
+## Terminal graphics
+
+The terminal displays Sixel DCS graphics with VT340 default colors, per-image
+or shared color registers, transparent backgrounds, and terminal-compatible
+cursor movement. Image dimensions, encoded input, draw work, and retained image
+memory are bounded. The shared decoder and renderer are used by native and
+WebAssembly builds; native mobile and browser rendering still needs device and
+browser qualification.
+
 Open **Settings** to choose a dark, light, or high-contrast theme. The choice
 updates the app and all open terminal tabs, then persists on this device.
 
@@ -274,11 +283,10 @@ release actions. App/terminal shortcut mode and terminal font size persist per
 device. Native desktop and WebAssembly clients render static and animated Kitty
 graphics with RGB, RGBA, grayscale, and bounded PNG data in the protocol's z
 layers. Android disables Ghostty's Kitty graphics backend because its embedded
-Wuffs symbols collide with the Android renderer; adding image support there
-needs a compatible backend. Browser rendering still needs real-browser
-qualification. Sixel, terminal IME composition, physical-layout and
-platform-modifier handling, marks, and per-target input qualification remain
-incomplete.
+Wuffs symbols collide with the Android renderer; Kitty image support there
+needs a compatible backend. Browser graphics still need real-browser
+qualification. Terminal IME composition, physical-layout and platform-modifier
+handling, marks, and per-target input qualification remain incomplete.
 
 The WebAssembly backend draws its main terminal surface into a canvas. The HTML
 host provides DOM-backed session controls, an SSH dialog, disconnect
