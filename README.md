@@ -22,6 +22,13 @@ kwiNG is SnapeTech’s public fork of [KDE Kwi](https://invent.kde.org/utilities
 
 See the [change and provenance notes](docs/changes.md) for upstream patches and version history, and [what Kwi would need before kwiNG could retire](docs/FORK_RETIREMENT.md).
 
+<table>
+<tr>
+<td width="50%" align="center" valign="top"><a href="docs/readme/live-ssh-session.png"><img src="docs/readme/live-ssh-session.png" alt="kwiNG Slint browser client running commands over SSH" width="100%" /></a><br /><sub>Live SSH session</sub></td>
+<td width="50%" align="center" valign="top"><a href="docs/readme/select-and-copy.png"><img src="docs/readme/select-and-copy.png" alt="Reviewing shell output in the connected browser client for selection and copying" width="100%" /></a><br /><sub>Select and copy</sub></td>
+</tr>
+</table>
+
 ## Install or build
 
 Arch users can install the [development build](https://aur.archlinux.org/packages/kwing-git) or the [versioned binary package](https://aur.archlinux.org/packages/kwing-bin) from the AUR. [kwiNG Releases](https://github.com/snapetech-org/kwiNG/releases) carries Arch packages, Fedora Rawhide RPMs, amd64 bundles for Debian forky and Ubuntu 26.10, and an x86_64 AppImage. See the [distribution guide](docs/distribution.md) for installation and store status.
