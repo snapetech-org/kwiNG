@@ -267,7 +267,8 @@ Q_SIGNALS:
     void frameChanged();
     void geometryChanged();
     void errorOccurred(GhosttyQt::Terminal::Error error);
-    void fileTransferReceived(const QString &fileName, const QByteArray &contents, int byteCount);
+    void fileTransferProgress(quint32 transferId,const QString &fileName,int receivedBytes,int advertisedSize,bool active);
+    void fileTransferReceived(quint32 transferId,const QString &fileName,const QByteArray &contents,int byteCount);
 
 private:
     bool feedImpl(QByteArrayView bytes,bool preserveLegacyCursor);

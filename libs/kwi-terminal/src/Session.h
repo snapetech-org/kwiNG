@@ -605,8 +605,10 @@ Q_SIGNALS:
     void outputReceived();
     // Output bytes only; never emitted for input sent to the PTY. May include echoed input.
     void outputChunkReceived(const QByteArray &bytes);
+    /*! Emitted while a bounded OSC 1337 non-inline file transfer is arriving. */
+    void fileTransferProgress(quint32 transferId,const QString &fileName,int receivedBytes,int advertisedSize,bool active);
     /*! Emitted for a validated, bounded OSC 1337 non-inline file transfer. */
-    void fileTransferReceived(const QString &fileName, const QByteArray &contents, int byteCount);
+    void fileTransferReceived(quint32 transferId,const QString &fileName,const QByteArray &contents,int byteCount);
     void programMarkRequested();
     void historyDiscarded();
     /*!

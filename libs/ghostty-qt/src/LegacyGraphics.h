@@ -41,6 +41,11 @@ public:
         std::array<QRgb,256> sixelPalette{};
         bool sixelSharedPalette{};
         bool fileTransfer{};
+        bool fileTransferProgress{};
+        bool fileTransferActive{};
+        quint32 fileTransferId{};
+        int fileTransferReceivedBytes{};
+        int fileTransferSize{};
         QString fileTransferName;
         QByteArray fileTransferContents;
         quint32 accessibleImageId{};
@@ -63,7 +68,7 @@ public:
     [[nodiscard]] quint64 imageGeneration() const;
     [[nodiscard]] QByteArray checkpoint() const;
     bool restoreCheckpoint(QByteArrayView data);
-    void reset();
+    void reset(QList<Reply> *replies=nullptr,qsizetype offset=0);
 private:
     enum class State { Ground,Escape,CsiProbe,OscProbe,DcsProbe,String,StringEscape,Graphics,GraphicsEscape };
     enum class Kind { File,Multipart,Part,End,Sixel,CellSize,Mark };
@@ -71,7 +76,7 @@ private:
     void finishGraphics(QByteArray &output,QSize grid,QSize cellPixels,QColor background,QList<Reply> *replies,bool preserveCursor,
                         qreal cellScale,const ImageIdAllocator &allocateImageId);
     void finishCsi(QByteArray &output,QList<Reply> *replies,QSize grid,QSize cell);
-    void cancelGraphics();
+    void cancelGraphics(QList<Reply> *replies,qsizetype offset);
     bool recolorSharedSixelImages(const std::array<QRgb,256> &palette);
     State m_state{State::Ground};
     Kind m_kind{Kind::File};
@@ -80,6 +85,9 @@ private:
     bool m_sixelDisplayMode{false},m_sixelCursorRight{false},m_sixelScrollsRight{false},m_sixelCursorRightOverridden{false};
     bool m_privatePalette{true};
     quint32 m_nextImageNumber{1};
+    quint32 m_nextFileTransferId{1},m_activeFileTransferId{},m_multipartFileTransferId{};
+    int m_activeFileTransferSize{},m_multipartFileTransferSize{},m_lastFileTransferProgressBytes{};
+    QString m_activeFileTransferName,m_multipartFileTransferName;
     std::optional<std::array<QRgb,256>> m_sharedPalette;
     struct IndexedSixelImage {
         quint32 imageId{};

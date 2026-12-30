@@ -1108,7 +1108,7 @@ void WindowManagerTest::terminalFileTransferQueue()
     QSignalSpy sessionTransfers(session, &Session::fileTransferReceived);
     session->feed(packet);
     QTRY_COMPARE(sessionTransfers.size(), 1);
-    QCOMPARE(sessionTransfers.first().at(2).toInt(), contents.size());
+    QCOMPARE(sessionTransfers.first().at(3).toInt(), contents.size());
 
     auto *action = window->findChild<QObject *>(QStringLiteral("terminalDownloadsAction"));
     QVERIFY(action);

@@ -99,6 +99,7 @@ QString safeAccessibleFileName(QByteArrayView bytes)
 struct ImageOptions {
     Dimension width,height;
     bool preserve{true},inlineImage{},stay{};
+    int advertisedSize{};
     QString accessibleFileName;
     QString type,mode;
 };
@@ -126,6 +127,7 @@ std::optional<ImageOptions> parseFileOptions(QByteArrayView header,bool allowDow
         }else if(name=="size"){
             int advertisedSize=0;
             if(!decimal(value,advertisedSize,std::numeric_limits<int>::max()))return {};
+            options.advertisedSize=advertisedSize;
         }else if(name=="name"){
             const auto decoded=QByteArray::fromBase64Encoding(value,QByteArray::AbortOnBase64DecodingErrors);
             if(decoded&&decoded.decoded.size()<=1024&&decoded.decoded.toBase64()==value)
@@ -162,18 +164,50 @@ void appendAccessibleFileNameReply(QList<LegacyGraphics::Reply> *replies,qsizety
     reply.accessibleFileName=fileName;
     replies->append(std::move(reply));
 }
-void appendFileTransferReply(QList<LegacyGraphics::Reply> *replies,qsizetype offset,const ImageOptions &options,QByteArrayView encoded)
+quint32 nextFileTransferId(quint32 &next)
 {
-    if(!replies||replies->size()>=128||encoded.size()>MaxFileTransferEncoded)return;
+    if(!next)next=1;
+    const auto id=next++;
+    if(!next)next=1;
+    return id;
+}
+int decodedProgressBytes(QByteArrayView encoded)
+{
+    if(encoded.isEmpty())return 0;
+    auto decoded=(encoded.size()/4)*3;
+    if(encoded.size()%4==0&&encoded.endsWith("=="))decoded-=2;
+    else if(encoded.size()%4==0&&encoded.endsWith('='))--decoded;
+    return int(std::clamp(decoded,qsizetype(0),MaxDownloadBytes));
+}
+void appendFileTransferProgressReply(QList<LegacyGraphics::Reply> *replies,qsizetype offset,quint32 id,
+                                     const QString &name,int receivedBytes,int advertisedSize,bool active)
+{
+    if(!replies||replies->size()>=128||!id)return;
+    LegacyGraphics::Reply reply;
+    reply.offset=offset;
+    reply.fileTransferProgress=true;
+    reply.fileTransferActive=active;
+    reply.fileTransferId=id;
+    reply.fileTransferName=name;
+    reply.fileTransferReceivedBytes=receivedBytes;
+    reply.fileTransferSize=advertisedSize;
+    replies->append(std::move(reply));
+}
+bool appendFileTransferReply(QList<LegacyGraphics::Reply> *replies,qsizetype offset,const ImageOptions &options,
+                             quint32 transferId,QByteArrayView encoded)
+{
+    if(!replies||replies->size()>=128||encoded.size()>MaxFileTransferEncoded||!transferId)return false;
     const auto encodedBytes=encoded.toByteArray();
     const auto decoded=QByteArray::fromBase64Encoding(encodedBytes,QByteArray::AbortOnBase64DecodingErrors);
-    if(!decoded||decoded.decoded.size()>MaxDownloadBytes||decoded.decoded.toBase64()!=encodedBytes)return;
+    if(!decoded||decoded.decoded.size()>MaxDownloadBytes||decoded.decoded.toBase64()!=encodedBytes)return false;
     LegacyGraphics::Reply reply;
     reply.offset=offset;
     reply.fileTransfer=true;
+    reply.fileTransferId=transferId;
     reply.fileTransferName=options.accessibleFileName.isEmpty()?QStringLiteral("Unnamed file"):options.accessibleFileName;
     reply.fileTransferContents=decoded.decoded;
     replies->append(std::move(reply));
+    return true;
 }
 QString sanitizeInlineText(QString text)
 {
@@ -762,11 +796,18 @@ bool needsScan(QByteArrayView input)
     return false;
 }
 }
-void LegacyGraphics::reset()
+void LegacyGraphics::reset(QList<Reply> *replies,qsizetype offset)
 {
+    if(m_activeFileTransferId)
+        appendFileTransferProgressReply(replies,offset,m_activeFileTransferId,m_activeFileTransferName,0,m_activeFileTransferSize,false);
+    if(m_multipartFileTransferId)
+        appendFileTransferProgressReply(replies,offset,m_multipartFileTransferId,m_multipartFileTransferName,0,m_multipartFileTransferSize,false);
     m_state=State::Ground;m_osc=m_discard=m_multipart=m_multipartInline=false;m_sixelBackground=0;m_sixelAspect=2;m_registerCount=256;m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_sharedPalette.reset();
     m_indexedSixelImages.clear();m_indexedSixelBytes=0;++m_imageGeneration;
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();m_accessibleImageNames.clear();
+    m_nextFileTransferId=1;m_activeFileTransferId=0;m_multipartFileTransferId=0;
+    m_activeFileTransferName.clear();m_multipartFileTransferName.clear();
+    m_activeFileTransferSize=0;m_multipartFileTransferSize=0;m_lastFileTransferProgressBytes=0;
 }
 void LegacyGraphics::setSixelScrollsRight(bool enabled)
 {
@@ -1054,21 +1095,30 @@ bool LegacyGraphics::restoreCheckpoint(QByteArrayView data)
     ++m_imageGeneration;
     m_sixelBackground=0;m_sixelAspect=2;
     m_probe.clear();m_payload.clear();m_multipartHeader.clear();m_multipartData.clear();
+    m_activeFileTransferId=0;m_multipartFileTransferId=0;m_activeFileTransferName.clear();m_multipartFileTransferName.clear();
+    m_activeFileTransferSize=0;m_multipartFileTransferSize=0;m_lastFileTransferProgressBytes=0;
     return true;
 }
 void LegacyGraphics::startGraphics(Kind kind,bool osc)
 {
     m_kind=kind;m_osc=osc;m_discard=false;m_payload.clear();m_probe.clear();m_state=State::Graphics;
 }
-void LegacyGraphics::cancelGraphics()
+void LegacyGraphics::cancelGraphics(QList<Reply> *replies,qsizetype offset)
 {
+    if(m_activeFileTransferId)
+        appendFileTransferProgressReply(replies,offset,m_activeFileTransferId,m_activeFileTransferName,0,m_activeFileTransferSize,false);
+    if(m_multipartFileTransferId)
+        appendFileTransferProgressReply(replies,offset,m_multipartFileTransferId,m_multipartFileTransferName,0,m_multipartFileTransferSize,false);
+    m_activeFileTransferId=0;m_multipartFileTransferId=0;
+    m_activeFileTransferName.clear();m_multipartFileTransferName.clear();
+    m_activeFileTransferSize=0;m_multipartFileTransferSize=0;m_lastFileTransferProgressBytes=0;
     m_payload.clear();m_probe.clear();m_discard=false;m_multipart=false;m_multipartInline=false;
     m_multipartData.clear();m_multipartHeader.clear();m_state=State::Ground;
 }
 void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor background,QList<Reply> *replies,bool preserveCursor,
                                     qreal cellScale,const ImageIdAllocator &allocateImageId)
 {
-    if(m_discard){cancelGraphics();return;}
+    if(m_discard){cancelGraphics(replies,out.size());return;}
     switch(m_kind){
     case Kind::Sixel:{
         auto palette=!m_privatePalette&&m_sharedPalette?*m_sharedPalette:sixelPalette();
@@ -1106,22 +1156,56 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
             const auto encoded=QByteArrayView(m_payload).sliced(separator+1);
             if(options&&options->inlineImage)
                 inlineBitmap(out,header,encoded.toByteArray(),grid,cell,preserveCursor,m_nextImageNumber,replies,allocateImageId);
-            else if(options)appendFileTransferReply(replies,out.size(),*options,encoded);
+            else if(options){
+                const auto transferId=m_activeFileTransferId?m_activeFileTransferId:nextFileTransferId(m_nextFileTransferId);
+                if(!appendFileTransferReply(replies,out.size(),*options,transferId,encoded))
+                    appendFileTransferProgressReply(replies,out.size(),transferId,
+                        options->accessibleFileName.isEmpty()?QStringLiteral("Unnamed file"):options->accessibleFileName,
+                        0,options->advertisedSize,false);
+                m_activeFileTransferId=0;m_activeFileTransferName.clear();m_activeFileTransferSize=0;m_lastFileTransferProgressBytes=0;
+            }else if(m_activeFileTransferId){
+                appendFileTransferProgressReply(replies,out.size(),m_activeFileTransferId,m_activeFileTransferName,0,m_activeFileTransferSize,false);
+                m_activeFileTransferId=0;m_activeFileTransferName.clear();m_activeFileTransferSize=0;m_lastFileTransferProgressBytes=0;
+            }
         }
         break;
     }
     case Kind::Multipart:{
+        if(m_multipartFileTransferId)
+            appendFileTransferProgressReply(replies,out.size(),m_multipartFileTransferId,m_multipartFileTransferName,0,m_multipartFileTransferSize,false);
+        m_multipartFileTransferId=0;m_multipartFileTransferName.clear();m_multipartFileTransferSize=0;m_lastFileTransferProgressBytes=0;
         m_multipartData.clear();m_multipartHeader.clear();
         const auto options=parseFileOptions(m_payload,true);
         m_multipart=bool(options);
         m_multipartInline=options&&options->inlineImage;
         if(m_multipart)m_multipartHeader=m_payload;
+        if(m_multipart&&!m_multipartInline){
+            m_multipartFileTransferId=nextFileTransferId(m_nextFileTransferId);
+            m_multipartFileTransferName=options->accessibleFileName.isEmpty()?QStringLiteral("Unnamed file"):options->accessibleFileName;
+            m_multipartFileTransferSize=options->advertisedSize;
+            m_lastFileTransferProgressBytes=0;
+            appendFileTransferProgressReply(replies,out.size(),m_multipartFileTransferId,m_multipartFileTransferName,0,m_multipartFileTransferSize,true);
+        }
         break;
     }
     case Kind::Part:
         if(m_multipart){
-            if(m_multipartData.size()+m_payload.size()>MaxFileTransferEncoded){m_multipart=false;m_multipartInline=false;m_multipartData.clear();m_multipartHeader.clear();}
-            else m_multipartData+=m_payload;
+            if(m_multipartData.size()+m_payload.size()>MaxFileTransferEncoded){
+                if(m_multipartFileTransferId)
+                    appendFileTransferProgressReply(replies,out.size(),m_multipartFileTransferId,m_multipartFileTransferName,0,m_multipartFileTransferSize,false);
+                m_multipartFileTransferId=0;m_multipartFileTransferName.clear();m_multipartFileTransferSize=0;
+                m_multipart=false;m_multipartInline=false;m_multipartData.clear();m_multipartHeader.clear();
+            }else{
+                m_multipartData+=m_payload;
+                if(m_multipartFileTransferId){
+                    const int received=decodedProgressBytes(m_multipartData);
+                    if(received-m_lastFileTransferProgressBytes>=4*1024){
+                        appendFileTransferProgressReply(replies,out.size(),m_multipartFileTransferId,m_multipartFileTransferName,
+                                                        received,m_multipartFileTransferSize,true);
+                        m_lastFileTransferProgressBytes=received;
+                    }
+                }
+            }
         }
         break;
     case Kind::End:
@@ -1129,9 +1213,18 @@ void LegacyGraphics::finishGraphics(QByteArray &out,QSize grid,QSize cell,QColor
             const auto options=parseFileOptions(m_multipartHeader,true);
             if(options&&m_multipartInline)
                 inlineBitmap(out,m_multipartHeader,m_multipartData,grid,cell,preserveCursor,m_nextImageNumber,replies,allocateImageId);
-            else if(options)appendFileTransferReply(replies,out.size(),*options,m_multipartData);
+            else if(options){
+                const auto transferId=m_multipartFileTransferId?m_multipartFileTransferId:nextFileTransferId(m_nextFileTransferId);
+                if(!appendFileTransferReply(replies,out.size(),*options,transferId,m_multipartData))
+                    appendFileTransferProgressReply(replies,out.size(),transferId,
+                        options->accessibleFileName.isEmpty()?QStringLiteral("Unnamed file"):options->accessibleFileName,
+                        0,options->advertisedSize,false);
+            }
+        }else if(m_multipartFileTransferId){
+            appendFileTransferProgressReply(replies,out.size(),m_multipartFileTransferId,m_multipartFileTransferName,0,m_multipartFileTransferSize,false);
         }
         m_multipart=false;m_multipartInline=false;m_multipartHeader.clear();m_multipartData.clear();
+        m_multipartFileTransferId=0;m_multipartFileTransferName.clear();m_multipartFileTransferSize=0;m_lastFileTransferProgressBytes=0;
         break;
     }
     m_payload.clear();m_discard=false;m_state=State::Ground;
@@ -1232,7 +1325,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
                 if(byte==Esc)break;
                 output+=byte;
                 if(byte=='_'||byte=='^'||byte=='X'){m_osc=false;m_state=State::String;}
-                else {m_state=State::Ground;if(byte=='c'){m_multipart=false;m_multipartInline=false;m_multipartData.clear();m_multipartHeader.clear();m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();m_accessibleImageNames.clear();}}
+                else {m_state=State::Ground;if(byte=='c'){cancelGraphics(replies,output.size());m_privatePalette=true;m_sixelDisplayMode=false;m_sixelCursorRight=m_sixelScrollsRight;m_sixelCursorRightOverridden=false;m_nextImageNumber=1;m_registerCount=256;m_sharedPalette.reset();m_accessibleImageNames.clear();}}
             }
             break;
         case State::CsiProbe:
@@ -1292,7 +1385,7 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
         case State::Graphics:
             if(m_osc&&byte==Bel)finishGraphics(output,grid,cell,background,replies,preserveCursor,cellScale,allocateImageId);
             else if(byte==Esc)m_state=State::GraphicsEscape;
-            else if(byte==Can||byte==Sub)cancelGraphics();
+            else if(byte==Can||byte==Sub)cancelGraphics(replies,output.size());
             else if(!m_discard){
                 const auto payloadLimit=m_kind==Kind::File||m_kind==Kind::Part?MaxFileTransferEncoded:MaxLegacyPayload;
                 if(m_payload.size()>=payloadLimit){m_discard=true;m_payload.clear();}
@@ -1301,9 +1394,32 @@ std::optional<QByteArray> LegacyGraphics::translate(QByteArrayView input,QSize g
             break;
         case State::GraphicsEscape:
             if(byte=='\\'||(m_osc&&byte==Bel))finishGraphics(output,grid,cell,background,replies,preserveCursor,cellScale,allocateImageId);
-            else if(byte==Can||byte==Sub)cancelGraphics();
+            else if(byte==Can||byte==Sub)cancelGraphics(replies,output.size());
             else {m_discard=true;m_payload.clear();if(byte!=Esc)m_state=State::Graphics;}
             break;
+        }
+    }
+    if((m_state==State::Graphics||m_state==State::GraphicsEscape)&&m_kind==Kind::File&&m_osc&&!m_discard){
+        const auto separator=m_payload.indexOf(':');
+        if(separator>=0&&separator<=2048){
+            const auto options=parseFileOptions(QByteArrayView(m_payload).first(separator),true);
+            if(options&&!options->inlineImage){
+                const auto name=options->accessibleFileName.isEmpty()?QStringLiteral("Unnamed file"):options->accessibleFileName;
+                const auto encoded=QByteArrayView(m_payload).sliced(separator+1);
+                const int received=decodedProgressBytes(encoded);
+                if(!m_activeFileTransferId){
+                    m_activeFileTransferId=nextFileTransferId(m_nextFileTransferId);
+                    m_activeFileTransferName=name;
+                    m_activeFileTransferSize=options->advertisedSize;
+                    appendFileTransferProgressReply(replies,output.size(),m_activeFileTransferId,name,received,
+                                                    options->advertisedSize,true);
+                    m_lastFileTransferProgressBytes=received;
+                }else if(received-m_lastFileTransferProgressBytes>=4*1024){
+                    appendFileTransferProgressReply(replies,output.size(),m_activeFileTransferId,m_activeFileTransferName,
+                                                    received,m_activeFileTransferSize,true);
+                    m_lastFileTransferProgressBytes=received;
+                }
+            }
         }
     }
     return output;

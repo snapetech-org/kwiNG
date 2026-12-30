@@ -1575,8 +1575,11 @@ bool Terminal::feedImpl(QByteArrayView bytes,bool preserveLegacyCursor)
                 wroteTerminalInput=true;
                 registerSixelImage();
             }
+        }else if(reply.fileTransferProgress){
+            Q_EMIT fileTransferProgress(reply.fileTransferId,reply.fileTransferName,reply.fileTransferReceivedBytes,
+                                        reply.fileTransferSize,reply.fileTransferActive);
         }else if(reply.fileTransfer){
-            Q_EMIT fileTransferReceived(reply.fileTransferName, reply.fileTransferContents, reply.fileTransferContents.size());
+            Q_EMIT fileTransferReceived(reply.fileTransferId,reply.fileTransferName,reply.fileTransferContents,reply.fileTransferContents.size());
         }else if(reply.accessibleImageId&&!reply.accessibleFileName.isEmpty()){
             if(d->capture()){
                 const auto placement=std::find_if(d->frame.images.begin(),d->frame.images.end(),[&reply](const auto &image){
@@ -2699,7 +2702,12 @@ void Terminal::reset()
     d->assertThread();
     d->clearMarks();
     clearSelection();
-    d->legacyGraphics.reset();
+    QList<LegacyGraphics::Reply> replies;
+    d->legacyGraphics.reset(&replies);
+    for(const auto &reply:replies)
+        if(reply.fileTransferProgress)
+            Q_EMIT fileTransferProgress(reply.fileTransferId,reply.fileTransferName,reply.fileTransferReceivedBytes,
+                                        reply.fileTransferSize,reply.fileTransferActive);
     ghostty_terminal_reset(d->terminal);
     d->progress = {};
     d->notification.reset();

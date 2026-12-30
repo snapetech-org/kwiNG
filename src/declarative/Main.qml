@@ -1273,19 +1273,80 @@ Kirigami.ApplicationWindow {
         dialog.open();
     }
 
-    function queueTerminalDownload(origin: TerminalComponents.Session, fileName: string, contents: var, byteCount: int): void {
-        const pending = terminalDownloads.filter(item => !item.savedUrl);
+    function updateTerminalDownloadProgress(origin: TerminalComponents.Session, transferId: int, fileName: string,
+                                            receivedBytes: int, advertisedSize: int, active: bool): void {
+        const index = terminalDownloads.findIndex(item => item.inProgress && item.origin === origin && item.transferId === transferId);
+        const downloads = terminalDownloads.slice();
+        if (!active) {
+            if (index >= 0) {
+                downloads.splice(index, 1);
+                terminalDownloads = downloads;
+                if (terminalDownloadsLoader.dialog)
+                    terminalDownloadsLoader.dialog.downloads = downloads;
+            }
+            return;
+        }
+        if (index < 0 && downloads.filter(item => item.inProgress).length >= 8)
+            return;
+
+        const item = index >= 0 ? Object.assign({}, downloads[index]) : {
+            id: ++terminalDownloadSerial, origin, transferId, fileName: String(fileName || "Unnamed file").slice(0, 128),
+            byteCount: 0, sourceTitle: origin?.title || KI18n.i18nc("@info", "Terminal session"),
+            contents: null, savedUrl: "", inProgress: true
+        };
+        item.receivedBytes = Math.max(0, receivedBytes);
+        item.advertisedSize = Math.max(0, advertisedSize);
+        if (index >= 0)
+            downloads[index] = item;
+        else
+            downloads.push(item);
+        terminalDownloads = downloads;
+        if (terminalDownloadsLoader.dialog?.visible)
+            terminalDownloadsLoader.dialog.downloads = downloads;
+    }
+
+    function cancelTerminalDownloadProgress(origin: TerminalComponents.Session): void {
+        const downloads = terminalDownloads.filter(item => !(item.inProgress && item.origin === origin));
+        if (downloads.length === terminalDownloads.length)
+            return;
+        terminalDownloads = downloads;
+        if (terminalDownloadsLoader.dialog)
+            terminalDownloadsLoader.dialog.downloads = downloads;
+    }
+
+    function queueTerminalDownload(origin: TerminalComponents.Session, transferId: int, fileName: string, contents: var, byteCount: int): void {
+        const progressIndex = terminalDownloads.findIndex(item => item.inProgress && item.origin === origin && item.transferId === transferId);
+        const pending = terminalDownloads.filter(item => !item.savedUrl && !item.inProgress);
         const queuedBytes = pending.reduce((total, item) => total + Number(item.byteCount), 0);
         if (!Number.isSafeInteger(byteCount) || byteCount < 0 || byteCount > 16 * 1024 * 1024
                 || pending.length >= 8 || queuedBytes + byteCount > 32 * 1024 * 1024) {
+            if (progressIndex >= 0) {
+                const downloads = terminalDownloads.slice();
+                downloads.splice(progressIndex, 1);
+                terminalDownloads = downloads;
+                if (terminalDownloadsLoader.dialog)
+                    terminalDownloadsLoader.dialog.downloads = downloads;
+            }
             root.showPassiveNotification(KI18n.i18nc("@info", "The terminal file queue is full; this transfer was discarded."));
             return;
         }
 
         const downloads = terminalDownloads.slice();
-        terminalDownloadSerial += 1;
-        downloads.push({ id: terminalDownloadSerial, fileName: String(fileName || "Unnamed file").slice(0, 128), byteCount,
-            sourceTitle: origin?.title || KI18n.i18nc("@info", "Terminal session"), contents, savedUrl: "" });
+        const item = progressIndex >= 0 ? Object.assign({}, downloads[progressIndex]) : { id: ++terminalDownloadSerial };
+        item.origin = origin;
+        item.transferId = transferId;
+        item.fileName = String(fileName || "Unnamed file").slice(0, 128);
+        item.byteCount = byteCount;
+        item.sourceTitle = origin?.title || KI18n.i18nc("@info", "Terminal session");
+        item.contents = contents;
+        item.savedUrl = "";
+        item.inProgress = false;
+        item.receivedBytes = byteCount;
+        item.advertisedSize = 0;
+        if (progressIndex >= 0)
+            downloads[progressIndex] = item;
+        else
+            downloads.push(item);
         terminalDownloads = downloads;
         if (terminalDownloadsLoader.dialog?.visible)
             terminalDownloadsLoader.dialog.downloads = downloads;
@@ -1368,7 +1429,7 @@ Kirigami.ApplicationWindow {
         if (action === copyWithStylesAction) return KI18n.i18nc("@info:keywords", "copy rich text HTML style colors fonts selection clipboard");
         if (action === copyWithControlSequencesAction) return KI18n.i18nc("@info:keywords", "copy ANSI VT escape sequences colors formatting SGR terminal selection clipboard");
         if (action === renderSelectionNativelyAction) return KI18n.i18nc("@info:keywords", "render selection natively markdown preview formatted source read only headings tables lists");
-        if (action === terminalDownloadsAction) return KI18n.i18nc("@info:keywords", "terminal download received file transfer OSC 1337 save open locate review remove");
+        if (action === terminalDownloadsAction) return KI18n.i18nc("@info:keywords", "terminal download receiving progress file transfer OSC 1337 save open locate review remove");
         if (action === quickSelectAction || action === quickSelectWordsAction) return KI18n.i18nc("@info:keywords", "quick select hint regex custom pattern word path file line URL address IP hash commit copy visible output");
         if (action === pasteHistoryAction) return KI18n.i18nc("@info:keywords", "paste history clipboard recent copy paste command local memory");
         if (action === pasteSlowAction) return KI18n.i18nc("@info:keywords", "paste slowly pace rate throttle 16 bytes delay clipboard input");
@@ -1801,7 +1862,7 @@ Kirigami.ApplicationWindow {
             [quickSelectWordsAction, KI18n.i18nc("@info", "Choose visible words or configured regular-expression matches. Filter the list or use keyboard labels; select up to 64 targets for an ordered copy or guarded batch insert. A batch never sends Enter."), "workspace-tools.md#output-local-files-and-portability"],
             [copyWithStylesAction, KI18n.i18nc("@info", "Copy the current selection with its terminal colors and styles as rich HTML, while keeping the same plain-text clipboard value for applications that do not accept rich text."), "workspace-tools.md#output-local-files-and-portability"],
             [renderSelectionNativelyAction, KI18n.i18nc("@info", "Show selected Markdown in a read-only native preview without changing terminal output. Embedded images are omitted."), "workspace-tools.md#output-local-files-and-portability"],
-            [terminalDownloadsAction, KI18n.i18nc("@info", "Review bounded files received through OSC 1337. Save a chosen file to a location you select, then open it or locate it in the file manager. Remove files from memory when you are done."), "workspace-tools.md#terminal-file-downloads"],
+            [terminalDownloadsAction, KI18n.i18nc("@info", "Review bounded OSC 1337 transfers and live progress. Save a completed file to a location you select, then open it or locate it in the file manager."), "workspace-tools.md#terminal-file-downloads"],
             [copyWithControlSequencesAction, KI18n.i18nc("@info", "Copy generated VT control sequences with the selected text so another terminal can reproduce its cell styles. These are generated from the visible selection; they are not the original bytes sent by the program."), "workspace-tools.md#output-local-files-and-portability"],
             [pasteSlowAction, KI18n.i18nc("@info", "Review multiline clipboard text through the normal confirmation, then send the sanitized and bracketed paste at this session's slow-paste rate. The default is 16-byte chunks spaced 125 ms apart. A slow paste stays with its originating session and can be cancelled from Edit."), "workspace-tools.md#output-local-files-and-portability"],
             [advancedPasteAction, KI18n.i18nc("@info", "Choose plain text, HTML rendered as text, or a file and link list when available. Edit the result before it enters the terminal, pretty-print valid JSON, convert tabs to a chosen number of spaces, apply bounded regex replacement, escape spaces and backslashes, or encode or decode UTF-8 Base64. Multiline text still goes through the normal paste confirmation."), "workspace-tools.md#output-local-files-and-portability"],
@@ -5232,7 +5293,9 @@ Kirigami.ApplicationWindow {
                     dialog.slowPaste = slowPaste;
                     dialog.open();
                 }
-                onTerminalFileTransferReceived: (origin, fileName, contents, byteCount) => root.queueTerminalDownload(origin, fileName, contents, byteCount)
+                onTerminalFileTransferProgressReceived: (origin, transferId, fileName, receivedBytes, advertisedSize, active) => root.updateTerminalDownloadProgress(origin, transferId, fileName, receivedBytes, advertisedSize, active)
+                onTerminalFileTransferReceived: (origin, transferId, fileName, contents, byteCount) => root.queueTerminalDownload(origin, transferId, fileName, contents, byteCount)
+                onTerminalFileTransferProgressCancelled: origin => root.cancelTerminalDownloadProgress(origin)
                 onSlowMultilinePasteRequested: (origin, text) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     pasteDialog.targetSession = origin;

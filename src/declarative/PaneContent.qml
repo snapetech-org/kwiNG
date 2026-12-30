@@ -189,7 +189,9 @@ FocusScope {
         onMultilinePasteRequested: (origin, text) => content.workspace.multilinePasteRequested(origin, text)
         onTabsToSpacesPasteRequested: (origin, text, slowPaste) => content.workspace.tabsToSpacesPasteRequested(origin, text, slowPaste)
         onSlowMultilinePasteRequested: (origin, text) => content.workspace.slowMultilinePasteRequested(origin, text)
-        onFileTransferReceived: (origin, fileName, contents, byteCount) => content.workspace.terminalFileTransferReceived(origin, fileName, contents, byteCount)
+        onFileTransferProgressReceived: (origin, transferId, fileName, receivedBytes, advertisedSize, active) => content.workspace.terminalFileTransferProgressReceived(origin, transferId, fileName, receivedBytes, advertisedSize, active)
+        onFileTransferReceived: (origin, transferId, fileName, contents, byteCount) => content.workspace.terminalFileTransferReceived(origin, transferId, fileName, contents, byteCount)
+        onFileTransferProgressCancelled: origin => content.workspace.terminalFileTransferProgressCancelled(origin)
         onContextMenuRequested: position => {
             content.activate();
             content.workspace.contextMenuRequested(terminal, position);

@@ -772,23 +772,23 @@ private Q_SLOTS:
         const QByteArray transfer="\x1b]1337;File=name=L3RtcC9rd2ktbm90LWEtdHJhbnNmZXI=;size=1:"+bytes.toBase64()+"\x07";
         QVERIFY(terminal.feed(transfer));
         QCOMPARE(downloads.size(),1);
-        QCOMPARE(downloads.first().at(0).toString(),QStringLiteral("kwi-not-a-transfer"));
-        QCOMPARE(downloads.first().at(1).toByteArray(),bytes);
-        QCOMPARE(downloads.first().at(2).toInt(),bytes.size());
+        QCOMPARE(downloads.first().at(1).toString(),QStringLiteral("kwi-not-a-transfer"));
+        QCOMPARE(downloads.first().at(2).toByteArray(),bytes);
+        QCOMPARE(downloads.first().at(3).toInt(),bytes.size());
         const QByteArray multipartDownload="\x1b]1337;MultipartFile=inline=0;name=cmVhZG1lLnR4dA==;size=1\x07"
             "\x1b]1337;FilePart="+bytes.toBase64().left(9)+"\x07"
             "\x1b]1337;FilePart="+bytes.toBase64().mid(9)+"\x1b\\"
             "\x1b]1337;FileEnd\x07";
         QVERIFY(terminal.feed(multipartDownload));
         QCOMPARE(downloads.size(),2);
-        QCOMPARE(downloads.last().at(0).toString(),QStringLiteral("readme.txt"));
-        QCOMPARE(downloads.last().at(1).toByteArray(),bytes);
-        QCOMPARE(downloads.last().at(2).toInt(),bytes.size());
+        QCOMPARE(downloads.last().at(1).toString(),QStringLiteral("readme.txt"));
+        QCOMPARE(downloads.last().at(2).toByteArray(),bytes);
+        QCOMPARE(downloads.last().at(3).toInt(),bytes.size());
         QVERIFY(terminal.feed("\x1b]1337;File=name=ZW1wdHkudHh0;size=0:\x07"));
         QCOMPARE(downloads.size(),3);
-        QCOMPARE(downloads.last().at(0).toString(),QStringLiteral("empty.txt"));
-        QVERIFY(downloads.last().at(1).toByteArray().isEmpty());
-        QCOMPARE(downloads.last().at(2).toInt(),0);
+        QCOMPARE(downloads.last().at(1).toString(),QStringLiteral("empty.txt"));
+        QVERIFY(downloads.last().at(2).toByteArray().isEmpty());
+        QCOMPARE(downloads.last().at(3).toInt(),0);
         const QByteArray oversizedDownload="\x1b]1337;File=inline=0:"+QByteArray(16*1024*1024+1,'a').toBase64()+"\x07";
         QVERIFY(terminal.feed(oversizedDownload));
         QCOMPARE(downloads.size(),3);
@@ -806,6 +806,71 @@ private Q_SLOTS:
         QCOMPARE(downloads.size(),3);
         // The following valid image still renders after the rejected packet.
         QVERIFY(terminal.feed(inlinePacket));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
+    }
+
+    void legacyFileTransferProgress()
+    {
+        Terminal terminal{40,12};
+        QSignalSpy progress(&terminal,&Terminal::fileTransferProgress);
+        QSignalSpy downloads(&terminal,&Terminal::fileTransferReceived);
+        const QByteArray contents(12*1024,'p');
+        const auto encoded=contents.toBase64();
+        const QByteArray prefix="\x1b]1337;File=inline=0;name=c3RyZWFtLnR4dA==;size="
+            +QByteArray::number(contents.size())+':';
+        QVERIFY(terminal.feed(prefix));
+        QCOMPARE(progress.size(),1);
+        const auto transferId=progress.first().at(0).toUInt();
+        QVERIFY(transferId>0);
+        QCOMPARE(progress.first().at(1).toString(),QStringLiteral("stream.txt"));
+        QCOMPARE(progress.first().at(2).toInt(),0);
+        QCOMPARE(progress.first().at(3).toInt(),contents.size());
+        QVERIFY(progress.first().at(4).toBool());
+
+        QVERIFY(terminal.feed(encoded.left(8192)));
+        QCOMPARE(progress.size(),2);
+        QCOMPARE(progress.last().at(0).toUInt(),transferId);
+        QCOMPARE(progress.last().at(2).toInt(),contents.size()/2);
+        QByteArray finalChunk=encoded.mid(8192);
+        finalChunk+='\x07';
+        QVERIFY(terminal.feed(finalChunk));
+        QCOMPARE(downloads.size(),1);
+        QCOMPARE(downloads.first().at(0).toUInt(),transferId);
+        QCOMPARE(downloads.first().at(2).toByteArray(),contents);
+
+        terminal.reset();
+        progress.clear();
+        downloads.clear();
+        const QByteArray multipartHeader="\x1b]1337;MultipartFile=inline=0;name=c3RyZWFtLnR4dA==;size="
+            +QByteArray::number(contents.size())+"\x07";
+        QVERIFY(terminal.feed(multipartHeader));
+        QCOMPARE(progress.size(),1);
+        const auto multipartId=progress.first().at(0).toUInt();
+        QVERIFY(multipartId>0);
+        QByteArray firstPart{"\x1b]1337;FilePart="};
+        firstPart+=encoded.left(8192);
+        firstPart+='\x07';
+        QVERIFY(terminal.feed(firstPart));
+        QCOMPARE(progress.size(),2);
+        QCOMPARE(progress.last().at(2).toInt(),contents.size()/2);
+        QByteArray secondPart{"\x1b]1337;FilePart="};
+        secondPart+=encoded.mid(8192);
+        secondPart+='\x07';
+        QVERIFY(terminal.feed(secondPart));
+        QCOMPARE(progress.size(),3);
+        QCOMPARE(progress.last().at(2).toInt(),contents.size());
+        QVERIFY(terminal.feed("\x1b]1337;FileEnd\x07"));
+        QCOMPARE(downloads.size(),1);
+        QCOMPARE(downloads.first().at(0).toUInt(),multipartId);
+        QCOMPARE(downloads.first().at(2).toByteArray(),contents);
+
+        terminal.reset();
+        progress.clear();
+        const QByteArray cancelledPrefix="\x1b]1337;File=inline=0;name=Y2FuY2VsLnR4dA==;size=20000:";
+        QVERIFY(terminal.feed(cancelledPrefix));
+        QCOMPARE(progress.size(),1);
+        QVERIFY(terminal.feed(QByteArray(8192,'A')));
+        QVERIFY(terminal.feed(QByteArray(1,'\x18')));
+        QCOMPARE(progress.last().at(4).toBool(),false);
     }
 
     void legacyInlineDocumentRendering()

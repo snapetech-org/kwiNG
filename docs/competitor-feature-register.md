@@ -691,9 +691,12 @@ user-selected destination. The optional advertised size remains advisory; receiv
 limits apply to decoded content. Inline Markdown and UTF-8 text render into
 selectable terminal scrollback with headings, emphasis, lists, inline code and
 safe links; raw HTML is stripped, and image embeds become ordinary safe links
-without fetching image data. The renderer is capped at 256 KiB and 16,384 lines. Proportional layout, `mode=wide`,
-table/footnote layout, language-specific highlighting, live download progress,
-remain gaps.
+without fetching image data. The renderer is capped at 256 KiB and 16,384 lines. Non-inline `File` and
+multipart transfers expose live received-byte progress, with a determinate bar
+when the sender advertises a size and an indeterminate bar otherwise; cancel,
+malformed input and session exit remove the in-progress row. Remaining document
+gaps include proportional layout, `mode=wide`, table/footnote layout and
+language-specific highlighting.
 
 ## Implementation slice: accessible inline graphics
 

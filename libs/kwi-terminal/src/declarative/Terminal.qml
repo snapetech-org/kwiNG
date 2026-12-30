@@ -97,8 +97,11 @@ FocusScope {
     signal slowMultilinePasteRequested(Session origin, string text)
     /*! Forwards a tab conversion prompt request from the contained view. */
     signal tabsToSpacesPasteRequested(Session origin, string text, bool slowPaste)
+    /*! Forwards live progress for an OSC 1337 non-inline file transfer. */
+    signal fileTransferProgressReceived(Session origin, int transferId, string fileName, int receivedBytes, int advertisedSize, bool active)
     /*! Forwards a validated OSC 1337 non-inline file transfer from the session. */
-    signal fileTransferReceived(Session origin, string fileName, var contents, int byteCount)
+    signal fileTransferReceived(Session origin, int transferId, string fileName, var contents, int byteCount)
+    signal fileTransferProgressCancelled(Session origin)
     /*!
         \qmlsignal Terminal::contextMenuRequested(point position)
         Forwards \l {TerminalView::contextMenuRequested()}{view.contextMenuRequested()}
@@ -115,8 +118,17 @@ FocusScope {
     Connections {
         target: root.session
 
-        function onFileTransferReceived(fileName, contents, byteCount): void {
-            root.fileTransferReceived(root.session, fileName, contents, byteCount);
+        function onFileTransferProgress(transferId, fileName, receivedBytes, advertisedSize, active): void {
+            root.fileTransferProgressReceived(root.session, transferId, fileName, receivedBytes, advertisedSize, active);
+        }
+
+        function onFileTransferReceived(transferId, fileName, contents, byteCount): void {
+            root.fileTransferReceived(root.session, transferId, fileName, contents, byteCount);
+        }
+
+        function onStateChanged(): void {
+            if (root.session.finished)
+                root.fileTransferProgressCancelled(root.session);
         }
     }
 

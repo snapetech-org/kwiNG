@@ -112,15 +112,30 @@ Kirigami.PromptDialog {
 
                                 Controls.Label {
                                     Layout.fillWidth: true
-                                    text: KI18n.i18nc("@info", "%1 · %2 bytes", modelData.sourceTitle, modelData.byteCount)
+                                    text: modelData.inProgress
+                                        ? (modelData.advertisedSize > 0
+                                            ? KI18n.i18nc("@info", "Receiving %1 of %2 bytes · %3", modelData.receivedBytes, modelData.advertisedSize, modelData.sourceTitle)
+                                            : KI18n.i18nc("@info", "Receiving %1 bytes · %2", modelData.receivedBytes, modelData.sourceTitle))
+                                        : KI18n.i18nc("@info", "%1 · %2 bytes", modelData.sourceTitle, modelData.byteCount)
                                     color: Kirigami.Theme.disabledTextColor
                                     elide: Text.ElideMiddle
                                 }
                             }
 
+                            Controls.ProgressBar {
+                                objectName: "terminalDownloadProgressBar-" + index
+                                visible: Boolean(modelData.inProgress)
+                                indeterminate: modelData.advertisedSize <= 0
+                                from: 0
+                                to: 1
+                                value: modelData.advertisedSize > 0
+                                    ? Math.min(1, modelData.receivedBytes / modelData.advertisedSize) : 0
+                                Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                            }
+
                             Controls.Button {
                                 objectName: "terminalDownloadSaveButton-" + index
-                                visible: !modelData.savedUrl
+                                visible: !modelData.savedUrl && !modelData.inProgress
                                 text: KI18n.i18nc("@action:button", "Save…")
                                 icon.name: "document-save-as"
                                 onClicked: dialog.saveDownload(index)
@@ -154,6 +169,7 @@ Kirigami.PromptDialog {
                                 objectName: "terminalDownloadRemoveButton-" + index
                                 text: KI18n.i18nc("@action:button", "Remove")
                                 icon.name: "edit-delete"
+                                enabled: !modelData.inProgress
                                 onClicked: dialog.removeDownload(index)
                             }
                         }
