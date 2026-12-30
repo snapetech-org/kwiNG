@@ -10,6 +10,14 @@ import unittest
 spec=importlib.util.spec_from_file_location("qualification",Path(__file__).with_name("terminal-qualification.py"))
 q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
 class Test(unittest.TestCase):
+    def test_nearest_rank_p95_uses_the_documented_rank(self):
+        self.assertEqual(q.nearest_rank(list(range(1, 31)), 95), 29)
+        self.assertEqual(q.nearest_rank([8.0], 95), 8.0)
+        with self.assertRaises(ValueError):
+            q.nearest_rank([], 95)
+        with self.assertRaises(ValueError):
+            q.nearest_rank([1.0], 0)
+
     def test_argv_boundaries(self):
         self.assertEqual(q.expand(["terminal","-e","{child}"],["python","a & b"]),["terminal","-e","python","a & b"])
         with self.assertRaises(ValueError):q.expand(["terminal"],["python"])
@@ -182,6 +190,8 @@ class Test(unittest.TestCase):
             report = json.loads(output.read_text())
             summaries = {(row["app"], row["workload"]): row for row in report["summary"]}
             self.assertEqual(summaries[("kwing", "plain")]["first_frame_ms_median"], 16.25)
+            self.assertEqual(summaries[("kwing", "plain")]["first_frame_ms_p50"], 16.25)
+            self.assertEqual(summaries[("kwing", "plain")]["first_frame_ms_p95"], 16.25)
             self.assertEqual(summaries[("kwing", "plain")]["startup_phases_ms"]["main-qml-created"]["median"], 120.0)
             self.assertNotIn("first_frame_ms_median", summaries[("xterm", "plain")])
     def test_missing_is_not_measured(self):

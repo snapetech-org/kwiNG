@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 import os
 import platform
 import random
@@ -73,6 +74,11 @@ def expand(template, child):
     for item in template:
         args.extend(child if item=="{child}" else [item])
     return args
+
+def nearest_rank(values, percentile):
+    if not values or not 0 < percentile <= 100:
+        raise ValueError("a non-empty sample and percentile in (0, 100] are required")
+    return sorted(values)[math.ceil(percentile * len(values) / 100) - 1]
 
 def workload_process(command, child):
     """Match the actual worker argv, not a terminal launching that argv."""
@@ -497,7 +503,12 @@ def main():
                 metrics.extend(phase+"_"+stat+"_rss_mib" for phase in ("pre_output","writing","settled") for stat in ("median","peak"))
             for key in metrics:
                 values=[r[key] for r in rows if r.get(key) is not None]
-                if values: aggregate[key+"_median"]=statistics.median(values);aggregate[key+"_min"]=min(values);aggregate[key+"_max"]=max(values)
+                if values:
+                    aggregate[key+"_median"] = statistics.median(values)
+                    aggregate[key+"_p50"] = statistics.median(values)
+                    aggregate[key+"_p95"] = nearest_rank(values, 95)
+                    aggregate[key+"_min"] = min(values)
+                    aggregate[key+"_max"] = max(values)
             if options.trace_startup and app=="kwing":
                 phases = sorted({phase for row in rows for phase in row.get("startup_phases", {})})
                 aggregate["startup_phases_ms"] = {}
