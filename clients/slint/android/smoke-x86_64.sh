@@ -39,7 +39,7 @@ cleanup() {
 trap cleanup EXIT
 
 avdmanager create avd --force --name "$avd_name" \
-    --package 'system-images;android-35;google_apis;x86_64' --device pixel_2 <<< "no"
+    --package 'system-images;android-36;google_apis;x86_64' --device pixel_2 <<< "no"
 emulator -avd "$avd_name" -no-window -no-audio -no-boot-anim \
     -gpu swiftshader_indirect -no-snapshot -wipe-data >"$emulator_log" 2>&1 &
 emulator_pid=$!

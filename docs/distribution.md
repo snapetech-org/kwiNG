@@ -25,9 +25,11 @@ channels below follow [slskdN](https://github.com/snapetech-org/slskdN),
 
 Container registries and server catalogs in the Snapetech projects target
 headless services. The Slint ports exist across desktop, mobile, browser, and
-TV platforms; signed store packages, platform-specific install and upgrade
-checks, assistive-technology qualification, and physical-device evidence remain
-open as tracked in the [Slint port status](../clients/slint/PORTING.md).
+TV platforms. Android CI also attaches an unsigned App Bundle for a release
+owner to sign with the Play upload key. Signed store packages,
+platform-specific install and upgrade checks, assistive-technology
+qualification, and physical-device evidence remain open as tracked in the
+[Slint port status](../clients/slint/PORTING.md).
 
 ## Tagged releases
 
