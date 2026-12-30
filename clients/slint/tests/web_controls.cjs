@@ -401,4 +401,19 @@ assert.equal(remoteBackFromTerminal.defaultPrevented, true);
 assert.equal(elements["kwing-terminal-input-panel"].hidden, true);
 assert.equal(document.activeElement, elements["kwing-open-terminal-input"]);
 
+elements["kwing-terminal-review"].hidden = false;
+for (const id of ["kwing-review-search", "kwing-review-previous", "kwing-review-next", "kwing-review-text", "kwing-review-select-all", "kwing-review-copy", "kwing-review-close"]) {
+    elements[id].hidden = false;
+}
+window.addEventListener("kwing-review-close", () => { elements["kwing-terminal-review"].hidden = true; });
+elements["kwing-review-text"].focus();
+const remoteDownInReview = new TestEvent("keydown", { key: "ArrowDown", target: elements["kwing-review-text"] });
+window.dispatchEvent(remoteDownInReview);
+assert.equal(remoteDownInReview.defaultPrevented, true);
+assert.equal(document.activeElement, elements["kwing-review-select-all"]);
+const remoteBackFromReview = new TestEvent("keydown", { key: "Back", keyCode: 461, target: document.activeElement });
+window.dispatchEvent(remoteBackFromReview);
+assert.equal(remoteBackFromReview.defaultPrevented, true);
+assert.equal(elements["kwing-terminal-review"].hidden, true);
+
 console.log("browser session and search control tests passed");

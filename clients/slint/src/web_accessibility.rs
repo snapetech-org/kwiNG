@@ -133,8 +133,10 @@ use wasm_bindgen::{JsCast, closure::Closure, prelude::*};
             const active = event.target || document.activeElement;
             if (isTextEntry(active)) {
                 const tag = (active.tagName || "").toLowerCase();
-                if (active.id === "kwing-terminal-input" || tag !== "input"
-                    || event.key === "ArrowLeft" || event.key === "ArrowRight") return;
+                const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+                const reviewNavigation = active.id === "kwing-review-text" && vertical;
+                if (!reviewNavigation && (active.id === "kwing-terminal-input" || tag !== "input"
+                    || !vertical)) return;
             }
             const controls = visibleRemoteControls();
             if (controls.length === 0) return;
