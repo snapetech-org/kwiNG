@@ -14,7 +14,9 @@ Controls.Dialog {
     id: dialog
 
     required property TabModel sessionModel
+    required property PresetCatalog terminalPresets
     property var records: []
+    property var routeReview: ({valid: false})
     property string message: ""
     property bool deleting: false
     readonly property string mode: modeBox.currentValue ?? "ssh"
@@ -33,6 +35,11 @@ Controls.Dialog {
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
         aliasesBox.currentIndex = -1;
+        routeReview = ({valid: false});
+    }
+
+    function inspectRoute(alias: string): void {
+        routeReview = terminalPresets.inspectOpenSshAlias(alias);
     }
 
     function exists(name: string): bool {
@@ -50,6 +57,7 @@ Controls.Dialog {
         localPort.value = 8080;
         targetHost.text = "localhost";
         targetPort.value = 80;
+        routeReview = ({valid: false});
     }
     onOpened: destination.forceActiveFocus()
     onClosed: {
@@ -57,6 +65,7 @@ Controls.Dialog {
         destination.clear();
         records = [];
         aliasesBox.model = [];
+        routeReview = ({valid: false});
         deleting = false;
     }
 
@@ -129,6 +138,7 @@ Controls.Dialog {
                     destination.text = currentText;
                     nameField.clear();
                     savedBox.currentIndex = -1;
+                    dialog.inspectRoute(currentText);
                 }
             }
             Controls.Button {
@@ -143,7 +153,61 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Discovered names are a static index, not verified routes. Conditional configuration, dynamic tokens and Match commands are evaluated only by SSH when you connect.")
+            text: KI18n.i18nc("@info", "Select an alias to inspect its supported static route before connecting. SSH may apply system-wide, dynamic or conditional settings that this review cannot resolve.")
+        }
+
+        Controls.Button {
+            objectName: "sshInspectRoute"
+            Layout.alignment: Qt.AlignRight
+            text: KI18n.i18nc("@action:button", "Inspect route")
+            enabled: aliasesBox.currentIndex >= 0
+            onClicked: dialog.inspectRoute(aliasesBox.currentText)
+        }
+
+        ColumnLayout {
+            objectName: "sshRouteReview"
+            Layout.fillWidth: true
+            visible: dialog.routeReview.valid === true
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@title", "Resolved SSH route for %1", dialog.routeReview.alias ?? "")
+                font.bold: true
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: (dialog.routeReview.routeLimitations ?? []).join(" ")
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+            }
+            Repeater {
+                model: dialog.routeReview.routeDetails ?? []
+                delegate: ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: KI18n.i18nc("@info", "%1: %2", modelData.name, modelData.value)
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        visible: (modelData.source ?? "").length > 0
+                        text: KI18n.i18nc("@info", "From %1", modelData.source ?? "")
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.smallFont
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: (dialog.routeReview.omittedFields?.length ?? 0) > 0
+                text: KI18n.i18nc("@info", "Not resolved or imported: %1", (dialog.routeReview.omittedFields ?? []).join(", "))
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+            }
         }
 
         Controls.Label {
@@ -156,6 +220,7 @@ Controls.Dialog {
             placeholderText: KI18n.i18nc("@info:placeholder", "alias or user@host")
             maximumLength: 255
             Accessible.name: KI18n.i18nc("@info:accessibility", "SSH destination")
+            onTextChanged: if (dialog.routeReview.valid && text.trim().toLocaleLowerCase() !== (dialog.routeReview.alias ?? "").toLocaleLowerCase()) dialog.routeReview = ({valid: false})
         }
         RowLayout {
             Layout.fillWidth: true

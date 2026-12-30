@@ -2141,6 +2141,46 @@ SettingsPage {
                     selectByMouse: true
                     wrapMode: TextEdit.WrapAnywhere
                 }
+                ColumnLayout {
+                    objectName: "openSshRouteDetails"
+                    Layout.fillWidth: true
+                    visible: transferReview.importing && transferReview.review.valid
+                        && transferReview.review.sourceFormat === "OpenSSH"
+                    spacing: Kirigami.Units.smallSpacing
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        text: KI18n.i18nc("@title", "Resolved SSH route")
+                        font.bold: true
+                    }
+                    Controls.Label {
+                        objectName: "openSshRouteLimitations"
+                        Layout.fillWidth: true
+                        text: (transferReview.review.routeLimitations ?? []).join(" ")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                    Repeater {
+                        model: transferReview.review.routeDetails ?? []
+                        delegate: ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                text: KI18n.i18nc("@info", "%1: %2", modelData.name, modelData.value)
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                            }
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                visible: (modelData.source ?? "").length > 0
+                                text: KI18n.i18nc("@info", "From %1", modelData.source ?? "")
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.smallFont
+                                wrapMode: Text.WrapAnywhere
+                            }
+                        }
+                    }
+                }
                 Controls.CheckBox {
                     id: includeDirectory
                     objectName: "presetImportDirectory"

@@ -2771,6 +2771,7 @@ Kirigami.ApplicationWindow {
         initialProperties: ({
             parent: Controls.Overlay.overlay,
             sessionModel: root.sessionModel,
+            terminalPresets: root.terminalPresets,
         })
         returnFocusOnClose: true
     }

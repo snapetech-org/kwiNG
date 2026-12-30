@@ -610,6 +610,24 @@ void WindowManagerTest::workflowDialogs()
         if(item.first==QLatin1String("sessionShareAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("sessionSharingService")));
         if(item.first==QLatin1String("managedTunnelAction")) QVERIFY(window->findChild<QObject *>(QStringLiteral("managedTunnelService")));
         QTRY_VERIFY(dialog->property("visible").toBool());
+        if (item.first == QLatin1String("sshAction")) {
+            QVERIFY(dialog->findChild<QObject *>(QStringLiteral("sshInspectRoute")));
+            auto *routeReview = dialog->findChild<QObject *>(QStringLiteral("sshRouteReview"));
+            QVERIFY(routeReview);
+            QVERIFY(!routeReview->property("visible").toBool());
+            QTemporaryDir source;
+            QVERIFY(source.isValid());
+            QFile config(source.filePath(QStringLiteral("config")));
+            QVERIFY(config.open(QIODevice::WriteOnly));
+            const QByteArray routeConfig{"Host fixture-route\n  HostName target.example.test\n  User route-user\n  Port 2222\n"};
+            QCOMPARE(config.write(routeConfig), routeConfig.size());
+            config.close();
+            const auto inspected = fixture.presets.inspectOpenSshAliasFrom(QUrl::fromLocalFile(config.fileName()),
+                                                                            QStringLiteral("fixture-route"));
+            QVERIFY(inspected.value(QStringLiteral("valid")).toBool());
+            dialog->setProperty("routeReview", inspected);
+            QTRY_VERIFY(routeReview->property("visible").toBool());
+        }
         if (item.first == QLatin1String("groupInputAction")) {
             QVERIFY(dialog->findChild<QObject *>(QStringLiteral("groupSubmitButton")));
             auto *review = dialog->findChild<QObject *>(QStringLiteral("groupSubmitReview"));

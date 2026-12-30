@@ -343,7 +343,7 @@ above other desktop windows.
 
 ## Connection and console providers
 
-The **Connections and Tunnels** dialog saves destination bookmarks, not credentials. It indexes literal Host aliases in the user’s `~/.ssh/config` and bounded static Include files and globs. This is not an effective-route resolver: dynamic environment/percent tokens and Match commands are not evaluated by discovery. The installed client interprets the real config. Configure ports, jump hosts, identities, agent integration and host-key policies in OpenSSH; kwiNG does not override them or bypass verification.
+The **Connections and Tunnels** dialog saves destination bookmarks, not credentials. It indexes literal Host aliases in the user’s `~/.ssh/config` and bounded static Include files and globs. Select an alias and choose **Inspect route** to review the statically resolved destination, account, port, jump route, identity and certificate paths, forwards, and supported transport settings before connecting. Each resolved value identifies the config file and line that won. Preset import provides the same route review. Neither view runs `Match exec` or other command text. System-wide config, dynamic tokens/includes, hostname canonicalization and conditional Match settings remain outside the static review; the installed client may resolve additional behavior. Refresh the inspection after editing the config, and inspect the full launch preview before importing. kwiNG does not bypass host verification.
 
 | Mode | Local provider | Behavior |
 |---|---|---|

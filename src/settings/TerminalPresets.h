@@ -145,6 +145,8 @@ public:
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewTabbyProfile(const QUrl &url, const QString &profileId) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewTermiusHost(const QUrl &url, const QString &profileId) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewOpenSshHost(const QUrl &url, const QString &profileId) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap inspectOpenSshAlias(const QString &alias) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap inspectOpenSshAliasFrom(const QUrl &url, const QString &alias) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url, const QVariantMap &profileMappings) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewWindowsTerminalMenu(const QUrl &url,

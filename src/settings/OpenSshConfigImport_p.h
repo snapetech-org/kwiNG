@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QStringList>
+#include <QVariantList>
 
 #include <optional>
 
@@ -18,6 +19,8 @@ struct OpenSshConfigImport {
     LaunchSettings launch;
     QStringList omittedFields;
     QString sourceRevision;
+    QVariantList routeDetails;
+    QStringList routeLimitations;
 };
 
 [[nodiscard]] std::optional<QList<OpenSshConfigImport>> parseOpenSshConfigImport(const QByteArray &bytes, const QString &sourcePath);

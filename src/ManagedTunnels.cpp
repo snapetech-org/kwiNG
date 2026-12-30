@@ -432,6 +432,7 @@ QVariantMap ManagedTunnels::reviewOpenSshForwards(const QUrl &url, const QString
     return {{QStringLiteral("valid"), true}, {QStringLiteral("sourceFormat"), QStringLiteral("OpenSSH")},
             {QStringLiteral("profileId"), host->alias}, {QStringLiteral("profiles"), profiles},
             {QStringLiteral("forwards"), choices}, {QStringLiteral("omittedFields"), omitted},
+            {QStringLiteral("routeDetails"), host->routeDetails}, {QStringLiteral("routeLimitations"), host->routeLimitations},
             {QStringLiteral("revision"), host->sourceRevision}, {QStringLiteral("sourceFile"), url.toLocalFile()}};
 }
 

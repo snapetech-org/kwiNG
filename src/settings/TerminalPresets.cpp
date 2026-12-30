@@ -4781,8 +4781,36 @@ QVariantMap TerminalPresets::reviewOpenSshHost(const QUrl &url, const QString &p
     review.insert(QStringLiteral("profileId"), imported->alias);
     review.insert(QStringLiteral("revision"), imported->sourceRevision);
     review.insert(QStringLiteral("conflict"), preset(imported->alias).has_value());
+    review.insert(QStringLiteral("routeDetails"), imported->routeDetails);
+    review.insert(QStringLiteral("routeLimitations"), imported->routeLimitations);
     return review;
 }
+
+QVariantMap TerminalPresets::inspectOpenSshAlias(const QString &alias) const
+{
+    const QString sourcePath = QDir::home().filePath(QStringLiteral(".ssh/config"));
+    return inspectOpenSshAliasFrom(QUrl::fromLocalFile(sourcePath), alias);
+}
+
+QVariantMap TerminalPresets::inspectOpenSshAliasFrom(const QUrl &url, const QString &alias) const
+{
+    if (!WorkflowStore::validDestination(alias) || alias.contains(QLatin1Char('@')) || !url.isLocalFile())
+        return {{QStringLiteral("valid"), false}};
+    const QString sourcePath = url.toLocalFile();
+    const auto bytes = readImport(url);
+    const auto imports = bytes.isEmpty() ? std::nullopt : parseOpenSshConfigImport(bytes, sourcePath);
+    if (!imports)
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("alias"), alias}};
+    const auto host = std::find_if(imports->cbegin(), imports->cend(), [&alias](const OpenSshConfigImport &candidate) {
+        return candidate.alias.compare(alias, Qt::CaseInsensitive) == 0;
+    });
+    if (host == imports->cend())
+        return {{QStringLiteral("valid"), false}, {QStringLiteral("alias"), alias}};
+    return {{QStringLiteral("valid"), true}, {QStringLiteral("alias"), host->alias},
+            {QStringLiteral("routeDetails"), host->routeDetails}, {QStringLiteral("routeLimitations"), host->routeLimitations},
+            {QStringLiteral("omittedFields"), host->omittedFields}, {QStringLiteral("revision"), host->sourceRevision}};
+}
+
 QVariantMap TerminalPresets::reviewWindowsTerminalMenu(const QUrl &url) const
 {
     return reviewWindowsTerminalMenu(url, {}, {});

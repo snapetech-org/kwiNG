@@ -1988,6 +1988,44 @@ void ApplicationTest::openSshConfigHostImportReview()
     QVERIFY(command.contains(QStringLiteral("-L")));
     QVERIFY(command.contains(QStringLiteral("127.0.0.1:13306:db.internal.test:3306")));
     QVERIFY(command.contains(QStringLiteral("13307:db.internal.test:3307")));
+    const auto routeDetails = plan.value(QStringLiteral("routeDetails")).toList();
+    QVERIFY(routeDetails.size() >= 10);
+    const auto routeDetail = [&routeDetails](const QString &name) {
+        const auto it = std::find_if(routeDetails.cbegin(), routeDetails.cend(), [&name](const QVariant &entry) {
+            return entry.toMap().value(QStringLiteral("name")).toString() == name;
+        });
+        return it == routeDetails.cend() ? QVariantMap{} : it->toMap();
+    };
+    const auto destinationDetail = routeDetail(QStringLiteral("Destination"));
+    QCOMPARE(destinationDetail.value(QStringLiteral("value")).toString(), QStringLiteral("db.internal.test"));
+    QVERIFY(destinationDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:8")));
+    const auto userDetail = routeDetail(QStringLiteral("SSH user"));
+    QCOMPARE(userDetail.value(QStringLiteral("value")).toString(), QStringLiteral("shared"));
+    QVERIFY(userDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:2")));
+    QVERIFY(routeDetail(QStringLiteral("Jump route")).value(QStringLiteral("value")).toString()
+        .contains(QStringLiteral("shared@jump.internal.test:2201")));
+    const auto includedForwardDetail = std::find_if(routeDetails.cbegin(), routeDetails.cend(), [](const QVariant &entry) {
+        const auto detail = entry.toMap();
+        return detail.value(QStringLiteral("name")).toString() == QStringLiteral("Local forward")
+            && detail.value(QStringLiteral("value")).toString() == QStringLiteral("13307:db.internal.test:3307");
+    });
+    QVERIFY(includedForwardDetail != routeDetails.cend());
+    QVERIFY(includedForwardDetail->toMap().value(QStringLiteral("source")).toString().endsWith(QStringLiteral("/parts/01-local.conf:1")));
+    const auto proxyDetail = routeDetail(QStringLiteral("ProxyCommand"));
+    QCOMPARE(proxyDetail.value(QStringLiteral("value")).toString(), QStringLiteral("Configured; not run or imported"));
+    QVERIFY(proxyDetail.value(QStringLiteral("source")).toString().endsWith(QStringLiteral("config:28")));
+    QVERIFY(plan.value(QStringLiteral("routeLimitations")).toStringList().join(QLatin1Char(' ')).contains(QStringLiteral("System-wide config")));
+    for (const auto &detail : routeDetails)
+        QVERIFY(!detail.toMap().value(QStringLiteral("value")).toString().contains(QStringLiteral("touch")));
+    const auto directRoute = fixture.presets.inspectOpenSshAliasFrom(fileUrl, QStringLiteral("app-db"));
+    QVERIFY(directRoute.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(directRoute.value(QStringLiteral("routeDetails")).toList(), routeDetails);
+    QVERIFY(!fixture.presets.inspectOpenSshAliasFrom(fileUrl, QStringLiteral("-oProxyCommand=touch"))
+                 .value(QStringLiteral("valid")).toBool());
+    auto *routePanel = page->findChild<QObject *>(QStringLiteral("openSshRouteDetails"));
+    QVERIFY(routePanel);
+    QVERIFY(routePanel->property("visible").toBool());
+    QVERIFY(page->findChild<QObject *>(QStringLiteral("openSshRouteLimitations")));
     QVERIFY(command.contains(QStringLiteral("-R")));
     QVERIFY(command.contains(QStringLiteral("127.0.0.1:19090:localhost:9090")));
     QVERIFY(command.contains(QStringLiteral("127.0.0.1:19091:localhost:9091")));

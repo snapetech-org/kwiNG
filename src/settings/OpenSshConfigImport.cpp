@@ -5,6 +5,7 @@
 
 #include "LaunchSettings.h"
 
+#include <KLocalizedString>
 #include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QDir>
@@ -30,9 +31,16 @@ constexpr qsizetype MaxIncludeFiles = 32;
 constexpr qsizetype MaxIncludeMatches = 64;
 constexpr int MaxIncludeDepth = 8;
 
+struct SourceLocation {
+    QString file;
+    qsizetype line{};
+};
+
 struct Rule {
     QStringList patterns;
     QMap<QString, QStringList> values;
+    QMap<QString, SourceLocation> singleSources;
+    QMap<QString, QList<SourceLocation>> multipleSources;
     QStringList omitted;
     bool matchOnly{};
 };
@@ -40,6 +48,8 @@ struct Rule {
 struct EffectiveHost {
     QMap<QString, QString> single;
     QMap<QString, QStringList> multiple;
+    QMap<QString, SourceLocation> singleSources;
+    QMap<QString, QList<SourceLocation>> multipleSources;
     QStringList omitted;
 };
 
@@ -299,7 +309,9 @@ bool parseConfigFile(ParseState &state, const QByteArray &bytes, const QString &
         return false;
     }
     state.totalLines += lines.size();
-    for (QString line : lines) {
+    for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+        QString line = lines.at(lineIndex);
+        const SourceLocation location{canonicalPath, lineIndex + 1};
         if (line.endsWith(QLatin1Char('\r')))
             line.chop(1);
         const auto tokens = configTokens(QStringView(line));
@@ -412,8 +424,15 @@ bool parseConfigFile(ParseState &state, const QByteArray &bytes, const QString &
                                               QStringLiteral("localforward"),
                                               QStringLiteral("remoteforward"),
                                               QStringLiteral("dynamicforward")};
-        if (repeatable.contains(key) || fieldValues.isEmpty())
+        if (repeatable.contains(key)) {
+            if (!fieldValues.contains(values.first())) {
+                fieldValues.append(values.first());
+                state.config.rules[state.activeRule].multipleSources[key].append(location);
+            }
+        } else if (fieldValues.isEmpty()) {
             fieldValues.append(values.first());
+            state.config.rules[state.activeRule].singleSources.insert(key, location);
+        }
         if (forwarding && values.size() == 2)
             fieldValues.last() += QLatin1Char(' ') + values.at(1);
     }
@@ -494,14 +513,21 @@ EffectiveHost effectiveHost(const Config &config, const QString &alias)
         for (auto it = rule.values.cbegin(); it != rule.values.cend(); ++it) {
             if (repeatable.contains(it.key())) {
                 auto &destination = result.multiple[it.key()];
-                for (const auto &value : it.value()) {
-                    if (!destination.contains(value) && destination.size() < MaxValuesPerField)
+                const auto sources = rule.multipleSources.value(it.key());
+                auto &destinationSources = result.multipleSources[it.key()];
+                for (qsizetype index = 0; index < it.value().size(); ++index) {
+                    const auto &value = it.value().at(index);
+                    if (!destination.contains(value) && destination.size() < MaxValuesPerField) {
                         destination.append(value);
-                    else if (!destination.contains(value))
+                        if (index < sources.size()) destinationSources.append(sources.at(index));
+                    } else if (!destination.contains(value)) {
                         result.omitted.append(QStringLiteral("options.%1 (too many merged values)").arg(it.key()));
+                    }
                 }
             } else if (!result.single.contains(it.key()) && !it.value().isEmpty()) {
                 result.single.insert(it.key(), it.value().first());
+                if (rule.singleSources.contains(it.key()))
+                    result.singleSources.insert(it.key(), rule.singleSources.value(it.key()));
             }
             if (!supported.contains(it.key()))
                 result.omitted.append(QStringLiteral("options.%1 (not imported)").arg(it.key()));
@@ -630,6 +656,35 @@ QStringList forwardingArguments(const EffectiveHost &host, const QString &field,
     return result;
 }
 
+void appendRouteDetail(OpenSshConfigImport &result, const QString &name, const QString &value,
+                       const SourceLocation *source, const QString &defaultSource = {})
+{
+    const QString sourceText = source && !source->file.isEmpty()
+        ? QStringLiteral("%1:%2").arg(source->file).arg(source->line)
+        : defaultSource;
+    result.routeDetails.append(QVariantMap{{QStringLiteral("name"), name},
+        {QStringLiteral("value"), value}, {QStringLiteral("source"), sourceText}});
+}
+
+const SourceLocation *singleSource(const EffectiveHost &host, const QString &key)
+{
+    const auto it = host.singleSources.constFind(key);
+    return it == host.singleSources.cend() ? nullptr : &it.value();
+}
+
+void appendRepeatedRouteDetails(OpenSshConfigImport &result, const EffectiveHost &host, const QString &key,
+                                const QString &label)
+{
+    const auto values = optionValues(host, key);
+    const auto sources = host.multipleSources.value(key);
+    for (qsizetype index = 0; index < values.size(); ++index) {
+        const auto value = values.at(index);
+        const bool safe = safeOptionValue(value) && !value.contains(QLatin1Char('$')) && !value.contains(QLatin1Char('%'));
+        appendRouteDetail(result, label, safe ? value : i18n("Configured value omitted from preview"),
+                          index < sources.size() ? &sources.at(index) : nullptr);
+    }
+}
+
 std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QString, EffectiveHost> &hosts)
 {
     const auto effective = hosts.value(alias.toCaseFolded());
@@ -641,17 +696,86 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
     OpenSshConfigImport result;
     result.alias = alias;
     result.omittedFields.append(effective.omitted);
+    appendRouteDetail(result, i18n("Destination"), hostname,
+                      target.isEmpty() ? nullptr : singleSource(effective, QStringLiteral("hostname")),
+                      target.isEmpty() ? i18n("Host alias") : QString{});
+    const QString user = optionValue(effective, QStringLiteral("user"));
+    const bool validUser = user.isEmpty() || safeHostToken(user, 128);
+    appendRouteDetail(result, i18n("SSH user"), user.isEmpty() ? i18n("Current local user")
+                      : validUser ? user : i18n("Configured value omitted from preview"),
+                      singleSource(effective, QStringLiteral("user")),
+                      user.isEmpty() ? i18n("OpenSSH default") : QString{});
+    const QString portText = optionValue(effective, QStringLiteral("port"));
+    const auto effectivePort = portText.isEmpty() ? std::optional<qint64>{22} : integerOption(portText, 1, 65535);
+    appendRouteDetail(result, i18n("SSH port"), effectivePort ? QString::number(*effectivePort)
+                      : i18n("Configured value omitted from preview"),
+                      singleSource(effective, QStringLiteral("port")),
+                      portText.isEmpty() ? i18n("OpenSSH default") : QString{});
+    const QString jumpSetting = optionValue(effective, QStringLiteral("proxyjump"));
+    QString jumpRoute = i18n("Direct");
+    if (!jumpSetting.isEmpty() && jumpSetting != QLatin1String("none")) {
+        QSet<QString> visited{alias.toCaseFolded()};
+        QStringList ignored;
+        const auto chain = resolvedJumpChain(jumpSetting, hosts, visited, 0, ignored);
+        jumpRoute = chain && !chain->isEmpty() ? chain->join(QStringLiteral(" → "))
+                                               : i18n("Configured jump route is not supported by this review");
+    }
+    appendRouteDetail(result, i18n("Jump route"), jumpRoute,
+                      singleSource(effective, QStringLiteral("proxyjump")),
+                      jumpSetting.isEmpty() || jumpSetting == QLatin1String("none") ? i18n("OpenSSH default") : QString{});
+
+    const QList<QPair<QString, QString>> routeOptions{
+        {QStringLiteral("serveraliveinterval"), i18n("Server alive interval")},
+        {QStringLiteral("serveralivecountmax"), i18n("Server alive count")},
+        {QStringLiteral("connecttimeout"), i18n("Connection timeout")},
+        {QStringLiteral("preferredauthentications"), i18n("Authentication preference")},
+        {QStringLiteral("hostkeyalgorithms"), i18n("Host key algorithms")},
+        {QStringLiteral("kexalgorithms"), i18n("Key exchange algorithms")},
+        {QStringLiteral("ciphers"), i18n("Ciphers")},
+        {QStringLiteral("macs"), i18n("MACs")},
+        {QStringLiteral("identitiesonly"), i18n("Identities only")},
+        {QStringLiteral("compression"), i18n("Compression")},
+        {QStringLiteral("tcpkeepalive"), i18n("TCP keepalive")},
+        {QStringLiteral("exitonforwardfailure"), i18n("Exit on forward failure")},
+        {QStringLiteral("stricthostkeychecking"), i18n("Host key policy")},
+        {QStringLiteral("forwardagent"), i18n("Agent forwarding")},
+        {QStringLiteral("forwardx11"), i18n("X11 forwarding")},
+        {QStringLiteral("forwardx11trusted"), i18n("Trusted X11 forwarding")},
+    };
+    for (const auto &[key, label] : routeOptions) {
+        const auto value = optionValue(effective, key);
+        if (!value.isEmpty())
+            appendRouteDetail(result, label, safeOptionValue(value, 1024) ? value : i18n("Configured value omitted from preview"),
+                              singleSource(effective, key));
+    }
+    appendRepeatedRouteDetails(result, effective, QStringLiteral("identityfile"), i18n("Identity file"));
+    appendRepeatedRouteDetails(result, effective, QStringLiteral("certificatefile"), i18n("Certificate file"));
+    appendRepeatedRouteDetails(result, effective, QStringLiteral("localforward"), i18n("Local forward"));
+    appendRepeatedRouteDetails(result, effective, QStringLiteral("remoteforward"), i18n("Remote forward"));
+    appendRepeatedRouteDetails(result, effective, QStringLiteral("dynamicforward"), i18n("Dynamic forward"));
+    const QList<QPair<QString, QString>> nonExecutableOptions{
+        {QStringLiteral("proxycommand"), i18n("ProxyCommand")},
+        {QStringLiteral("localcommand"), i18n("LocalCommand")},
+        {QStringLiteral("remotecommand"), i18n("RemoteCommand")},
+        {QStringLiteral("knownhostscommand"), i18n("KnownHostsCommand")},
+    };
+    for (const auto &[key, label] : nonExecutableOptions) {
+        if (!optionValue(effective, key).isEmpty())
+            appendRouteDetail(result, label, i18n("Configured; not run or imported"), singleSource(effective, key));
+    }
+    result.routeLimitations = {
+        i18n("This review resolves the selected user config and supported static Include files."),
+        i18n("System-wide config, dynamic tokens and includes, hostname canonicalization, and Match conditions are not evaluated.")
+    };
     result.launch.command = {QStringLiteral("ssh"), QStringLiteral("-F"), QProcess::nullDevice()};
     if (!target.isEmpty())
         addOption(result.launch, QStringLiteral("HostName"), target);
-    const QString user = optionValue(effective, QStringLiteral("user"));
     if (!user.isEmpty()) {
         if (!safeHostToken(user, 128))
             result.omittedFields.append(QStringLiteral("options.user (unsafe value)"));
         else
             result.launch.command << QStringLiteral("-l") << user;
     }
-    const QString portText = optionValue(effective, QStringLiteral("port"));
     if (!portText.isEmpty()) {
         const auto port = integerOption(portText, 1, 65535);
         if (!port)
@@ -675,7 +799,6 @@ std::optional<OpenSshConfigImport> buildHost(const QString &alias, const QMap<QS
         else
             addOption(result.launch, QStringLiteral("CertificateFile"), path);
     }
-    const auto jumpSetting = optionValue(effective, QStringLiteral("proxyjump"));
     if (!jumpSetting.isEmpty() && jumpSetting != QLatin1String("none")) {
         QSet<QString> visited{alias.toCaseFolded()};
         const auto chain = resolvedJumpChain(jumpSetting, hosts, visited, 0, result.omittedFields);
